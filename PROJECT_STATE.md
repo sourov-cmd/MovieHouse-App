@@ -56,7 +56,7 @@ GET /v1/play/...           NOT IMPLEMENTED yet (phase 3)
 ## Phases
 
 - [x] Phase 1a: API gateway live on api.sourovstore.dev
-- [x] Phase 0: repo, branding, theme, intro animation, welcome carousel, home screen, CI
+- [x] Phase 0: repo, branding, theme, intro ident, welcome carousel, home screen, CI green, APK 16 MB
 - [ ] Phase 2: detail screen, instant search with highlight and typo tolerance, KV title index
 - [ ] Phase 3: Media3 player, source race, subtitles, resume, host failover
 - [ ] Phase 4: auth (sign up, sign in, OTP reset), invisible Turnstile, branded emails
@@ -65,6 +65,23 @@ GET /v1/play/...           NOT IMPLEMENTED yet (phase 3)
 - [ ] Phase 7: hidden in-app admin panel, roles, audit log
 - [ ] Phase 8: push notifications with images, nightly content availability sync
 - [ ] Phase 9: in-app Google sign in, then SSLCommerz payments
+
+## Toolchain (locked, all verified green in CI on 19 Aug 2026)
+
+| Piece | Version | Why not newer |
+|---|---|---|
+| AGP | 8.13.2 | AGP 9.x drops the standalone Kotlin plugin and demands compileSdk 37 |
+| Gradle | 9.1.0 | 9.7.1 removed internal APIs AGP 8.13 still calls |
+| Kotlin | 2.4.10 | matches the 2.4.0 stdlib AndroidX pulls in |
+| compileSdk / targetSdk | 36 | Google has not shipped a stable android-37 platform yet |
+| Compose BOM | 2026.06.01 | 2026.08.00 requires compileSdk 37 |
+| Media3 | 1.11.0 | latest |
+| Coil | 3.5.0 | latest |
+| OkHttp | 5.2.0 | 5.5.0 requires compileSdk 37 |
+| lifecycle | 2.10.0 | 2.11.0 requires AGP 9.1 |
+| core-ktx | 1.17.0 | 1.19.0 requires compileSdk 37 |
+
+Revisit every row once Google ships android-37 as a stable platform.
 
 ## Known gaps
 
