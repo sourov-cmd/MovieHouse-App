@@ -1,0 +1,117 @@
+# MovieHouse — Requirements
+
+Every rule the owner has stated, kept verbatim in meaning and never summarised away.
+Each has an id so plans, commits and reviews can point at it. Nothing in this file may be
+dropped without the owner saying so explicitly.
+
+Owner: thesourovbd@gmail.com. This is the only owner account, regardless of which email
+was used to sign in to any tool.
+
+## A. Product identity
+
+- **R-A1** Fully native Android. Kotlin, Jetpack Compose, Media3. No Capacitor, no WebView
+  UI shell, no hybrid framework. The one permitted exception is an invisible off-screen
+  WebView used solely to obtain a Cloudflare Turnstile token, because Cloudflare ships no
+  native SDK. It renders nothing the user can see.
+- **R-A2** The UI copies Netflix in look, motion, colour, typography and rhythm. Never
+  approximate from memory. Before building any screen, look up how Netflix actually does
+  it and match it. This rule has been repeated by the owner more than once.
+- **R-A3** App language is English only. No Bengali anywhere in the product.
+- **R-A4** No third-party branding anywhere, ever. No vendor URLs, logos, footers or
+  service subdomains such as `xxxxx.supabase.co`. Everything is served under
+  `sourovstore.dev`. The app carries "POWERED BY SOUROVSTORE".
+- **R-A5** Everything happens inside the app. No browser redirect at any point, including
+  Google sign-in. No web admin panel.
+- **R-A6** The opening intro is a Netflix-style animated ident and has no sound, ever.
+- **R-A7** Zero running cost. Free tiers only.
+- **R-A8** Use the newest and best available tooling that still builds green.
+- **R-A9** The Android application id is `dev.sourovstore.moviehouse`. An application id is
+  only a unique identifier, never shown to users and never a domain that must be bought.
+  `com.moviehouse.app` is not used and no such domain is needed.
+
+## B. Launch experience
+
+- **R-B1** App open plays the live intro ident first.
+- **R-B2** After the intro, do **not** jump to sign in. Show a Netflix-style welcome
+  carousel: 5 to 7 tall banners, each a trending or new title, with a collage of real
+  poster thumbnails.
+- **R-B3** The carousel auto-advances on a timer and can also be swiped by hand.
+- **R-B4** A "Get Started" button is visible and functional from the very first banner,
+  without scrolling, and stays visible on every banner.
+- **R-B5** Where the design calls for it, real movie and series thumbnails appear in the
+  background at low opacity.
+
+## C. Accounts
+
+- **R-C1** Sign Up, Sign In and Forgot Password, all in-app.
+- **R-C2** Email delivery through Brevo on the free tier, from the authenticated domain
+  `sourovstore.dev`. A Brevo mail setup already exists on that domain for another site and
+  must not be disturbed.
+- **R-C3** Email templates are professionally designed, carry only MovieHouse branding,
+  and include real imagery appropriate to the app.
+- **R-C4** A welcome email is sent after an account is created.
+- **R-C5** Cloudflare Turnstile appears on Sign Up and Forgot Password only, nowhere else.
+  If it proves impossible in a native app it may be dropped, but keeping it is preferred.
+- **R-C6** Google Sign-In comes last, after everything else, and must complete inside the
+  app with no redirect out and no third-party branding.
+
+## D. Content and browsing
+
+- **R-D1** Full Netflix-grade detail pages for every movie and series: design, font,
+  colour and layout matching Netflix.
+- **R-D2** Detail depth beyond what the large platforms show. If TMDB exposes it, show it.
+- **R-D3** Search suggests titles as the user types, instantly.
+- **R-D4** The part of each suggestion that matches what has been typed is colour
+  highlighted so the user can see what to type next.
+- **R-D5** Tapping a suggestion opens that title.
+- **R-D6** Typo tolerance: suggest the correct title even when the query is misspelled,
+  if it can be done.
+
+## E. Playback and downloads
+
+- **R-E1** Streaming quality is never capped for anyone, on any plan.
+- **R-E2** Offline download and offline playback.
+- **R-E3** Downloads are unlimited, because they consume the user's own phone storage and
+  cost the project nothing. Verified: video bytes travel from the third-party CDN straight
+  to the device and never touch our Worker. If that ever stops being true, the unlimited
+  rule is revisited.
+- **R-E4** Only the download *resolution* is gated by plan.
+
+## F. Plans and payment
+
+- **R-F1** Plan tiers with feature differences.
+- **R-F2** Entitlement enforced server-side, not only in the app.
+- **R-F3** Payment via SSLCommerz covering local and international methods. This is the
+  very last thing built.
+
+## G. Admin
+
+- **R-G1** A hidden in-app admin panel. No web panel.
+- **R-G2** Visible only to the owner account thesourovbd@gmail.com. Nobody else can even
+  see that it exists.
+- **R-G3** The owner can grant owner or admin access to any other account.
+
+## H. Notifications
+
+- **R-H1** Push notifications, including notifications carrying images.
+
+## I. Ways of working
+
+- **R-I1** Keep the TODO and project state continuously updated so a new chat or a new
+  agent can resume exactly where the last one stopped, with nothing re-explained.
+- **R-I2** Do the work end to end, then verify it personally. Provide screenshots as proof.
+- **R-I3** Anything missing from the backups is to be recovered from the live
+  pvrplay.online by inspection, documented, and committed into the MovieHouse,
+  MovieHouse2 or MovieHouse-App repositories as appropriate.
+- **R-I4** Never delete a stream source because it failed once. A source that fails from
+  one network or on one day can work from another. Rank by live health, keep them all.
+
+## J. Infrastructure the owner has provided
+
+- **R-J1** Cloudflare account 2 (Snrgngbd@gmail.com) holds `sourovstore.dev` and also runs
+  another site. Use it for the domain and for Turnstile, and keep the load light.
+- **R-J2** Cloudflare account 1 (Sourovstorebd@gmail.com) is empty. Put everything else
+  there.
+- **R-J3** Brevo API key and Brevo SMTP key are both provided so the agent can do the mail
+  work itself.
+- **R-J4** Sentry and PostHog will be connected later.
