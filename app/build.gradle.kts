@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "dev.sourovstore.moviehouse"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.sourovstore.moviehouse"
         minSdk = 24
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "API_BASE", "\"https://api.sourovstore.dev\"")
