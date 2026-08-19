@@ -12,6 +12,7 @@ anything being re-explained. Requirement ids like **R-D4** point into `REQUIREME
 | 1a — API gateway live on `api.sourovstore.dev` | done |
 | 0 — repo, branding, theme, intro ident, welcome carousel, home screen, CI green, APK 16 MB | done |
 | 1b — recover what the backup missed | done 2026-08-19, see `MovieHouse/docs/08-screenscape-and-recovered-gaps.md` |
+| 1c — real launcher icon and rebuilt opening ident | done 2026-08-19, CI green |
 | 2 — detail screen and instant search | next |
 | 3 — player, source race, subtitles, resume, downloads groundwork | after 2 |
 | 4 — accounts, Turnstile, branded email | after 3 |
@@ -212,7 +213,31 @@ Revisit every row once Google ships android-37 as stable.
 | Text secondary | #B3B3B3 |
 | Match green | #46D369 |
 
-## 10. Next action
+## 10. Open decision: Turnstile
 
-Phase 2, starting with the detail screen. Nothing is blocked; no new credential is needed
-before Phase 5.
+The owner asked for Turnstile to be visible, so a user who fails it understands why rather
+than blaming the app. Two facts collide here:
+
+- A visible Turnstile widget always renders Cloudflare's name and its Privacy/Terms links.
+  That is third-party branding inside our sign-up form, which **R-A4** forbids.
+- Cloudflare ships no native Android SDK at all (their own docs, 5 May 2026), so any
+  Turnstile is a WebView.
+
+Three ways out, owner to pick:
+
+1. **Drop Turnstile.** Protect sign-up with email OTP, which the flow needs anyway, plus
+   per-IP and per-device rate limits in the Worker, disposable-domain blocking, and the
+   Cloudflare WAF at the edge. All invisible, no foreign branding, nobody ever stuck.
+2. **Our own native challenge.** A small Compose slide-to-verify built by us. Visible,
+   fully native, MovieHouse branding only. Weaker on its own, strong combined with 1.
+3. **Invisible Turnstile that can never block.** Runs off-screen; if it fails or takes
+   longer than six seconds the user proceeds anyway and the account is simply marked for
+   OTP. Keeps Cloudflare's signal without the branding or the dead end.
+
+Recommendation: 1, with 2 added if a visible step is wanted.
+
+## 11. Next action
+
+Phase 2, starting with the detail screen, worked against the real Netflix Android app
+rather than the website, because the two differ (**R-A2**). Nothing is blocked; no new
+credential is needed before Phase 5.
