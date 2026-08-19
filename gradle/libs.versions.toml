@@ -1,17 +1,17 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.2.20"
+agp = "9.3.1"
+kotlin = "2.4.10"
 composeBom = "2026.08.00"
-coreKtx = "1.17.0"
-lifecycle = "2.9.4"
-activityCompose = "1.11.0"
-navigation = "2.9.5"
+coreKtx = "1.19.0"
+lifecycle = "2.11.0"
+activityCompose = "1.13.0"
+navigation = "2.9.8"
 splashscreen = "1.2.0"
-media3 = "1.8.0"
-coil = "3.3.0"
-okhttp = "5.1.0"
-serialization = "1.9.0"
-datastore = "1.1.7"
+media3 = "1.11.0"
+coil = "3.5.0"
+okhttp = "5.5.0"
+serialization = "1.11.0"
+datastore = "1.2.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
