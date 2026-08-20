@@ -26,6 +26,7 @@ import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
+import dev.sourovstore.moviehouse.ui.history.HistoryScreen
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
@@ -45,6 +46,7 @@ private sealed interface Screen {
     data object Shell : Screen
     data object Notifications : Screen
     data object SettingsPage : Screen
+    data object History : Screen
     data class Detail(val type: String, val id: Int) : Screen
     data class Play(val type: String, val id: Int, val season: Int?, val episode: Int?, val title: String) : Screen
 }
@@ -120,7 +122,8 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onSettings = { push(Screen.SettingsPage) },
-                                onNotifications = { push(Screen.Notifications) }
+                                onNotifications = { push(Screen.Notifications) },
+                                onHistory = { push(Screen.History) }
                             )
                         }
                         Box(Modifier.align(Alignment.BottomCenter)) {
@@ -144,6 +147,16 @@ class MainActivity : ComponentActivity() {
 
                     Screen.SettingsPage -> SettingsScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
+                    Screen.History -> HistoryScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                        onResume = { h ->
+                            lastPoster = h.poster
+                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title))
+                        }
+                    )
+
                     is Screen.Detail -> DetailScreen(
                         type = cur.type,
                         id = cur.id,
@@ -155,7 +168,11 @@ class MainActivity : ComponentActivity() {
                             lastPoster = d.poster
                             push(Screen.Play(d.type, d.id, s2, e, d.title))
                         },
-                        onEpisodesLoaded = { episodeList = it }
+                        onEpisodesLoaded = { episodeList = it },
+                        onFullscreen = { d, s2, e ->
+                            lastPoster = d.poster
+                            push(Screen.Play(d.type, d.id, s2, e, d.title))
+                        }
                     )
 
                     is Screen.Play -> PlayerScreen(

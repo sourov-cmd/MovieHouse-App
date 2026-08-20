@@ -265,3 +265,34 @@ fun IconSkip(size: Dp = 30.dp, tint: Color = Color.White, back: Boolean = true, 
         p.close()
         drawPath(p, tint)
     }
+
+@Composable
+fun IconExpand(size: Dp = 18.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.11f
+        // four corner brackets
+        drawLine(tint, Offset(w * 0.10f, w * 0.34f), Offset(w * 0.10f, w * 0.10f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.10f, w * 0.10f), Offset(w * 0.34f, w * 0.10f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.90f, w * 0.34f), Offset(w * 0.90f, w * 0.10f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.90f, w * 0.10f), Offset(w * 0.66f, w * 0.10f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.10f, w * 0.66f), Offset(w * 0.10f, w * 0.90f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.10f, w * 0.90f), Offset(w * 0.34f, w * 0.90f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.90f, w * 0.66f), Offset(w * 0.90f, w * 0.90f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.90f, w * 0.90f), Offset(w * 0.66f, w * 0.90f), t, StrokeCap.Round)
+    }
+
+@Composable
+fun IconHistory(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        drawArc(
+            color = tint, startAngle = 40f, sweepAngle = 280f, useCenter = false,
+            topLeft = Offset(w * 0.12f, w * 0.12f), size = Size(w * 0.76f, w * 0.76f), style = Stroke(t)
+        )
+        drawLine(tint, Offset(w * 0.50f, w * 0.30f), Offset(w * 0.50f, w * 0.52f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.50f, w * 0.52f), Offset(w * 0.68f, w * 0.62f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.22f, w * 0.10f), Offset(w * 0.22f, w * 0.30f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.22f, w * 0.30f), Offset(w * 0.42f, w * 0.30f), t, StrokeCap.Round)
+    }

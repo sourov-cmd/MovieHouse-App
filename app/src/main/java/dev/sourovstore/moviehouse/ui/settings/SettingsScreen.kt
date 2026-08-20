@@ -50,6 +50,15 @@ fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         item { Choice("Streaming quality", Settings.streamQuality, listOf("Auto", "Data saver", "High", "Highest available")) { Settings.updateStreamQuality(it) } }
         item { Choice("Preferred audio", Settings.preferredAudio, listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu")) { Settings.updatePreferredAudio(it) } }
 
+        item { Section("Player gestures") }
+        item { Toggle("Gestures", "Double tap to skip, hold for speed, slide for volume and brightness.", Settings.gesturesEnabled) { Settings.updateGesturesEnabled(it) } }
+        item {
+            Choice("Double tap skips", "${Settings.doubleTapSeconds} seconds", listOf("5 seconds", "10 seconds", "15 seconds", "30 seconds")) {
+                Settings.updateDoubleTapSeconds(it.filter { c -> c.isDigit() }.toIntOrNull() ?: 10)
+            }
+        }
+        item { Choice("Hold to speed up", Settings.holdSpeed, listOf("1.5x", "2x", "3x")) { Settings.updateHoldSpeed(it) } }
+
         item { Section("Subtitles") }
         item { Choice("Subtitle language", Settings.subtitleLanguage, listOf("Off", "English", "Bengali", "Hindi", "Tamil", "Telugu")) { Settings.updateSubtitleLanguage(it) } }
         item { Choice("Subtitle size", Settings.subtitleSize, listOf("Small", "Medium", "Large")) { Settings.updateSubtitleSize(it) } }
@@ -68,6 +77,9 @@ fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.updateNotifyNewEpisodes(it) } }
         item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.updateNotifyRecommendations(it) } }
         item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.updateNotifyOffers(it) } }
+
+        item { Section("Privacy") }
+        item { Toggle("Keep watch history", "Stored on this device only. Nothing is uploaded.", Settings.keepHistory) { Settings.updateKeepHistory(it) } }
 
         item { Section("About") }
         item { Info("Version", "0.1.0") }

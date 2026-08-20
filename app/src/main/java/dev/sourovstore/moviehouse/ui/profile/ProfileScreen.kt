@@ -21,6 +21,7 @@ import dev.sourovstore.moviehouse.ui.common.IconBell
 import dev.sourovstore.moviehouse.ui.common.IconChevron
 import dev.sourovstore.moviehouse.ui.common.IconDownloads
 import dev.sourovstore.moviehouse.ui.common.IconGear
+import dev.sourovstore.moviehouse.ui.common.IconHistory
 import dev.sourovstore.moviehouse.ui.common.IconLock
 import dev.sourovstore.moviehouse.ui.common.IconPlus
 import dev.sourovstore.moviehouse.ui.common.IconProfile
@@ -30,7 +31,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
 @Composable
-fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotifications: () -> Unit) {
+fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotifications: () -> Unit, onHistory: () -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
             Row(
@@ -49,6 +50,7 @@ fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotif
             }
         }
         item { Line("Notifications", onNotifications) { IconBell(20.dp, Color.White) } }
+        item { Line("Watch history", onHistory) { IconHistory(20.dp, Color.White) } }
         item { Line("Downloads", {}) { IconDownloads(20.dp, Color.White) } }
         item { Line("My List", {}) { IconPlus(20.dp, Color.White) } }
         item { Line("App Settings", onSettings) { IconGear(20.dp, Color.White) } }

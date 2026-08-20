@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
+import dev.sourovstore.moviehouse.ui.player.InlinePlayer
+import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.theme.*
 
@@ -41,6 +43,7 @@ fun DetailScreen(
     onOpen: (Card) -> Unit,
     onPlay: (TitleDetail, Int?, Int?) -> Unit,
     onEpisodesLoaded: (List<Episode>) -> Unit = {},
+    onFullscreen: (TitleDetail, Int?, Int?) -> Unit = { _, _, _ -> },
 ) {
     var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
@@ -48,6 +51,8 @@ fun DetailScreen(
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
     var tab by remember(type, id) { mutableStateOf(0) }
     var inList by remember(type, id) { mutableStateOf(false) }
+    var inline by remember(type, id) { mutableStateOf(false) }
+    var trailer by remember(type, id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(type, id) {
         runCatching { Api.title(type, id) }
@@ -88,7 +93,24 @@ fun DetailScreen(
 
     Box(Modifier.fillMaxSize().background(MhBlack)) {
         LazyColumn(Modifier.fillMaxSize()) {
-            item { Hero(d) }
+            item {
+                if (inline) {
+                    // Netflix starts a title inside the page rather than seizing the
+                    // whole screen. Fitted, never cropped, with expand to go full.
+                    Box(Modifier.padding(top = topInset + 44.dp)) {
+                        InlinePlayer(
+                            type = d.type,
+                            id = d.id,
+                            season = if (isTv) season else null,
+                            episode = if (isTv) 1 else null,
+                            onExpand = { onFullscreen(d, if (isTv) season else null, if (isTv) 1 else null) },
+                            onClose = { inline = false }
+                        )
+                    }
+                } else {
+                    Hero(d) { inline = true }
+                }
+            }
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(6.dp))
@@ -131,7 +153,7 @@ fun DetailScreen(
                         items(eps) { EpisodeRow(it) { onPlay(d, season, it.number) } }
                     }
                 }
-                "TRAILERS & MORE" -> item { TrailersAndAbout(d) }
+                "TRAILERS & MORE" -> item { TrailersAndAbout(d) { trailer = it } }
                 "MORE LIKE THIS" -> {
                     items(more.chunked(3)) { row ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
@@ -153,6 +175,10 @@ fun DetailScreen(
             item { Spacer(Modifier.height(bottomInset + 40.dp)) }
         }
         Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
+
+        trailer?.let { url ->
+            TrailerPlayer(youtubeUrl = url, onClose = { trailer = null })
+        }
     }
 }
 
@@ -166,8 +192,8 @@ private fun BackChip(onBack: () -> Unit) {
 }
 
 @Composable
-private fun Hero(d: TitleDetail) {
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+private fun Hero(d: TitleDetail, onPlayHere: () -> Unit) {
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clickable { onPlayHere() }) {
         AsyncImage(
             model = d.backdrop ?: d.posterOrNull(),
             contentDescription = d.title,
@@ -184,6 +210,10 @@ private fun Hero(d: TitleDetail) {
                 )
             )
         )
+        Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
+            IconPlay(24.dp, Color.White)
+        }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (d.logo != null) {
                 AsyncImage(
@@ -393,7 +423,7 @@ private fun EpisodeRow(e: Episode, onPlay: () -> Unit) {
 
 /** Trailer plus the deep metadata block: this is where MovieHouse goes past the big platforms. */
 @Composable
-private fun TrailersAndAbout(d: TitleDetail) {
+private fun TrailersAndAbout(d: TitleDetail, onTrailer: (String?) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         if (d.trailer != null) {
             Text("Trailer", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -406,7 +436,7 @@ private fun TrailersAndAbout(d: TitleDetail) {
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(3.dp)).background(MhCard)
                 )
-                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.matchParentSize().clickable { onTrailer(d.trailer) }, contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
                         contentAlignment = Alignment.Center
