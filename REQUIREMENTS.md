@@ -66,6 +66,36 @@ was used to sign in to any tool.
 - **R-D5** Tapping a suggestion opens that title.
 - **R-D6** Typo tolerance: suggest the correct title even when the query is misspelled,
   if it can be done.
+- **R-D7** No invented numbers. A "% Match" figure would be fabricated, because MovieHouse
+  has no personalisation signal to base one on. Show the real TMDB score out of ten with
+  the real vote count instead, and show it in the rails, on the hero, in search results
+  and beside Play and Download on the detail page.
+- **R-D8** Show everyone genuinely involved: full cast with faces, characters and episode
+  counts, and crew grouped by real job, including creators, writers, producers,
+  composers, cinematographers, editors, production and costume designers and casting.
+  Only what the data actually contains. Nothing estimated, nothing filled in.
+- **R-D9** The home screen carries the full breadth of the catalogue, Netflix-deep:
+  many rails across genres, providers, languages, decades and formats, plus Coming Soon,
+  and it keeps scrolling rather than running out after a handful.
+- **R-D10** Browsable categories: films, series and genre listings.
+
+## D2. Safety and control
+
+- **R-S1** Adult titles must be identifiable in the interface.
+- **R-S2** A Family Mode switch in Settings. It is **off by default**; the user turns it
+  on. With it on, no 18+ content plays and such artwork is blurred.
+- **R-S3** Family Mode must work completely, not cosmetically. Enforced on the server so
+  restricted titles are never sent, and again in the app so anything reached another way
+  stays blurred, locked and unplayable.
+- **R-S4** A full Settings area covering what any comparable app offers: playback,
+  autoplay, quality, audio, subtitles, downloads, data use, notifications and account,
+  including the controls a paid plan unlocks.
+
+## D3. Navigation
+
+- **R-N1** No bare text labels for navigation. Icons, as Netflix does.
+- **R-N2** A place to find downloaded titles.
+- **R-N3** A notifications inbox.
 
 ## E. Playback and downloads
 

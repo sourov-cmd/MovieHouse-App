@@ -92,15 +92,40 @@ const disc = (type, extra) => async (env, family, page) =>
     ...extra,
   })).results;
 
+const today = () => new Date().toISOString().slice(0, 10);
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+
+/**
+ * TMDB's trending, now_playing, top_rated and airing_today endpoints accept no
+ * certification filter, so in Family Mode they are served from /discover with the same
+ * intent plus a real certificate ceiling. Nothing is guessed: the ceiling is TMDB's own
+ * US certification data.
+ */
 const ROWS = {
-  top10:      { title: "Top 10 in Your Country Today", numbered: true, get: async (e, f, p) => (await tmdb(e, "/trending/movie/day", { page: p })).results },
-  trending:   { title: "Trending Now", get: async (e, f, p) => (await tmdb(e, "/trending/all/week", { page: p })).results },
-  new:        { title: "New Releases", get: async (e, f, p) => (await tmdb(e, "/movie/now_playing", { region: "US", page: p })).results },
-  upcoming:   { title: "Coming Soon", get: async (e, f, p) => (await tmdb(e, "/movie/upcoming", { region: "US", page: p })).results },
-  airing:     { title: "New Episodes This Week", get: async (e, f, p) => (await tmdb(e, "/tv/airing_today", { page: p })).results },
-  popular_tv: { title: "Popular Series", get: async (e, f, p) => (await tmdb(e, "/tv/popular", { page: p })).results },
-  toprated:   { title: "Critically Acclaimed Films", get: async (e, f, p) => (await tmdb(e, "/movie/top_rated", { page: p })).results },
-  toprated_tv:{ title: "Critically Acclaimed Series", get: async (e, f, p) => (await tmdb(e, "/tv/top_rated", { page: p })).results },
+  top10:      { title: "Top 10 in Your Country Today", numbered: true, get: async (e, f, p) => f
+    ? disc("movie", { "primary_release_date.gte": daysAgo(120) })(e, f, p)
+    : (await tmdb(e, "/trending/movie/day", { page: p })).results },
+  trending:   { title: "Trending Now", get: async (e, f, p) => f
+    ? disc("movie", {})(e, f, p)
+    : (await tmdb(e, "/trending/all/week", { page: p })).results },
+  new:        { title: "New Releases", get: async (e, f, p) => f
+    ? disc("movie", { "primary_release_date.gte": daysAgo(75), "primary_release_date.lte": today() })(e, f, p)
+    : (await tmdb(e, "/movie/now_playing", { region: "US", page: p })).results },
+  upcoming:   { title: "Coming Soon", get: async (e, f, p) => f
+    ? disc("movie", { "primary_release_date.gte": today(), sort_by: "primary_release_date.asc", "vote_count.gte": 0 })(e, f, p)
+    : (await tmdb(e, "/movie/upcoming", { region: "US", page: p })).results },
+  airing:     { title: "New Episodes This Week", get: async (e, f, p) => f
+    ? disc("tv", { "air_date.gte": daysAgo(10), "air_date.lte": today() })(e, f, p)
+    : (await tmdb(e, "/tv/airing_today", { page: p })).results },
+  popular_tv: { title: "Popular Series", get: async (e, f, p) => f
+    ? disc("tv", {})(e, f, p)
+    : (await tmdb(e, "/tv/popular", { page: p })).results },
+  toprated:   { title: "Critically Acclaimed Films", get: async (e, f, p) => f
+    ? disc("movie", { sort_by: "vote_average.desc", "vote_count.gte": 800 })(e, f, p)
+    : (await tmdb(e, "/movie/top_rated", { page: p })).results },
+  toprated_tv:{ title: "Critically Acclaimed Series", get: async (e, f, p) => f
+    ? disc("tv", { sort_by: "vote_average.desc", "vote_count.gte": 300 })(e, f, p)
+    : (await tmdb(e, "/tv/top_rated", { page: p })).results },
 
   netflix:    { title: "Streaming on Netflix", get: disc("tv", { with_watch_providers: 8, watch_region: "US" }) },
   prime:      { title: "Streaming on Prime Video", get: disc("movie", { with_watch_providers: 9, watch_region: "US" }) },
@@ -182,8 +207,10 @@ async function routeConfig(env) {
 
 async function routeHome(env, url) {
   const family = familyOn(url);
-  const trending = await tmdb(env, "/trending/all/week");
-  const hero = dropAdult(cards(trending.results, 10), family);
+  const heroRaw = family
+    ? await tmdb(env, "/discover/movie", { sort_by: "popularity.desc", "vote_count.gte": 80, ...famParams(true, "movie") })
+    : await tmdb(env, "/trending/all/week");
+  const hero = dropAdult(cards(heroRaw.results, 10), family);
   const eager = await Promise.all(HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family).catch(() => null)));
   const rows = eager.filter((r) => r && r.items.length);
   const more = HOME_ORDER.slice(EAGER).map((id) => ({ id, title: ROWS[id].title, numbered: !!ROWS[id].numbered }));
@@ -224,6 +251,28 @@ async function routeBrowse(env, url) {
   }, 200, { "cache-control": "public, max-age=900" });
 }
 
+/** The real US certificate for one title, cached for a day. Never inferred. */
+async function certOf(env, type, id) {
+  try {
+    if (type === "movie") {
+      const d = await tmdb(env, `/movie/${id}/release_dates`, {}, 86400);
+      const us = (d.results || []).find((r) => r.iso_3166_1 === "US");
+      return us?.release_dates?.find((x) => x.certification)?.certification || null;
+    }
+    const d = await tmdb(env, `/tv/${id}/content_ratings`, {}, 86400);
+    return (d.results || []).find((r) => r.iso_3166_1 === "US")?.rating || null;
+  } catch { return null; }
+}
+
+/** Family Mode search: certificates are fetched for real and adult ones are removed. */
+async function familyFilter(env, list) {
+  const checked = await Promise.all(list.slice(0, 18).map(async (c) => {
+    const cert = await certOf(env, c.type, c.id);
+    return ADULT_CERTS.has(String(cert || "").toUpperCase()) ? null : { ...c, cert };
+  }));
+  return checked.filter(Boolean);
+}
+
 async function routeSearch(env, url) {
   const q = url.searchParams.get("q");
   const family = familyOn(url);
@@ -234,6 +283,7 @@ async function routeSearch(env, url) {
     (d.results || []).filter((x) => x.media_type !== "person").map(card).filter(Boolean),
     family
   );
+  if (family) results = await familyFilter(env, results);
   let corrected = null;
   // Typo tolerance: if TMDB finds nothing, ask it again with a trimmed query and keep
   // only titles that are genuinely close to what was typed.
@@ -248,6 +298,7 @@ async function routeSearch(env, url) {
     if (scored.length) {
       corrected = scored[0].c.title;
       results = dropAdult(scored.map((x) => x.c), family);
+      if (family) results = await familyFilter(env, results);
     }
   }
   return json({ query: q, corrected, page: d.page, totalPages: d.total_pages, results });

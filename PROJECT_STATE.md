@@ -13,7 +13,7 @@ anything being re-explained. Requirement ids like **R-D4** point into `REQUIREME
 | 0 — repo, branding, theme, intro ident, welcome carousel, home screen, CI green, APK 16 MB | done |
 | 1b — recover what the backup missed | done 2026-08-19, see `MovieHouse/docs/08-screenscape-and-recovered-gaps.md` |
 | 1c — real launcher icon and rebuilt opening ident | done 2026-08-19, CI green |
-| 2 — detail screen and instant search | screens done 2026-08-20, CI green; typo tolerance still to build |
+| 2 — detail, search, home breadth, settings, family mode | done 2026-08-20, CI green, gateway v2 deployed |
 | 3 — player, source race, subtitles, resume, downloads groundwork | after 2 |
 | 4 — accounts, Turnstile, branded email | after 3 |
 | 5 — downloads and offline playback | after 4 |
@@ -244,11 +244,37 @@ Done and building green:
   (**R-D3**, **R-D4**, **R-D5**);
 - a real back stack wired to the hardware back button.
 
-Still open in phase 2:
+Added in the second pass on 2026-08-20:
 
-- typo tolerance (**R-D6**). Plan unchanged: a nightly cron builds a trigram title index
-  in KV on Cloudflare account 1, and `/v1/search` falls back to it when TMDB returns
-  nothing.
+- **Gateway v2, deployed.** 43 rails behind a registry, the first eight sent with the
+  home payload and the rest lazy-loaded one rail at a time as they scroll into view.
+  New routes: `/v1/row/{id}`, `/v1/browse`, `/v1/genres`, `/v1/person`. Coming Soon,
+  provider, genre, language, decade and format rails. Aggregate TV credits so a series
+  shows its whole run's cast with episode counts. Watch providers. Typo tolerance now
+  works: `avengrs` returns Avengers: Doomsday, `intersteller` returns Interstellar,
+  by Levenshtein distance against a re-probe, with the correction returned to the client.
+- **The invented percentage is gone (R-D7).** Cards carry the real TMDB score and vote
+  count; a match percentage would have been a number we made up.
+- **Family Mode (R-S2, R-S3), off by default, enforced twice.** With it on the gateway
+  refuses to serve anything certified R, NC-17, TV-MA or 18+; rows TMDB cannot filter by
+  certificate are re-sourced through discover with a real ceiling; search fetches the
+  actual US certificate per hit and drops the adult ones. The app then blurs and locks
+  anything that still arrives. Measured: The Godfather leaves the crime rail, Ted Lasso
+  leaves trending, Game of Thrones and Deadpool leave search, Frozen stays.
+- **Navigation (R-N1 to R-N3):** bottom bar with drawn icons, notifications inbox,
+  downloads shelf, profile area, and a settings screen covering playback, autoplay,
+  quality, audio, subtitles, downloads, data and notifications.
+- **Welcome carousel rebuilt** on the current Netflix pattern: real poster art drifting
+  behind at low opacity, six auto-advancing swipeable banners, Get Started reachable from
+  the first frame.
+
+Deliberately not done, because the data does not support it honestly:
+
+- an 18+ badge on rail posters. TMDB's list endpoints return no certificate per item, and
+  its `adult` flag is only ever true for pornography. Guessing from genre would be a
+  fabrication, so the badge appears where the certificate is really known, on the detail
+  screen, while Family Mode does its filtering on the server where the certificate can be
+  looked up for real.
 
 ## 12. Next action
 
