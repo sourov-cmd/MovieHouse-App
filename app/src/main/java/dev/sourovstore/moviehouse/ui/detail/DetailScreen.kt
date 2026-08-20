@@ -1,0 +1,446 @@
+package dev.sourovstore.moviehouse.ui.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.*
+import dev.sourovstore.moviehouse.ui.common.*
+import dev.sourovstore.moviehouse.ui.theme.*
+
+private val ButtonGrey = Color(0xFF2A2A2A)
+private val Divider = Color(0xFF262626)
+
+@Composable
+fun DetailScreen(
+    type: String,
+    id: Int,
+    onBack: () -> Unit,
+    onOpen: (Card) -> Unit,
+    onPlay: (TitleDetail, Int?, Int?) -> Unit,
+) {
+    var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
+    var error by remember(type, id) { mutableStateOf<String?>(null) }
+    var season by remember(type, id) { mutableStateOf(1) }
+    var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
+    var tab by remember(type, id) { mutableStateOf(0) }
+    var inList by remember(type, id) { mutableStateOf(false) }
+
+    LaunchedEffect(type, id) {
+        runCatching { Api.title(type, id) }
+            .onSuccess { detail = it; if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1 }
+            .onFailure { error = it.message }
+    }
+    LaunchedEffect(detail?.id, season) {
+        val d = detail ?: return@LaunchedEffect
+        if (d.type != "tv") return@LaunchedEffect
+        episodes = null
+        runCatching { Api.season(d.id, season) }.onSuccess { episodes = it }
+    }
+
+    val d = detail
+    if (d == null) {
+        Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
+            if (error == null) CircularProgressIndicator(color = MhRed)
+            else Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
+        }
+        Box(Modifier.padding(start = 12.dp, top = 44.dp)) { BackChip(onBack) }
+        return
+    }
+
+    val isTv = d.type == "tv"
+    val tabs = if (isTv) listOf("EPISODES", "TRAILERS & MORE", "MORE LIKE THIS")
+    else listOf("TRAILERS & MORE", "MORE LIKE THIS")
+    val more = (d.recommendations + d.similar).distinctBy { it.id }
+
+    Box(Modifier.fillMaxSize().background(MhBlack)) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item { Hero(d) }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(6.dp))
+                    MetaRow(d)
+                    Spacer(Modifier.height(14.dp))
+                    BigButton("Play", Color.White, Color.Black) { onPlay(d, if (isTv) season else null, if (isTv) 1 else null) }
+                    Spacer(Modifier.height(8.dp))
+                    BigButton("Download", ButtonGrey, Color.White, download = true) { }
+                    Spacer(Modifier.height(14.dp))
+                    d.tagline?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = MhTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    d.overview?.let { Text(it, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp) }
+                    Spacer(Modifier.height(12.dp))
+                    if (d.cast.isNotEmpty()) {
+                        CreditLine("Cast", d.cast.take(4).joinToString(", ") { it.name } + if (d.cast.size > 4) ", more" else "")
+                    }
+                    d.crew.firstOrNull { it.job == "Director" }?.let { CreditLine("Director", it.name) }
+                    d.crew.filter { it.job == "Writer" || it.job == "Screenplay" }.take(2)
+                        .takeIf { it.isNotEmpty() }?.let { w -> CreditLine("Writer", w.joinToString(", ") { it.name }) }
+                    Spacer(Modifier.height(18.dp))
+                    ActionRow(inList) { inList = !inList }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+            item { TabBar(tabs, tab) { tab = it } }
+
+            val active = tabs[tab.coerceIn(0, tabs.lastIndex)]
+            when (active) {
+                "EPISODES" -> {
+                    item { SeasonPicker(d, season) { season = it } }
+                    val eps = episodes?.episodes
+                    if (eps == null) {
+                        item { Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) { CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)) } }
+                    } else {
+                        items(eps) { EpisodeRow(it) { onPlay(d, season, it.number) } }
+                    }
+                }
+                "TRAILERS & MORE" -> item { TrailersAndAbout(d) }
+                "MORE LIKE THIS" -> {
+                    items(more.chunked(3)) { row ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
+                            row.forEach { c ->
+                                AsyncImage(
+                                    model = c.poster,
+                                    contentDescription = c.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                                        .aspectRatio(2f / 3f).clip(RoundedCornerShape(3.dp))
+                                        .background(MhCard).clickable { onOpen(c) }
+                                )
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 2.dp)) }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(40.dp)) }
+        }
+        Box(Modifier.padding(start = 12.dp, top = 44.dp)) { BackChip(onBack) }
+    }
+}
+
+@Composable
+private fun BackChip(onBack: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .clickable { onBack() },
+        contentAlignment = Alignment.Center
+    ) { IconBack(20.dp) }
+}
+
+@Composable
+private fun Hero(d: TitleDetail) {
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+        AsyncImage(
+            model = d.backdrop ?: d.posterOrNull(),
+            contentDescription = d.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.55f),
+                    0.30f to Color.Transparent,
+                    0.72f to Color.Black.copy(alpha = 0.55f),
+                    1f to MhBlack
+                )
+            )
+        )
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (d.logo != null) {
+                AsyncImage(
+                    model = d.logo,
+                    contentDescription = d.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(0.72f).heightIn(max = 86.dp).align(Alignment.BottomStart)
+                )
+            } else {
+                Text(
+                    d.title.uppercase(),
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                )
+            }
+        }
+    }
+}
+
+private fun TitleDetail.posterOrNull() = poster
+
+@Composable
+private fun MetaRow(d: TitleDetail) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        d.rating?.let {
+            Text("$it% Match", color = MhGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(9.dp))
+        }
+        d.year?.let {
+            Text(it, color = MhTextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.width(9.dp))
+        }
+        d.certification?.takeIf { it.isNotBlank() }?.let {
+            Box(
+                Modifier.border(1.dp, Color(0xFF6D6D6D)).padding(horizontal = 5.dp, vertical = 1.dp)
+            ) { Text(it, color = MhTextSecondary, fontSize = 11.sp) }
+            Spacer(Modifier.width(9.dp))
+        }
+        val length = if (d.type == "tv") {
+            d.numberOfSeasons?.let { n -> if (n == 1) "1 Season" else "$n Seasons" }
+        } else d.runtime?.let { r -> "${r / 60}h ${r % 60}m" }
+        length?.let {
+            Text(it, color = MhTextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.width(9.dp))
+        }
+        Box(Modifier.border(1.dp, Color(0xFF6D6D6D)).padding(horizontal = 4.dp)) {
+            Text("HD", color = MhTextSecondary, fontSize = 10.sp)
+        }
+    }
+    if (d.genres.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        Text(d.genres.joinToString(" • "), color = MhTextSecondary, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun BigButton(
+    label: String,
+    bg: Color,
+    fg: Color,
+    download: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(4.dp)).background(bg)
+            .clickable { onClick() },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (download) IconDownload(19.dp, fg) else IconPlay(17.dp, fg)
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CreditLine(label: String, value: String) {
+    Text(
+        "$label: $value",
+        color = Color(0xFF777777),
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun ActionRow(inList: Boolean, onList: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+        ActionItem(if (inList) "My List" else "My List", inList, onList) {
+            if (inList) IconCheck(23.dp, Color.White) else IconPlus(23.dp, Color.White)
+        }
+        Spacer(Modifier.width(34.dp))
+        ActionItem("Rate", false, {}) { IconThumbUp(22.dp, Color.White) }
+        Spacer(Modifier.width(34.dp))
+        ActionItem("Share", false, {}) { IconShare(21.dp, Color.White) }
+    }
+}
+
+@Composable
+private fun ActionItem(label: String, on: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable { onClick() }.padding(horizontal = 4.dp)
+    ) {
+        icon()
+        Spacer(Modifier.height(5.dp))
+        Text(label, color = if (on) Color.White else MhTextSecondary, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun TabBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Column {
+        HorizontalDivider(color = Divider, thickness = 1.dp)
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp)) {
+            tabs.forEachIndexed { i, t ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable { onSelect(i) }.padding(horizontal = 10.dp)
+                ) {
+                    Box(
+                        Modifier.height(3.dp).width(48.dp)
+                            .background(if (i == selected) MhRed else Color.Transparent)
+                    )
+                    Spacer(Modifier.height(11.dp))
+                    Text(
+                        t,
+                        color = if (i == selected) Color.White else MhTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(11.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeasonPicker(d: TitleDetail, season: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp)) {
+        Row(
+            Modifier.clickable { open = true },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Season $season", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            Text("\u25BE", color = Color.White, fontSize = 13.sp)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(MhSurface)) {
+            d.seasons.forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(s.name.ifBlank { "Season ${s.number}" }, color = Color.White, fontSize = 14.sp) },
+                    onClick = { onPick(s.number); open = false }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(e: Episode, onPlay: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable { onPlay() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                AsyncImage(
+                    model = e.still,
+                    contentDescription = e.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(126.dp).aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(3.dp)).background(MhCard)
+                )
+                Box(
+                    Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) { IconPlay(12.dp, Color.White) }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "${e.number}. ${e.name}",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                e.runtime?.let { Text("${it}m", color = MhTextSecondary, fontSize = 11.sp) }
+            }
+        }
+        e.overview?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(7.dp))
+            Text(it, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Trailer plus the deep metadata block: this is where MovieHouse goes past the big platforms. */
+@Composable
+private fun TrailersAndAbout(d: TitleDetail) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        if (d.trailer != null) {
+            Text("Trailer", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Box {
+                AsyncImage(
+                    model = d.backdrop,
+                    contentDescription = "Trailer",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(3.dp)).background(MhCard)
+                )
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+                        contentAlignment = Alignment.Center
+                    ) { IconPlay(20.dp, Color.White) }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+        Text("About ${d.title}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        d.cast.takeIf { it.isNotEmpty() }?.let { About("Cast", it.joinToString(", ") { c -> c.name }) }
+        d.crew.filter { it.job == "Director" }.takeIf { it.isNotEmpty() }
+            ?.let { About("Director", it.joinToString(", ") { c -> c.name }) }
+        d.crew.filter { it.job == "Writer" || it.job == "Screenplay" }.takeIf { it.isNotEmpty() }
+            ?.let { About("Writer", it.joinToString(", ") { c -> c.name }) }
+        d.crew.filter { it.job == "Original Music Composer" }.takeIf { it.isNotEmpty() }
+            ?.let { About("Music", it.joinToString(", ") { c -> c.name }) }
+        d.genres.takeIf { it.isNotEmpty() }?.let { About("Genres", it.joinToString(", ")) }
+        d.keywords.takeIf { it.isNotEmpty() }?.let { About("This title is", it.joinToString(", ")) }
+        d.releaseDate?.let { About("Released", it) }
+        d.status?.let { About("Status", it) }
+        d.originalTitle?.takeIf { it != d.title }?.let { About("Original title", it) }
+        d.languages.takeIf { it.isNotEmpty() }?.let { About("Languages", it.joinToString(", ")) }
+        d.countries.takeIf { it.isNotEmpty() }?.let { About("Country", it.joinToString(", ")) }
+        d.companies.takeIf { it.isNotEmpty() }?.let { About("Studio", it.joinToString(", ") { c -> c.name }) }
+        d.budget?.takeIf { it > 0 }?.let { About("Budget", money(it)) }
+        d.revenue?.takeIf { it > 0 }?.let { About("Box office", money(it)) }
+        d.numberOfEpisodes?.let { About("Episodes", it.toString()) }
+        d.collection?.let { About("Part of", it.name) }
+        d.voteCount?.takeIf { it > 0 }?.let { About("Ratings", "$it votes") }
+        d.imdbId?.let { About("IMDb", it) }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Maturity rating: ${d.certification ?: "NR"}",
+            color = MhTextSecondary,
+            fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun About(label: String, value: String) {
+    Row(Modifier.padding(bottom = 7.dp)) {
+        Text("$label: ", color = Color(0xFF777777), fontSize = 12.sp)
+        Text(value, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
+private fun money(v: Long): String = when {
+    v >= 1_000_000_000 -> String.format("$%.2fB", v / 1_000_000_000.0)
+    v >= 1_000_000 -> String.format("$%.1fM", v / 1_000_000.0)
+    else -> "$$v"
+}

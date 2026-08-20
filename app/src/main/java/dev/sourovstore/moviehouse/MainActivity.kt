@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
@@ -9,13 +10,20 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.HomeFeed
+import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
+import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
-import kotlinx.coroutines.launch
 
-private enum class Route { INTRO, WELCOME, HOME }
+private sealed interface Screen {
+    data object Intro : Screen
+    data object Welcome : Screen
+    data object Home : Screen
+    data object Search : Screen
+    data class Detail(val type: String, val id: Int) : Screen
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,27 +32,51 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MovieHouseTheme {
-                var route by remember { mutableStateOf(Route.INTRO) }
+                val stack = remember { mutableStateListOf<Screen>(Screen.Intro) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
-                var error by remember { mutableStateOf<String?>(null) }
-                val scope = rememberCoroutineScope()
+                var loadError by remember { mutableStateOf<String?>(null) }
 
                 LaunchedEffect(Unit) {
-                    scope.launch {
-                        runCatching { Api.home() }
-                            .onSuccess { feed = it }
-                            .onFailure { error = it.message }
-                    }
+                    runCatching { Api.home() }
+                        .onSuccess { feed = it }
+                        .onFailure { loadError = it.message }
                 }
 
-                when (route) {
-                    Route.INTRO -> IntroScreen { route = Route.WELCOME }
-                    Route.WELCOME -> WelcomeScreen(
+                fun push(s: Screen) { stack.add(s) }
+                fun replace(s: Screen) { stack.clear(); stack.add(s) }
+                fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) else finish() }
+
+                BackHandler(enabled = true) { pop() }
+
+                when (val cur = stack.last()) {
+                    Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
+
+                    Screen.Welcome -> WelcomeScreen(
                         posters = feed?.rows?.flatMap { it.items }?.distinctBy { it.id } ?: emptyList<Card>(),
-                        onGetStarted = { route = Route.HOME },
-                        onSignIn = { route = Route.HOME }
+                        onGetStarted = { replace(Screen.Home) },
+                        onSignIn = { replace(Screen.Home) }
                     )
-                    Route.HOME -> HomeScreen(feed) { }
+
+                    Screen.Home -> HomeScreen(
+                        feed = feed,
+                        onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                        onSearch = { push(Screen.Search) }
+                    )
+
+                    Screen.Search -> SearchScreen(
+                        trending = feed?.rows?.firstOrNull { it.id == "trending" }?.items
+                            ?: feed?.rows?.flatMap { it.items }?.take(20) ?: emptyList(),
+                        onBack = { pop() },
+                        onOpen = { c -> push(Screen.Detail(c.type, c.id)) }
+                    )
+
+                    is Screen.Detail -> DetailScreen(
+                        type = cur.type,
+                        id = cur.id,
+                        onBack = { pop() },
+                        onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                        onPlay = { _, _, _ -> /* phase 3: Media3 player */ }
+                    )
                 }
             }
         }

@@ -28,7 +28,7 @@ import dev.sourovstore.moviehouse.data.HomeFeed
 import dev.sourovstore.moviehouse.ui.theme.*
 
 @Composable
-fun HomeScreen(feed: HomeFeed?, onOpen: (Card) -> Unit) {
+fun HomeScreen(feed: HomeFeed?, onOpen: (Card) -> Unit, onSearch: () -> Unit = {}) {
     if (feed == null) {
         Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = MhRed)
@@ -37,14 +37,14 @@ fun HomeScreen(feed: HomeFeed?, onOpen: (Card) -> Unit) {
     }
     val hero = feed.hero.firstOrNull()
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
-        item { if (hero != null) Hero(hero) { onOpen(hero) } }
+        item { if (hero != null) Hero(hero, onSearch) { onOpen(hero) } }
         items(feed.rows) { row -> Rail(row.title, row.items, row.numbered, onOpen) }
         item { Spacer(Modifier.height(28.dp)) }
     }
 }
 
 @Composable
-private fun Hero(card: Card, onPlay: () -> Unit) {
+private fun Hero(card: Card, onSearch: () -> Unit, onPlay: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(560.dp)) {
         AsyncImage(
             model = card.backdrop ?: card.posterHi,
@@ -68,7 +68,7 @@ private fun Hero(card: Card, onPlay: () -> Unit) {
         ) {
             Text("MOVIEHOUSE", color = MhRed, fontSize = 20.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.weight(1f))
-            Text("Search", color = Color.White, fontSize = 13.sp)
+            Text("Search", color = Color.White, fontSize = 13.sp, modifier = Modifier.clickable { onSearch() })
             Spacer(Modifier.width(16.dp))
             Text("Profile", color = Color.White, fontSize = 13.sp)
         }
