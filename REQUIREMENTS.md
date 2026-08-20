@@ -120,6 +120,30 @@ was used to sign in to any tool.
 - **R-N9** Every logo slot uses the real launcher icon artwork. Never redraw or retype
   the mark.
 
+## E0. Player experience
+
+- **R-P1** Playback must start almost immediately, closer to Netflix than to the old site,
+  and must not stall mid-film.
+- **R-P2** Whatever plays on the web must play natively, and the reverse. Every container
+  and delivery format the sources hand back is expected to work.
+- **R-P3** Never show the viewer an internal provider name. Servers are numbered.
+- **R-P4** The phone's own status and navigation bars must not sit on top of the film.
+- **R-P5** YouTube-style controls: double tap either side to skip by an amount the user
+  can change in Settings; press and hold to run at speed and return to normal on release;
+  pinch to zoom; drag for brightness on one half and volume on the other; Zoom, Crop and
+  Screen Fit; screen lock; mute; subtitle switching; quality switching; season and episode
+  navigation from inside the player; previous and next episode.
+- **R-P6** Controls must not clutter the picture. Tap-revealed controls fade on their own
+  and hide again on another tap. Gesture read-outs appear only while that gesture is
+  happening and disappear as soon as it stops.
+- **R-P7** On a first install, the first time playback starts, walk the viewer through the
+  gestures one at a time, over the running film, advancing on any tap, and never show it
+  again.
+- **R-P8** Pressing Play must not always take over the whole screen. From the detail page,
+  tapping the artwork starts playback in place, without cropping the picture.
+- **R-P9** Resume exactly where the viewer left off, and keep a watch history the way
+  YouTube does, without putting load on our own infrastructure.
+
 ## E. Playback and downloads
 
 - **R-E1** Streaming quality is never capped for anyone, on any plan.

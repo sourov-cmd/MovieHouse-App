@@ -333,6 +333,37 @@ Still to do in phase 3:
 - next-episode autoplay, picture in picture, and track selection inside an HLS or DASH
   stream.
 
+## 11d. Phase 3, second cut, 2026-08-20
+
+- **Start time.** Play used to wait up to nine seconds. The gateway now answers from the
+  two sub-second resolvers, warms the rest in the background, and caches the resolved list
+  at the edge for three minutes. The app also resolves while the detail page is open.
+  Measured: 1.5 to 2.6 seconds cold, **0.08 to 0.14 seconds warm**. The edge cache is also
+  what stops the resolvers being hit once per viewer as the audience grows.
+- **Stalling.** Deep buffers: thirty seconds ahead, up to two minutes held, time
+  prioritised over size.
+- **Subtitles are live.** SubDL, all three keys tried in turn so exhausting one cannot take
+  captions down. The archive is unpacked and converted to WebVTT inside the Worker, with
+  legacy code pages decoded properly, so Arabic and Bengali read correctly. Thirty tracks
+  on the titles tested. The Wyzie key returns `403 Invalid API key`; the path is wired and
+  will start working the moment a valid key replaces it.
+- **Internal names are gone** from the interface. Viewers see Server 1, Server 2, quality.
+- **Episodes verified**: seven of seven episodes tested across Game of Thrones, Reacher,
+  Breaking Bad, Grey's Anatomy, Stranger Things and NCIS returned playable sources.
+- **Player rewritten**: full immersive, double-tap skip with a user-set distance, hold for
+  speed, brightness and volume drags, pinch zoom, Fit/Zoom/Crop, lock, mute, subtitle
+  picker, quality cap, server picker, episode picker, and a one-time coaching pass that
+  runs over the film.
+- **History and resume** live on the device, so they cost the project nothing.
+
+Still open from this round:
+
+- inline playback from the detail artwork instead of always going fullscreen (**R-P8**);
+- trailers do not play yet. They are YouTube links, and playing them without showing
+  YouTube's own branding needs a decision from the owner;
+- a history screen in the app; the data is already being recorded;
+- a valid Wyzie key.
+
 ## 12. Next action
 
 Phase 3, the player. Everything runs on Cloudflare account 2 only, since the zone lives
