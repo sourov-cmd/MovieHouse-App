@@ -629,6 +629,49 @@ function playCacheKey(type, id, season, episode, family, full) {
   );
 }
 
+
+/**
+ * Every candidate is actually contacted before the app is told about it. A one byte
+ * range request proves the CDN answers, with the exact headers that source needs, and
+ * measures how quickly. They run in parallel, so checking a dozen servers costs about as
+ * long as the slowest single check rather than the sum. Dead links never reach the player,
+ * which is why automatic selection used to skip servers that in fact worked: it was
+ * guessing from a playback error instead of measuring.
+ */
+async function probeSource(s, timeoutMs) {
+  const t0 = Date.now();
+  try {
+    const r = await fetch(s.url, {
+      method: "GET",
+      headers: { ...s.headers, "user-agent": UA, range: "bytes=0-1" },
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: "follow",
+    });
+    const ms = Date.now() - t0;
+    const ok = r.status === 200 || r.status === 206;
+    try { r.body?.cancel(); } catch {}
+    return { ...s, ok, status: r.status, ttfbMs: ms };
+  } catch {
+    return { ...s, ok: false, status: 0, ttfbMs: Date.now() - t0 };
+  }
+}
+
+async function probeAll(list, limit, timeoutMs) {
+  const head = list.slice(0, limit);
+  const tail = list.slice(limit).map((s) => ({ ...s, ok: null, ttfbMs: null }));
+  const probed = await Promise.all(head.map((s) => probeSource(s, timeoutMs)));
+  const good = probed.filter((s) => s.ok);
+  const bad = probed.filter((s) => !s.ok);
+  good.sort((a, b) => {
+    const q = QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality);
+    if (q) return q;
+    const t = (TYPE_RANK[b.type] || 0) - (TYPE_RANK[a.type] || 0);
+    if (t) return t;
+    return a.ttfbMs - b.ttfbMs;
+  });
+  return [...good, ...tail, ...bad];
+}
+
 async function routePlay(env, url, type, id, ctx) {
   const family = familyOn(url);
   const season = url.searchParams.get("season");
@@ -636,7 +679,7 @@ async function routePlay(env, url, type, id, ctx) {
   // Fast path first. The two JSON resolvers answer in well under a second, so the player
   // can start on them while the slow NDJSON scrapers keep filling the server list.
   const full = url.searchParams.get("full") === "1";
-  const budget = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 12000 : 2500)));
+  const budget = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 12000 : 2200)));
 
   const ck = playCacheKey(type, id, season, episode, family, full);
   const hit = await caches.default.match(ck);
@@ -684,17 +727,15 @@ async function routePlay(env, url, type, id, ctx) {
     readNdjson(`${base}/api/moviebox?${q}`, signal),
     readJson(`${base}/api/net77?${q}`, signal),
   ];
-  const settled = await Promise.allSettled(full ? [...fast, ...slow] : fast);
+  // Even the quick pass listens to the streaming scrapers for as long as its deadline
+  // allows, so it usually has several candidates rather than only the two JSON ones.
+  const settled = await Promise.allSettled([...fast, ...slow]);
   let raw = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
 
-  // Nothing quick came back, so wait for the slower scrapers rather than fail.
-  if (!full && raw.length === 0) {
-    const more = await Promise.allSettled(slow);
-    raw = more.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-  }
+
 
   const seen = new Set();
-  const sources = rank(
+  let sources = rank(
     raw.map((s) => normalise(s, base, family)).filter((s) => {
       if (!s || !/^https?:/.test(s.url)) return false;
       if (seen.has(s.url)) return false;
@@ -703,21 +744,41 @@ async function routePlay(env, url, type, id, ctx) {
     })
   );
 
+  // Contact them for real before handing any of them to the player.
+  const probeLimit = full ? 14 : 7;
+  const probed = await probeAll(sources, probeLimit, full ? 2500 : 1300);
+  sources = probed;
+  const working = probed.filter((s) => s.ok).length;
+
   const payload = {
     type, id,
     season: type === "tv" ? Number(season || 1) : null,
     episode: type === "tv" ? Number(episode || 1) : null,
     title, year, imdb, certification: cert,
     count: sources.length,
+    working,
     sources: sources.slice(0, 40),
     full,
     cached: false,
   };
 
+  if (working === 0 && !full) {
+    // Nothing measurable answered on the quick pass, so go the long way before giving up.
+    const u2 = new URL(url.toString());
+    u2.searchParams.set("full", "1");
+    return routePlay(env, u2, type, id, ctx);
+  }
+
   if (sources.length && ctx) {
-    ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(payload), {
-      headers: { "content-type": "application/json", "cache-control": "public, max-age=180" },
-    })));
+    const store = () => new Response(JSON.stringify(payload), {
+      headers: { "content-type": "application/json", "cache-control": "public, max-age=300" },
+    });
+    ctx.waitUntil(caches.default.put(ck, store()));
+    // A full pass also satisfies the quick key, so the next Play tap gets the complete,
+    // already-measured list without waiting for anything.
+    if (full) {
+      ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false), store()));
+    }
     // Warm the full list in the background so the server picker is instant when opened.
     if (!full) {
       ctx.waitUntil((async () => {

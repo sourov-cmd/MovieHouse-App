@@ -40,7 +40,7 @@ fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
                         setBackgroundColor(android.graphics.Color.BLACK)
                         webViewClient = WebViewClient()
                         webChromeClient = WebChromeClient()
-                        loadData(html(key), "text/html", "utf-8")
+                        loadDataWithBaseURL("https://www.youtube.com", html(key), "text/html", "utf-8", null)
                     }
                 },
                 modifier = Modifier.fillMaxSize()

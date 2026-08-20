@@ -101,8 +101,14 @@ fun PlayerScreen(
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     var sources by remember { mutableStateOf(preloaded?.sources ?: emptyList()) }
-    var index by remember { mutableIntStateOf(0) }
+    // What is actually loaded, held separately from the list so that the list growing in
+    // the background can never yank the stream out from under the viewer. This was the
+    // cause of servers being marked dead that in fact played when picked by hand.
+    var chosen by remember { mutableStateOf<PlaySource?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var cycled by remember { mutableStateOf(false) }
     var mirrorIndex by remember { mutableIntStateOf(-1) }
+    val index by remember { derivedStateOf { sources.indexOfFirst { it.url == chosen?.url } } }
     var status by remember { mutableStateOf(if (sources.isEmpty()) "Finding a server" else "") }
     var failed by remember { mutableStateOf(false) }
 
@@ -161,6 +167,8 @@ fun PlayerScreen(
         }
     }
 
+    fun firstPlayable(list: List<PlaySource>) = list.firstOrNull { it.ok != false }
+
     LaunchedEffect(type, id, season, episode) {
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
         if (sources.isEmpty()) {
@@ -171,14 +179,16 @@ fun PlayerScreen(
                 }
                 .onFailure { failed = true; status = "Could not reach MovieHouse" }
         }
-        // Fill the rest of the server list quietly, and fetch captions.
+        if (chosen == null) chosen = firstPlayable(sources)
+        // Fill out the rest of the measured list quietly. Never touches what is playing.
         runCatching { Api.play(type, id, season, episode, full = true) }
             .onSuccess { if (it.sources.size > sources.size) sources = it.sources }
+        if (chosen == null) chosen = firstPlayable(sources)
         runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { subs = it.subtitles }
     }
 
-    LaunchedEffect(sources, index, mirrorIndex, subIndex) {
-        val src = sources.getOrNull(index) ?: return@LaunchedEffect
+    LaunchedEffect(chosen?.url, mirrorIndex, subIndex, attempt) {
+        val src = chosen ?: return@LaunchedEffect
         val url = if (mirrorIndex >= 0) src.mirrors.getOrNull(mirrorIndex) ?: return@LaunchedEffect else src.url
         status = ""
         val http = DefaultHttpDataSource.Factory()
@@ -219,10 +229,19 @@ fun PlayerScreen(
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
             override fun onPlayerError(error: PlaybackException) {
-                val src = sources.getOrNull(index)
+                val src = chosen
+                val playable = sources.filter { it.ok != false }
+                val at = playable.indexOfFirst { it.url == src?.url }
                 when {
-                    src != null && mirrorIndex + 1 < src.mirrors.size -> mirrorIndex += 1
-                    index + 1 < sources.size -> { index += 1; mirrorIndex = -1 }
+                    // One retry on the same server first: these CDNs drop the odd
+                    // connection, and a second attempt usually succeeds.
+                    src != null && attempt == 0 -> attempt = 1
+                    src != null && mirrorIndex + 1 < src.mirrors.size -> { mirrorIndex += 1; attempt = 0 }
+                    at >= 0 && at + 1 < playable.size -> { chosen = playable[at + 1]; mirrorIndex = -1; attempt = 0 }
+                    !cycled && playable.isNotEmpty() -> {
+                        // Round the list once more from the top rather than giving up.
+                        cycled = true; chosen = playable.first(); mirrorIndex = -1; attempt = 0
+                    }
                     else -> { failed = true; status = "Every server failed" }
                 }
             }
@@ -311,24 +330,34 @@ fun PlayerScreen(
                         )
                     }
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures { change, dragAmount ->
+                        // Single events are only a pixel or two, so the movement is
+                        // accumulated. Without this the earlier build looked dead.
+                        var side = 0
+                        var accum = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { o -> side = if (o.x < size.width / 2f) -1 else 1; accum = 0f },
+                            onDragEnd = { accum = 0f },
+                            onDragCancel = { accum = 0f }
+                        ) { change, dragAmount ->
                             if (!Settings.gesturesEnabled) return@detectVerticalDragGestures
                             change.consume()
-                            val right = change.position.x > size.width / 2f
-                            if (right) {
+                            accum += -dragAmount
+                            val span = size.height.toFloat().coerceAtLeast(1f)
+                            if (side > 0) {
                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                val step = if (dragAmount < 0) 1 else -1
-                                if (abs(dragAmount) > 6) {
-                                    val v = (cur + step).coerceIn(0, max)
+                                val stepPx = span / (max.coerceAtLeast(1) * 1.6f)
+                                while (abs(accum) >= stepPx) {
+                                    val dir = if (accum > 0) 1 else -1
+                                    val v = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + dir).coerceIn(0, max)
                                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+                                    accum -= dir * stepPx
                                     gauge = "Volume" to v.toFloat() / max
                                 }
                             } else {
                                 val w = activity?.window ?: return@detectVerticalDragGestures
                                 val a = w.attributes
-                                val cur = if (a.screenBrightness < 0) 0.5f else a.screenBrightness
-                                val v = (cur - dragAmount / 900f).coerceIn(0.01f, 1f)
+                                val cur = if (a.screenBrightness < 0f) 0.5f else a.screenBrightness
+                                val v = (cur + (-dragAmount / (span * 0.55f))).coerceIn(0.01f, 1f)
                                 a.screenBrightness = v
                                 w.attributes = a
                                 gauge = "Brightness" to v
@@ -423,7 +452,11 @@ fun PlayerScreen(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
-                            .clickable { failed = false; index = 0; mirrorIndex = -1; status = "Finding a server" }
+                            .clickable {
+                                failed = false; cycled = false; attempt = 0; mirrorIndex = -1
+                                chosen = sources.firstOrNull { it.ok != false } ?: sources.firstOrNull()
+                                status = "Finding a server"
+                            }
                             .padding(horizontal = 22.dp, vertical = 8.dp)
                     )
                 }
@@ -452,12 +485,14 @@ fun PlayerScreen(
                         Text(titleHint, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         if (season != null) Text("S$season E$episode", color = MhTextSecondary, fontSize = 11.sp)
                     }
-                    Pill(if (muted) "Muted" else "Sound") { muted = !muted; player.volume = if (muted) 0f else 1f }
-                    Pill(when (fit) { Fit.FIT -> "Fit"; Fit.FILL -> "Zoom"; Fit.STRETCH -> "Crop" }) {
+                    IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else 1f }) {
+                        IconMute(19.dp, Color.White, muted)
+                    }
+                    IconButtonBox({
                         fit = when (fit) { Fit.FIT -> Fit.FILL; Fit.FILL -> Fit.STRETCH; Fit.STRETCH -> Fit.FIT }
                         zoom = 1f
-                    }
-                    Pill("Lock") { locked = true; controls = false }
+                    }) { IconFit(19.dp) }
+                    IconButtonBox({ locked = true; controls = false }) { IconLock(18.dp, Color.White) }
                 }
 
                 Row(
@@ -493,10 +528,12 @@ fun PlayerScreen(
                         Spacer(Modifier.width(10.dp))
                         Text("-" + fmt((duration - position).coerceAtLeast(0)), color = MhTextSecondary, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
-                        if (type == "tv" && episodes.isNotEmpty()) Pill("Episodes") { sheet = Sheet.EPISODES }
-                        Pill(if (subIndex >= 0) "CC on" else "CC") { sheet = Sheet.SUBTITLES }
-                        Pill("Quality") { sheet = Sheet.QUALITY }
-                        Pill(sources.getOrNull(index)?.provider ?: "Servers") { sheet = Sheet.SERVERS }
+                        if (type == "tv" && episodes.isNotEmpty()) {
+                            IconButtonBox({ sheet = Sheet.EPISODES }) { IconEpisodes(19.dp) }
+                        }
+                        IconButtonBox({ sheet = Sheet.SUBTITLES }) { IconSubtitle(19.dp, Color.White, subIndex >= 0) }
+                        IconButtonBox({ sheet = Sheet.QUALITY }) { IconQuality(19.dp) }
+                        Pill(chosen?.provider ?: "Servers") { sheet = Sheet.SERVERS }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -508,15 +545,28 @@ fun PlayerScreen(
                 when (sheet) {
                     Sheet.SERVERS -> {
                         SheetTitle("Servers")
-                        sources.forEachIndexed { i, s ->
-                            SheetRow("${s.provider} · ${s.quality} · ${s.type.uppercase()}", i == index) {
-                                index = i; mirrorIndex = -1; failed = false; sheet = Sheet.NONE
+                        LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                            items(sources) { s ->
+                                val mark = when (s.ok) { true -> "checked"; false -> "unreachable"; else -> "not checked" }
+                                SheetRow(
+                                    "${s.provider} · ${s.quality} · ${s.type.uppercase()}" +
+                                        (s.ttfbMs?.let { " · ${it}ms" } ?: "") + " · $mark",
+                                    s.url == chosen?.url
+                                ) {
+                                    chosen = s; mirrorIndex = -1; attempt = 0; cycled = false
+                                    failed = false; sheet = Sheet.NONE
+                                }
                             }
                         }
                     }
                     Sheet.QUALITY -> {
                         SheetTitle("Quality")
-                        listOf(0 to "Auto", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p").forEach { (h, label) ->
+                        // Never offer more than the running server carries: a 720p source
+                        // cannot become 1080p by asking.
+                        val cap = sourceCeiling(chosen?.quality)
+                        val options = listOf(0 to "Auto", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p")
+                            .filter { it.first == 0 || it.first <= cap }
+                        options.forEach { (h, label) ->
                             SheetRow(label, maxHeight == h) {
                                 maxHeight = h
                                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -525,6 +575,10 @@ fun PlayerScreen(
                                 sheet = Sheet.NONE
                             }
                         }
+                        Text(
+                            "This server carries up to ${chosen?.quality ?: "?"}. Pick another server for more.",
+                            color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
@@ -557,6 +611,31 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+/** Highest picture height this server actually offers. */
+private fun sourceCeiling(quality: String?): Int {
+    val q = (quality ?: "").uppercase()
+    return when {
+        q.contains("2160") || q.contains("4K") || q == "ORG" -> 2160
+        q.contains("1440") -> 1440
+        q.contains("1080") || q.contains("FHD") -> 1080
+        q.contains("720") -> 720
+        q.contains("480") -> 480
+        q.contains("360") -> 360
+        else -> 2160
+    }
+}
+
+@Composable
+private fun IconButtonBox(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.padding(start = 6.dp).size(32.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
 
 @Composable

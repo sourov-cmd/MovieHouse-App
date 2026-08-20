@@ -72,8 +72,12 @@ fun DetailScreen(
         val ep = if (d.type == "tv") 1 else null
         val sn = if (d.type == "tv") season else null
         if (PlayCache.get(d.type, d.id, sn, ep) != null) return@LaunchedEffect
+        // Quick answer first so the artwork can start instantly, then the complete
+        // measured list replaces it while the user is still reading the page.
         runCatching { Api.play(d.type, d.id, sn, ep) }
             .onSuccess { PlayCache.put(d.type, d.id, sn, ep, it) }
+        runCatching { Api.play(d.type, d.id, sn, ep, full = true) }
+            .onSuccess { if (it.sources.isNotEmpty()) PlayCache.put(d.type, d.id, sn, ep, it) }
     }
 
     val d = detail

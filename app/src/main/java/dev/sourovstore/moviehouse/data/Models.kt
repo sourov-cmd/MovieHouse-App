@@ -181,6 +181,9 @@ data class PlaySource(
     val mirrors: List<String> = emptyList(),
     val verified: Boolean = false,
     val latencyMs: Int? = null,
+    /** Null when it was never contacted, true when the CDN really answered. */
+    val ok: Boolean? = null,
+    val ttfbMs: Int? = null,
 )
 
 @Serializable
@@ -193,6 +196,7 @@ data class PlayResponse(
     val year: String? = null,
     val certification: String? = null,
     val count: Int = 0,
+    val working: Int = 0,
     val sources: List<PlaySource> = emptyList(),
     val error: String? = null,
 )

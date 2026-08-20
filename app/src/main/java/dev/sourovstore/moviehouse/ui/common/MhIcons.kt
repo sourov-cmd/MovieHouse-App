@@ -296,3 +296,78 @@ fun IconHistory(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier 
         drawLine(tint, Offset(w * 0.22f, w * 0.10f), Offset(w * 0.22f, w * 0.30f), t, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.22f, w * 0.30f), Offset(w * 0.42f, w * 0.30f), t, StrokeCap.Round)
     }
+
+@Composable
+fun IconMute(size: Dp = 20.dp, tint: Color = Color.White, muted: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        val p = Path().apply {
+            moveTo(w * 0.10f, w * 0.36f); lineTo(w * 0.28f, w * 0.36f); lineTo(w * 0.50f, w * 0.16f)
+            lineTo(w * 0.50f, w * 0.84f); lineTo(w * 0.28f, w * 0.64f); lineTo(w * 0.10f, w * 0.64f); close()
+        }
+        drawPath(p, tint)
+        if (muted) {
+            drawLine(tint, Offset(w * 0.62f, w * 0.36f), Offset(w * 0.90f, w * 0.64f), t, StrokeCap.Round)
+            drawLine(tint, Offset(w * 0.90f, w * 0.36f), Offset(w * 0.62f, w * 0.64f), t, StrokeCap.Round)
+        } else {
+            drawArc(tint, -55f, 110f, false, Offset(w * 0.44f, w * 0.28f), Size(w * 0.34f, w * 0.44f), style = Stroke(t))
+            drawArc(tint, -55f, 110f, false, Offset(w * 0.52f, w * 0.16f), Size(w * 0.48f, w * 0.68f), style = Stroke(t))
+        }
+    }
+
+@Composable
+fun IconSubtitle(size: Dp = 20.dp, tint: Color = Color.White, on: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        drawRoundRect(
+            color = tint, topLeft = Offset(w * 0.08f, w * 0.20f), size = Size(w * 0.84f, w * 0.60f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f),
+            style = if (on) androidx.compose.ui.graphics.drawscope.Fill else Stroke(t)
+        )
+        val ink = if (on) Color.Black else tint
+        drawLine(ink, Offset(w * 0.22f, w * 0.45f), Offset(w * 0.46f, w * 0.45f), t, StrokeCap.Round)
+        drawLine(ink, Offset(w * 0.56f, w * 0.45f), Offset(w * 0.78f, w * 0.45f), t, StrokeCap.Round)
+        drawLine(ink, Offset(w * 0.22f, w * 0.62f), Offset(w * 0.38f, w * 0.62f), t, StrokeCap.Round)
+        drawLine(ink, Offset(w * 0.48f, w * 0.62f), Offset(w * 0.78f, w * 0.62f), t, StrokeCap.Round)
+    }
+
+@Composable
+fun IconQuality(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.085f
+        drawRoundRect(
+            color = tint, topLeft = Offset(w * 0.08f, w * 0.22f), size = Size(w * 0.84f, w * 0.56f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f), style = Stroke(t)
+        )
+        drawLine(tint, Offset(w * 0.26f, w * 0.38f), Offset(w * 0.26f, w * 0.62f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.26f, w * 0.50f), Offset(w * 0.44f, w * 0.50f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.44f, w * 0.38f), Offset(w * 0.44f, w * 0.62f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.58f, w * 0.38f), Offset(w * 0.58f, w * 0.62f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.58f, w * 0.62f), Offset(w * 0.76f, w * 0.62f), t, StrokeCap.Round)
+    }
+
+@Composable
+fun IconFit(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.085f
+        drawRoundRect(
+            color = tint, topLeft = Offset(w * 0.08f, w * 0.24f), size = Size(w * 0.84f, w * 0.52f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = Stroke(t)
+        )
+        drawLine(tint, Offset(w * 0.34f, w * 0.40f), Offset(w * 0.34f, w * 0.60f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.66f, w * 0.40f), Offset(w * 0.66f, w * 0.60f), t, StrokeCap.Round)
+    }
+
+@Composable
+fun IconEpisodes(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        drawLine(tint, Offset(w * 0.16f, w * 0.28f), Offset(w * 0.84f, w * 0.28f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.16f, w * 0.50f), Offset(w * 0.84f, w * 0.50f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.16f, w * 0.72f), Offset(w * 0.60f, w * 0.72f), t, StrokeCap.Round)
+    }
