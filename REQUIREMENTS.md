@@ -91,11 +91,32 @@ was used to sign in to any tool.
   autoplay, quality, audio, subtitles, downloads, data use, notifications and account,
   including the controls a paid plan unlocks.
 
+## D2b. Accuracy, restated
+
+- **R-X1** Nothing invented, nothing estimated, nothing approximated. If a fact cannot be
+  served correctly, it is left out rather than guessed at. Where a correct free source
+  exists it must be used; where it does not, say so and drop the feature.
+- **R-X2** Coming Soon means not yet released. A title already in cinemas must never
+  appear there.
+- **R-X3** Adult classification comes from a real certificate, never from genre, title or
+  any other inference. Family Mode treats an unverifiable certificate as not allowed.
+
 ## D3. Navigation
 
 - **R-N1** No bare text labels for navigation. Icons, as Netflix does.
 - **R-N2** A place to find downloaded titles.
 - **R-N3** A notifications inbox.
+- **R-N4** Nothing may be crushed under the system bars. Every screen respects the real
+  status and navigation insets on every device.
+- **R-N5** The top bar is translucent over the hero and turns solid once scrolled past it.
+  The Series, Films and Categories chips fold away when scrolling down and return when
+  scrolling up. The bottom bar retreats while the list is moving and animates back when
+  scrolling stops.
+- **R-N6** Tapping Categories opens a category list; choosing one changes what the main
+  page lists, in place, keeping the same shell and design.
+- **R-N7** Hero and welcome banners are framed as inset cards with a hairline light edge
+  and a masked gradient beneath, the way Netflix frames its own.
+- **R-N8** Country-specific rows, driven by the viewer's real country.
 
 ## E. Playback and downloads
 

@@ -276,7 +276,37 @@ Deliberately not done, because the data does not support it honestly:
   screen, while Family Mode does its filtering on the server where the certificate can be
   looked up for real.
 
+## 11b. Third pass, 2026-08-20
+
+Fixed after the owner's side-by-side screenshots:
+
+- **Insets.** Every screen is padded from the real status and navigation bars, and the
+  bottom bar is a floating pill that clears the gesture bar. Nothing is trapped under it.
+- **Collapsing chrome.** Top bar translucent over the hero, solid once past it; chips fold
+  going down and return going up; the pill retreats while scrolling and animates back when
+  it stops.
+- **Categories.** Real TMDB genre list; picking one swaps the page to a paged grid inside
+  the same shell.
+- **Framing.** Hero and welcome banners are inset cards with a hairline white edge and a
+  masked gradient under the buttons.
+- **Coming Soon was wrong and is now exact.** TMDB's /movie/upcoming leaks released
+  titles, so the gateway asks discover for future dates with theatrical release types and
+  re-checks every row against today. Verified: ten of ten future-dated.
+- **Country rows are real.** `request.cf.country` from Cloudflare's edge, so a viewer in
+  Bangladesh gets Popular Films in Bangladesh. No guessing, and no cost.
+- **Family Mode is strict.** An unverifiable certificate is treated as not allowed.
+- **Search** shows the real score per result and keeps close matches coming while the
+  query still has a typo.
+
+One deliberate omission, per **R-X1**: a genuine "Top 10 in your country" needs viewing
+data that only a platform with an audience has. TMDB cannot supply it and neither can we
+yet, so the row is honestly labelled "Top 10 Trending Today" plus real country rows built
+from regional availability. Once MovieHouse has its own viewing data, a true country Top
+10 becomes possible and should replace it.
+
 ## 12. Next action
 
-Finish typo-tolerant search, then phase 3, the player. Nothing is blocked; no new
-credential is needed before Phase 5.
+Phase 3, the player. Everything runs on Cloudflare account 2 only, since the zone lives
+there and Workers, D1, KV and R2 must share the account with the zone to serve
+api.sourovstore.dev. Account 1 stays unused. Nothing is blocked; no new credential is
+needed before Phase 5.
