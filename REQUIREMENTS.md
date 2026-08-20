@@ -117,6 +117,8 @@ was used to sign in to any tool.
 - **R-N7** Hero and welcome banners are framed as inset cards with a hairline light edge
   and a masked gradient beneath, the way Netflix frames its own.
 - **R-N8** Country-specific rows, driven by the viewer's real country.
+- **R-N9** Every logo slot uses the real launcher icon artwork. Never redraw or retype
+  the mark.
 
 ## E. Playback and downloads
 

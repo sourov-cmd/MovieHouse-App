@@ -14,7 +14,7 @@ anything being re-explained. Requirement ids like **R-D4** point into `REQUIREME
 | 1b — recover what the backup missed | done 2026-08-19, see `MovieHouse/docs/08-screenscape-and-recovered-gaps.md` |
 | 1c — real launcher icon and rebuilt opening ident | done 2026-08-19, CI green |
 | 2 — detail, search, home breadth, settings, family mode | done 2026-08-20, CI green, gateway v2 deployed |
-| 3 — player, source race, subtitles, resume, downloads groundwork | after 2 |
+| 3 — player, source race, resume | playing 2026-08-20, CI green; subtitles blocked on a provider key |
 | 4 — accounts, Turnstile, branded email | after 3 |
 | 5 — downloads and offline playback | after 4 |
 | 6 — plans and server-side entitlement | after 5 |
@@ -303,6 +303,35 @@ data that only a platform with an audience has. TMDB cannot supply it and neithe
 yet, so the row is honestly labelled "Top 10 Trending Today" plus real country rows built
 from regional availability. Once MovieHouse has its own viewing data, a true country Top
 10 becomes possible and should replace it.
+
+## 11c. Phase 3, first cut
+
+Deployed and building green on 2026-08-20.
+
+- **`/v1/play/{type}/{id}`** races all five resolvers with a deadline, reads the NDJSON
+  ones incrementally so a slow scraper cannot hold up a fast one, and unwraps every hit.
+  Where a source came back wrapped in a third-party CORS relay, the app is handed the real
+  CDN URL plus the exact headers that CDN wants. A native player sets Cookie and Referer
+  itself, so no relay sits in the path and no third-party worker quota can take playback
+  down. Ranked by verified, resolution, format, latency. Family Mode refuses to resolve a
+  restricted title at all.
+  Measured: Fight Club 28 sources, Game of Thrones S01E01 19 sources, top-ranked entry in
+  both cases returned a real manifest and real segment bytes.
+- **Player**: Media3 on a bare SurfaceView with Compose-drawn controls, so no player
+  library chrome and no foreign branding anywhere. Failover walks the current source's
+  mirrors, then the next source, automatically. Landscape while playing, screen kept
+  awake, position saved every second and restored on return, server and quality picker,
+  ten-second skips.
+- **The nav bar now renders the launcher icon artwork itself**, not a retyped MH, so the
+  mark cannot drift from the icon.
+
+Still to do in phase 3:
+
+- subtitles. `/api/subs` is dead upstream and the free keyless provider we relied on now
+  requires a key. Needs one free API key from the owner: Wyzie, OpenSubtitles or SubDL.
+  Until then `/v1/play` returns an empty subtitle list and says so rather than pretending.
+- next-episode autoplay, picture in picture, and track selection inside an HLS or DASH
+  stream.
 
 ## 12. Next action
 
