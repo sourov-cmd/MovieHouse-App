@@ -530,6 +530,9 @@ function unwrap(raw, base) {
   return { url, headers };
 }
 
+/** Viewers see a plain server number and the quality, never our upstream's name. */
+function publicName(i) { return "Server " + (i + 1); }
+
 function normalise(src, base, family) {
   const u = unwrap(src.url, base);
   if (!u) return null;
@@ -539,7 +542,8 @@ function normalise(src, base, family) {
     .map((m) => m.url);
   return {
     id: src.id,
-    provider: src.scraperName || src.scraperId || "unknown",
+    provider: "",
+    internal: src.scraperName || src.scraperId || "",
     label: src.label || "",
     quality: src.quality || "Auto",
     type: src.type || "hls",
@@ -613,11 +617,33 @@ async function readNdjson(url, signal) {
 
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
-async function routePlay(env, url, type, id) {
+/**
+ * Resolved sources are cached at the edge for three minutes. The first viewer of a title
+ * pays the resolver round trip; everyone after that is served from cache in milliseconds,
+ * which is also what keeps the resolvers from being hammered as the audience grows.
+ */
+function playCacheKey(type, id, season, episode, family, full) {
+  return new Request(
+    `https://cache.moviehouse/play/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}`,
+    { method: "GET" }
+  );
+}
+
+async function routePlay(env, url, type, id, ctx) {
   const family = familyOn(url);
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
-  const budget = Math.min(20000, Number(url.searchParams.get("wait") || 9000));
+  // Fast path first. The two JSON resolvers answer in well under a second, so the player
+  // can start on them while the slow NDJSON scrapers keep filling the server list.
+  const full = url.searchParams.get("full") === "1";
+  const budget = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 12000 : 2500)));
+
+  const ck = playCacheKey(type, id, season, episode, family, full);
+  const hit = await caches.default.match(ck);
+  if (hit) {
+    const body = await hit.json();
+    return json({ ...body, cached: true });
+  }
 
   const meta = await tmdb(env, `/${type}/${id}`, { append_to_response: "external_ids,release_dates,content_ratings" }, 3600);
   const title = meta.title || meta.name || "";
@@ -648,17 +674,24 @@ async function routePlay(env, url, type, id) {
   const q = common.toString();
   const signal = AbortSignal.timeout(budget);
 
-  const jobs = [
-    readJson(`${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}` +
-      (type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : ""), signal),
-    readJson(`${base}/api/redflix-extract?type=${type}&tmdb_id=${id}` +
-      (type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : ""), signal),
+  const epq = type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : "";
+  const fast = [
+    readJson(`${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}${epq}`, signal),
+    readJson(`${base}/api/redflix-extract?type=${type}&tmdb_id=${id}${epq}`, signal),
+  ];
+  const slow = [
     readNdjson(`${base}/api/cinemaos-extract?${q}`, signal),
     readNdjson(`${base}/api/moviebox?${q}`, signal),
     readJson(`${base}/api/net77?${q}`, signal),
   ];
-  const settled = await Promise.allSettled(jobs);
-  const raw = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  const settled = await Promise.allSettled(full ? [...fast, ...slow] : fast);
+  let raw = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+
+  // Nothing quick came back, so wait for the slower scrapers rather than fail.
+  if (!full && raw.length === 0) {
+    const more = await Promise.allSettled(slow);
+    raw = more.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  }
 
   const seen = new Set();
   const sources = rank(
@@ -670,16 +703,200 @@ async function routePlay(env, url, type, id) {
     })
   );
 
-  return json({
+  const payload = {
     type, id,
     season: type === "tv" ? Number(season || 1) : null,
     episode: type === "tv" ? Number(episode || 1) : null,
     title, year, imdb, certification: cert,
     count: sources.length,
     sources: sources.slice(0, 40),
-    subtitles: [],
-    subtitlesNote: "no authorised subtitle provider configured yet",
-  }, sources.length ? 200 : 404, { "cache-control": "private, max-age=0, no-store" });
+    full,
+    cached: false,
+  };
+
+  if (sources.length && ctx) {
+    ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(payload), {
+      headers: { "content-type": "application/json", "cache-control": "public, max-age=180" },
+    })));
+    // Warm the full list in the background so the server picker is instant when opened.
+    if (!full) {
+      ctx.waitUntil((async () => {
+        try {
+          const u2 = new URL(url.toString());
+          u2.searchParams.set("full", "1");
+          await routePlay(env, u2, type, id, null);
+        } catch {}
+      })());
+    }
+  }
+
+  payload.sources.forEach((s, i) => { s.provider = publicName(i); });
+  return json(payload, sources.length ? 200 : 404, { "cache-control": "private, max-age=0, no-store" });
+}
+
+
+// ---------- subtitles ----------
+// SubDL keys are tried in turn so one running out never takes captions down.
+function subdlKeys(env) {
+  return [env.SUBDL_API_KEY_1, env.SUBDL_API_KEY_2, env.SUBDL_API_KEY_3, env.SUBDL_API_KEY].filter(Boolean);
+}
+function wyzieKeys(env) {
+  return [env.WYZIE_API_KEY, env.WYZIE_API_KEY_2].filter(Boolean);
+}
+
+async function routeSubtitles(env, url, type, id) {
+  const season = url.searchParams.get("season");
+  const episode = url.searchParams.get("episode");
+  const langs = url.searchParams.get("langs") || "EN,BN,HI,TA,TE,AR,ES,FR";
+  const out = [];
+  const seen = new Set();
+
+  for (const key of subdlKeys(env)) {
+    try {
+      const u = new URL("https://api.subdl.com/api/v1/subtitles");
+      u.searchParams.set("api_key", key);
+      u.searchParams.set("tmdb_id", String(id));
+      u.searchParams.set("languages", langs);
+      u.searchParams.set("subs_per_page", "30");
+      if (type === "tv") {
+        u.searchParams.set("season_number", String(season || 1));
+        u.searchParams.set("episode_number", String(episode || 1));
+      }
+      const r = await fetch(u.toString(), { signal: AbortSignal.timeout(7000) });
+      if (r.status === 429 || r.status === 401 || r.status === 403) continue;
+      if (!r.ok) continue;
+      const b = await r.json();
+      for (const s of b.subtitles || []) {
+        if (!s.url || seen.has(s.url)) continue;
+        seen.add(s.url);
+        out.push({
+          language: s.lang || s.language || "Unknown",
+          label: s.release_name || s.name || s.lang || "Subtitle",
+          hearingImpaired: !!s.hi,
+          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(s.url),
+        });
+      }
+      if (out.length) break;
+    } catch {}
+  }
+
+  for (const key of wyzieKeys(env)) {
+    if (out.length) break;
+    try {
+      const u = new URL("https://sub.wyzie.ru/search");
+      u.searchParams.set("id", String(id));
+      u.searchParams.set("key", key);
+      if (type === "tv") { u.searchParams.set("season", String(season || 1)); u.searchParams.set("episode", String(episode || 1)); }
+      const r = await fetch(u.toString(), { signal: AbortSignal.timeout(7000), redirect: "follow" });
+      if (!r.ok) continue;
+      const b = await r.json();
+      for (const s of Array.isArray(b) ? b : []) {
+        if (!s.url || seen.has(s.url)) continue;
+        seen.add(s.url);
+        out.push({
+          language: s.display || s.language || "Unknown",
+          label: s.display || s.language || "Subtitle",
+          hearingImpaired: !!s.isHearingImpaired,
+          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(s.url),
+        });
+      }
+    } catch {}
+  }
+
+  return json({ type, id, count: out.length, subtitles: out.slice(0, 40) }, 200,
+    { "cache-control": "public, max-age=3600" });
+}
+
+/** Minimal ZIP reader: finds the first subtitle entry and inflates it in the Worker. */
+async function firstSubtitleFromZip(buf) {
+  const dv = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  let off = 0;
+  while (off + 30 <= bytes.length) {
+    if (dv.getUint32(off, true) !== 0x04034b50) break;
+    const method = dv.getUint16(off + 8, true);
+    const compSize = dv.getUint32(off + 18, true);
+    const uncompSize = dv.getUint32(off + 22, true);
+    const nameLen = dv.getUint16(off + 26, true);
+    const extraLen = dv.getUint16(off + 28, true);
+    const name = new TextDecoder().decode(bytes.subarray(off + 30, off + 30 + nameLen));
+    const dataStart = off + 30 + nameLen + extraLen;
+    const data = bytes.subarray(dataStart, dataStart + compSize);
+    const isSub = /\.(srt|vtt|ass|ssa)$/i.test(name);
+    if (isSub && compSize > 0) {
+      if (method === 0) return { name, text: decodeSubtitle(data) };
+      if (method === 8) {
+        const ds = new DecompressionStream("deflate-raw");
+        const stream = new Blob([data]).stream().pipeThrough(ds);
+        const buf2 = new Uint8Array(await new Response(stream).arrayBuffer());
+        return { name, text: decodeSubtitle(buf2) };
+      }
+    }
+    off = dataStart + compSize;
+    if (compSize === 0 && uncompSize === 0) break;
+  }
+  return null;
+}
+
+/**
+ * Subtitle files in the wild are rarely UTF-8. Try it strictly first, then the legacy
+ * code pages the common languages actually ship in, so Arabic and Bengali captions read
+ * properly instead of turning into question marks.
+ */
+function decodeSubtitle(bytes) {
+  for (const enc of ["utf-8", "windows-1256", "windows-1251", "windows-1252", "iso-8859-1"]) {
+    try {
+      const t = new TextDecoder(enc, { fatal: true }).decode(bytes);
+      if (!t.includes("\uFFFD")) return t;
+    } catch {}
+  }
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
+function srtToVtt(srt) {
+  const body = srt
+    .replace(/\r+/g, "")
+    .replace(/^\uFEFF/, "")
+    .split("\n")
+    .map((line) => {
+      const m = line.match(/^(\d{2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}),(\d{3})(.*)$/);
+      if (m) return `${m[1]}.${m[2]} --> ${m[3]}.${m[4]}${m[5]}`;
+      if (/^\d+$/.test(line.trim())) return "";
+      return line;
+    })
+    .join("\n");
+  return "WEBVTT\n\n" + body.replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+async function routeSubtitleFile(env, url) {
+  const src = url.searchParams.get("src");
+  if (!src) return new Response("missing src", { status: 400, headers: cors });
+  const target = src.startsWith("http") ? src : "https://dl.subdl.com" + src;
+  const r = await fetch(target, {
+    signal: AbortSignal.timeout(15000),
+    headers: { "user-agent": UA },
+    cf: { cacheTtl: 86400, cacheEverything: true },
+  });
+  if (!r.ok) return new Response("upstream " + r.status, { status: 502, headers: cors });
+  const ct = r.headers.get("content-type") || "";
+  const isZip = /zip/i.test(ct) || /\.zip($|\?)/i.test(target);
+  let text;
+  if (isZip) {
+    const found = await firstSubtitleFromZip(await r.arrayBuffer());
+    if (!found) return new Response("no subtitle inside archive", { status: 415, headers: cors });
+    text = found.text;
+  } else {
+    text = decodeSubtitle(new Uint8Array(await r.arrayBuffer()));
+  }
+  const vtt = /^WEBVTT/.test(text.trim()) ? text : srtToVtt(text);
+  return new Response(vtt, {
+    status: 200,
+    headers: {
+      ...cors,
+      "content-type": "text/vtt; charset=utf-8",
+      "cache-control": "public, max-age=86400",
+    },
+  });
 }
 
 async function routeHealth() {
@@ -695,7 +912,7 @@ async function routeHealth() {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -716,7 +933,10 @@ export default {
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
-      if (m) return routePlay(env, url, m[1], m[2]);
+      if (m) return routePlay(env, url, m[1], m[2], ctx);
+      m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
+      if (m) return routeSubtitles(env, url, m[1], m[2]);
+      if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url);
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);
     } catch (e) {

@@ -40,6 +40,7 @@ fun DetailScreen(
     onBack: () -> Unit,
     onOpen: (Card) -> Unit,
     onPlay: (TitleDetail, Int?, Int?) -> Unit,
+    onEpisodesLoaded: (List<Episode>) -> Unit = {},
 ) {
     var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
@@ -57,7 +58,17 @@ fun DetailScreen(
         val d = detail ?: return@LaunchedEffect
         if (d.type != "tv") return@LaunchedEffect
         episodes = null
-        runCatching { Api.season(d.id, season) }.onSuccess { episodes = it }
+        runCatching { Api.season(d.id, season) }.onSuccess { episodes = it; onEpisodesLoaded(it.episodes) }
+    }
+
+    // Resolve in the background while the user is still reading, so Play is instant.
+    LaunchedEffect(detail?.id, season) {
+        val d = detail ?: return@LaunchedEffect
+        val ep = if (d.type == "tv") 1 else null
+        val sn = if (d.type == "tv") season else null
+        if (PlayCache.get(d.type, d.id, sn, ep) != null) return@LaunchedEffect
+        runCatching { Api.play(d.type, d.id, sn, ep) }
+            .onSuccess { PlayCache.put(d.type, d.id, sn, ep, it) }
     }
 
     val d = detail

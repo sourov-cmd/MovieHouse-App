@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -10,6 +11,17 @@ import androidx.compose.runtime.setValue
  * User settings. Every value is persisted the moment it changes and is also read by the
  * API layer, so a setting like Family Mode is enforced on the server as well as in the UI.
  */
+data class HistoryEntry(
+    val type: String,
+    val id: Int,
+    val season: Int?,
+    val episode: Int?,
+    val title: String,
+    val poster: String?,
+    val at: Long,
+    val positionMs: Long,
+)
+
 object Settings {
     private lateinit var sp: SharedPreferences
 
@@ -33,6 +45,11 @@ object Settings {
         notifyOffers = sp.getBoolean(K_NOFF, false)
         smartDownloads = sp.getBoolean(K_SMARTDL, true)
         deleteWatched = sp.getBoolean(K_DELWATCH, false)
+        doubleTapSeconds = sp.getInt(K_DTSEC, 10)
+        holdSpeed = sp.getString(K_HOLDSPEED, "2x") ?: "2x"
+        gesturesEnabled = sp.getBoolean(K_GESTURES, true)
+        coachDone = sp.getBoolean(K_COACH, false)
+        keepHistory = sp.getBoolean(K_HISTORY, true)
     }
 
     private const val K_FAMILY = "family_mode"
@@ -53,9 +70,15 @@ object Settings {
     private const val K_NOFF = "notify_offers"
     private const val K_SMARTDL = "smart_downloads"
     private const val K_DELWATCH = "delete_watched"
+    private const val K_DTSEC = "double_tap_seconds"
+    private const val K_HOLDSPEED = "hold_speed"
+    private const val K_GESTURES = "gestures_enabled"
+    private const val K_COACH = "coach_done"
+    private const val K_HISTORY = "keep_history"
 
     private fun put(k: String, v: Boolean) { if (::sp.isInitialized) sp.edit().putBoolean(k, v).apply() }
     private fun put(k: String, v: String) { if (::sp.isInitialized) sp.edit().putString(k, v).apply() }
+    private fun put(k: String, v: Int) { if (::sp.isInitialized) sp.edit().putInt(k, v).apply() }
 
     var familyMode by mutableStateOf(false); private set
     var autoplayNext by mutableStateOf(true); private set
@@ -75,6 +98,11 @@ object Settings {
     var notifyOffers by mutableStateOf(false); private set
     var smartDownloads by mutableStateOf(true); private set
     var deleteWatched by mutableStateOf(false); private set
+    var doubleTapSeconds by mutableIntStateOf(10); private set
+    var holdSpeed by mutableStateOf("2x"); private set
+    var gesturesEnabled by mutableStateOf(true); private set
+    var coachDone by mutableStateOf(false); private set
+    var keepHistory by mutableStateOf(true); private set
 
     fun updateFamilyMode(v: Boolean) { familyMode = v; put(K_FAMILY, v) }
     fun updateAutoplayNext(v: Boolean) { autoplayNext = v; put(K_AUTONEXT, v) }
@@ -94,6 +122,47 @@ object Settings {
     fun updateNotifyOffers(v: Boolean) { notifyOffers = v; put(K_NOFF, v) }
     fun updateSmartDownloads(v: Boolean) { smartDownloads = v; put(K_SMARTDL, v) }
     fun updateDeleteWatched(v: Boolean) { deleteWatched = v; put(K_DELWATCH, v) }
+    fun updateDoubleTapSeconds(v: Int) { doubleTapSeconds = v; put(K_DTSEC, v) }
+    fun updateHoldSpeed(v: String) { holdSpeed = v; put(K_HOLDSPEED, v) }
+    fun updateGesturesEnabled(v: Boolean) { gesturesEnabled = v; put(K_GESTURES, v) }
+    fun markCoachDone() { coachDone = true; put(K_COACH, true) }
+    fun updateKeepHistory(v: Boolean) { keepHistory = v; put(K_HISTORY, v) }
+
+    /**
+     * Watch history lives on the device, in the user's own storage. It costs the project
+     * nothing and never leaves the phone until there is an account to sync it to.
+     */
+    fun recordHistory(type: String, id: Int, title: String, poster: String?, season: Int?, episode: Int?) {
+        if (!::sp.isInitialized || !keepHistory) return
+        val key = "$type:$id:${season ?: 0}:${episode ?: 0}"
+        val existing = sp.getString(K_HIST_LIST, "") ?: ""
+        val line = listOf(key, title.replace("|", " "), poster ?: "", System.currentTimeMillis().toString())
+            .joinToString("|")
+        val kept = existing.split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
+        val out = (listOf(line) + kept).take(200).joinToString("\n")
+        sp.edit().putString(K_HIST_LIST, out).apply()
+    }
+
+    fun history(): List<HistoryEntry> {
+        if (!::sp.isInitialized) return emptyList()
+        return (sp.getString(K_HIST_LIST, "") ?: "").split("\n").mapNotNull { row ->
+            val p = row.split("|")
+            if (p.size < 4) return@mapNotNull null
+            val k = p[0].split(":")
+            if (k.size < 4) return@mapNotNull null
+            HistoryEntry(
+                type = k[0], id = k[1].toIntOrNull() ?: return@mapNotNull null,
+                season = k[2].toIntOrNull()?.takeIf { it > 0 },
+                episode = k[3].toIntOrNull()?.takeIf { it > 0 },
+                title = p[1], poster = p[2].ifBlank { null },
+                at = p[3].toLongOrNull() ?: 0L,
+                positionMs = sp.getLong(progressKey(k[0], k[1].toIntOrNull() ?: 0, k[2].toIntOrNull()?.takeIf { it > 0 }, k[3].toIntOrNull()?.takeIf { it > 0 }), 0L)
+            )
+        }
+    }
+
+    fun clearHistory() { if (::sp.isInitialized) sp.edit().remove(K_HIST_LIST).apply() }
+    private const val K_HIST_LIST = "history_v1"
 
     fun progressKey(type: String, id: Int, season: Int?, episode: Int?) =
         "pos_" + type + "_" + id + (if (season != null) "_s" + season + "e" + episode else "")

@@ -196,3 +196,14 @@ data class PlayResponse(
     val sources: List<PlaySource> = emptyList(),
     val error: String? = null,
 )
+
+@Serializable
+data class SubtitleTrack(
+    val language: String = "",
+    val label: String = "",
+    val hearingImpaired: Boolean = false,
+    val url: String = "",
+)
+
+@Serializable
+data class SubtitleList(val count: Int = 0, val subtitles: List<SubtitleTrack> = emptyList())

@@ -59,9 +59,16 @@ object Api {
     suspend fun season(id: Int, season: Int): SeasonDetail =
         json.decodeFromString(get("/v1/season/$id/$season"))
 
-    suspend fun play(type: String, id: Int, season: Int?, episode: Int?): PlayResponse =
+    suspend fun subtitles(type: String, id: Int, season: Int?, episode: Int?): SubtitleList =
+        json.decodeFromString(
+            get("/v1/subtitles/$type/$id" + (if (type == "tv") "?season=${season ?: 1}&episode=${episode ?: 1}" else ""))
+        )
+
+    /** full=1 asks for every server; the quick call is what the Play button waits on. */
+    suspend fun play(type: String, id: Int, season: Int?, episode: Int?, full: Boolean = false): PlayResponse =
         json.decodeFromString(
             get("/v1/play/$type/$id" +
-                (if (type == "tv") "?season=${season ?: 1}&episode=${episode ?: 1}" else "?x=1") + fam())
+                (if (type == "tv") "?season=${season ?: 1}&episode=${episode ?: 1}" else "?x=1") +
+                (if (full) "&full=1" else "") + fam())
         )
 }

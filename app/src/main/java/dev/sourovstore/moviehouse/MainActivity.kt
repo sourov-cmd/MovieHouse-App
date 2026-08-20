@@ -21,6 +21,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.HomeFeed
+import dev.sourovstore.moviehouse.data.Episode
+import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
@@ -80,6 +82,8 @@ class MainActivity : ComponentActivity() {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 var scrolling by remember { mutableStateOf(false) }
+                var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
+                var lastPoster by remember { mutableStateOf<String?>(null) }
 
                 when (val cur = stack.last()) {
                     Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
@@ -147,7 +151,11 @@ class MainActivity : ComponentActivity() {
                         bottomInset = bottomInset,
                         onBack = { pop() },
                         onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
-                        onPlay = { d, s2, e -> push(Screen.Play(d.type, d.id, s2, e, d.title)) }
+                        onPlay = { d, s2, e ->
+                            lastPoster = d.poster
+                            push(Screen.Play(d.type, d.id, s2, e, d.title))
+                        },
+                        onEpisodesLoaded = { episodeList = it }
                     )
 
                     is Screen.Play -> PlayerScreen(
@@ -156,6 +164,13 @@ class MainActivity : ComponentActivity() {
                         season = cur.season,
                         episode = cur.episode,
                         titleHint = cur.title,
+                        posterHint = lastPoster,
+                        preloaded = PlayCache.get(cur.type, cur.id, cur.season, cur.episode),
+                        episodes = if (cur.type == "tv") episodeList else emptyList(),
+                        onEpisode = { n ->
+                            stack.removeAt(stack.lastIndex)
+                            stack.add(Screen.Play(cur.type, cur.id, cur.season, n, cur.title))
+                        },
                         onBack = { pop() }
                     )
                 }
