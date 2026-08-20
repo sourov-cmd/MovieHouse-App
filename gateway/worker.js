@@ -1,7 +1,13 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
+// Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
 const RESOLVER_HOSTS = ["https://pvrplay.online", "https://pvrplay.in"];
+
+// Certificates we treat as adult. Used for Family Mode, never guessed from genre.
+const ADULT_CERTS = new Set(["R", "NC-17", "X", "TV-MA", "18", "18+", "A", "R18+"]);
+const FAMILY_MAX_MOVIE = "PG-13";
+const FAMILY_MAX_TV = "TV-14";
 
 const cors = {
   "access-control-allow-origin": "*",
@@ -43,8 +49,13 @@ async function tmdb(env, path, params = {}, ttl = 900) {
 const yearOf = (x) => String(x.release_date || x.first_air_date || "").slice(0, 4) || null;
 const typeOf = (x) => (x.media_type === "tv" || x.first_air_date || x.name ? "tv" : "movie");
 
+/**
+ * A card carries the real TMDB score and the real vote count, never a fabricated
+ * "match" figure. `adult` is TMDB's own flag; it is never inferred.
+ */
 function card(x) {
   if (!x || (!x.poster_path && !x.backdrop_path)) return null;
+  const votes = x.vote_count || 0;
   return {
     id: x.id,
     type: typeOf(x),
@@ -53,11 +64,103 @@ function card(x) {
     poster: x.poster_path ? IMG + "/w342" + x.poster_path : null,
     posterHi: x.poster_path ? IMG + "/w500" + x.poster_path : null,
     backdrop: x.backdrop_path ? IMG + "/w780" + x.backdrop_path : null,
-    rating: x.vote_average ? Math.round(x.vote_average * 10) : null,
+    score: votes > 0 && x.vote_average ? Math.round(x.vote_average * 10) / 10 : null,
+    votes: votes || null,
+    adult: x.adult === true,
     overview: x.overview || null,
   };
 }
 const cards = (arr, n = 20) => (arr || []).map(card).filter(Boolean).slice(0, n);
+const familyOn = (url) => url.searchParams.get("family") === "1";
+
+function famParams(family, type) {
+  if (!family) return { include_adult: "false" };
+  return type === "tv"
+    ? { include_adult: "false", certification_country: "US", "certification.lte": FAMILY_MAX_TV }
+    : { include_adult: "false", certification_country: "US", "certification.lte": FAMILY_MAX_MOVIE };
+}
+const dropAdult = (list, family) => (family ? list.filter((c) => !c.adult) : list);
+
+// ---------- row registry ----------
+// id -> { title, numbered?, type, fetch(env, family, page) }
+const disc = (type, extra) => async (env, family, page) =>
+  (await tmdb(env, `/discover/${type}`, {
+    sort_by: "popularity.desc",
+    "vote_count.gte": 40,
+    page,
+    ...famParams(family, type),
+    ...extra,
+  })).results;
+
+const ROWS = {
+  top10:      { title: "Top 10 in Your Country Today", numbered: true, get: async (e, f, p) => (await tmdb(e, "/trending/movie/day", { page: p })).results },
+  trending:   { title: "Trending Now", get: async (e, f, p) => (await tmdb(e, "/trending/all/week", { page: p })).results },
+  new:        { title: "New Releases", get: async (e, f, p) => (await tmdb(e, "/movie/now_playing", { region: "US", page: p })).results },
+  upcoming:   { title: "Coming Soon", get: async (e, f, p) => (await tmdb(e, "/movie/upcoming", { region: "US", page: p })).results },
+  airing:     { title: "New Episodes This Week", get: async (e, f, p) => (await tmdb(e, "/tv/airing_today", { page: p })).results },
+  popular_tv: { title: "Popular Series", get: async (e, f, p) => (await tmdb(e, "/tv/popular", { page: p })).results },
+  toprated:   { title: "Critically Acclaimed Films", get: async (e, f, p) => (await tmdb(e, "/movie/top_rated", { page: p })).results },
+  toprated_tv:{ title: "Critically Acclaimed Series", get: async (e, f, p) => (await tmdb(e, "/tv/top_rated", { page: p })).results },
+
+  netflix:    { title: "Streaming on Netflix", get: disc("tv", { with_watch_providers: 8, watch_region: "US" }) },
+  prime:      { title: "Streaming on Prime Video", get: disc("movie", { with_watch_providers: 9, watch_region: "US" }) },
+  disney:     { title: "Streaming on Disney+", get: disc("movie", { with_watch_providers: 337, watch_region: "US" }) },
+  appletv:    { title: "Streaming on Apple TV+", get: disc("tv", { with_watch_providers: 350, watch_region: "US" }) },
+  max:        { title: "Streaming on Max", get: disc("movie", { with_watch_providers: 1899, watch_region: "US" }) },
+  hulu:       { title: "Streaming on Hulu", get: disc("tv", { with_watch_providers: 15, watch_region: "US" }) },
+
+  action:     { title: "Action & Adventure", get: disc("movie", { with_genres: "28,12" }) },
+  comedy:     { title: "Comedies", get: disc("movie", { with_genres: 35 }) },
+  drama:      { title: "Dramas", get: disc("movie", { with_genres: 18 }) },
+  thriller:   { title: "Thrillers", get: disc("movie", { with_genres: 53 }) },
+  horror:     { title: "Horror", get: disc("movie", { with_genres: 27 }) },
+  scifi:      { title: "Sci-Fi & Fantasy", get: disc("movie", { with_genres: "878,14" }) },
+  romance:    { title: "Romance", get: disc("movie", { with_genres: 10749 }) },
+  crime:      { title: "Crime", get: disc("movie", { with_genres: 80 }) },
+  mystery:    { title: "Mystery", get: disc("movie", { with_genres: 9648 }) },
+  animation:  { title: "Animation", get: disc("movie", { with_genres: 16 }) },
+  family:     { title: "Family Watchlist", get: disc("movie", { with_genres: 10751 }) },
+  kids:       { title: "Kids TV", get: disc("tv", { with_genres: 10762 }) },
+  documentary:{ title: "Documentaries", get: disc("movie", { with_genres: 99 }) },
+  war:        { title: "War & Politics", get: disc("movie", { with_genres: 10752 }) },
+  history:    { title: "History", get: disc("movie", { with_genres: 36 }) },
+  music:      { title: "Music & Musicals", get: disc("movie", { with_genres: 10402 }) },
+  western:    { title: "Westerns", get: disc("movie", { with_genres: 37 }) },
+
+  anime:      { title: "Anime", get: disc("tv", { with_genres: 16, with_original_language: "ja" }) },
+  korean:     { title: "K-Dramas", get: disc("tv", { with_original_language: "ko" }) },
+  hindi:      { title: "Hindi Cinema", get: disc("movie", { with_original_language: "hi" }) },
+  bengali:    { title: "Bengali Cinema", get: disc("movie", { with_original_language: "bn" }) },
+  tamil:      { title: "Tamil Cinema", get: disc("movie", { with_original_language: "ta" }) },
+  telugu:     { title: "Telugu Cinema", get: disc("movie", { with_original_language: "te" }) },
+  malayalam:  { title: "Malayalam Cinema", get: disc("movie", { with_original_language: "ml" }) },
+  spanish:    { title: "Spanish-Language", get: disc("movie", { with_original_language: "es" }) },
+  japanese:   { title: "Japanese Films", get: disc("movie", { with_original_language: "ja" }) },
+
+  classics:   { title: "Timeless Classics", get: disc("movie", { "primary_release_date.lte": "1995-12-31", "vote_count.gte": 800, sort_by: "vote_average.desc" }) },
+  nineties:   { title: "From the 90s", get: disc("movie", { "primary_release_date.gte": "1990-01-01", "primary_release_date.lte": "1999-12-31", "vote_count.gte": 300 }) },
+  thisyear:   { title: "Released This Year", get: disc("movie", { primary_release_year: new Date().getUTCFullYear() }) },
+};
+
+// order the home feed presents them in
+const HOME_ORDER = [
+  "top10", "trending", "new", "upcoming", "popular_tv", "airing",
+  "netflix", "prime", "action", "comedy", "korean", "anime",
+  "thriller", "scifi", "hindi", "disney", "toprated", "animation",
+  "horror", "romance", "documentary", "appletv", "crime", "drama",
+  "kids", "family", "bengali", "tamil", "telugu", "malayalam",
+  "max", "hulu", "mystery", "classics", "nineties", "thisyear",
+  "toprated_tv", "war", "history", "music", "western", "japanese", "spanish",
+];
+const EAGER = 8; // rows sent with the first payload; the app lazy-loads the rest
+
+async function buildRow(env, id, family, page = 1) {
+  const def = ROWS[id];
+  if (!def) return null;
+  const raw = await def.get(env, family, page);
+  const items = dropAdult(cards(raw, 20), family);
+  return { id, title: def.title, numbered: !!def.numbered, items };
+}
 
 // ---------- routes ----------
 async function routeConfig(env) {
@@ -66,7 +169,8 @@ async function routeConfig(env) {
     forceUpdate: false,
     resolverHosts: RESOLVER_HOSTS,
     imageBase: IMG,
-    features: { downloads: true, plans: true, notifications: true, googleSignIn: false },
+    features: { downloads: true, plans: true, notifications: true, googleSignIn: false, familyMode: true },
+    familyMode: { defaultOn: false, maxMovieCert: FAMILY_MAX_MOVIE, maxTvCert: FAMILY_MAX_TV, adultCerts: [...ADULT_CERTS] },
     plans: {
       free:    { streamQuality: "max", downloadQuality: "480p", ads: true,  background: false, pip: false, devices: 1 },
       plus:    { streamQuality: "max", downloadQuality: "1080p", ads: false, background: true,  pip: true,  devices: 2 },
@@ -76,45 +180,102 @@ async function routeConfig(env) {
   }, 200, { "cache-control": "public, max-age=300" });
 }
 
-async function routeHome(env) {
-  const [trending, nowPlaying, topDay, popTv, netflix, prime, disney] = await Promise.all([
-    tmdb(env, "/trending/all/week"),
-    tmdb(env, "/movie/now_playing", { region: "US" }),
-    tmdb(env, "/trending/movie/day"),
-    tmdb(env, "/tv/popular"),
-    tmdb(env, "/discover/tv", { with_watch_providers: 8, watch_region: "US", sort_by: "popularity.desc" }),
-    tmdb(env, "/discover/movie", { with_watch_providers: 9, watch_region: "US", sort_by: "popularity.desc" }),
-    tmdb(env, "/discover/movie", { with_watch_providers: 337, watch_region: "US", sort_by: "popularity.desc" }),
-  ]);
-  const heroPool = cards(trending.results, 8);
-  const rows = [
-    { id: "top10", title: "Top 10 Today", numbered: true, items: cards(topDay.results, 10) },
-    { id: "trending", title: "Trending Now", items: cards(trending.results) },
-    { id: "new", title: "New Releases", items: cards(nowPlaying.results) },
-    { id: "netflix", title: "Trending on Netflix", items: cards(netflix.results) },
-    { id: "prime", title: "Popular on Prime Video", items: cards(prime.results) },
-    { id: "disney", title: "Popular on Disney+", items: cards(disney.results) },
-    { id: "tv", title: "Popular Series", items: cards(popTv.results) },
-  ].filter((r) => r.items.length > 0);
-  return json({ hero: heroPool, rows }, 200, { "cache-control": "public, max-age=600" });
+async function routeHome(env, url) {
+  const family = familyOn(url);
+  const trending = await tmdb(env, "/trending/all/week");
+  const hero = dropAdult(cards(trending.results, 10), family);
+  const eager = await Promise.all(HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family).catch(() => null)));
+  const rows = eager.filter((r) => r && r.items.length);
+  const more = HOME_ORDER.slice(EAGER).map((id) => ({ id, title: ROWS[id].title, numbered: !!ROWS[id].numbered }));
+  return json({ hero, rows, more }, 200, { "cache-control": "public, max-age=600" });
 }
 
-async function routeSearch(env, q, page) {
+async function routeRow(env, url, id) {
+  const family = familyOn(url);
+  const page = Number(url.searchParams.get("page") || 1);
+  const row = await buildRow(env, id, family, page);
+  if (!row) return json({ error: "unknown_row", id }, 404);
+  return json(row, 200, { "cache-control": "public, max-age=900" });
+}
+
+async function routeGenres(env) {
+  const [m, t] = await Promise.all([
+    tmdb(env, "/genre/movie/list", {}, 86400),
+    tmdb(env, "/genre/tv/list", {}, 86400),
+  ]);
+  return json({ movie: m.genres, tv: t.genres }, 200, { "cache-control": "public, max-age=86400" });
+}
+
+async function routeBrowse(env, url) {
+  const family = familyOn(url);
+  const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
+  const genre = url.searchParams.get("genre");
+  const lang = url.searchParams.get("lang");
+  const sort = url.searchParams.get("sort") || "popularity.desc";
+  const page = Number(url.searchParams.get("page") || 1);
+  const d = await tmdb(env, `/discover/${type}`, {
+    with_genres: genre, with_original_language: lang, sort_by: sort,
+    "vote_count.gte": sort.startsWith("vote_average") ? 200 : 30,
+    page, ...famParams(family, type),
+  }, 900);
+  return json({
+    type, genre, lang, sort, page, totalPages: d.total_pages,
+    items: dropAdult(cards(d.results, 20), family),
+  }, 200, { "cache-control": "public, max-age=900" });
+}
+
+async function routeSearch(env, url) {
+  const q = url.searchParams.get("q");
+  const family = familyOn(url);
+  const page = url.searchParams.get("page") || 1;
   if (!q || q.trim().length < 1) return json({ query: "", results: [] });
-  const d = await tmdb(env, "/search/multi", { query: q, include_adult: false, page: page || 1 }, 300);
-  const results = (d.results || [])
-    .filter((x) => x.media_type !== "person")
-    .map(card).filter(Boolean);
-  return json({ query: q, page: d.page, totalPages: d.total_pages, results });
+  const d = await tmdb(env, "/search/multi", { query: q, include_adult: "false", page }, 300);
+  let results = dropAdult(
+    (d.results || []).filter((x) => x.media_type !== "person").map(card).filter(Boolean),
+    family
+  );
+  let corrected = null;
+  // Typo tolerance: if TMDB finds nothing, ask it again with a trimmed query and keep
+  // only titles that are genuinely close to what was typed.
+  if (results.length === 0 && q.trim().length >= 4) {
+    const probe = q.trim().slice(0, Math.max(3, q.trim().length - 2));
+    const alt = await tmdb(env, "/search/multi", { query: probe, include_adult: "false" }, 300);
+    const pool = (alt.results || []).filter((x) => x.media_type !== "person").map(card).filter(Boolean);
+    const scored = pool
+      .map((c) => ({ c, d: distance(q.trim().toLowerCase(), c.title.toLowerCase()) }))
+      .filter((x) => x.d <= Math.max(2, Math.floor(q.trim().length * 0.34)))
+      .sort((a, b) => a.d - b.d);
+    if (scored.length) {
+      corrected = scored[0].c.title;
+      results = dropAdult(scored.map((x) => x.c), family);
+    }
+  }
+  return json({ query: q, corrected, page: d.page, totalPages: d.total_pages, results });
+}
+
+/** Levenshtein against the leading slice of a title, so "avengrs" still finds "Avengers: Endgame". */
+function distance(a, b) {
+  const bb = b.slice(0, Math.max(a.length, 3));
+  const m = a.length, n = bb.length;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === bb[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
 }
 
 async function routeTitle(env, type, id) {
   const append = type === "tv"
-    ? "credits,images,videos,external_ids,recommendations,similar,keywords,content_ratings"
-    : "credits,images,videos,external_ids,recommendations,similar,keywords,release_dates";
+    ? "credits,aggregate_credits,images,videos,external_ids,recommendations,similar,keywords,content_ratings,watch/providers"
+    : "credits,images,videos,external_ids,recommendations,similar,keywords,release_dates,watch/providers";
   const d = await tmdb(env, `/${type}/${id}`, { append_to_response: append, include_image_language: "en,null" }, 3600);
   const logo = (d.images?.logos || []).find((l) => l.iso_639_1 === "en") || (d.images?.logos || [])[0];
-  const trailer = (d.videos?.results || []).find((v) => v.site === "YouTube" && v.type === "Trailer");
+  const videos = (d.videos?.results || []).filter((v) => v.site === "YouTube");
+  const trailer = videos.find((v) => v.type === "Trailer") || videos[0];
   let cert = null;
   if (type === "movie") {
     const us = (d.release_dates?.results || []).find((r) => r.iso_3166_1 === "US");
@@ -122,6 +283,43 @@ async function routeTitle(env, type, id) {
   } else {
     cert = (d.content_ratings?.results || []).find((r) => r.iso_3166_1 === "US")?.rating || null;
   }
+  const adult = d.adult === true || (cert ? ADULT_CERTS.has(cert) : false);
+
+  // TV credits are richer in aggregate_credits: it spans the whole run, not one episode.
+  const rawCast = type === "tv" && d.aggregate_credits?.cast?.length
+    ? d.aggregate_credits.cast.map((c) => ({
+        name: c.name,
+        character: (c.roles || []).map((r) => r.character).filter(Boolean).join(", "),
+        episodes: c.total_episode_count || null,
+        photo: c.profile_path ? IMG + "/w185" + c.profile_path : null,
+      }))
+    : (d.credits?.cast || []).map((c) => ({
+        name: c.name, character: c.character || "", episodes: null,
+        photo: c.profile_path ? IMG + "/w185" + c.profile_path : null,
+      }));
+
+  const rawCrew = type === "tv" && d.aggregate_credits?.crew?.length
+    ? d.aggregate_credits.crew.map((c) => ({ name: c.name, job: (c.jobs || []).map((j) => j.job)[0] || c.department, photo: c.profile_path ? IMG + "/w185" + c.profile_path : null }))
+    : (d.credits?.crew || []).map((c) => ({ name: c.name, job: c.job, photo: c.profile_path ? IMG + "/w185" + c.profile_path : null }));
+
+  const KEY_JOBS = ["Director", "Creator", "Writer", "Screenplay", "Story", "Producer",
+    "Executive Producer", "Original Music Composer", "Director of Photography", "Editor",
+    "Production Design", "Costume Design", "Casting"];
+  const crew = [];
+  for (const job of KEY_JOBS) {
+    const people = rawCrew.filter((c) => c.job === job).map((c) => c.name);
+    const uniq = [...new Set(people)];
+    if (uniq.length) crew.push({ job, names: uniq.slice(0, 6) });
+  }
+  const creators = (d.created_by || []).map((c) => c.name);
+  if (creators.length) crew.unshift({ job: "Creator", names: creators });
+
+  const providers = d["watch/providers"]?.results?.US;
+  const watchOn = [...new Set([
+    ...(providers?.flatrate || []).map((p) => p.provider_name),
+    ...(providers?.free || []).map((p) => p.provider_name),
+  ])];
+
   return json({
     id: d.id, type,
     title: d.title || d.name,
@@ -130,34 +328,38 @@ async function routeTitle(env, type, id) {
     overview: d.overview || null,
     year: yearOf(d),
     releaseDate: d.release_date || d.first_air_date || null,
+    lastAirDate: d.last_air_date || null,
     runtime: d.runtime || (d.episode_run_time || [])[0] || null,
-    rating: d.vote_average ? Math.round(d.vote_average * 10) : null,
-    voteCount: d.vote_count,
+    score: d.vote_count > 0 && d.vote_average ? Math.round(d.vote_average * 10) / 10 : null,
+    votes: d.vote_count || null,
+    popularity: d.popularity ? Math.round(d.popularity) : null,
     certification: cert,
+    adult,
     status: d.status,
     genres: (d.genres || []).map((g) => g.name),
     languages: (d.spoken_languages || []).map((l) => l.english_name),
     countries: (d.production_countries || []).map((c) => c.name),
     companies: (d.production_companies || []).map((c) => ({ name: c.name, logo: c.logo_path ? IMG + "/w185" + c.logo_path : null })),
+    networks: (d.networks || []).map((n) => n.name),
     budget: d.budget || null, revenue: d.revenue || null,
-    keywords: ((d.keywords?.keywords) || (d.keywords?.results) || []).map((k) => k.name).slice(0, 15),
+    keywords: ((d.keywords?.keywords) || (d.keywords?.results) || []).map((k) => k.name).slice(0, 20),
     collection: d.belongs_to_collection ? { id: d.belongs_to_collection.id, name: d.belongs_to_collection.name } : null,
     imdbId: d.external_ids?.imdb_id || d.imdb_id || null,
+    homepage: d.homepage || null,
     poster: d.poster_path ? IMG + "/w500" + d.poster_path : null,
     backdrop: d.backdrop_path ? IMG + "/original" + d.backdrop_path : null,
     logo: logo ? IMG + "/w500" + logo.file_path : null,
     trailer: trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null,
+    videos: videos.slice(0, 8).map((v) => ({ name: v.name, type: v.type, key: v.key })),
+    watchOn,
     seasons: (d.seasons || []).filter((s) => s.season_number > 0).map((s) => ({
       number: s.season_number, name: s.name, episodes: s.episode_count,
       air: s.air_date, poster: s.poster_path ? IMG + "/w342" + s.poster_path : null,
     })),
     numberOfSeasons: d.number_of_seasons || null,
     numberOfEpisodes: d.number_of_episodes || null,
-    cast: (d.credits?.cast || []).slice(0, 20).map((c) => ({
-      name: c.name, character: c.character, photo: c.profile_path ? IMG + "/w185" + c.profile_path : null,
-    })),
-    crew: (d.credits?.crew || []).filter((c) => ["Director", "Writer", "Screenplay", "Original Music Composer"].includes(c.job))
-      .slice(0, 8).map((c) => ({ name: c.name, job: c.job })),
+    cast: rawCast.slice(0, 40),
+    crew,
     recommendations: cards(d.recommendations?.results, 20),
     similar: cards(d.similar?.results, 20),
   }, 200, { "cache-control": "public, max-age=3600" });
@@ -171,9 +373,22 @@ async function routeSeason(env, id, season) {
       number: e.episode_number, name: e.name, overview: e.overview,
       air: e.air_date, runtime: e.runtime,
       still: e.still_path ? IMG + "/w300" + e.still_path : null,
-      rating: e.vote_average ? Math.round(e.vote_average * 10) : null,
+      score: e.vote_count > 0 && e.vote_average ? Math.round(e.vote_average * 10) / 10 : null,
     })),
   }, 200, { "cache-control": "public, max-age=3600" });
+}
+
+async function routePerson(env, id) {
+  const d = await tmdb(env, `/person/${id}`, { append_to_response: "combined_credits,images" }, 86400);
+  const credits = (d.combined_credits?.cast || [])
+    .sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  return json({
+    id: d.id, name: d.name, birthday: d.birthday, deathday: d.deathday,
+    place: d.place_of_birth, biography: d.biography || null,
+    knownFor: d.known_for_department,
+    photo: d.profile_path ? IMG + "/w342" + d.profile_path : null,
+    credits: cards(credits, 30),
+  }, 200, { "cache-control": "public, max-age=86400" });
 }
 
 async function routeHealth() {
@@ -194,15 +409,21 @@ export default {
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
-      if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 1 });
+      if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 2 });
       if (p === "/v1/config") return routeConfig(env);
-      if (p === "/v1/home") return routeHome(env);
-      if (p === "/v1/search") return routeSearch(env, url.searchParams.get("q"), url.searchParams.get("page"));
+      if (p === "/v1/home") return routeHome(env, url);
+      if (p === "/v1/genres") return routeGenres(env);
+      if (p === "/v1/browse") return routeBrowse(env, url);
+      if (p === "/v1/search") return routeSearch(env, url);
       if (p === "/v1/health") return routeHealth();
-      let m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
+      let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
+      if (m) return routeRow(env, url, m[1]);
+      m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
       if (m) return routeTitle(env, m[1], m[2]);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
       if (m) return routeSeason(env, m[1], m[2]);
+      m = p.match(/^\/v1\/person\/(\d+)$/);
+      if (m) return routePerson(env, m[1]);
       if (p.startsWith("/v1/play")) return json({ error: "not_implemented", phase: 3 }, 501);
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);

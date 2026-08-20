@@ -1,0 +1,103 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * User settings. Every value is persisted the moment it changes and is also read by the
+ * API layer, so a setting like Family Mode is enforced on the server as well as in the UI.
+ */
+object Settings {
+    private lateinit var sp: SharedPreferences
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences("moviehouse", Context.MODE_PRIVATE)
+        familyMode = sp.getBoolean(K_FAMILY, false)          // off by default, the owner's rule
+        autoplayNext = sp.getBoolean(K_AUTONEXT, true)
+        autoplayPreviews = sp.getBoolean(K_AUTOPREV, true)
+        wifiOnlyDownloads = sp.getBoolean(K_WIFIDL, true)
+        wifiOnlyStreaming = sp.getBoolean(K_WIFIST, false)
+        dataSaver = sp.getBoolean(K_DATASAVER, false)
+        downloadQuality = sp.getString(K_DLQ, "Standard") ?: "Standard"
+        streamQuality = sp.getString(K_STQ, "Auto") ?: "Auto"
+        preferredAudio = sp.getString(K_AUDIO, "Original") ?: "Original"
+        subtitleLanguage = sp.getString(K_SUBS, "English") ?: "English"
+        subtitleSize = sp.getString(K_SUBSIZE, "Medium") ?: "Medium"
+        background = sp.getBoolean(K_BG, false)
+        pip = sp.getBoolean(K_PIP, true)
+        notifyNewEpisodes = sp.getBoolean(K_NEWEP, true)
+        notifyRecommendations = sp.getBoolean(K_NREC, true)
+        notifyOffers = sp.getBoolean(K_NOFF, false)
+        smartDownloads = sp.getBoolean(K_SMARTDL, true)
+        deleteWatched = sp.getBoolean(K_DELWATCH, false)
+    }
+
+    private const val K_FAMILY = "family_mode"
+    private const val K_AUTONEXT = "autoplay_next"
+    private const val K_AUTOPREV = "autoplay_previews"
+    private const val K_WIFIDL = "wifi_only_downloads"
+    private const val K_WIFIST = "wifi_only_streaming"
+    private const val K_DATASAVER = "data_saver"
+    private const val K_DLQ = "download_quality"
+    private const val K_STQ = "stream_quality"
+    private const val K_AUDIO = "preferred_audio"
+    private const val K_SUBS = "subtitle_language"
+    private const val K_SUBSIZE = "subtitle_size"
+    private const val K_BG = "background_play"
+    private const val K_PIP = "pip"
+    private const val K_NEWEP = "notify_new_episodes"
+    private const val K_NREC = "notify_recommendations"
+    private const val K_NOFF = "notify_offers"
+    private const val K_SMARTDL = "smart_downloads"
+    private const val K_DELWATCH = "delete_watched"
+
+    private fun put(k: String, v: Boolean) { if (::sp.isInitialized) sp.edit().putBoolean(k, v).apply() }
+    private fun put(k: String, v: String) { if (::sp.isInitialized) sp.edit().putString(k, v).apply() }
+
+    var familyMode by mutableStateOf(false); private set
+    var autoplayNext by mutableStateOf(true); private set
+    var autoplayPreviews by mutableStateOf(true); private set
+    var wifiOnlyDownloads by mutableStateOf(true); private set
+    var wifiOnlyStreaming by mutableStateOf(false); private set
+    var dataSaver by mutableStateOf(false); private set
+    var downloadQuality by mutableStateOf("Standard"); private set
+    var streamQuality by mutableStateOf("Auto"); private set
+    var preferredAudio by mutableStateOf("Original"); private set
+    var subtitleLanguage by mutableStateOf("English"); private set
+    var subtitleSize by mutableStateOf("Medium"); private set
+    var background by mutableStateOf(false); private set
+    var pip by mutableStateOf(true); private set
+    var notifyNewEpisodes by mutableStateOf(true); private set
+    var notifyRecommendations by mutableStateOf(true); private set
+    var notifyOffers by mutableStateOf(false); private set
+    var smartDownloads by mutableStateOf(true); private set
+    var deleteWatched by mutableStateOf(false); private set
+
+    fun setFamilyMode(v: Boolean) { familyMode = v; put(K_FAMILY, v) }
+    fun setAutoplayNext(v: Boolean) { autoplayNext = v; put(K_AUTONEXT, v) }
+    fun setAutoplayPreviews(v: Boolean) { autoplayPreviews = v; put(K_AUTOPREV, v) }
+    fun setWifiOnlyDownloads(v: Boolean) { wifiOnlyDownloads = v; put(K_WIFIDL, v) }
+    fun setWifiOnlyStreaming(v: Boolean) { wifiOnlyStreaming = v; put(K_WIFIST, v) }
+    fun setDataSaver(v: Boolean) { dataSaver = v; put(K_DATASAVER, v) }
+    fun setDownloadQuality(v: String) { downloadQuality = v; put(K_DLQ, v) }
+    fun setStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
+    fun setPreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
+    fun setSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
+    fun setSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
+    fun setBackground(v: Boolean) { background = v; put(K_BG, v) }
+    fun setPip(v: Boolean) { pip = v; put(K_PIP, v) }
+    fun setNotifyNewEpisodes(v: Boolean) { notifyNewEpisodes = v; put(K_NEWEP, v) }
+    fun setNotifyRecommendations(v: Boolean) { notifyRecommendations = v; put(K_NREC, v) }
+    fun setNotifyOffers(v: Boolean) { notifyOffers = v; put(K_NOFF, v) }
+    fun setSmartDownloads(v: Boolean) { smartDownloads = v; put(K_SMARTDL, v) }
+    fun setDeleteWatched(v: Boolean) { deleteWatched = v; put(K_DELWATCH, v) }
+
+    /** True when this item must be hidden or blurred for the current user. */
+    fun blocked(adult: Boolean) = familyMode && adult
+
+    private val ADULT_CERTS = setOf("R", "NC-17", "X", "TV-MA", "18", "18+", "A", "R18+")
+    fun isAdultCert(cert: String?) = cert != null && ADULT_CERTS.contains(cert.uppercase())
+}

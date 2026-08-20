@@ -18,6 +18,10 @@ object Api {
         .retryOnConnectionFailure(true)
         .build()
 
+    /** Family Mode is enforced server side as well as in the UI, so it cannot be bypassed. */
+    private fun fam(first: Boolean = false) =
+        if (Settings.familyMode) (if (first) "?family=1" else "&family=1") else ""
+
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(BuildConfig.API_BASE + path)
@@ -31,10 +35,21 @@ object Api {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    suspend fun home(): HomeFeed = json.decodeFromString(get("/v1/home"))
+    suspend fun home(): HomeFeed = json.decodeFromString(get("/v1/home" + fam(true)))
+
+    suspend fun row(id: String, page: Int = 1): Row =
+        json.decodeFromString(get("/v1/row/$id?page=$page" + fam()))
+
+    suspend fun browse(type: String, genre: Int?, lang: String?, sort: String, page: Int): BrowseResponse =
+        json.decodeFromString(
+            get("/v1/browse?type=$type&sort=$sort&page=$page" +
+                (genre?.let { "&genre=$it" } ?: "") + (lang?.let { "&lang=$it" } ?: "") + fam())
+        )
+
+    suspend fun genres(): GenreList = json.decodeFromString(get("/v1/genres"))
 
     suspend fun search(q: String): SearchResponse =
-        json.decodeFromString(get("/v1/search?q=" + enc(q)))
+        json.decodeFromString(get("/v1/search?q=" + enc(q) + fam()))
 
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 

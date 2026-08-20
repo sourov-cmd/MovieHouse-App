@@ -124,3 +124,112 @@ fun IconClose(size: Dp = 18.dp, tint: Color = Color(0xFF8C8C8C), modifier: Modif
         drawLine(tint, Offset(w * 0.18f, w * 0.18f), Offset(w * 0.82f, w * 0.82f), t, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.82f, w * 0.18f), Offset(w * 0.18f, w * 0.82f), t, StrokeCap.Round)
     }
+
+@Composable
+fun IconHome(size: Dp = 24.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val p = Path().apply {
+            moveTo(w * 0.5f, w * 0.10f); lineTo(w * 0.93f, w * 0.46f)
+            lineTo(w * 0.82f, w * 0.46f); lineTo(w * 0.82f, w * 0.90f)
+            lineTo(w * 0.18f, w * 0.90f); lineTo(w * 0.18f, w * 0.46f)
+            lineTo(w * 0.07f, w * 0.46f); close()
+        }
+        if (filled) drawPath(p, tint) else drawPath(p, tint, style = Stroke(w * 0.08f))
+    }
+
+@Composable
+fun IconDownloads(size: Dp = 24.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        drawCircle(tint, radius = w * 0.42f, center = Offset(w / 2f, w / 2f), style = Stroke(t))
+        drawLine(tint, Offset(w / 2f, w * 0.26f), Offset(w / 2f, w * 0.66f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.33f, w * 0.50f), Offset(w / 2f, w * 0.68f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.67f, w * 0.50f), Offset(w / 2f, w * 0.68f), t, StrokeCap.Round)
+    }
+
+@Composable
+fun IconProfile(size: Dp = 24.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        if (filled) {
+            drawCircle(tint, radius = w * 0.20f, center = Offset(w / 2f, w * 0.30f))
+            drawArc(tint, 180f, 180f, true, Offset(w * 0.12f, w * 0.52f), Size(w * 0.76f, w * 0.72f))
+        } else {
+            drawCircle(tint, radius = w * 0.20f, center = Offset(w / 2f, w * 0.30f), style = Stroke(t))
+            drawArc(tint, 180f, 180f, false, Offset(w * 0.12f, w * 0.52f), Size(w * 0.76f, w * 0.72f), style = Stroke(t))
+        }
+    }
+
+@Composable
+fun IconBell(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.085f
+        val p = Path().apply {
+            moveTo(w * 0.16f, w * 0.70f)
+            lineTo(w * 0.26f, w * 0.56f); lineTo(w * 0.26f, w * 0.40f)
+            cubicTo(w * 0.26f, w * 0.18f, w * 0.74f, w * 0.18f, w * 0.74f, w * 0.40f)
+            lineTo(w * 0.74f, w * 0.56f); lineTo(w * 0.84f, w * 0.70f)
+            close()
+        }
+        drawPath(p, tint, style = Stroke(t))
+        drawArc(tint, 0f, 180f, false, Offset(w * 0.40f, w * 0.66f), Size(w * 0.20f, w * 0.20f), style = Stroke(t))
+    }
+
+@Composable
+fun IconGear(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.085f
+        drawCircle(tint, radius = w * 0.18f, center = Offset(w / 2f, w / 2f), style = Stroke(t))
+        drawCircle(tint, radius = w * 0.38f, center = Offset(w / 2f, w / 2f), style = Stroke(t * 0.8f))
+        for (i in 0 until 8) {
+            val a = Math.toRadians((i * 45).toDouble())
+            val cx = w / 2f + (w * 0.38f * kotlin.math.cos(a)).toFloat()
+            val cy = w / 2f + (w * 0.38f * kotlin.math.sin(a)).toFloat()
+            drawCircle(tint, radius = w * 0.055f, center = Offset(cx, cy))
+        }
+    }
+
+@Composable
+fun IconLock(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        drawArc(tint, 180f, 180f, false, Offset(w * 0.28f, w * 0.20f), Size(w * 0.44f, w * 0.44f), style = Stroke(t))
+        drawRoundRect(
+            tint,
+            topLeft = Offset(w * 0.20f, w * 0.44f),
+            size = Size(w * 0.60f, w * 0.40f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.07f)
+        )
+    }
+
+@Composable
+fun IconChevron(size: Dp = 18.dp, tint: Color = Color(0xFF8C8C8C), modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.10f
+        drawLine(tint, Offset(w * 0.38f, w * 0.20f), Offset(w * 0.68f, w * 0.50f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.68f, w * 0.50f), Offset(w * 0.38f, w * 0.80f), t, StrokeCap.Round)
+    }
+
+@Composable
+fun IconStar(size: Dp = 12.dp, tint: Color = Color(0xFFF5C518), modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val p = Path()
+        val cx = w / 2f; val cy = w / 2f; val outer = w * 0.5f; val inner = w * 0.22f
+        for (i in 0 until 10) {
+            val r = if (i % 2 == 0) outer else inner
+            val a = Math.toRadians((-90 + i * 36).toDouble())
+            val x = cx + (r * kotlin.math.cos(a)).toFloat()
+            val y = cy + (r * kotlin.math.sin(a)).toFloat()
+            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+        }
+        p.close()
+        drawPath(p, tint)
+    }

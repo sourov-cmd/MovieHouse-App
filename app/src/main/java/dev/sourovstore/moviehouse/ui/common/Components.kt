@@ -1,0 +1,121 @@
+package dev.sourovstore.moviehouse.ui.common
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+
+/**
+ * The real TMDB score, out of 10, with the number of votes behind it. This replaces the
+ * invented "% Match" figure: MovieHouse has no personalised signal, so a match percentage
+ * would have been a made-up number.
+ */
+@Composable
+fun ScoreBadge(score: Double?, votes: Int? = null, small: Boolean = false) {
+    if (score == null || score <= 0.0) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconStar(if (small) 10.dp else 12.dp)
+        Spacer(Modifier.width(3.dp))
+        Text(
+            String.format("%.1f", score),
+            color = Color.White,
+            fontSize = if (small) 11.sp else 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (votes != null && votes > 0 && !small) {
+            Spacer(Modifier.width(4.dp))
+            Text(formatVotes(votes), color = MhTextSecondary, fontSize = 11.sp)
+        }
+    }
+}
+
+fun formatVotes(v: Int): String = when {
+    v >= 1_000_000 -> String.format("(%.1fM)", v / 1_000_000.0)
+    v >= 1_000 -> String.format("(%.1fK)", v / 1_000.0)
+    else -> "($v)"
+}
+
+@Composable
+fun AgeBadge(cert: String?, adult: Boolean, modifier: Modifier = Modifier) {
+    val label = cert?.takeIf { it.isNotBlank() } ?: if (adult) "18+" else return
+    val isAdult = adult || Settings.isAdultCert(cert)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (isAdult) MhRed else Color(0x99000000))
+            .border(1.dp, if (isAdult) MhRed else Color(0xFF6D6D6D), RoundedCornerShape(2.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+    ) {
+        Text(label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Family Mode shield. The gateway already refuses to send adult titles when the mode is
+ * on, so this is the second line of defence for anything reached another way: the art is
+ * blurred, covered and made unopenable.
+ */
+@Composable
+fun PosterCard(
+    card: Card,
+    width: Dp,
+    onOpen: (Card) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val blocked = Settings.blocked(card.adult)
+    Box(
+        modifier
+            .width(width)
+            .aspectRatio(2f / 3f)
+            .clip(RoundedCornerShape(4.dp))
+            .background(MhCard)
+            .clickable(enabled = !blocked) { onOpen(card) }
+    ) {
+        AsyncImage(
+            model = card.poster,
+            contentDescription = card.title,
+            contentScale = ContentScale.Crop,
+            modifier = if (blocked) Modifier.matchParentSize().blur(18.dp) else Modifier.matchParentSize()
+        )
+        if (blocked) {
+            Box(
+                Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.62f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconLock(20.dp, Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Text("18+", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else if (card.adult) {
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { AgeBadge(null, true) }
+        }
+        if (card.score != null && !blocked) {
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(4.dp)
+                    .clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.66f))
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            ) { ScoreBadge(card.score, null, small = true) }
+        }
+    }
+}

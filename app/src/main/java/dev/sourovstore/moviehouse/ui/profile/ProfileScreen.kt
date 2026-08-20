@@ -1,0 +1,84 @@
+package dev.sourovstore.moviehouse.ui.profile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.ui.common.IconBell
+import dev.sourovstore.moviehouse.ui.common.IconChevron
+import dev.sourovstore.moviehouse.ui.common.IconDownloads
+import dev.sourovstore.moviehouse.ui.common.IconGear
+import dev.sourovstore.moviehouse.ui.common.IconLock
+import dev.sourovstore.moviehouse.ui.common.IconPlus
+import dev.sourovstore.moviehouse.ui.common.IconProfile
+import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhGreen
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+
+@Composable
+fun ProfileScreen(onSettings: () -> Unit, onNotifications: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 52.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MhRed),
+                    contentAlignment = Alignment.Center
+                ) { IconProfile(30.dp, Color.White, filled = true) }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("Guest", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Sign in to sync your list", color = MhTextSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+        item { Line("Notifications", onNotifications) { IconBell(20.dp, Color.White) } }
+        item { Line("Downloads", {}) { IconDownloads(20.dp, Color.White) } }
+        item { Line("My List", {}) { IconPlus(20.dp, Color.White) } }
+        item { Line("App Settings", onSettings) { IconGear(20.dp, Color.White) } }
+        item {
+            if (Settings.familyMode) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconLock(16.dp, MhGreen)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Family Mode is on", color = MhGreen, fontSize = 12.sp)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(40.dp)) }
+    }
+}
+
+@Composable
+private fun Line(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            icon()
+            Spacer(Modifier.width(14.dp))
+            Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            IconChevron(16.dp)
+        }
+        HorizontalDivider(color = Color(0xFF1A1A1A), thickness = 1.dp)
+    }
+}

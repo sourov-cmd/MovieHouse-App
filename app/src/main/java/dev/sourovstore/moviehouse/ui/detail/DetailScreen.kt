@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
+import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.theme.*
 
 private val ButtonGrey = Color(0xFF2A2A2A)
@@ -92,12 +93,15 @@ fun DetailScreen(
                     if (d.cast.isNotEmpty()) {
                         CreditLine("Cast", d.cast.take(4).joinToString(", ") { it.name } + if (d.cast.size > 4) ", more" else "")
                     }
-                    d.crew.firstOrNull { it.job == "Director" }?.let { CreditLine("Director", it.name) }
-                    d.crew.filter { it.job == "Writer" || it.job == "Screenplay" }.take(2)
-                        .takeIf { it.isNotEmpty() }?.let { w -> CreditLine("Writer", w.joinToString(", ") { it.name }) }
+                    d.crew.take(3).forEach { g -> CreditLine(g.job, g.names.joinToString(", ")) }
+                    if (d.watchOn.isNotEmpty()) CreditLine("Also on", d.watchOn.take(3).joinToString(", "))
                     Spacer(Modifier.height(18.dp))
                     ActionRow(inList) { inList = !inList }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (d.cast.isNotEmpty()) CastRail(d.cast)
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(6.dp))
                 }
             }
             item { TabBar(tabs, tab) { tab = it } }
@@ -193,18 +197,16 @@ private fun TitleDetail.posterOrNull() = poster
 @Composable
 private fun MetaRow(d: TitleDetail) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        d.rating?.let {
-            Text("$it% Match", color = MhGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (d.score != null) {
+            ScoreBadge(d.score, d.votes)
             Spacer(Modifier.width(9.dp))
         }
         d.year?.let {
             Text(it, color = MhTextSecondary, fontSize = 13.sp)
             Spacer(Modifier.width(9.dp))
         }
-        d.certification?.takeIf { it.isNotBlank() }?.let {
-            Box(
-                Modifier.border(1.dp, Color(0xFF6D6D6D)).padding(horizontal = 5.dp, vertical = 1.dp)
-            ) { Text(it, color = MhTextSecondary, fontSize = 11.sp) }
+        if (d.certification != null || d.adult) {
+            AgeBadge(d.certification, d.adult)
             Spacer(Modifier.width(9.dp))
         }
         val length = if (d.type == "tv") {
@@ -402,12 +404,10 @@ private fun TrailersAndAbout(d: TitleDetail) {
         Text("About ${d.title}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         d.cast.takeIf { it.isNotEmpty() }?.let { About("Cast", it.joinToString(", ") { c -> c.name }) }
-        d.crew.filter { it.job == "Director" }.takeIf { it.isNotEmpty() }
-            ?.let { About("Director", it.joinToString(", ") { c -> c.name }) }
-        d.crew.filter { it.job == "Writer" || it.job == "Screenplay" }.takeIf { it.isNotEmpty() }
-            ?.let { About("Writer", it.joinToString(", ") { c -> c.name }) }
-        d.crew.filter { it.job == "Original Music Composer" }.takeIf { it.isNotEmpty() }
-            ?.let { About("Music", it.joinToString(", ") { c -> c.name }) }
+        d.crew.forEach { g -> About(g.job, g.names.joinToString(", ")) }
+        d.networks.takeIf { it.isNotEmpty() }?.let { About("Network", it.joinToString(", ")) }
+        d.watchOn.takeIf { it.isNotEmpty() }?.let { About("Also streaming on", it.joinToString(", ")) }
+        if (d.score != null) About("Score", String.format("%.1f / 10 from %,d votes", d.score, d.votes ?: 0))
         d.genres.takeIf { it.isNotEmpty() }?.let { About("Genres", it.joinToString(", ")) }
         d.keywords.takeIf { it.isNotEmpty() }?.let { About("This title is", it.joinToString(", ")) }
         d.releaseDate?.let { About("Released", it) }
@@ -420,14 +420,78 @@ private fun TrailersAndAbout(d: TitleDetail) {
         d.revenue?.takeIf { it > 0 }?.let { About("Box office", money(it)) }
         d.numberOfEpisodes?.let { About("Episodes", it.toString()) }
         d.collection?.let { About("Part of", it.name) }
-        d.voteCount?.takeIf { it > 0 }?.let { About("Ratings", "$it votes") }
         d.imdbId?.let { About("IMDb", it) }
+        d.lastAirDate?.let { About("Last aired", it) }
         Spacer(Modifier.height(8.dp))
         Text(
             "Maturity rating: ${d.certification ?: "NR"}",
             color = MhTextSecondary,
             fontSize = 11.sp
         )
+    }
+}
+
+/** Faces, names and the roles they actually played. Nothing here is filled in by guesswork. */
+@Composable
+private fun CastRail(cast: List<CastMember>) {
+    Column(Modifier.padding(top = 6.dp, bottom = 4.dp)) {
+        Text(
+            "Cast",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(cast.take(25)) { c ->
+                Column(Modifier.width(74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (c.photo != null) {
+                        AsyncImage(
+                            model = c.photo,
+                            contentDescription = c.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(64.dp).clip(CircleShape).background(MhCard)
+                        )
+                    } else {
+                        Box(
+                            Modifier.size(64.dp).clip(CircleShape).background(MhCard),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                c.name.take(1).uppercase(),
+                                color = MhTextSecondary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        c.name,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    if (c.character.isNotBlank()) {
+                        Text(
+                            c.character,
+                            color = Color(0xFF777777),
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                    c.episodes?.takeIf { it > 0 }?.let {
+                        Text("$it eps", color = Color(0xFF5A5A5A), fontSize = 9.sp)
+                    }
+                }
+            }
+        }
     }
 }
 

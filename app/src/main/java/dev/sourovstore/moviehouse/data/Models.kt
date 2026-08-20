@@ -11,7 +11,10 @@ data class Card(
     val poster: String? = null,
     val posterHi: String? = null,
     val backdrop: String? = null,
-    val rating: Int? = null,
+    /** Real TMDB score out of 10. Null when nobody has voted. Never a made-up figure. */
+    val score: Double? = null,
+    val votes: Int? = null,
+    val adult: Boolean = false,
     val overview: String? = null,
 )
 
@@ -24,17 +27,46 @@ data class Row(
 )
 
 @Serializable
+data class RowRef(val id: String, val title: String, val numbered: Boolean = false)
+
+@Serializable
 data class HomeFeed(
     val hero: List<Card> = emptyList(),
     val rows: List<Row> = emptyList(),
+    val more: List<RowRef> = emptyList(),
 )
 
 @Serializable
 data class SearchResponse(
     val query: String = "",
+    val corrected: String? = null,
     val page: Int = 1,
     val totalPages: Int = 1,
     val results: List<Card> = emptyList(),
+)
+
+@Serializable
+data class BrowseResponse(
+    val type: String = "movie",
+    val page: Int = 1,
+    val totalPages: Int = 1,
+    val items: List<Card> = emptyList(),
+)
+
+@Serializable
+data class Genre(val id: Int, val name: String)
+
+@Serializable
+data class GenreList(val movie: List<Genre> = emptyList(), val tv: List<Genre> = emptyList())
+
+@Serializable
+data class PlanFeatures(
+    val streamQuality: String = "max",
+    val downloadQuality: String = "480p",
+    val ads: Boolean = true,
+    val background: Boolean = false,
+    val pip: Boolean = false,
+    val devices: Int = 1,
 )
 
 @Serializable
@@ -49,10 +81,15 @@ data class AppConfig(
 data class Named(val name: String = "", val logo: String? = null)
 
 @Serializable
-data class CastMember(val name: String = "", val character: String = "", val photo: String? = null)
+data class CastMember(
+    val name: String = "",
+    val character: String = "",
+    val episodes: Int? = null,
+    val photo: String? = null,
+)
 
 @Serializable
-data class CrewMember(val name: String = "", val job: String = "")
+data class CrewGroup(val job: String = "", val names: List<String> = emptyList())
 
 @Serializable
 data class SeasonRef(
@@ -67,6 +104,9 @@ data class SeasonRef(
 data class Collection(val id: Int = 0, val name: String = "")
 
 @Serializable
+data class VideoRef(val name: String = "", val type: String = "", val key: String = "")
+
+@Serializable
 data class TitleDetail(
     val id: Int,
     val type: String = "movie",
@@ -76,29 +116,36 @@ data class TitleDetail(
     val overview: String? = null,
     val year: String? = null,
     val releaseDate: String? = null,
+    val lastAirDate: String? = null,
     val runtime: Int? = null,
-    val rating: Int? = null,
-    val voteCount: Int? = null,
+    val score: Double? = null,
+    val votes: Int? = null,
+    val popularity: Int? = null,
     val certification: String? = null,
+    val adult: Boolean = false,
     val status: String? = null,
     val genres: List<String> = emptyList(),
     val languages: List<String> = emptyList(),
     val countries: List<String> = emptyList(),
     val companies: List<Named> = emptyList(),
+    val networks: List<String> = emptyList(),
     val budget: Long? = null,
     val revenue: Long? = null,
     val keywords: List<String> = emptyList(),
     val collection: Collection? = null,
     val imdbId: String? = null,
+    val homepage: String? = null,
     val poster: String? = null,
     val backdrop: String? = null,
     val logo: String? = null,
     val trailer: String? = null,
+    val videos: List<VideoRef> = emptyList(),
+    val watchOn: List<String> = emptyList(),
     val seasons: List<SeasonRef> = emptyList(),
     val numberOfSeasons: Int? = null,
     val numberOfEpisodes: Int? = null,
     val cast: List<CastMember> = emptyList(),
-    val crew: List<CrewMember> = emptyList(),
+    val crew: List<CrewGroup> = emptyList(),
     val recommendations: List<Card> = emptyList(),
     val similar: List<Card> = emptyList(),
 )
@@ -111,7 +158,7 @@ data class Episode(
     val air: String? = null,
     val runtime: Int? = null,
     val still: String? = null,
-    val rating: Int? = null,
+    val score: Double? = null,
 )
 
 @Serializable

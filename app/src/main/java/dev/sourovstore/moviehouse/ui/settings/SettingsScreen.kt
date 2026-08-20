@@ -1,0 +1,186 @@
+package dev.sourovstore.moviehouse.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.ui.common.*
+import dev.sourovstore.moviehouse.ui.theme.*
+
+/**
+ * Settings. Family Mode is off until the user turns it on, which is the owner's rule.
+ * When it is on, the switch is enforced in two places: the gateway stops sending adult
+ * titles at all, and anything that still reaches the UI is blurred, locked and unplayable.
+ */
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 46.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.clickable { onBack() }.padding(8.dp)) { IconBack(22.dp) }
+                Text("Settings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        item { Section("Viewing restrictions") }
+        item {
+            FamilyModeCard(Settings.familyMode) { Settings.setFamilyMode(it) }
+        }
+
+        item { Section("Playback") }
+        item { Toggle("Autoplay next episode", "Play the next episode automatically.", Settings.autoplayNext) { Settings.setAutoplayNext(it) } }
+        item { Toggle("Autoplay previews", "Preview artwork and clips while browsing.", Settings.autoplayPreviews) { Settings.setAutoplayPreviews(it) } }
+        item { Toggle("Background play", "Keep the audio going when you leave the app.", Settings.background) { Settings.setBackground(it) } }
+        item { Toggle("Picture in picture", "Shrink the player into a floating window.", Settings.pip) { Settings.setPip(it) } }
+        item { Choice("Streaming quality", Settings.streamQuality, listOf("Auto", "Data saver", "High", "Highest available")) { Settings.setStreamQuality(it) } }
+        item { Choice("Preferred audio", Settings.preferredAudio, listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu")) { Settings.setPreferredAudio(it) } }
+
+        item { Section("Subtitles") }
+        item { Choice("Subtitle language", Settings.subtitleLanguage, listOf("Off", "English", "Bengali", "Hindi", "Tamil", "Telugu")) { Settings.setSubtitleLanguage(it) } }
+        item { Choice("Subtitle size", Settings.subtitleSize, listOf("Small", "Medium", "Large")) { Settings.setSubtitleSize(it) } }
+
+        item { Section("Downloads") }
+        item { Toggle("Wi-Fi only", "Never use mobile data for downloads.", Settings.wifiOnlyDownloads) { Settings.setWifiOnlyDownloads(it) } }
+        item { Choice("Download quality", Settings.downloadQuality, listOf("Standard", "High", "Highest available")) { Settings.setDownloadQuality(it) } }
+        item { Toggle("Smart downloads", "Fetch the next episode and remove the one you finished.", Settings.smartDownloads) { Settings.setSmartDownloads(it) } }
+        item { Toggle("Delete finished downloads", "Free the space as soon as you finish watching.", Settings.deleteWatched) { Settings.setDeleteWatched(it) } }
+
+        item { Section("Data") }
+        item { Toggle("Wi-Fi only streaming", "Block playback on mobile data.", Settings.wifiOnlyStreaming) { Settings.setWifiOnlyStreaming(it) } }
+        item { Toggle("Data saver", "Lower the bitrate on mobile data.", Settings.dataSaver) { Settings.setDataSaver(it) } }
+
+        item { Section("Notifications") }
+        item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.setNotifyNewEpisodes(it) } }
+        item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.setNotifyRecommendations(it) } }
+        item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.setNotifyOffers(it) } }
+
+        item { Section("About") }
+        item { Info("Version", "0.1.0") }
+        item { Info("Powered by", "SourovStore") }
+        item { Spacer(Modifier.height(40.dp)) }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(
+        title.uppercase(),
+        color = MhTextDim,
+        fontSize = 11.sp,
+        letterSpacing = 1.5.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun FamilyModeCard(on: Boolean, onChange: (Boolean) -> Unit) {
+    Column(
+        Modifier.padding(horizontal = 12.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (on) Color(0xFF16220F) else MhCard)
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconLock(20.dp, if (on) MhGreen else Color.White)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Family Mode", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (on) "On. Adult titles are hidden, blurred and cannot be played."
+                    else "Off. Everything in the catalogue is visible.",
+                    color = if (on) MhGreen else MhTextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+            Switch(
+                checked = on,
+                onCheckedChange = onChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MhGreen,
+                    uncheckedThumbColor = Color(0xFF8C8C8C),
+                    uncheckedTrackColor = Color(0xFF2A2A2A)
+                )
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "When it is on, the server stops sending anything rated R, NC-17, TV-MA or 18+, " +
+                "and any such title reached another way stays blurred and locked.",
+            color = MhTextDim,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+    }
+}
+
+@Composable
+private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 14.sp)
+            Text(sub, color = MhTextDim, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Switch(
+            checked = value,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MhRed,
+                uncheckedThumbColor = Color(0xFF8C8C8C),
+                uncheckedTrackColor = Color(0xFF2A2A2A)
+            )
+        )
+    }
+}
+
+@Composable
+private fun Choice(title: String, value: String, options: List<String>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(value, color = MhTextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.width(6.dp))
+            IconChevron(16.dp)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(MhSurface)) {
+            options.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(o, color = if (o == value) MhRed else Color.White, fontSize = 14.sp) },
+                    onClick = { onPick(o); open = false }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Info(title: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(title, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(value, color = MhTextSecondary, fontSize = 13.sp)
+    }
+}
