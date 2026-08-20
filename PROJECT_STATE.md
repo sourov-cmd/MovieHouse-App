@@ -446,7 +446,38 @@ Still open:
 - Downloads. Deliberately not started: it belongs after accounts, in phase 5.
 - Independence from PvrPlay. See section 13.
 
-## 13. Independence from PvrPlay: state of the work
+## 13. STANDING TASK: own the resolvers (highest priority, resume here)
+
+**Any new session or new agent: this is the open job. Do not wait for PvrPlay to break.**
+
+Read `MovieHouse/docs/09-resolver-independence.md` for the findings and
+`MovieHouse2/architecture/OWNING-THE-RESOLVERS.md` for the raw probe log, including every
+dead end already ruled out so no time is wasted repeating them.
+
+Two locks remain, either of which wins us a resolver that owes PvrPlay nothing:
+
+1. **MovieBox client header.** `https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play?subjectId=<id>[&se=&ep=]`
+   is open and answers 200, but returns empty arrays for an anonymous caller. Its web
+   client never calls it from the browser, so the header belongs to the Android app.
+   Capture the app's traffic or decompile it, read the `x-client-info` style header, then
+   implement the resolver in `gateway/worker.js` next to the existing ones.
+2. **FebBox share consumption.** `https://www.showbox.media/index/share_link?id=<id>&type=1`
+   hands out a FebBox share link with no auth, but FebBox will not list it anonymously.
+   Determine whether a free account unlocks it and whether the token is per-account.
+
+Rules for this work:
+- Every new resolver is added **alongside** PvrPlay, never instead of it. More paths is
+  the point.
+- Verify with real bytes. A source counts as working only when actual media arrives, the
+  same standard `deepCheck` already applies.
+- Report with evidence, never with a claim.
+
+Already shipped toward this, and verifiable today: the app never contacts PvrPlay, only
+the Worker does, so a change on their side is one Worker deploy away from being fixed for
+every user at once; and the Worker now tries each resolver host in turn and skips a dead
+one automatically, caching the verdict for a minute.
+
+## 13b. Independence from PvrPlay: earlier survey
 
 The app already never talks to PvrPlay. Only the Worker does, which means the resolver
 hosts can be changed for every user at once by redeploying the Worker, with no app update

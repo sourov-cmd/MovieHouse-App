@@ -2,7 +2,32 @@
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
+// Resolver hosts are tried in order and a dead one is skipped automatically, with the
+// verdict cached for a minute. Adding or removing a host is a one line Worker deploy that
+// reaches every user at once, with no app update. See docs/RESOLVER-INDEPENDENCE.md.
 const RESOLVER_HOSTS = ["https://pvrplay.online", "https://pvrplay.in"];
+
+async function healthyHost() {
+  const key = new Request("https://cache.moviehouse/resolver-host", { method: "GET" });
+  const hit = await caches.default.match(key);
+  if (hit) return (await hit.json()).host;
+  for (const h of RESOLVER_HOSTS) {
+    try {
+      const r = await fetch(`${h}/api/screenscape-extract?type=movie&tmdb_id=550`, {
+        signal: AbortSignal.timeout(4000),
+        headers: { "user-agent": UA },
+      });
+      if (r.ok) {
+        try { r.body?.cancel(); } catch {}
+        await caches.default.put(key, new Response(JSON.stringify({ host: h }), {
+          headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
+        }));
+        return h;
+      }
+    } catch {}
+  }
+  return RESOLVER_HOSTS[0];
+}
 
 // Certificates we treat as adult. Used for Family Mode, never guessed from genre.
 const ADULT_CERTS = new Set(["R", "NC-17", "X", "TV-MA", "18", "18+", "A", "R18+"]);
@@ -787,7 +812,7 @@ async function routePlay(env, url, type, id, ctx) {
     return json({ error: "blocked_by_family_mode", certification: cert }, 403);
   }
 
-  const base = RESOLVER_HOSTS[0];
+  const base = await healthyHost();
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
   if (title) common.set("title", title);
