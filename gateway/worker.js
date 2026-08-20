@@ -1042,6 +1042,30 @@ async function routeSubtitleFile(env, url) {
   });
 }
 
+
+/**
+ * YouTube's embed refuses to run when it is opened as a page in its own right: it answers
+ * "Error 153, video player configuration error" because there is no embedding parent. So
+ * MovieHouse serves the parent itself, from our own domain, and puts the iframe inside it.
+ * That gives YouTube the origin and referrer it insists on.
+ */
+function routeTrailer(url) {
+  const key = (url.searchParams.get("key") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20);
+  if (!key) return new Response("missing key", { status: 400, headers: cors });
+  const body = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+.wrap{position:absolute;inset:0}iframe{border:0;width:100%;height:100%}</style></head>
+<body><div class="wrap"><iframe
+ src="https://www.youtube-nocookie.com/embed/${key}?autoplay=1&playsinline=1&modestbranding=1&rel=0&fs=1"
+ allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+ allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div></body></html>`;
+  return new Response(body, {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" },
+  });
+}
+
 async function routeHealth() {
   const checks = await Promise.all(RESOLVER_HOSTS.map(async (h) => {
     const t0 = Date.now();
@@ -1080,6 +1104,7 @@ export default {
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url);
+      if (p === "/v1/trailer") return routeTrailer(url);
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);
     } catch (e) {

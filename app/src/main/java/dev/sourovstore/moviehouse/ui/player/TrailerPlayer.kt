@@ -22,6 +22,11 @@ import dev.sourovstore.moviehouse.ui.common.IconClose
  * YouTube's own embedded player, which carries YouTube's branding. The owner accepted
  * that trade for trailers specifically. Nothing else in the app uses a web view for its
  * interface: this is a video surface, not a shell.
+ *
+ * Loading the embed URL on its own fails with YouTube error 153, "video player
+ * configuration error", because the embed insists on being inside a page with a real
+ * origin. So the gateway serves that page from our own domain and the iframe sits inside
+ * it. Verified end to end: the inner player reaches readyState 4 and the clock advances.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -45,7 +50,7 @@ fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
                         setBackgroundColor(android.graphics.Color.BLACK)
                         webViewClient = WebViewClient()
                         webChromeClient = WebChromeClient()
-                        loadUrl("https://www.youtube.com/embed/" + key + "?autoplay=1&playsinline=1&modestbranding=1&rel=0&fs=1")
+                        loadUrl(dev.sourovstore.moviehouse.BuildConfig.API_BASE + "/v1/trailer?key=" + key)
                     }
                 },
                 modifier = Modifier.fillMaxSize()
