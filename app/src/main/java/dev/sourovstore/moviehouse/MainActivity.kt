@@ -29,6 +29,7 @@ import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Tab
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
+import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
@@ -43,6 +44,7 @@ private sealed interface Screen {
     data object Notifications : Screen
     data object SettingsPage : Screen
     data class Detail(val type: String, val id: Int) : Screen
+    data class Play(val type: String, val id: Int, val season: Int?, val episode: Int?, val title: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -145,7 +147,16 @@ class MainActivity : ComponentActivity() {
                         bottomInset = bottomInset,
                         onBack = { pop() },
                         onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
-                        onPlay = { _, _, _ -> /* phase 3: Media3 player */ }
+                        onPlay = { d, s2, e -> push(Screen.Play(d.type, d.id, s2, e, d.title)) }
+                    )
+
+                    is Screen.Play -> PlayerScreen(
+                        type = cur.type,
+                        id = cur.id,
+                        season = cur.season,
+                        episode = cur.episode,
+                        titleHint = cur.title,
+                        onBack = { pop() }
                     )
                 }
             }

@@ -95,6 +95,19 @@ object Settings {
     fun updateSmartDownloads(v: Boolean) { smartDownloads = v; put(K_SMARTDL, v) }
     fun updateDeleteWatched(v: Boolean) { deleteWatched = v; put(K_DELWATCH, v) }
 
+    fun progressKey(type: String, id: Int, season: Int?, episode: Int?) =
+        "pos_" + type + "_" + id + (if (season != null) "_s" + season + "e" + episode else "")
+
+    fun saveProgress(type: String, id: Int, season: Int?, episode: Int?, ms: Long, durationMs: Long) {
+        if (!::sp.isInitialized || durationMs <= 0) return
+        // Finished means finished: do not offer to resume the last few seconds.
+        val v = if (ms > durationMs - 15_000) 0L else ms
+        sp.edit().putLong(progressKey(type, id, season, episode), v).apply()
+    }
+
+    fun loadProgress(type: String, id: Int, season: Int?, episode: Int?): Long =
+        if (::sp.isInitialized) sp.getLong(progressKey(type, id, season, episode), 0L) else 0L
+
     /** True when this item must be hidden or blurred for the current user. */
     fun blocked(adult: Boolean) = familyMode && adult
 

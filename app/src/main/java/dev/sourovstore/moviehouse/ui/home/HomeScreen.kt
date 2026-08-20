@@ -164,7 +164,7 @@ private fun TopBar(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("MH", color = MhRed, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+            MhLogo(22.dp)
             if (mode is Mode.Browse) {
                 Spacer(Modifier.width(10.dp))
                 Text(mode.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)

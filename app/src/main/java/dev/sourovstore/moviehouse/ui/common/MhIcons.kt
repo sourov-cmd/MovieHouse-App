@@ -233,3 +233,35 @@ fun IconStar(size: Dp = 12.dp, tint: Color = Color(0xFFF5C518), modifier: Modifi
         p.close()
         drawPath(p, tint)
     }
+
+@Composable
+fun IconPause(size: Dp = 26.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        drawRect(tint, Offset(w * 0.24f, w * 0.16f), Size(w * 0.16f, w * 0.68f))
+        drawRect(tint, Offset(w * 0.60f, w * 0.16f), Size(w * 0.16f, w * 0.68f))
+    }
+
+@Composable
+fun IconSkip(size: Dp = 30.dp, tint: Color = Color.White, back: Boolean = true, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.07f
+        drawArc(
+            color = tint,
+            startAngle = if (back) 40f else 100f,
+            sweepAngle = 280f,
+            useCenter = false,
+            topLeft = Offset(w * 0.14f, w * 0.14f),
+            size = Size(w * 0.72f, w * 0.72f),
+            style = Stroke(t)
+        )
+        val p = Path()
+        if (back) {
+            p.moveTo(w * 0.24f, w * 0.10f); p.lineTo(w * 0.40f, w * 0.02f); p.lineTo(w * 0.40f, w * 0.20f)
+        } else {
+            p.moveTo(w * 0.76f, w * 0.10f); p.lineTo(w * 0.60f, w * 0.02f); p.lineTo(w * 0.60f, w * 0.20f)
+        }
+        p.close()
+        drawPath(p, tint)
+    }

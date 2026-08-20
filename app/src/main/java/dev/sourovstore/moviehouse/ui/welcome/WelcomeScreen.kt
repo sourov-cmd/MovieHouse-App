@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -87,7 +88,7 @@ fun WelcomeScreen(
                 Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 52.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("MOVIEHOUSE", color = MhRed, fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                MhLogo(20.dp)
                 Spacer(Modifier.weight(1f))
                 Text(
                     "Sign In",

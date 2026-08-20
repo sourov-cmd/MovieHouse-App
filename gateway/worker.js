@@ -502,6 +502,186 @@ async function routePerson(env, id) {
   }, 200, { "cache-control": "public, max-age=86400" });
 }
 
+
+// ---------- playback ----------
+// Five resolvers are raced in parallel. Every returned URL is unwrapped: when a source
+// comes back wrapped in a third-party CORS relay we hand the app the real CDN URL plus
+// the exact headers that CDN wants, because a native player can send Cookie and Referer
+// itself and needs no relay. Verified: direct fetch with these headers returns real
+// segments, and the same URL without them returns 403.
+const RELAY_RE = /^https?:\/\/[^/]*relay[^/]*\.workers\.dev\//i;
+
+function unwrap(raw, base) {
+  if (!raw) return null;
+  let url = raw;
+  let headers = {};
+  if (url.startsWith("/")) url = base + url;
+  if (RELAY_RE.test(url)) {
+    try {
+      const q = new URL(url).searchParams;
+      const target = q.get("url");
+      if (target) {
+        const h = q.get("headers");
+        if (h) { try { headers = JSON.parse(h); } catch {} }
+        url = target;
+      }
+    } catch {}
+  }
+  return { url, headers };
+}
+
+function normalise(src, base, family) {
+  const u = unwrap(src.url, base);
+  if (!u) return null;
+  const mirrors = (src.mirrors || [])
+    .map((m) => unwrap(m, base))
+    .filter((m) => m && m.url !== u.url)
+    .map((m) => m.url);
+  return {
+    id: src.id,
+    provider: src.scraperName || src.scraperId || "unknown",
+    label: src.label || "",
+    quality: src.quality || "Auto",
+    type: src.type || "hls",
+    url: u.url,
+    headers: u.headers,
+    mirrors,
+    verified: src.verified === true,
+    latencyMs: src.latencyMs ?? null,
+    speed: src.speed || null,
+  };
+}
+
+const QUALITY_RANK = (q) => {
+  const s = String(q).toUpperCase();
+  if (s.includes("2160") || s.includes("4K") || s === "ORG") return 2160;
+  if (s.includes("1440")) return 1440;
+  if (s.includes("1080") || s.includes("FHD")) return 1080;
+  if (s.includes("720") || s === "AUTO") return 720;
+  if (s.includes("480")) return 480;
+  if (s.includes("360")) return 360;
+  return 500;
+};
+const TYPE_RANK = { hls: 3, dash: 2, mp4: 1 };
+
+function rank(list) {
+  return list.sort((a, b) => {
+    if (a.verified !== b.verified) return a.verified ? -1 : 1;
+    const q = QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality);
+    if (q) return q;
+    const t = (TYPE_RANK[b.type] || 0) - (TYPE_RANK[a.type] || 0);
+    if (t) return t;
+    if (a.latencyMs != null && b.latencyMs != null) return a.latencyMs - b.latencyMs;
+    return 0;
+  });
+}
+
+async function readJson(url, signal) {
+  const r = await fetch(url, { signal, headers: { "user-agent": UA } });
+  if (!r.ok) return [];
+  const b = await r.json();
+  return b && b.found && Array.isArray(b.sources) ? b.sources : [];
+}
+
+/** NDJSON arrives a line at a time; take whatever has landed when the deadline hits. */
+async function readNdjson(url, signal) {
+  const out = [];
+  const r = await fetch(url, { signal, headers: { "user-agent": UA } });
+  if (!r.ok || !r.body) return out;
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        try {
+          const o = JSON.parse(line);
+          if (o.source) out.push(o.source);
+        } catch {}
+      }
+    }
+  } catch { /* deadline or upstream close: keep what we already have */ }
+  return out;
+}
+
+const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+
+async function routePlay(env, url, type, id) {
+  const family = familyOn(url);
+  const season = url.searchParams.get("season");
+  const episode = url.searchParams.get("episode");
+  const budget = Math.min(20000, Number(url.searchParams.get("wait") || 9000));
+
+  const meta = await tmdb(env, `/${type}/${id}`, { append_to_response: "external_ids,release_dates,content_ratings" }, 3600);
+  const title = meta.title || meta.name || "";
+  const year = String(meta.release_date || meta.first_air_date || "").slice(0, 4);
+  const imdb = meta.external_ids?.imdb_id || meta.imdb_id || "";
+
+  // Family Mode is enforced here too: a restricted title never resolves at all.
+  let cert = null;
+  if (type === "movie") {
+    const us = (meta.release_dates?.results || []).find((r) => r.iso_3166_1 === "US");
+    cert = us?.release_dates?.find((x) => x.certification)?.certification || null;
+  } else {
+    cert = (meta.content_ratings?.results || []).find((r) => r.iso_3166_1 === "US")?.rating || null;
+  }
+  if (family && (!cert || ADULT_CERTS.has(cert.toUpperCase()) || meta.adult === true)) {
+    return json({ error: "blocked_by_family_mode", certification: cert }, 403);
+  }
+
+  const base = RESOLVER_HOSTS[0];
+  const common = new URLSearchParams({ type, tmdb_id: String(id) });
+  if (imdb) common.set("imdb_id", imdb);
+  if (title) common.set("title", title);
+  if (year) common.set("year", year);
+  if (type === "tv") {
+    common.set("season", String(season || 1));
+    common.set("episode", String(episode || 1));
+  }
+  const q = common.toString();
+  const signal = AbortSignal.timeout(budget);
+
+  const jobs = [
+    readJson(`${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}` +
+      (type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : ""), signal),
+    readJson(`${base}/api/redflix-extract?type=${type}&tmdb_id=${id}` +
+      (type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : ""), signal),
+    readNdjson(`${base}/api/cinemaos-extract?${q}`, signal),
+    readNdjson(`${base}/api/moviebox?${q}`, signal),
+    readJson(`${base}/api/net77?${q}`, signal),
+  ];
+  const settled = await Promise.allSettled(jobs);
+  const raw = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+
+  const seen = new Set();
+  const sources = rank(
+    raw.map((s) => normalise(s, base, family)).filter((s) => {
+      if (!s || !/^https?:/.test(s.url)) return false;
+      if (seen.has(s.url)) return false;
+      seen.add(s.url);
+      return true;
+    })
+  );
+
+  return json({
+    type, id,
+    season: type === "tv" ? Number(season || 1) : null,
+    episode: type === "tv" ? Number(episode || 1) : null,
+    title, year, imdb, certification: cert,
+    count: sources.length,
+    sources: sources.slice(0, 40),
+    subtitles: [],
+    subtitlesNote: "no authorised subtitle provider configured yet",
+  }, sources.length ? 200 : 404, { "cache-control": "private, max-age=0, no-store" });
+}
+
 async function routeHealth() {
   const checks = await Promise.all(RESOLVER_HOSTS.map(async (h) => {
     const t0 = Date.now();
@@ -535,7 +715,8 @@ export default {
       if (m) return routeSeason(env, m[1], m[2]);
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
-      if (p.startsWith("/v1/play")) return json({ error: "not_implemented", phase: 3 }, 501);
+      m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
+      if (m) return routePlay(env, url, m[1], m[2]);
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);
     } catch (e) {

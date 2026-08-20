@@ -168,3 +168,31 @@ data class SeasonDetail(
     val overview: String? = null,
     val episodes: List<Episode> = emptyList(),
 )
+
+@Serializable
+data class PlaySource(
+    val id: String = "",
+    val provider: String = "",
+    val label: String = "",
+    val quality: String = "Auto",
+    val type: String = "hls",
+    val url: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val mirrors: List<String> = emptyList(),
+    val verified: Boolean = false,
+    val latencyMs: Int? = null,
+)
+
+@Serializable
+data class PlayResponse(
+    val type: String = "movie",
+    val id: Int = 0,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val title: String = "",
+    val year: String? = null,
+    val certification: String? = null,
+    val count: Int = 0,
+    val sources: List<PlaySource> = emptyList(),
+    val error: String? = null,
+)

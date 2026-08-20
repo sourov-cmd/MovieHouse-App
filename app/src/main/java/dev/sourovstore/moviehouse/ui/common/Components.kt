@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.ui.common
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -118,4 +120,19 @@ fun PosterCard(
             ) { ScoreBadge(card.score, null, small = true) }
         }
     }
+}
+
+/**
+ * The launcher icon artwork itself, never a redrawn or retyped stand-in. One asset feeds
+ * the icon, the opening ident and every logo slot in the interface, so they can never
+ * drift apart.
+ */
+@Composable
+fun MhLogo(height: Dp, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(dev.sourovstore.moviehouse.R.drawable.mh_glyph),
+        contentDescription = "MovieHouse",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.height(height)
+    )
 }
