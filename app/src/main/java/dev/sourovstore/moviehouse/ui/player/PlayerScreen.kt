@@ -121,8 +121,9 @@ fun PlayerScreen(
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
             .apply { if (src.headers.isNotEmpty()) setDefaultRequestProperties(src.headers) }
-        player.setMediaSourceFactory(DefaultMediaSourceFactory(http))
-        player.setMediaItem(MediaItem.fromUri(url))
+        // The factory is built per source because each one needs its own header set.
+        val source = DefaultMediaSourceFactory(http).createMediaSource(MediaItem.fromUri(url))
+        player.setMediaSource(source)
         player.prepare()
         val resume = Settings.loadProgress(type, id, season, episode)
         if (resume > 3000) player.seekTo(resume)
