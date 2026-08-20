@@ -13,9 +13,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -128,6 +127,7 @@ fun PlayerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var speedHeld by remember { mutableStateOf(false) }
     var maxHeight by remember { mutableIntStateOf(0) }
+    var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
 
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSide by remember { mutableIntStateOf(0) }
@@ -225,6 +225,11 @@ fun PlayerScreen(
                 if (state == Player.STATE_READY) duration = player.duration.coerceAtLeast(0L)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+                if (size.width > 0 && size.height > 0) {
+                    videoAspect = size.width * size.pixelWidthHeightRatio / size.height
+                }
+            }
             override fun onCues(cueGroup: CueGroup) {
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
@@ -239,7 +244,8 @@ fun PlayerScreen(
                     src != null && mirrorIndex + 1 < src.mirrors.size -> { mirrorIndex += 1; attempt = 0 }
                     at >= 0 && at + 1 < playable.size -> { chosen = playable[at + 1]; mirrorIndex = -1; attempt = 0 }
                     !cycled && playable.isNotEmpty() -> {
-                        // Round the list once more from the top rather than giving up.
+                        // Only after the end of the list is reached does it start over,
+                        // and only once, so a manual pick is never dragged back to the top.
                         cycled = true; chosen = playable.first(); mirrorIndex = -1; attempt = 0
                     }
                     else -> { failed = true; status = "Every server failed" }
@@ -277,100 +283,126 @@ fun PlayerScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(
-            Modifier.fillMaxSize()
-                .graphicsLayer {
-                    scaleX = zoom * if (fit == Fit.FILL) 1.18f else 1f
-                    scaleY = zoom * if (fit == Fit.FILL) 1.18f else 1f
+        // The surface is shaped to the film, not the phone, so nothing is ever sliced off
+        // the sides and the picture is never stretched out of shape. Fit letterboxes,
+        // Zoom fills the screen by scaling evenly, Crop fills by cropping deliberately.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val base = when (fit) {
+                Fit.FIT -> Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                Fit.FILL -> Modifier.fillMaxSize()
+                Fit.STRETCH -> Modifier.fillMaxSize()
+            }
+            Box(
+                base.graphicsLayer {
+                    val extra = if (fit == Fit.FILL) 1.12f else 1f
+                    scaleX = zoom * extra
+                    scaleY = zoom * extra
                 }
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    SurfaceView(ctx).also {
-                        player.setVideoSurfaceView(it)
+            ) {
+                AndroidView(
+                    factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it) } },
+                    update = {
                         player.videoScalingMode =
                             if (fit == Fit.STRETCH) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                             else C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-                    }
-                },
-                update = {
-                    player.videoScalingMode =
-                        if (fit == Fit.STRETCH) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                        else C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
-        // gesture layer
+        // One gesture engine. Three separate detectors were competing for the same
+        // pointer, which is why volume and brightness never moved: the tap detector
+        // claimed the finger before a drag was ever recognised.
         if (!locked) {
             Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(Settings.doubleTapSeconds, duration) {
-                        detectTapGestures(
-                            onTap = { if (coachStep < 0) controls = !controls },
-                            onDoubleTap = { o ->
-                                if (!Settings.gesturesEnabled) return@detectTapGestures
-                                val secs = Settings.doubleTapSeconds
-                                if (o.x < size.width / 2f) {
-                                    seekBy(-secs * 1000L); flashSide = -1; flash = "-${secs}s"
-                                } else {
-                                    seekBy(secs * 1000L); flashSide = 1; flash = "+${secs}s"
-                                }
-                            },
-                            onLongPress = {
-                                if (!Settings.gesturesEnabled) return@detectTapGestures
-                                speedHeld = true
-                                player.setPlaybackSpeed(Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f)
-                            },
-                            onPress = {
-                                tryAwaitRelease()
-                                if (speedHeld) { speedHeld = false; player.setPlaybackSpeed(1f) }
-                            }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        // Single events are only a pixel or two, so the movement is
-                        // accumulated. Without this the earlier build looked dead.
-                        var side = 0
+                Modifier.fillMaxSize().pointerInput(Settings.doubleTapSeconds, Settings.gesturesEnabled, duration) {
+                    val slop = viewConfiguration.touchSlop
+                    var lastTapAt = 0L
+                    var lastTapX = 0f
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startX = down.position.x
+                        val startY = down.position.y
+                        val rightHalf = startX > size.width / 2f
+                        var mode = 0            // 0 undecided, 1 vertical drag, 2 long press
                         var accum = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { o -> side = if (o.x < size.width / 2f) -1 else 1; accum = 0f },
-                            onDragEnd = { accum = 0f },
-                            onDragCancel = { accum = 0f }
-                        ) { change, dragAmount ->
-                            if (!Settings.gesturesEnabled) return@detectVerticalDragGestures
-                            change.consume()
-                            accum += -dragAmount
-                            val span = size.height.toFloat().coerceAtLeast(1f)
-                            if (side > 0) {
-                                val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                val stepPx = span / (max.coerceAtLeast(1) * 1.6f)
-                                while (abs(accum) >= stepPx) {
-                                    val dir = if (accum > 0) 1 else -1
-                                    val v = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + dir).coerceIn(0, max)
-                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                                    accum -= dir * stepPx
-                                    gauge = "Volume" to v.toFloat() / max
+                        val downAt = System.currentTimeMillis()
+                        var moved = false
+
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull() ?: break
+                            if (!ch.pressed) break
+
+                            val dy = ch.position.y - startY
+                            val dx = ch.position.x - startX
+
+                            if (mode == 0) {
+                                if (Settings.gesturesEnabled && abs(dy) > slop && abs(dy) > abs(dx)) {
+                                    mode = 1; moved = true
+                                } else if (abs(dx) > slop) {
+                                    moved = true
+                                } else if (System.currentTimeMillis() - downAt > 400) {
+                                    mode = 2
+                                    if (Settings.gesturesEnabled) {
+                                        speedHeld = true
+                                        player.setPlaybackSpeed(Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f)
+                                    }
                                 }
+                            }
+
+                            if (mode == 1) {
+                                ch.consume()
+                                val step = ch.positionChange().y
+                                accum += -step
+                                val span = size.height.toFloat().coerceAtLeast(1f)
+                                if (rightHalf) {
+                                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                    val stepPx = span / (max.coerceAtLeast(1) * 1.4f)
+                                    while (abs(accum) >= stepPx) {
+                                        val dir = if (accum > 0) 1 else -1
+                                        val v = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + dir).coerceIn(0, max)
+                                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+                                        accum -= dir * stepPx
+                                        gauge = "Volume" to v.toFloat() / max
+                                    }
+                                } else {
+                                    val w = activity?.window
+                                    if (w != null) {
+                                        val a = w.attributes
+                                        val cur = if (a.screenBrightness < 0f) 0.5f else a.screenBrightness
+                                        val v = (cur + (-step / (span * 0.6f))).coerceIn(0.01f, 1f)
+                                        a.screenBrightness = v
+                                        w.attributes = a
+                                        gauge = "Brightness" to v
+                                    }
+                                }
+                            }
+                        }
+
+                        if (speedHeld) { speedHeld = false; player.setPlaybackSpeed(1f) }
+
+                        if (mode == 0 && !moved) {
+                            val now = System.currentTimeMillis()
+                            val isDouble = now - lastTapAt < 300 && abs(startX - lastTapX) < 120f
+                            if (isDouble && Settings.gesturesEnabled) {
+                                val secs = Settings.doubleTapSeconds
+                                if (startX < size.width / 2f) {
+                                    player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
+                                    flashSide = -1; flash = "-" + secs + "s"
+                                } else {
+                                    player.seekTo(player.currentPosition + secs * 1000L)
+                                    flashSide = 1; flash = "+" + secs + "s"
+                                }
+                                lastTapAt = 0L
                             } else {
-                                val w = activity?.window ?: return@detectVerticalDragGestures
-                                val a = w.attributes
-                                val cur = if (a.screenBrightness < 0f) 0.5f else a.screenBrightness
-                                val v = (cur + (-dragAmount / (span * 0.55f))).coerceIn(0.01f, 1f)
-                                a.screenBrightness = v
-                                w.attributes = a
-                                gauge = "Brightness" to v
+                                lastTapAt = now; lastTapX = startX
+                                if (coachStep < 0) controls = !controls
                             }
                         }
                     }
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, _, z, _ ->
-                            if (!Settings.gesturesEnabled) return@detectTransformGestures
-                            zoom = (zoom * z).coerceIn(1f, 2.5f)
-                            if (z != 1f) gauge = "Zoom" to (zoom - 1f) / 1.5f
-                        }
-                    }
+                }
             )
         }
 
@@ -393,7 +425,7 @@ fun PlayerScreen(
         if (speedHeld) {
             Box(Modifier.fillMaxSize().padding(top = 28.dp), Alignment.TopCenter) {
                 Text(
-                    "${Settings.holdSpeed}  \u25B6\u25B6",
+                    "${Settings.holdSpeed} speed",
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -553,7 +585,9 @@ fun PlayerScreen(
                                         (s.ttfbMs?.let { " · ${it}ms" } ?: "") + " · $mark",
                                     s.url == chosen?.url
                                 ) {
-                                    chosen = s; mirrorIndex = -1; attempt = 0; cycled = false
+                                    // A hand-picked server starts its own run: no wrapping
+                                    // back to the top behind the viewer's back.
+                                    chosen = s; mirrorIndex = -1; attempt = 0; cycled = true
                                     failed = false; sheet = Sheet.NONE
                                 }
                             }

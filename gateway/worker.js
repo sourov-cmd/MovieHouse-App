@@ -656,20 +656,102 @@ async function probeSource(s, timeoutMs) {
   }
 }
 
-async function probeAll(list, limit, timeoutMs) {
-  const head = list.slice(0, limit);
-  const tail = list.slice(limit).map((s) => ({ ...s, ok: null, ttfbMs: null }));
-  const probed = await Promise.all(head.map((s) => probeSource(s, timeoutMs)));
-  const good = probed.filter((s) => s.ok);
-  const bad = probed.filter((s) => !s.ok);
+/**
+ * A one byte reply from a manifest proves very little: an HLS playlist can load while
+ * its segments 403, and a DASH manifest can load while its init segment is expired.
+ * That is why servers with a fast first byte still refused to play. So the check goes one
+ * level deeper: fetch the manifest, pull out the first real media URL, and fetch that too.
+ * Only a source whose actual media bytes arrive is called playable.
+ */
+async function deepCheck(s, timeoutMs) {
+  const t0 = Date.now();
+  const H = { ...s.headers, "user-agent": UA };
+  const abs = (u, base) => { try { return new URL(u, base).toString(); } catch { return null; } };
+  try {
+    if (s.type === "mp4") {
+      const r = await fetch(s.url, { headers: { ...H, range: "bytes=0-1" }, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+      try { r.body?.cancel(); } catch {}
+      return { ok: r.status === 200 || r.status === 206, status: r.status, ttfbMs: Date.now() - t0, depth: "media" };
+    }
+
+    let url = s.url;
+    for (let hop = 0; hop < 2; hop++) {
+      const r = await fetch(url, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+      if (!r.ok) return { ok: false, status: r.status, ttfbMs: Date.now() - t0, depth: "manifest" };
+      const text = (await r.text()).slice(0, 200000);
+
+      if (text.includes("#EXTM3U")) {
+        const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+        const next = lines.find((l) => !l.startsWith("#"));
+        if (!next) return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "empty-playlist" };
+        const child = abs(next, url);
+        if (!child) return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "bad-uri" };
+        const isVariant = /\.m3u8(\?|$)/i.test(child);
+        if (isVariant && hop === 0) { url = child; continue; }
+        const seg = await fetch(child, { headers: { ...H, range: "bytes=0-1" }, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+        try { seg.body?.cancel(); } catch {}
+        return { ok: seg.status === 200 || seg.status === 206, status: seg.status, ttfbMs: Date.now() - t0, depth: "segment" };
+      }
+
+      if (text.includes("<MPD")) {
+        const un = (x) => x.replace(/&amp;/g, "&");
+        const baseTag = text.match(/<BaseURL>([^<]+)<\/BaseURL>/);
+        const init = text.match(/initialization="([^"]+)"/);
+        const media = text.match(/media="([^"]+)"/);
+        const rep = text.match(/<Representation id="([^"]+)"/);
+        const rid = rep ? rep[1] : "0";
+        const base = baseTag ? un(baseTag[1]) : url;
+        let target = null;
+        if (init) target = abs(un(init[1]).replace("$RepresentationID$", rid), base);
+        else if (media) target = abs(un(media[1]).replace("$RepresentationID$", rid).replace(/\$Number%?0?\d*d?\$/, "1"), base);
+        if (!target) return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "no-init" };
+        const seg = await fetch(target, { headers: { ...H, range: "bytes=0-1" }, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+        try { seg.body?.cancel(); } catch {}
+        return { ok: seg.status === 200 || seg.status === 206, status: seg.status, ttfbMs: Date.now() - t0, depth: "segment" };
+      }
+
+      return { ok: false, status: r.status, ttfbMs: Date.now() - t0, depth: "unknown-body" };
+    }
+    return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "too-many-hops" };
+  } catch {
+    return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "timeout" };
+  }
+}
+
+/** H.264 plays on every Android device; HEVC does not. Prefer what will decode. */
+function codecPenalty(s) {
+  const q = (s.quality || "").toUpperCase();
+  const hevc = q.includes("HEVC") || q.includes("H265") || q.includes("H.265");
+  return hevc ? 1 : 0;
+}
+
+async function probeAll(list, deepLimit, timeoutMs) {
+  // Everything gets contacted. Nothing is ever handed over unchecked, because an
+  // unchecked entry in the middle of the list is what used to stall failover.
+  const deep = list.slice(0, deepLimit);
+  const shallow = list.slice(deepLimit, deepLimit + 22);
+  const rest = list.slice(deepLimit + 22).map((s) => ({ ...s, ok: false, ttfbMs: null, depth: "not-tested" }));
+
+  const [deepRes, shallowRes] = await Promise.all([
+    Promise.all(deep.map(async (s) => ({ ...s, ...(await deepCheck(s, timeoutMs)) }))),
+    Promise.all(shallow.map(async (s) => ({ ...s, ...(await probeSource(s, Math.min(timeoutMs, 1500))), depth: "head" }))),
+  ]);
+
+  const all = [...deepRes, ...shallowRes, ...rest];
+  const good = all.filter((s) => s.ok);
+  const bad = all.filter((s) => !s.ok);
   good.sort((a, b) => {
+    // Media-verified first, then compatible codecs, then resolution, then speed.
+    const d = (b.depth === "segment" || b.depth === "media" ? 1 : 0) - (a.depth === "segment" || a.depth === "media" ? 1 : 0);
+    if (d) return d;
+    const c = codecPenalty(a) - codecPenalty(b);
+    if (c) return c;
     const q = QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality);
     if (q) return q;
-    const t = (TYPE_RANK[b.type] || 0) - (TYPE_RANK[a.type] || 0);
-    if (t) return t;
-    return a.ttfbMs - b.ttfbMs;
+    return (a.ttfbMs || 9999) - (b.ttfbMs || 9999);
   });
-  return [...good, ...tail, ...bad];
+  bad.sort((a, b) => (a.ttfbMs || 9999) - (b.ttfbMs || 9999));
+  return [...good, ...bad];
 }
 
 async function routePlay(env, url, type, id, ctx) {
@@ -745,8 +827,8 @@ async function routePlay(env, url, type, id, ctx) {
   );
 
   // Contact them for real before handing any of them to the player.
-  const probeLimit = full ? 14 : 7;
-  const probed = await probeAll(sources, probeLimit, full ? 2500 : 1300);
+  const deepLimit = full ? 8 : 5;
+  const probed = await probeAll(sources, deepLimit, full ? 3500 : 2200);
   sources = probed;
   const working = probed.filter((s) => s.ok).length;
 

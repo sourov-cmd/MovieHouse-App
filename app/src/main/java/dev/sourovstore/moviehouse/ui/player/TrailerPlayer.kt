@@ -35,12 +35,17 @@ fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+                        settings.allowContentAccess = true
+                        settings.allowFileAccess = false
+                        settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         setBackgroundColor(android.graphics.Color.BLACK)
                         webViewClient = WebViewClient()
                         webChromeClient = WebChromeClient()
-                        loadDataWithBaseURL("https://www.youtube.com", html(key), "text/html", "utf-8", null)
+                        loadUrl("https://www.youtube.com/embed/" + key + "?autoplay=1&playsinline=1&modestbranding=1&rel=0&fs=1")
                     }
                 },
                 modifier = Modifier.fillMaxSize()
