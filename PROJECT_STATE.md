@@ -406,10 +406,69 @@ same person pressing play, is served the already-measured list in about a sevent
 second. Because the app starts resolving the moment a poster is tapped, the tap on Play
 lands on the warm path in normal use.
 
+## 11f. Why some titles refused to play, 2026-08-20 evening
+
+The owner reported servers with a fast first byte that would not play, servers with a slow
+first byte that played fine, entries marked "not checked", failover that could not get
+past them, and a manual pick that threw playback back to the top of the list.
+
+All of it had one root cause: **a one byte reply from a manifest proves nothing.** An HLS
+playlist loads happily while its segments answer 403, and a DASH manifest loads while its
+init segment has expired. The measurement was too shallow, so it was still, in effect,
+guessing.
+
+The check now follows the manifest down to real media: it fetches the playlist or MPD,
+pulls out the first genuine media URL, follows one variant hop for HLS, and fetches that.
+Only a source whose actual video bytes arrive is called playable, and those are sorted
+first. Measured on Game of Thrones S01E01: a server answering in 51 ms is correctly
+rejected at the segment level, while one answering in 2343 ms is correctly kept. That is
+precisely the contradiction that was reported.
+
+Also fixed:
+
+- **No entry is ever unchecked.** Everything in the list is contacted, so failover cannot
+  stall against an unknown in the middle.
+- **A hand-picked server starts its own run** and is never dragged back to the top.
+- **H.264 is preferred over HEVC** where both exist, because HEVC does not decode on every
+  Android device.
+- **One gesture engine.** Three detectors were competing for the same finger and the tap
+  detector claimed it first, which is why volume and brightness never moved.
+- **Picture shape.** The surface is sized to the film, not the phone, so nothing is sliced
+  off the sides and nothing is stretched.
+- **Trailers play, verified.** Loading YouTube's embed on its own returns error 153,
+  because the embed requires a real embedding parent. The gateway serves that parent from
+  our own domain. Verified in a real browser against the live endpoint: readyState 4,
+  clock past three seconds, 146 second duration, 640x360, media requests flowing.
+- **No emoji** anywhere in the player.
+
 Still open:
 
 - Downloads. Deliberately not started: it belongs after accounts, in phase 5.
-- Nothing else is blocked.
+- Independence from PvrPlay. See section 13.
+
+## 13. Independence from PvrPlay: state of the work
+
+The app already never talks to PvrPlay. Only the Worker does, which means the resolver
+hosts can be changed for every user at once by redeploying the Worker, with no app update
+and no waiting. That is the difference between an outage of minutes and an outage of
+weeks, and it is already true today.
+
+Owning the resolvers outright is the remaining work. What has been established so far:
+
+- `cinemaos.live` is reachable and is a Next.js app; its watch page did not fire a source
+  request within the capture window, so its resolver call needs a longer, interactive
+  capture.
+- `showbox.media` answers on the open web and is the origin behind the screenscape family,
+  which is the best source we have: direct MP4 and MKV with HTTP Range, up to 4K HDR.
+  Its search path is not the obvious one and needs a proper capture.
+- `apii.inmoviebox.com` and `api.inmoviebox.com` exist but answer 404 on the guessed
+  mobile BFF paths, so MovieBox needs its real client inspected rather than guessed at.
+- `holly.cinemaos.in` answers, so the cinemaos-hosted proxy is directly usable once the
+  tokens it expects are understood.
+
+Next step for this thread: capture a full interactive session against showbox.media and
+cinemaos.live, then implement those two resolvers inside our Worker. Between them they
+cover the best-quality path and the widest coverage path.
 
 ## 12. Next action
 
