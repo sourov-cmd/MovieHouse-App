@@ -83,7 +83,7 @@ const dropAdult = (list, family) => (family ? list.filter((c) => !c.adult) : lis
 
 // ---------- row registry ----------
 // id -> { title, numbered?, type, fetch(env, family, page) }
-const disc = (type, extra) => async (env, family, page) =>
+const disc = (type, extra) => async (env, family, page, ctx) =>
   (await tmdb(env, `/discover/${type}`, {
     sort_by: "popularity.desc",
     "vote_count.gte": 40,
@@ -93,6 +93,16 @@ const disc = (type, extra) => async (env, family, page) =>
   })).results;
 
 const today = () => new Date().toISOString().slice(0, 10);
+const tomorrow = () => new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+
+/** The visitor's country, straight from Cloudflare's edge. Never inferred. */
+function countryOf(request) {
+  const cc = (request.cf && request.cf.country) || null;
+  if (!cc || cc === "T1" || cc === "XX") return null;
+  let name = cc;
+  try { name = new Intl.DisplayNames(["en"], { type: "region" }).of(cc) || cc; } catch {}
+  return { code: cc, name };
+}
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 
 /**
@@ -102,18 +112,52 @@ const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 1
  * US certification data.
  */
 const ROWS = {
-  top10:      { title: "Top 10 in Your Country Today", numbered: true, get: async (e, f, p) => f
-    ? disc("movie", { "primary_release_date.gte": daysAgo(120) })(e, f, p)
+  top10:      { title: "Top 10 Trending Today", numbered: true, get: async (e, f, p, c) => f
+    ? disc("movie", { "primary_release_date.gte": daysAgo(120) })(e, f, p, c)
     : (await tmdb(e, "/trending/movie/day", { page: p })).results },
+  country_films: {
+    title: (c) => c ? `Popular Films in ${c.name}` : "Popular Films",
+    needsCountry: true,
+    get: async (e, f, p, c) => disc("movie", { watch_region: c.code, with_watch_monetization_types: "flatrate|free|ads|rent|buy" })(e, f, p, c),
+  },
+  country_series: {
+    title: (c) => c ? `Popular Series in ${c.name}` : "Popular Series",
+    needsCountry: true,
+    get: async (e, f, p, c) => disc("tv", { watch_region: c.code, with_watch_monetization_types: "flatrate|free|ads" })(e, f, p, c),
+  },
+  country_new: {
+    title: (c) => c ? `Just Released in ${c.name}` : "Just Released",
+    needsCountry: true,
+    get: async (e, f, p, c) => disc("movie", {
+      region: c.code, "primary_release_date.gte": daysAgo(60), "primary_release_date.lte": today(),
+      sort_by: "primary_release_date.desc", "vote_count.gte": 0,
+    })(e, f, p, c),
+  },
   trending:   { title: "Trending Now", get: async (e, f, p) => f
     ? disc("movie", {})(e, f, p)
     : (await tmdb(e, "/trending/all/week", { page: p })).results },
   new:        { title: "New Releases", get: async (e, f, p) => f
     ? disc("movie", { "primary_release_date.gte": daysAgo(75), "primary_release_date.lte": today() })(e, f, p)
     : (await tmdb(e, "/movie/now_playing", { region: "US", page: p })).results },
-  upcoming:   { title: "Coming Soon", get: async (e, f, p) => f
-    ? disc("movie", { "primary_release_date.gte": today(), sort_by: "primary_release_date.asc", "vote_count.gte": 0 })(e, f, p)
-    : (await tmdb(e, "/movie/upcoming", { region: "US", page: p })).results },
+  // Coming Soon means not yet released. TMDB's /movie/upcoming leaks titles that are
+  // already out, so this asks discover for future dates and then re-checks every row
+  // against today before it is served. Nothing already released can slip through.
+  upcoming: {
+    title: "Coming Soon",
+    get: async (e, f, p, c) => {
+      const d = await tmdb(e, "/discover/movie", {
+        "primary_release_date.gte": tomorrow(),
+        sort_by: "popularity.desc",
+        "vote_count.gte": 0,
+        with_release_type: "2|3",
+        region: c ? c.code : undefined,
+        page: p,
+        ...famParams(f, "movie"),
+      }, 3600);
+      const cut = today();
+      return (d.results || []).filter((x) => x.release_date && x.release_date > cut);
+    },
+  },
   airing:     { title: "New Episodes This Week", get: async (e, f, p) => f
     ? disc("tv", { "air_date.gte": daysAgo(10), "air_date.lte": today() })(e, f, p)
     : (await tmdb(e, "/tv/airing_today", { page: p })).results },
@@ -169,7 +213,8 @@ const ROWS = {
 
 // order the home feed presents them in
 const HOME_ORDER = [
-  "top10", "trending", "new", "upcoming", "popular_tv", "airing",
+  "top10", "country_films", "trending", "upcoming", "country_series", "new",
+  "country_new", "popular_tv", "airing",
   "netflix", "prime", "action", "comedy", "korean", "anime",
   "thriller", "scifi", "hindi", "disney", "toprated", "animation",
   "horror", "romance", "documentary", "appletv", "crime", "drama",
@@ -179,12 +224,14 @@ const HOME_ORDER = [
 ];
 const EAGER = 8; // rows sent with the first payload; the app lazy-loads the rest
 
-async function buildRow(env, id, family, page = 1) {
+async function buildRow(env, id, family, page = 1, country = null) {
   const def = ROWS[id];
   if (!def) return null;
-  const raw = await def.get(env, family, page);
+  if (def.needsCountry && !country) return null;
+  const raw = await def.get(env, family, page, country);
   const items = dropAdult(cards(raw, 20), family);
-  return { id, title: def.title, numbered: !!def.numbered, items };
+  const title = typeof def.title === "function" ? def.title(country) : def.title;
+  return { id, title, numbered: !!def.numbered, items };
 }
 
 // ---------- routes ----------
@@ -205,22 +252,30 @@ async function routeConfig(env) {
   }, 200, { "cache-control": "public, max-age=300" });
 }
 
-async function routeHome(env, url) {
+async function routeHome(env, url, country) {
   const family = familyOn(url);
   const heroRaw = family
     ? await tmdb(env, "/discover/movie", { sort_by: "popularity.desc", "vote_count.gte": 80, ...famParams(true, "movie") })
     : await tmdb(env, "/trending/all/week");
   const hero = dropAdult(cards(heroRaw.results, 10), family);
-  const eager = await Promise.all(HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family).catch(() => null)));
+  const eager = await Promise.all(
+    HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family, 1, country).catch(() => null))
+  );
   const rows = eager.filter((r) => r && r.items.length);
-  const more = HOME_ORDER.slice(EAGER).map((id) => ({ id, title: ROWS[id].title, numbered: !!ROWS[id].numbered }));
-  return json({ hero, rows, more }, 200, { "cache-control": "public, max-age=600" });
+  const more = HOME_ORDER.slice(EAGER)
+    .filter((id) => !(ROWS[id].needsCountry && !country))
+    .map((id) => ({
+      id,
+      title: typeof ROWS[id].title === "function" ? ROWS[id].title(country) : ROWS[id].title,
+      numbered: !!ROWS[id].numbered,
+    }));
+  return json({ hero, rows, more, country }, 200, { "cache-control": "private, max-age=600" });
 }
 
-async function routeRow(env, url, id) {
+async function routeRow(env, url, id, country) {
   const family = familyOn(url);
   const page = Number(url.searchParams.get("page") || 1);
-  const row = await buildRow(env, id, family, page);
+  const row = await buildRow(env, id, family, page, country);
   if (!row) return json({ error: "unknown_row", id }, 404);
   return json(row, 200, { "cache-control": "public, max-age=900" });
 }
@@ -268,7 +323,10 @@ async function certOf(env, type, id) {
 async function familyFilter(env, list) {
   const checked = await Promise.all(list.slice(0, 18).map(async (c) => {
     const cert = await certOf(env, c.type, c.id);
-    return ADULT_CERTS.has(String(cert || "").toUpperCase()) ? null : { ...c, cert };
+    if (!cert) return null;                                   // unverified means not shown
+    const up = cert.toUpperCase();
+    if (ADULT_CERTS.has(up)) return null;
+    return { ...c, cert };
   }));
   return checked.filter(Boolean);
 }
@@ -287,7 +345,7 @@ async function routeSearch(env, url) {
   let corrected = null;
   // Typo tolerance: if TMDB finds nothing, ask it again with a trimmed query and keep
   // only titles that are genuinely close to what was typed.
-  if (results.length === 0 && q.trim().length >= 4) {
+  if (results.length < 4 && q.trim().length >= 4) {
     const probe = q.trim().slice(0, Math.max(3, q.trim().length - 2));
     const alt = await tmdb(env, "/search/multi", { query: probe, include_adult: "false" }, 300);
     const pool = (alt.results || []).filter((x) => x.media_type !== "person").map(card).filter(Boolean);
@@ -296,9 +354,11 @@ async function routeSearch(env, url) {
       .filter((x) => x.d <= Math.max(2, Math.floor(q.trim().length * 0.34)))
       .sort((a, b) => a.d - b.d);
     if (scored.length) {
-      corrected = scored[0].c.title;
-      results = dropAdult(scored.map((x) => x.c), family);
-      if (family) results = await familyFilter(env, results);
+      const have = new Set(results.map((r) => r.id));
+      let extra = scored.map((x) => x.c).filter((c) => !have.has(c.id));
+      if (family) extra = await familyFilter(env, extra);
+      if (results.length === 0 && extra.length) corrected = scored[0].c.title;
+      results = [...results, ...extra];
     }
   }
   return json({ query: q, corrected, page: d.page, totalPages: d.total_pages, results });
@@ -462,13 +522,13 @@ export default {
     try {
       if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 2 });
       if (p === "/v1/config") return routeConfig(env);
-      if (p === "/v1/home") return routeHome(env, url);
+      if (p === "/v1/home") return routeHome(env, url, countryOf(request));
       if (p === "/v1/genres") return routeGenres(env);
       if (p === "/v1/browse") return routeBrowse(env, url);
       if (p === "/v1/search") return routeSearch(env, url);
       if (p === "/v1/health") return routeHealth();
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
-      if (m) return routeRow(env, url, m[1]);
+      if (m) return routeRow(env, url, m[1], countryOf(request));
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
       if (m) return routeTitle(env, m[1], m[2]);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);

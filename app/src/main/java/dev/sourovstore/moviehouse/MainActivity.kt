@@ -8,7 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -69,6 +75,9 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = true) { pop() }
 
                 val allCards = feed?.rows?.flatMap { it.items }?.distinctBy { it.id } ?: emptyList()
+                val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                var scrolling by remember { mutableStateOf(false) }
 
                 when (val cur = stack.last()) {
                     Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
@@ -79,45 +88,61 @@ class MainActivity : ComponentActivity() {
                         onSignIn = { replace(Screen.Shell) }
                     )
 
-                    Screen.Shell -> Column(Modifier.fillMaxSize().background(MhBlack)) {
-                        Box(Modifier.weight(1f)) {
-                            when (tab) {
-                                Tab.HOME -> HomeScreen(
-                                    feed = feed,
-                                    onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
-                                    onSearch = { tab = Tab.SEARCH },
-                                    onNotifications = { push(Screen.Notifications) },
-                                    onProfile = { tab = Tab.PROFILE },
-                                    onBrowse = { tab = Tab.SEARCH }
-                                )
-                                Tab.SEARCH -> SearchScreen(
-                                    trending = feed?.rows?.firstOrNull { it.id == "trending" }?.items
-                                        ?: allCards.take(20),
-                                    onBack = { tab = Tab.HOME },
-                                    onOpen = { c -> push(Screen.Detail(c.type, c.id)) }
-                                )
-                                Tab.DOWNLOADS -> DownloadsScreen()
-                                Tab.PROFILE -> ProfileScreen(
-                                    onSettings = { push(Screen.SettingsPage) },
-                                    onNotifications = { push(Screen.Notifications) }
-                                )
-                            }
+                    Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBlack)) {
+                        when (tab) {
+                            Tab.HOME -> HomeScreen(
+                                feed = feed,
+                                topInset = topInset,
+                                bottomInset = bottomInset,
+                                onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                                onSearch = { tab = Tab.SEARCH },
+                                onNotifications = { push(Screen.Notifications) },
+                                onProfile = { tab = Tab.PROFILE },
+                                onScrolling = { scrolling = it }
+                            )
+                            Tab.SEARCH -> SearchScreen(
+                                trending = feed?.rows?.firstOrNull { it.id == "trending" }?.items
+                                    ?: allCards.take(20),
+                                topInset = topInset,
+                                bottomInset = bottomInset,
+                                onBack = { tab = Tab.HOME },
+                                onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                                onScrolling = { scrolling = it }
+                            )
+                            Tab.DOWNLOADS -> DownloadsScreen(topInset, bottomInset)
+                            Tab.PROFILE -> ProfileScreen(
+                                topInset = topInset,
+                                bottomInset = bottomInset,
+                                onSettings = { push(Screen.SettingsPage) },
+                                onNotifications = { push(Screen.Notifications) }
+                            )
                         }
-                        BottomBar(tab) { tab = it }
+                        Box(Modifier.align(Alignment.BottomCenter)) {
+                            BottomBar(
+                                selected = tab,
+                                visible = !scrolling,
+                                bottomInset = bottomInset,
+                                onSelect = { tab = it; scrolling = false }
+                            )
+                        }
                     }
 
                     Screen.Notifications -> NotificationsScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
                         newReleases = feed?.rows?.firstOrNull { it.id == "new" }?.items
                             ?: feed?.rows?.firstOrNull { it.id == "airing" }?.items ?: emptyList(),
                         onBack = { pop() },
                         onOpen = { c -> push(Screen.Detail(c.type, c.id)) }
                     )
 
-                    Screen.SettingsPage -> SettingsScreen(onBack = { pop() })
+                    Screen.SettingsPage -> SettingsScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
                     is Screen.Detail -> DetailScreen(
                         type = cur.type,
                         id = cur.id,
+                        topInset = topInset,
+                        bottomInset = bottomInset,
                         onBack = { pop() },
                         onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
                         onPlay = { _, _, _ -> /* phase 3: Media3 player */ }

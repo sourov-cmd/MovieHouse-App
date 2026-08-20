@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -28,11 +29,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconSearch
@@ -50,11 +53,15 @@ private val FieldGrey = Color(0xFF2A2A2A)
 @Composable
 fun SearchScreen(
     trending: List<Card>,
+    topInset: Dp,
+    bottomInset: Dp,
     onBack: () -> Unit,
     onOpen: (Card) -> Unit,
+    onScrolling: (Boolean) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Card>>(emptyList()) }
+    var corrected by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
@@ -64,14 +71,19 @@ fun SearchScreen(
         val q = query.trim()
         if (q.isEmpty()) { results = emptyList(); loading = false; return@LaunchedEffect }
         loading = true
-        delay(180)
+        delay(140)
         runCatching { Api.search(q) }
-            .onSuccess { if (query.trim() == q) { results = it.results; loading = false } }
+            .onSuccess {
+                if (query.trim() == q) { results = it.results; corrected = it.corrected; loading = false }
+            }
             .onFailure { loading = false }
     }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState.isScrollInProgress) { onScrolling(listState.isScrollInProgress) }
+
     Column(Modifier.fillMaxSize().background(MhBlack)) {
-        Spacer(Modifier.height(38.dp))
+        Spacer(Modifier.height(topInset + 6.dp))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -129,6 +141,15 @@ fun SearchScreen(
             }
         }
 
+        corrected?.takeIf { results.isNotEmpty() && query.isNotBlank() }?.let { c ->
+            Text(
+                "Showing results for \"$c\"",
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp)
+            )
+        }
+
         if (!loading && query.isNotBlank() && results.isEmpty()) {
             Text(
                 "No results for \"$query\"",
@@ -138,9 +159,9 @@ fun SearchScreen(
             )
         }
 
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(showing) { c -> ResultRow(c, query.trim()) { onOpen(c) } }
-            item { Spacer(Modifier.height(30.dp)) }
+            item { Spacer(Modifier.height(bottomInset + 96.dp)) }
         }
     }
 }
@@ -167,8 +188,13 @@ private fun ResultRow(c: Card, query: String, onOpen: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val sub = listOfNotNull(c.year, if (c.type == "tv") "Series" else "Film").joinToString(" • ")
-            Text(sub, color = Color(0xFF777777), fontSize = 11.sp)
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ScoreBadge(c.score, c.votes, small = true)
+                if (c.score != null) Spacer(Modifier.width(8.dp))
+                val sub = listOfNotNull(c.year, if (c.type == "tv") "Series" else "Film").joinToString(" • ")
+                Text(sub, color = Color(0xFF777777), fontSize = 11.sp)
+            }
         }
         Spacer(Modifier.width(8.dp))
         Box(

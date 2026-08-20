@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.ui.welcome
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -111,8 +112,10 @@ fun WelcomeScreen(
                 ) {
                     if (card != null) {
                         Box(
-                            Modifier.fillMaxWidth(0.62f).aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(8.dp)).background(MhCard)
+                            Modifier.fillMaxWidth(0.66f).aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                                .background(MhCard)
                         ) {
                             AsyncImage(
                                 model = card.posterHi ?: card.poster,
@@ -123,8 +126,9 @@ fun WelcomeScreen(
                             Box(
                                 Modifier.matchParentSize().background(
                                     Brush.verticalGradient(
-                                        0.55f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = 0.85f)
+                                        0.40f to Color.Transparent,
+                                        0.74f to Color.Black.copy(alpha = 0.45f),
+                                        1f to Color.Black.copy(alpha = 0.92f)
                                     )
                                 )
                             )

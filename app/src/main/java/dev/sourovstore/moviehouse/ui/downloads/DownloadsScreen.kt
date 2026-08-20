@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.Settings
@@ -20,17 +21,17 @@ import dev.sourovstore.moviehouse.ui.theme.*
  * it already reports the real settings that will govern it rather than inventing entries.
  */
 @Composable
-fun DownloadsScreen() {
+fun DownloadsScreen(topInset: Dp, bottomInset: Dp) {
     Column(Modifier.fillMaxSize().background(MhBlack)) {
         Text(
             "Downloads",
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 16.dp, top = 52.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 16.dp, top = topInset + 14.dp, bottom = 8.dp)
         )
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 34.dp),
+            Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 0.dp).padding(bottom = bottomInset + 90.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

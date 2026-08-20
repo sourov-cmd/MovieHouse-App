@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.Settings
@@ -24,11 +25,11 @@ import dev.sourovstore.moviehouse.ui.theme.*
  * titles at all, and anything that still reaches the UI is blurred, locked and unplayable.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 46.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.clickable { onBack() }.padding(8.dp)) { IconBack(22.dp) }
@@ -71,7 +72,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         item { Section("About") }
         item { Info("Version", "0.1.0") }
         item { Info("Powered by", "SourovStore") }
-        item { Spacer(Modifier.height(40.dp)) }
+        item { Spacer(Modifier.height(bottomInset + 40.dp)) }
     }
 }
 

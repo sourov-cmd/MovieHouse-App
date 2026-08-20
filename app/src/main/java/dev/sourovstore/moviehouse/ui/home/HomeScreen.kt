@@ -1,5 +1,7 @@
 package dev.sourovstore.moviehouse.ui.home
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,7 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -28,164 +31,261 @@ import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
 
-/**
- * Home. The gateway sends the first eight rails with the payload and a manifest of the
- * rest; each further rail loads itself the first time it scrolls into view, which is how
- * the catalogue can be forty-odd rails deep without a slow first paint.
- */
+/** What the main page is currently showing. The shell never changes, only the content. */
+private sealed interface Mode {
+    data object Rails : Mode
+    data class Browse(val type: String, val genreId: Int?, val label: String) : Mode
+}
+
 @Composable
 fun HomeScreen(
     feed: HomeFeed?,
+    topInset: Dp,
+    bottomInset: Dp,
     onOpen: (Card) -> Unit,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onProfile: () -> Unit,
-    onBrowse: (String) -> Unit,
+    onScrolling: (Boolean) -> Unit,
 ) {
-    if (feed == null) {
-        Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = MhRed)
-        }
-        return
+    var mode by remember { mutableStateOf<Mode>(Mode.Rails) }
+    var categoriesOpen by remember { mutableStateOf(false) }
+    var genres by remember { mutableStateOf<GenreList?>(null) }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyListState()
+
+    LaunchedEffect(Unit) { runCatching { Api.genres() }.onSuccess { genres = it } }
+
+    val active = if (mode is Mode.Rails) listState else gridState
+
+    // The bar retreats while the finger is moving and comes back the moment it stops.
+    LaunchedEffect(active.isScrollInProgress) { onScrolling(active.isScrollInProgress) }
+
+    // Solid once the hero is behind us, translucent while it is still on screen.
+    val past = remember {
+        derivedStateOf { active.firstVisibleItemIndex > 0 || active.firstVisibleItemScrollOffset > 220 }
     }
-    val loaded = remember { mutableStateMapOf<String, Row>() }
-    val hero = feed.hero.firstOrNull()
+    // Chips get out of the way going down and come back going up.
+    var lastIndex by remember { mutableIntStateOf(0) }
+    var lastOffset by remember { mutableIntStateOf(0) }
+    var chipsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(active.firstVisibleItemIndex, active.firstVisibleItemScrollOffset) {
+        val i = active.firstVisibleItemIndex
+        val o = active.firstVisibleItemScrollOffset
+        val down = i > lastIndex || (i == lastIndex && o > lastOffset + 6)
+        val up = i < lastIndex || (i == lastIndex && o < lastOffset - 6)
+        if (down && (i > 0 || o > 200)) chipsVisible = false
+        if (up) chipsVisible = true
+        lastIndex = i; lastOffset = o
+    }
 
     Box(Modifier.fillMaxSize().background(MhBlack)) {
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { if (hero != null) Hero(hero) { onOpen(hero) } }
-            items(feed.rows) { row -> Rail(row.title, row.items, row.numbered, onOpen) }
-            items(feed.more) { ref ->
-                LaunchedEffect(ref.id, Settings.familyMode) {
-                    if (loaded[ref.id] == null) {
-                        runCatching { Api.row(ref.id) }.onSuccess { loaded[ref.id] = it }
+        when (val m = mode) {
+            is Mode.Rails -> {
+                if (feed == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MhRed)
+                    }
+                } else {
+                    val loaded = remember { mutableStateMapOf<String, Row>() }
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        item {
+                            feed.hero.firstOrNull()?.let { HeroCard(it, topInset) { onOpen(it) } }
+                        }
+                        items(feed.rows) { r -> Rail(r.title, r.items, r.numbered, onOpen) }
+                        items(feed.more) { ref ->
+                            LaunchedEffect(ref.id, Settings.familyMode) {
+                                if (loaded[ref.id] == null) {
+                                    runCatching { Api.row(ref.id) }.onSuccess { loaded[ref.id] = it }
+                                }
+                            }
+                            val row = loaded[ref.id]
+                            if (row == null) RailPlaceholder(ref.title) else Rail(row.title, row.items, row.numbered, onOpen)
+                        }
+                        item { Spacer(Modifier.height(bottomInset + 96.dp)) }
                     }
                 }
-                val row = loaded[ref.id]
-                if (row == null) RailPlaceholder(ref.title)
-                else Rail(row.title, row.items, row.numbered, onOpen)
             }
-            item { Spacer(Modifier.height(30.dp)) }
+            is Mode.Browse -> BrowseGrid(m.type, m.genreId, m.label, gridState, topInset, bottomInset, onOpen)
         }
-        TopBar(onSearch, onNotifications, onProfile, onBrowse)
+
+        TopBar(
+            topInset = topInset,
+            solid = past.value,
+            chipsVisible = chipsVisible,
+            mode = mode,
+            onSearch = onSearch,
+            onNotifications = onNotifications,
+            onProfile = onProfile,
+            onPick = { mode = it },
+            onCategories = { categoriesOpen = true }
+        )
+
+        if (categoriesOpen) {
+            CategorySheet(
+                genres = genres,
+                topInset = topInset,
+                onClose = { categoriesOpen = false },
+                onPick = { type, id, label ->
+                    mode = Mode.Browse(type, id, label)
+                    categoriesOpen = false
+                    chipsVisible = true
+                }
+            )
+        }
     }
 }
 
 @Composable
 private fun TopBar(
+    topInset: Dp,
+    solid: Boolean,
+    chipsVisible: Boolean,
+    mode: Mode,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onProfile: () -> Unit,
-    onBrowse: (String) -> Unit,
+    onPick: (Mode) -> Unit,
+    onCategories: () -> Unit,
 ) {
+    val bg by animateColorAsState(
+        if (solid) MhBlack else Color.Transparent,
+        tween(240), label = "topbar"
+    )
     Column(
-        Modifier.fillMaxWidth().background(
-            Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.85f),
-                1f to Color.Transparent
+        Modifier.fillMaxWidth()
+            .background(
+                if (solid) Brush.verticalGradient(listOf(bg, bg))
+                else Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))
             )
-        )
+            .padding(top = topInset)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 46.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("MH", color = MhRed, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+            Text("MH", color = MhRed, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+            if (mode is Mode.Browse) {
+                Spacer(Modifier.width(10.dp))
+                Text(mode.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.clickable { onSearch() }.padding(7.dp)) { IconSearch(21.dp, Color.White) }
-            Spacer(Modifier.width(4.dp))
-            Box(Modifier.clickable { onNotifications() }.padding(7.dp)) { IconBell(21.dp, Color.White) }
-            Spacer(Modifier.width(4.dp))
+            Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
+            Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
             Box(
-                Modifier.size(26.dp).clip(RoundedCornerShape(4.dp)).background(MhRed)
-                    .clickable { onProfile() },
+                Modifier.padding(start = 4.dp).size(25.dp).clip(RoundedCornerShape(4.dp))
+                    .background(MhRed).clickable { onProfile() },
                 contentAlignment = Alignment.Center
-            ) { IconProfile(17.dp, Color.White, filled = true) }
+            ) { IconProfile(16.dp, Color.White, filled = true) }
         }
-        Row(Modifier.padding(start = 12.dp, bottom = 6.dp)) {
-            Chip("Series") { onBrowse("tv") }
-            Chip("Films") { onBrowse("movie") }
-            Chip("Categories") { onBrowse("genres") }
+        AnimatedVisibility(
+            visible = chipsVisible,
+            enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+        ) {
+            Row(Modifier.padding(start = 12.dp, bottom = 7.dp, top = 2.dp)) {
+                Chip("Home", mode is Mode.Rails) { onPick(Mode.Rails) }
+                Chip("Series", mode is Mode.Browse && mode.type == "tv" && mode.genreId == null) {
+                    onPick(Mode.Browse("tv", null, "Series"))
+                }
+                Chip("Films", mode is Mode.Browse && mode.type == "movie" && mode.genreId == null) {
+                    onPick(Mode.Browse("movie", null, "Films"))
+                }
+                Chip("Categories", mode is Mode.Browse && mode.genreId != null, arrow = true) { onCategories() }
+            }
         }
     }
 }
 
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) {
-    Box(
+private fun Chip(label: String, on: Boolean, arrow: Boolean = false, onClick: () -> Unit) {
+    Row(
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(20.dp))
-            .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = 0.35f))
+            .background(if (on) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, if (on) Color.Transparent else Color(0x59FFFFFF), RoundedCornerShape(20.dp))
             .clickable { onClick() }
-            .padding(horizontal = 13.dp, vertical = 5.dp)
-    ) { Text(label, color = Color.White, fontSize = 12.sp) }
+            .padding(horizontal = 13.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = if (on) Color.Black else Color.White, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+        if (arrow) {
+            Spacer(Modifier.width(4.dp))
+            Text("\u25BE", color = if (on) Color.Black else Color.White, fontSize = 10.sp)
+        }
+    }
 }
 
+/**
+ * Netflix presents its hero as an inset card with a hairline light edge and the artwork
+ * masked out under the buttons. Same here (R-B5), so the title never fights the top bar.
+ */
 @Composable
-private fun Hero(card: Card, onOpen: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(540.dp).clickable { onOpen() }) {
-        AsyncImage(
-            model = card.posterHi ?: card.backdrop,
-            contentDescription = card.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+private fun HeroCard(card: Card, topInset: Dp, onOpen: () -> Unit) {
+    Column(Modifier.padding(top = topInset + 84.dp, start = 14.dp, end = 14.dp)) {
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.55f),
-                    0.32f to Color.Transparent,
-                    0.72f to Color.Black.copy(alpha = 0.55f),
-                    1f to MhBlack
+            Modifier.fillMaxWidth().aspectRatio(0.76f)
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp))
+                .background(MhCard)
+                .clickable { onOpen() }
+        ) {
+            AsyncImage(
+                model = card.posterHi ?: card.backdrop,
+                contentDescription = card.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0.42f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.55f),
+                        1f to Color.Black.copy(alpha = 0.92f)
+                    )
                 )
             )
-        )
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(bottom = 22.dp, start = 20.dp, end = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                card.title.uppercase(),
-                color = Color.White,
-                fontSize = 28.sp,
-                lineHeight = 32.sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(9.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ScoreBadge(card.score, card.votes)
-                card.year?.let {
-                    Spacer(Modifier.width(10.dp))
-                    Text(it, color = MhTextSecondary, fontSize = 13.sp)
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    card.title.uppercase(),
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    lineHeight = 27.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(7.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ScoreBadge(card.score, card.votes)
+                    card.year?.let {
+                        Spacer(Modifier.width(9.dp))
+                        Text(it, color = MhTextSecondary, fontSize = 12.sp)
+                    }
                 }
-                if (card.adult) {
-                    Spacer(Modifier.width(10.dp))
-                    AgeBadge(null, true)
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
-                        .clickable { onOpen() }
-                        .padding(horizontal = 26.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconPlay(15.dp, Color.Black)
-                    Spacer(Modifier.width(7.dp))
-                    Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
-                Row(
-                    Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0x996D6D6E))
-                        .clickable { onOpen() }
-                        .padding(horizontal = 20.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconPlus(15.dp, Color.White)
-                    Spacer(Modifier.width(7.dp))
-                    Text("My List", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).background(Color.White)
+                            .clickable { onOpen() }.padding(vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconPlay(14.dp, Color.Black)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).background(Color(0x8A5A5A5C))
+                            .clickable { onOpen() }.padding(vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconPlus(14.dp, Color.White)
+                        Spacer(Modifier.width(7.dp))
+                        Text("My List", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -210,16 +310,11 @@ private fun Rail(title: String, items: List<Card>, numbered: Boolean, onOpen: (C
             itemsIndexed(items) { index, c ->
                 if (numbered) {
                     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(end = 6.dp)) {
-                        Text(
-                            "${index + 1}",
-                            color = Color(0xFF2A2A2A),
-                            fontSize = 74.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                        PosterCard(c, 92.dp, onOpen)
+                        Text("${index + 1}", color = Color(0xFF2A2A2A), fontSize = 70.sp, fontWeight = FontWeight.Black)
+                        PosterCard(c, 90.dp, onOpen)
                     }
                 } else {
-                    PosterCard(c, 108.dp, onOpen)
+                    PosterCard(c, 106.dp, onOpen)
                 }
             }
         }
@@ -229,17 +324,126 @@ private fun Rail(title: String, items: List<Card>, numbered: Boolean, onOpen: (C
 @Composable
 private fun RailPlaceholder(title: String) {
     Column(Modifier.padding(top = 18.dp)) {
-        Text(
-            title,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
-        )
+        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(6) {
-                Box(Modifier.width(108.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(MhCard))
-            }
+            items(6) { Box(Modifier.width(106.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(MhCard)) }
         }
     }
+}
+
+/** Picking a category swaps what the page lists. The shell stays exactly as it is. */
+@Composable
+private fun BrowseGrid(
+    type: String,
+    genreId: Int?,
+    label: String,
+    state: androidx.compose.foundation.lazy.LazyListState,
+    topInset: Dp,
+    bottomInset: Dp,
+    onOpen: (Card) -> Unit,
+) {
+    var items by remember(type, genreId) { mutableStateOf<List<Card>>(emptyList()) }
+    var page by remember(type, genreId) { mutableIntStateOf(1) }
+    var totalPages by remember(type, genreId) { mutableIntStateOf(1) }
+    var loading by remember(type, genreId) { mutableStateOf(false) }
+
+    LaunchedEffect(type, genreId, page, Settings.familyMode) {
+        loading = true
+        runCatching { Api.browse(type, genreId, null, "popularity.desc", page) }
+            .onSuccess { r ->
+                items = if (page == 1) r.items else items + r.items
+                totalPages = r.totalPages
+            }
+        loading = false
+    }
+
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+        item { Spacer(Modifier.height(topInset + 92.dp)) }
+        items(items.chunked(3)) { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
+                row.forEach { c ->
+                    Box(Modifier.weight(1f).padding(horizontal = 3.dp)) {
+                        PosterCard(c, null, onOpen, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 3.dp)) }
+            }
+        }
+        if (page < totalPages) {
+            item {
+                LaunchedEffect(items.size) { if (!loading) page += 1 }
+                Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+        item { Spacer(Modifier.height(bottomInset + 96.dp)) }
+    }
+}
+
+@Composable
+private fun CategorySheet(
+    genres: GenreList?,
+    topInset: Dp,
+    onClose: () -> Unit,
+    onPick: (String, Int?, String) -> Unit,
+) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.93f)).clickable { onClose() }
+    ) {
+        LazyColumn(Modifier.fillMaxSize().padding(top = topInset + 60.dp)) {
+            item {
+                Text(
+                    "Categories",
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 20.dp, bottom = 12.dp)
+                )
+            }
+            item { CatRow("All Films") { onPick("movie", null, "Films") } }
+            item { CatRow("All Series") { onPick("tv", null, "Series") } }
+            genres?.movie?.let { list ->
+                item {
+                    Text(
+                        "FILM GENRES",
+                        color = MhTextDim,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)
+                    )
+                }
+                items(list) { g -> CatRow(g.name) { onPick("movie", g.id, g.name) } }
+            }
+            genres?.tv?.let { list ->
+                item {
+                    Text(
+                        "SERIES GENRES",
+                        color = MhTextDim,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)
+                    )
+                }
+                items(list) { g -> CatRow(g.name) { onPick("tv", g.id, g.name) } }
+            }
+            item { Spacer(Modifier.height(60.dp)) }
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(top = topInset + 8.dp, end = 16.dp)
+                .clickable { onClose() }.padding(8.dp)
+        ) { IconClose(20.dp, Color.White) }
+    }
+}
+
+@Composable
+private fun CatRow(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 17.sp,
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 11.dp)
+    )
 }

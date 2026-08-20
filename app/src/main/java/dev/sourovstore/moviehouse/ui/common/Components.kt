@@ -77,14 +77,14 @@ fun AgeBadge(cert: String?, adult: Boolean, modifier: Modifier = Modifier) {
 @Composable
 fun PosterCard(
     card: Card,
-    width: Dp,
+    width: Dp? = null,
     onOpen: (Card) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val blocked = Settings.blocked(card.adult)
     Box(
         modifier
-            .width(width)
+            .let { if (width != null) it.width(width) else it }
             .aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(4.dp))
             .background(MhCard)

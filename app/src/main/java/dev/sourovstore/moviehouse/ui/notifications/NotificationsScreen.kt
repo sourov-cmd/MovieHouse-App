@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -28,10 +29,10 @@ import dev.sourovstore.moviehouse.ui.theme.*
  * your list" entries.
  */
 @Composable
-fun NotificationsScreen(newReleases: List<Card>, onBack: () -> Unit, onOpen: (Card) -> Unit) {
+fun NotificationsScreen(newReleases: List<Card>, topInset: Dp, bottomInset: Dp, onBack: () -> Unit, onOpen: (Card) -> Unit) {
     Column(Modifier.fillMaxSize().background(MhBlack)) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 46.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.clickable { onBack() }.padding(8.dp)) { IconBack(22.dp) }
@@ -74,7 +75,7 @@ fun NotificationsScreen(newReleases: List<Card>, onBack: () -> Unit, onOpen: (Ca
                     }
                 }
             }
-            item { Spacer(Modifier.height(30.dp)) }
+            item { Spacer(Modifier.height(bottomInset + 40.dp)) }
         }
     }
 }

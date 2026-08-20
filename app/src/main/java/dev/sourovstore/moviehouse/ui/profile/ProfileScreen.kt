@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.Settings
@@ -29,11 +30,11 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
 @Composable
-fun ProfileScreen(onSettings: () -> Unit, onNotifications: () -> Unit) {
+fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotifications: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 52.dp, bottom = 16.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = topInset + 14.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -63,7 +64,7 @@ fun ProfileScreen(onSettings: () -> Unit, onNotifications: () -> Unit) {
                 }
             }
         }
-        item { Spacer(Modifier.height(40.dp)) }
+        item { Spacer(Modifier.height(bottomInset + 100.dp)) }
     }
 }
 

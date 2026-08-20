@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -34,6 +35,8 @@ private val Divider = Color(0xFF262626)
 fun DetailScreen(
     type: String,
     id: Int,
+    topInset: Dp,
+    bottomInset: Dp,
     onBack: () -> Unit,
     onOpen: (Card) -> Unit,
     onPlay: (TitleDetail, Int?, Int?) -> Unit,
@@ -63,7 +66,7 @@ fun DetailScreen(
             if (error == null) CircularProgressIndicator(color = MhRed)
             else Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
         }
-        Box(Modifier.padding(start = 12.dp, top = 44.dp)) { BackChip(onBack) }
+        Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
         return
     }
 
@@ -136,9 +139,9 @@ fun DetailScreen(
                     }
                 }
             }
-            item { Spacer(Modifier.height(40.dp)) }
+            item { Spacer(Modifier.height(bottomInset + 40.dp)) }
         }
-        Box(Modifier.padding(start = 12.dp, top = 44.dp)) { BackChip(onBack) }
+        Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
     }
 }
 
