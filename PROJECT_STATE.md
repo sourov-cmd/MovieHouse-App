@@ -356,13 +356,22 @@ Still to do in phase 3:
   runs over the film.
 - **History and resume** live on the device, so they cost the project nothing.
 
-Still open from this round:
+Closed on the same day:
 
-- inline playback from the detail artwork instead of always going fullscreen (**R-P8**);
-- trailers do not play yet. They are YouTube links, and playing them without showing
-  YouTube's own branding needs a decision from the owner;
-- a history screen in the app; the data is already being recorded;
-- a valid Wyzie key.
+- **Inline playback (R-P8).** Tapping the artwork on the detail page starts the title
+  inside the page, fitted and never cropped, with expand to hand the position to the full
+  player and close to return to the page.
+- **Trailers play.** The owner accepted YouTube branding for trailers, so they use
+  YouTube's own embed in a video surface. That web view renders a video and nothing else;
+  no part of the interface is a web view.
+- **Watch history has a screen.** Newest first, how far each one got, tap to resume, clear
+  in one tap, and a switch in Settings to stop recording. Device storage only.
+- Settings gained the gesture controls: skip distance, hold speed, master switch.
+
+Still open:
+
+- a valid Wyzie key. SubDL covers captions in the meantime; the Wyzie path is wired and
+  idle because the supplied key answers `403 Invalid API key`.
 
 ## 12. Next action
 
