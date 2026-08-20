@@ -13,7 +13,7 @@ anything being re-explained. Requirement ids like **R-D4** point into `REQUIREME
 | 0 — repo, branding, theme, intro ident, welcome carousel, home screen, CI green, APK 16 MB | done |
 | 1b — recover what the backup missed | done 2026-08-19, see `MovieHouse/docs/08-screenscape-and-recovered-gaps.md` |
 | 1c — real launcher icon and rebuilt opening ident | done 2026-08-19, CI green |
-| 2 — detail screen and instant search | next |
+| 2 — detail screen and instant search | screens done 2026-08-20, CI green; typo tolerance still to build |
 | 3 — player, source race, subtitles, resume, downloads groundwork | after 2 |
 | 4 — accounts, Turnstile, branded email | after 3 |
 | 5 — downloads and offline playback | after 4 |
@@ -213,31 +213,44 @@ Revisit every row once Google ships android-37 as stable.
 | Text secondary | #B3B3B3 |
 | Match green | #46D369 |
 
-## 10. Open decision: Turnstile
+## 10. Decided: Turnstile follows the Netflix pattern
 
-The owner asked for Turnstile to be visible, so a user who fails it understands why rather
-than blaming the app. Two facts collide here:
+Settled 2026-08-20. Netflix shows no challenge at sign-up and instead runs reCAPTCHA v3
+invisibly, disclosing it in one line of small print because Google requires that when the
+badge is hidden. MovieHouse does the same thing with Turnstile:
 
-- A visible Turnstile widget always renders Cloudflare's name and its Privacy/Terms links.
-  That is third-party branding inside our sign-up form, which **R-A4** forbids.
-- Cloudflare ships no native Android SDK at all (their own docs, 5 May 2026), so any
-  Turnstile is a WebView.
+- runs off-screen, nothing to solve, nothing to see;
+- **never blocks**. On failure or after six seconds the user proceeds and the account is
+  flagged for OTP instead;
+- one line of small print under the form, exactly as Netflix does;
+- paired with per-IP and per-device rate limits, disposable-domain blocking and the
+  Cloudflare WAF.
 
-Three ways out, owner to pick:
+## 11. Phase 2 detail
 
-1. **Drop Turnstile.** Protect sign-up with email OTP, which the flow needs anyway, plus
-   per-IP and per-device rate limits in the Worker, disposable-domain blocking, and the
-   Cloudflare WAF at the edge. All invisible, no foreign branding, nobody ever stuck.
-2. **Our own native challenge.** A small Compose slide-to-verify built by us. Visible,
-   fully native, MovieHouse branding only. Weaker on its own, strong combined with 1.
-3. **Invisible Turnstile that can never block.** Runs off-screen; if it fails or takes
-   longer than six seconds the user proceeds anyway and the account is simply marked for
-   OTP. Keeps Cloudflare's signal without the branding or the dead end.
+Done and building green:
 
-Recommendation: 1, with 2 added if a visible step is wanted.
+- detail screen in the Netflix Android order: 16:10 hero, title logo image, match / year /
+  certificate / length / HD line, genre line, full-width white Play, grey Download,
+  tagline, synopsis, Cast and Director credit lines, My List / Rate / Share icon row,
+  red-underlined tab bar;
+- series get a season dropdown and episode rows with stills, numbers, runtimes and
+  synopses;
+- MORE LIKE THIS as a three-across poster grid;
+- an About block carrying studios, budget, box office, keywords, collection, languages,
+  countries, status and IMDb id (**R-D2**);
+- all icons drawn as paths, so no icon dependency ships in the APK;
+- instant search on a 180 ms debounce with the typed substring highlighted in brand red
+  (**R-D3**, **R-D4**, **R-D5**);
+- a real back stack wired to the hardware back button.
 
-## 11. Next action
+Still open in phase 2:
 
-Phase 2, starting with the detail screen, worked against the real Netflix Android app
-rather than the website, because the two differ (**R-A2**). Nothing is blocked; no new
+- typo tolerance (**R-D6**). Plan unchanged: a nightly cron builds a trigram title index
+  in KV on Cloudflare account 1, and `/v1/search` falls back to it when TMDB returns
+  nothing.
+
+## 12. Next action
+
+Finish typo-tolerant search, then phase 3, the player. Nothing is blocked; no new
 credential is needed before Phase 5.
