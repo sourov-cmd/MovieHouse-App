@@ -38,35 +38,35 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         item { Section("Viewing restrictions") }
         item {
-            FamilyModeCard(Settings.familyMode) { Settings.setFamilyMode(it) }
+            FamilyModeCard(Settings.familyMode) { Settings.updateFamilyMode(it) }
         }
 
         item { Section("Playback") }
-        item { Toggle("Autoplay next episode", "Play the next episode automatically.", Settings.autoplayNext) { Settings.setAutoplayNext(it) } }
-        item { Toggle("Autoplay previews", "Preview artwork and clips while browsing.", Settings.autoplayPreviews) { Settings.setAutoplayPreviews(it) } }
-        item { Toggle("Background play", "Keep the audio going when you leave the app.", Settings.background) { Settings.setBackground(it) } }
-        item { Toggle("Picture in picture", "Shrink the player into a floating window.", Settings.pip) { Settings.setPip(it) } }
-        item { Choice("Streaming quality", Settings.streamQuality, listOf("Auto", "Data saver", "High", "Highest available")) { Settings.setStreamQuality(it) } }
-        item { Choice("Preferred audio", Settings.preferredAudio, listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu")) { Settings.setPreferredAudio(it) } }
+        item { Toggle("Autoplay next episode", "Play the next episode automatically.", Settings.autoplayNext) { Settings.updateAutoplayNext(it) } }
+        item { Toggle("Autoplay previews", "Preview artwork and clips while browsing.", Settings.autoplayPreviews) { Settings.updateAutoplayPreviews(it) } }
+        item { Toggle("Background play", "Keep the audio going when you leave the app.", Settings.background) { Settings.updateBackground(it) } }
+        item { Toggle("Picture in picture", "Shrink the player into a floating window.", Settings.pip) { Settings.updatePip(it) } }
+        item { Choice("Streaming quality", Settings.streamQuality, listOf("Auto", "Data saver", "High", "Highest available")) { Settings.updateStreamQuality(it) } }
+        item { Choice("Preferred audio", Settings.preferredAudio, listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu")) { Settings.updatePreferredAudio(it) } }
 
         item { Section("Subtitles") }
-        item { Choice("Subtitle language", Settings.subtitleLanguage, listOf("Off", "English", "Bengali", "Hindi", "Tamil", "Telugu")) { Settings.setSubtitleLanguage(it) } }
-        item { Choice("Subtitle size", Settings.subtitleSize, listOf("Small", "Medium", "Large")) { Settings.setSubtitleSize(it) } }
+        item { Choice("Subtitle language", Settings.subtitleLanguage, listOf("Off", "English", "Bengali", "Hindi", "Tamil", "Telugu")) { Settings.updateSubtitleLanguage(it) } }
+        item { Choice("Subtitle size", Settings.subtitleSize, listOf("Small", "Medium", "Large")) { Settings.updateSubtitleSize(it) } }
 
         item { Section("Downloads") }
-        item { Toggle("Wi-Fi only", "Never use mobile data for downloads.", Settings.wifiOnlyDownloads) { Settings.setWifiOnlyDownloads(it) } }
-        item { Choice("Download quality", Settings.downloadQuality, listOf("Standard", "High", "Highest available")) { Settings.setDownloadQuality(it) } }
-        item { Toggle("Smart downloads", "Fetch the next episode and remove the one you finished.", Settings.smartDownloads) { Settings.setSmartDownloads(it) } }
-        item { Toggle("Delete finished downloads", "Free the space as soon as you finish watching.", Settings.deleteWatched) { Settings.setDeleteWatched(it) } }
+        item { Toggle("Wi-Fi only", "Never use mobile data for downloads.", Settings.wifiOnlyDownloads) { Settings.updateWifiOnlyDownloads(it) } }
+        item { Choice("Download quality", Settings.downloadQuality, listOf("Standard", "High", "Highest available")) { Settings.updateDownloadQuality(it) } }
+        item { Toggle("Smart downloads", "Fetch the next episode and remove the one you finished.", Settings.smartDownloads) { Settings.updateSmartDownloads(it) } }
+        item { Toggle("Delete finished downloads", "Free the space as soon as you finish watching.", Settings.deleteWatched) { Settings.updateDeleteWatched(it) } }
 
         item { Section("Data") }
-        item { Toggle("Wi-Fi only streaming", "Block playback on mobile data.", Settings.wifiOnlyStreaming) { Settings.setWifiOnlyStreaming(it) } }
-        item { Toggle("Data saver", "Lower the bitrate on mobile data.", Settings.dataSaver) { Settings.setDataSaver(it) } }
+        item { Toggle("Wi-Fi only streaming", "Block playback on mobile data.", Settings.wifiOnlyStreaming) { Settings.updateWifiOnlyStreaming(it) } }
+        item { Toggle("Data saver", "Lower the bitrate on mobile data.", Settings.dataSaver) { Settings.updateDataSaver(it) } }
 
         item { Section("Notifications") }
-        item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.setNotifyNewEpisodes(it) } }
-        item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.setNotifyRecommendations(it) } }
-        item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.setNotifyOffers(it) } }
+        item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.updateNotifyNewEpisodes(it) } }
+        item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.updateNotifyRecommendations(it) } }
+        item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.updateNotifyOffers(it) } }
 
         item { Section("About") }
         item { Info("Version", "0.1.0") }

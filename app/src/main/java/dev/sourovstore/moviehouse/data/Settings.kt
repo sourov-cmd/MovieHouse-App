@@ -76,24 +76,24 @@ object Settings {
     var smartDownloads by mutableStateOf(true); private set
     var deleteWatched by mutableStateOf(false); private set
 
-    fun setFamilyMode(v: Boolean) { familyMode = v; put(K_FAMILY, v) }
-    fun setAutoplayNext(v: Boolean) { autoplayNext = v; put(K_AUTONEXT, v) }
-    fun setAutoplayPreviews(v: Boolean) { autoplayPreviews = v; put(K_AUTOPREV, v) }
-    fun setWifiOnlyDownloads(v: Boolean) { wifiOnlyDownloads = v; put(K_WIFIDL, v) }
-    fun setWifiOnlyStreaming(v: Boolean) { wifiOnlyStreaming = v; put(K_WIFIST, v) }
-    fun setDataSaver(v: Boolean) { dataSaver = v; put(K_DATASAVER, v) }
-    fun setDownloadQuality(v: String) { downloadQuality = v; put(K_DLQ, v) }
-    fun setStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
-    fun setPreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
-    fun setSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
-    fun setSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
-    fun setBackground(v: Boolean) { background = v; put(K_BG, v) }
-    fun setPip(v: Boolean) { pip = v; put(K_PIP, v) }
-    fun setNotifyNewEpisodes(v: Boolean) { notifyNewEpisodes = v; put(K_NEWEP, v) }
-    fun setNotifyRecommendations(v: Boolean) { notifyRecommendations = v; put(K_NREC, v) }
-    fun setNotifyOffers(v: Boolean) { notifyOffers = v; put(K_NOFF, v) }
-    fun setSmartDownloads(v: Boolean) { smartDownloads = v; put(K_SMARTDL, v) }
-    fun setDeleteWatched(v: Boolean) { deleteWatched = v; put(K_DELWATCH, v) }
+    fun updateFamilyMode(v: Boolean) { familyMode = v; put(K_FAMILY, v) }
+    fun updateAutoplayNext(v: Boolean) { autoplayNext = v; put(K_AUTONEXT, v) }
+    fun updateAutoplayPreviews(v: Boolean) { autoplayPreviews = v; put(K_AUTOPREV, v) }
+    fun updateWifiOnlyDownloads(v: Boolean) { wifiOnlyDownloads = v; put(K_WIFIDL, v) }
+    fun updateWifiOnlyStreaming(v: Boolean) { wifiOnlyStreaming = v; put(K_WIFIST, v) }
+    fun updateDataSaver(v: Boolean) { dataSaver = v; put(K_DATASAVER, v) }
+    fun updateDownloadQuality(v: String) { downloadQuality = v; put(K_DLQ, v) }
+    fun updateStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
+    fun updatePreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
+    fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
+    fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
+    fun updateBackground(v: Boolean) { background = v; put(K_BG, v) }
+    fun updatePip(v: Boolean) { pip = v; put(K_PIP, v) }
+    fun updateNotifyNewEpisodes(v: Boolean) { notifyNewEpisodes = v; put(K_NEWEP, v) }
+    fun updateNotifyRecommendations(v: Boolean) { notifyRecommendations = v; put(K_NREC, v) }
+    fun updateNotifyOffers(v: Boolean) { notifyOffers = v; put(K_NOFF, v) }
+    fun updateSmartDownloads(v: Boolean) { smartDownloads = v; put(K_SMARTDL, v) }
+    fun updateDeleteWatched(v: Boolean) { deleteWatched = v; put(K_DELWATCH, v) }
 
     /** True when this item must be hidden or blurred for the current user. */
     fun blocked(adult: Boolean) = familyMode && adult
