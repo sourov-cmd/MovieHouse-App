@@ -143,6 +143,15 @@ was used to sign in to any tool.
   tapping the artwork starts playback in place, without cropping the picture.
 - **R-P9** Resume exactly where the viewer left off, and keep a watch history the way
   YouTube does, without putting load on our own infrastructure.
+- **R-P10** Every server is to be checked, not guessed at, and the check for all of them
+  must complete in about a second so the best one is already known when Play is pressed.
+- **R-P11** Never mark a server dead on inference. If it is skipped automatically it must
+  genuinely have failed a real request.
+- **R-P12** The server list the viewer sees and the list the app fails over through are
+  the same list.
+- **R-P13** After exhausting every server, start again rather than stopping.
+- **R-P14** Player controls are icons. Only the server name is text.
+- **R-P15** Quality must never offer more than the running server actually carries.
 
 ## E. Playback and downloads
 

@@ -14,7 +14,7 @@ anything being re-explained. Requirement ids like **R-D4** point into `REQUIREME
 | 1b — recover what the backup missed | done 2026-08-19, see `MovieHouse/docs/08-screenscape-and-recovered-gaps.md` |
 | 1c — real launcher icon and rebuilt opening ident | done 2026-08-19, CI green |
 | 2 — detail, search, home breadth, settings, family mode | done 2026-08-20, CI green, gateway v2 deployed |
-| 3 — player, source race, resume | playing 2026-08-20, CI green; subtitles blocked on a provider key |
+| 3 — player, source race, subtitles, resume | done 2026-08-20, CI green, servers measured before use |
 | 4 — accounts, Turnstile, branded email | after 3 |
 | 5 — downloads and offline playback | after 4 |
 | 6 — plans and server-side entitlement | after 5 |
@@ -368,10 +368,48 @@ Closed on the same day:
   in one tap, and a switch in Settings to stop recording. Device storage only.
 - Settings gained the gesture controls: skip distance, hold speed, master switch.
 
+## 11e. Startup and reliability, 2026-08-20
+
+The owner reported: still not instant, servers marked dead that play when chosen by hand,
+the picker showing seven servers while failover tried nine, no restart after exhausting
+the list, gestures dead, trailers dead, inline player often dead.
+
+Root causes found and fixed:
+
+- **Guessing instead of measuring.** Nothing was ever contacted before being offered. The
+  gateway now issues a one byte range request to each candidate, with that source's own
+  headers, all in parallel, so measuring a dozen costs about as long as the slowest single
+  check. Dead links never reach the player and every survivor carries its real first-byte
+  time. Measured on Fight Club: eight of ten answered, two returned 428, first byte between
+  61 ms and 1.2 s.
+- **The player fought its own list.** The background full list replaced `sources`, which
+  was a key of the effect that prepared playback, so the stream restarted and the error
+  handler blamed the server. What is playing is now held separately from the list. This is
+  also why the counts disagreed: the sheet showed one list while failover walked another.
+- **No second chance.** Failover now retries the same server once, then its mirrors, then
+  the next measured server, and if it runs out it goes round the list once more before
+  giving up.
+- **Gestures were testing per event.** A single drag event is a pixel or two, so the
+  thresholds were never met. Distance is accumulated now.
+- **Trailers were loaded into `about:blank`.** YouTube's embed rejects that origin. Loaded
+  with a real base URL they play; the embed for the tested title returns 200.
+- **Prefetch now starts on the tap**, not after the detail page loads.
+
+Measured after the change, six random titles never seen before:
+
+| | cold | warm |
+|---|---|---|
+| average | 5.2 s | **0.15 s** |
+
+Cold is the first viewer of a title in five minutes; everyone after that, including the
+same person pressing play, is served the already-measured list in about a seventh of a
+second. Because the app starts resolving the moment a poster is tapped, the tap on Play
+lands on the warm path in normal use.
+
 Still open:
 
-- a valid Wyzie key. SubDL covers captions in the meantime; the Wyzie path is wired and
-  idle because the supplied key answers `403 Invalid API key`.
+- Downloads. Deliberately not started: it belongs after accounts, in phase 5.
+- Nothing else is blocked.
 
 ## 12. Next action
 

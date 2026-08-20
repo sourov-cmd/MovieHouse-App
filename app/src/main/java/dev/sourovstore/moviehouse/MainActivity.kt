@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.data.Api
@@ -85,6 +87,21 @@ class MainActivity : ComponentActivity() {
                 val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 var scrolling by remember { mutableStateOf(false) }
                 var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
+                val scope = rememberCoroutineScope()
+
+                // Resolving starts on the tap itself, so the servers are being measured
+                // while the detail page is still painting.
+                fun warm(c: Card) {
+                    val sn = if (c.type == "tv") 1 else null
+                    val ep = if (c.type == "tv") 1 else null
+                    if (PlayCache.get(c.type, c.id, sn, ep) != null) return
+                    scope.launch {
+                        runCatching { Api.play(c.type, c.id, sn, ep) }
+                            .onSuccess { PlayCache.put(c.type, c.id, sn, ep, it) }
+                        runCatching { Api.play(c.type, c.id, sn, ep, full = true) }
+                            .onSuccess { if (it.sources.isNotEmpty()) PlayCache.put(c.type, c.id, sn, ep, it) }
+                    }
+                }
                 var lastPoster by remember { mutableStateOf<String?>(null) }
 
                 when (val cur = stack.last()) {
@@ -102,7 +119,7 @@ class MainActivity : ComponentActivity() {
                                 feed = feed,
                                 topInset = topInset,
                                 bottomInset = bottomInset,
-                                onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },
                                 onSearch = { tab = Tab.SEARCH },
                                 onNotifications = { push(Screen.Notifications) },
                                 onProfile = { tab = Tab.PROFILE },
@@ -114,7 +131,7 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onBack = { tab = Tab.HOME },
-                                onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },
                                 onScrolling = { scrolling = it }
                             )
                             Tab.DOWNLOADS -> DownloadsScreen(topInset, bottomInset)
@@ -142,7 +159,7 @@ class MainActivity : ComponentActivity() {
                         newReleases = feed?.rows?.firstOrNull { it.id == "new" }?.items
                             ?: feed?.rows?.firstOrNull { it.id == "airing" }?.items ?: emptyList(),
                         onBack = { pop() },
-                        onOpen = { c -> push(Screen.Detail(c.type, c.id)) }
+                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) }
                     )
 
                     Screen.SettingsPage -> SettingsScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
@@ -163,7 +180,7 @@ class MainActivity : ComponentActivity() {
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { pop() },
-                        onOpen = { c -> push(Screen.Detail(c.type, c.id)) },
+                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },
                         onPlay = { d, s2, e ->
                             lastPoster = d.poster
                             push(Screen.Play(d.type, d.id, s2, e, d.title))

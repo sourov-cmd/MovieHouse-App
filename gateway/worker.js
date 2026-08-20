@@ -679,7 +679,7 @@ async function routePlay(env, url, type, id, ctx) {
   // Fast path first. The two JSON resolvers answer in well under a second, so the player
   // can start on them while the slow NDJSON scrapers keep filling the server list.
   const full = url.searchParams.get("full") === "1";
-  const budget = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 12000 : 2200)));
+  const budget = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 8000 : 2200)));
 
   const ck = playCacheKey(type, id, season, episode, family, full);
   const hit = await caches.default.match(ck);
