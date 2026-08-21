@@ -712,6 +712,30 @@ function routesFor(s, health) {
     try { h = proxyHostHeaders(new URL(s.raw).hostname); } catch {}
     add(s.raw, h, "proxy");
   }
+  // Every hop inside the chain is a route in its own right, not only the ones unwrap could
+  // see all the way through. Measured live: cinemaos-relay.<random>.workers.dev answers
+  // "error code: 1027", which is the workers.dev daily quota, while the very next hop
+  // inside its own query string, nova.cinemaos.in/api/hlsproxy?embed=..., returns a real
+  // playlist in 1.4 s. Stopping at the outer relay is why those servers looked dead.
+  for (const seed of [s.raw, s.url]) {
+    let u = seed;
+    for (let hop = 0; hop < 4 && u; hop++) {
+      let parsed;
+      try { parsed = new URL(u); } catch { break; }
+      const q = parsed.searchParams;
+      let next = null;
+      for (const k of ["url", "u", "src", "file", "link", "embed"]) {
+        const v = q.get(k);
+        if (v && /^https?:\/\//i.test(v)) { next = v; break; }
+      }
+      if (!next) break;
+      let h = {};
+      try { h = { ...proxyHostHeaders(new URL(next).hostname), ...headersFromQuery(q) }; } catch {}
+      add(next, h, "hop" + (hop + 1));
+      u = next;
+    }
+  }
+
   // An /e/<id> page is a player page, not a stream. cinemaos publishes an extractor for
   // exactly this shape; wrapping the page in it turns a dead entry into a real playlist.
   for (const r of [...out]) {
@@ -725,7 +749,7 @@ function routesFor(s, health) {
   if (health) {
     out.sort((a, b) => hostScore(health, hostOf(b.url)) - hostScore(health, hostOf(a.url)));
   }
-  return out.slice(0, 5);
+  return out.slice(0, 6);
 }
 
 const QUALITY_RANK = (q) => {

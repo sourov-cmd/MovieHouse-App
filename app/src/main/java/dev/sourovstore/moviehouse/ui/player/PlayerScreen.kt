@@ -57,6 +57,7 @@ import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
@@ -124,6 +125,11 @@ fun PlayerScreen(
     var failed by remember(type, id, season, episode) { mutableStateOf(false) }
     var startedOnce by remember(type, id, season, episode) { mutableStateOf(handoff) }
     var seekTarget by remember(type, id, season, episode) { mutableLongStateOf(if (handoff) Handoff.positionMs else -1L) }
+    // When this stream was prepared, so time to the first frame is measured and not guessed,
+    // and which URL has already been reported, so one start is reported once.
+    var preparedAt by remember(type, id, season, episode) { mutableLongStateOf(0L) }
+    var reportedUrl by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     var subs by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     var subIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
@@ -205,8 +211,13 @@ fun PlayerScreen(
             status = "Finding the best server"
             runCatching { Api.play(type, id, season, episode) }.onSuccess {
                 if (it.sources.isNotEmpty() && chosen == null) {
-                    sources = it.sources
-                    if (it.sources.any { s -> s.ok == true }) { chosen = bestOf(it.sources); status = "" }
+                    // The gateway has ordered these from Cloudflare's datacentre. The
+                    // phone settles the top of that order for itself, because these CDNs
+                    // treat a datacentre and a handset on a mobile network very
+                    // differently, and because a signed URL can expire between the two.
+                    val ordered = runCatching { SourceRace.order(it.sources) }.getOrDefault(it.sources)
+                    sources = ordered
+                    if (ordered.any { s -> s.ok == true }) { chosen = bestOf(ordered); status = "" }
                 }
             }
         }
@@ -268,6 +279,8 @@ fun PlayerScreen(
         // Where the viewer had got to survives a server change, a container retry and the
         // hand over from the small player. It is never restarted from the beginning.
         val keep = player.currentPosition
+        preparedAt = System.currentTimeMillis()
+        reportedUrl = null
         player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(builder.build()))
         player.prepare()
         val resume = when {
@@ -288,6 +301,15 @@ fun PlayerScreen(
                     duration = player.duration.coerceAtLeast(0L)
                     startedOnce = true
                     pass = 0
+                    // Tell the gateway this host really worked, from a real phone on a
+                    // real network, with how long it took to the first frame. That is the
+                    // measurement no edge check can make for us.
+                    val u = chosen?.url
+                    if (u != null && u != reportedUrl) {
+                        reportedUrl = u
+                        val ms = (System.currentTimeMillis() - preparedAt).toInt()
+                        scope.launch { Api.report(u, true, ms, "first-frame") }
+                    }
                 }
                 if (state == Player.STATE_ENDED && Settings.autoplayNext && hasNext) {
                     onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number)
@@ -309,6 +331,9 @@ fun PlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val src = chosen
+                src?.url?.let { u ->
+                    scope.launch { Api.report(u, false, null, "player-" + error.errorCode) }
+                }
                 val playable = sources.filter { it.ok != false }
                 val at = playable.indexOfFirst { it.url == src?.url }
                 val ladder = containerLadder(src?.type, src?.mime)
@@ -739,10 +764,20 @@ fun PlayerScreen(
  * bytes first, then a codec every device decodes, then resolution, then first byte time.
  * Anything genuinely proven always beats anything merely plausible.
  */
-fun bestOf(list: List<PlaySource>): PlaySource? =
-    list.firstOrNull { it.ok == true && (it.depth == "segment" || it.depth == "media") }
-        ?: list.firstOrNull { it.ok == true }
-        ?: list.firstOrNull { it.ok == null }
+/**
+ * Which server to start on.
+ *
+ * The list arrives already ranked by evidence, so this is only the final filter: proven
+ * down to real video bytes first, then anything that merely answered, then anything not
+ * measured yet. A link upstream handed us broken is never offered, because there is
+ * nothing there to fail over to and trying it only costs the viewer a wait.
+ */
+fun bestOf(list: List<PlaySource>): PlaySource? {
+    val usable = list.filterNot { it.brokenUpstream }
+    return usable.firstOrNull { it.proven }
+        ?: usable.firstOrNull { it.ok == true }
+        ?: usable.firstOrNull { it.ok == null }
+}
 
 /** What the running stream really offers, read from its own tracks. */
 @androidx.annotation.OptIn(UnstableApi::class)

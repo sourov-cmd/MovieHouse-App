@@ -5,7 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -64,11 +66,42 @@ object Api {
             get("/v1/subtitles/$type/$id" + (if (type == "tv") "?season=${season ?: 1}&episode=${episode ?: 1}" else ""))
         )
 
-    /** full=1 asks for every server; the quick call is what the Play button waits on. */
+    /**
+     * full=1 asks for every server; the quick call is what the Play button waits on.
+     * The device's own decoder support goes with the request, so the gateway never ranks
+     * a codec this phone cannot open above one it can.
+     */
     suspend fun play(type: String, id: Int, season: Int?, episode: Int?, full: Boolean = false): PlayResponse =
         json.decodeFromString(
             get("/v1/play/$type/$id" +
                 (if (type == "tv") "?season=${season ?: 1}&episode=${episode ?: 1}" else "?x=1") +
-                (if (full) "&full=1" else "") + fam())
+                (if (full) "&full=1" else "") + Device.capabilityQuery() + fam())
         )
+
+    /**
+     * What really happened on this phone. The gateway measures from Cloudflare's
+     * datacentre, which is not the same client as a handset on a mobile network, so this
+     * is the only way the ranking can learn which hosts real viewers can reach. Fire and
+     * forget: nothing waits on it and a failure is never surfaced.
+     */
+    suspend fun report(url: String, ok: Boolean, firstFrameMs: Int?, reason: String?) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = buildString {
+                    append("{\"url\":").append(quote(url))
+                    append(",\"ok\":").append(ok)
+                    if (firstFrameMs != null) append(",\"firstFrameMs\":").append(firstFrameMs)
+                    if (reason != null) append(",\"reason\":").append(quote(reason))
+                    append("}")
+                }
+                val req = Request.Builder()
+                    .url(BuildConfig.API_BASE + "/v1/report")
+                    .post(body.toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(req).execute().close()
+            }
+        }
+    }
+
+    private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }

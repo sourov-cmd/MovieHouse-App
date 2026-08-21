@@ -189,7 +189,25 @@ data class PlaySource(
     val codec: String? = null,
     /** How deep the check went: segment and media mean real video bytes arrived. */
     val depth: String? = null,
-)
+    /** The picture the gateway measured, from the representation a player would choose. */
+    val height: Int? = null,
+    /** Throughput over a real media segment, in KB/s. A server can answer in 60 ms and
+     *  then deliver at 100 KB/s, which is a stall a minute into the film. */
+    val kbps: Int? = null,
+    /** Which route worked: the CDN directly, a mirror, the proxy, or a hop inside it. */
+    val via: String? = null,
+    /** Why the check ended the way it did: media, forbidden, rate-limited, timeout,
+     *  truncated-upstream, and so on. Shown to nobody, used for failover and reporting. */
+    val reason: String? = null,
+    /** One line the viewer can read in the server sheet, in place of a bare number. */
+    val why: String? = null,
+) {
+    /** Proven all the way down to real video bytes, not merely answered. */
+    val proven: Boolean get() = ok == true && (depth == "segment" || depth == "media")
+
+    /** Upstream handed out a link that cannot work, so there is nothing to fail over to. */
+    val brokenUpstream: Boolean get() = reason == "truncated-upstream" || reason == "unsigned-cloudfront"
+}
 
 @Serializable
 data class PlayResponse(
@@ -202,9 +220,23 @@ data class PlayResponse(
     val certification: String? = null,
     val count: Int = 0,
     val working: Int = 0,
+    /** Links upstream handed us broken; kept in the count so the sheet matches failover. */
+    val skipped: Int = 0,
     val sources: List<PlaySource> = emptyList(),
+    /** A few URLs on different hosts for the device to settle between for itself. The
+     *  gateway measures from Cloudflare's datacentre, and these CDNs treat a datacentre
+     *  and a phone on a mobile network very differently, so the edge verdict orders the
+     *  list and the phone decides. */
+    val race: List<String> = emptyList(),
+    /** When this list was resolved. Signed CDN URLs expire; past `ttlMs` the app asks
+     *  again instead of blaming the server for a 403 it caused itself by waiting. */
+    val resolvedAt: Long = 0,
+    val ttlMs: Long = 240_000,
     val error: String? = null,
-)
+) {
+    fun stale(now: Long = System.currentTimeMillis()): Boolean =
+        resolvedAt > 0 && now - resolvedAt > ttlMs
+}
 
 @Serializable
 data class SubtitleTrack(
