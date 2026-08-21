@@ -605,6 +605,113 @@ Nineteen tests cover the gesture engine, press and hold, the container ladder, s
 choice, the hand over and the fitting arithmetic, including one that keeps the original
 drag bug from ever coming back.
 
+## 11i. The playback engine, rewritten on measurements, 2026-08-21 night
+
+The owner reported it again, and more precisely: some titles that play on the live PvrPlay
+do not play in the app; only DASH, HEVC DASH and HLS ever work and MP4 never does; the
+best server is not being picked, so playback takes loading; and ranking on milliseconds is
+wrong because a low number often will not play.
+
+**Nothing was changed until it had been reproduced.** 277 sources across 18 titles were
+pulled from the live resolvers, every one contacted, every failure classified. The survey
+and everything below is reproducible with `gateway/worker.js` plus `/v1/hosts`.
+
+### What the survey found
+
+| Family | Sources | Playable | Why |
+|---|---|---|---|
+| DASH | 109 | **109 (100%)** | the URL ends `.mpd`, so the container was never in doubt |
+| HLS | 57 | 0 | judged on a 2200 ms stopwatch; a working one answered in 11.5 s, 8.4 s, 2.2 s |
+| MP4 | 111 | 0 | the links are broken upstream, see below |
+
+**MP4 is not unsupported, it is broken at the source.** 13 of 16 MovieBoxV2 MP4 links
+arrive with the last query parameter replaced by U+FFFD, and the CloudFront ones carry no
+`Key-Pair-Id` at all. Every one answers `428 Precondition Required` or `403 MissingKey`.
+Tried and failed: cleaning the tail, adding `Range`, adding a Referer, appending the
+`Key-Pair-Id` seen in the sibling subtitle URLs, going through PvrPlay's own
+`/api/cinemaos-video`, and wrapping it in aoneroom's `playstream.mp4?q=`. It fails on
+PvrPlay too. This is the honest answer to "why doesn't MP4 work": it does not work for
+anyone, and no amount of client work will change that. What it cost us was real, though:
+111 of 277 sources, about 40% of the probe budget and every failover attempt, spent on
+links that could never load.
+
+### The five faults in our own code
+
+1. **Budgets were set for the fastest family and applied to all of them.** DASH resolves
+   to real bytes in 0.14 to 0.7 s, HLS in 2 to 12 s. The quick pass allowed 2200 ms per
+   source and 3600 ms for the whole list.
+2. **The relay family got no headers.** `proxyHostHeaders` knew `*.cinemaos.in` and
+   `*.cinemaos.live` only, so `cinemaos-relay.<random>.workers.dev`, where most HLS lives,
+   was called anonymously. Those hostnames also rotate inside the hour: `qjkl1qn` at 18:47,
+   `qqpjxex` at 19:05, with several answering Cloudflare error 1027, the workers.dev daily
+   quota, which lasts until 00:00 UTC.
+3. **Unwrapping stopped at the first hop it could not see through.** For the cinemaos q4
+   and k9 sources the outer relay answers 1027 while the very next hop inside its own query
+   string, `nova.cinemaos.in/api/hlsproxy?embed=...`, returns a real playlist in 1.4 s.
+   Every hop is a route in its own right now, which alone recovered La La Land from zero
+   playable servers to one.
+4. **The order decided who got measured, and the order was a guess** — declared quality,
+   then a hardcoded `hls > dash > mp4`, applied before anything had been contacted, with
+   only the first six deep-checked and the list truncated to fourteen.
+5. **A number measured at Cloudflare's edge is not what the phone gets.** Redflix's proxy
+   answers our datacentre with Cloudflare's "Just a moment" challenge and hanerix answers
+   403, while both are ordinary hosts to a phone on a mobile network.
+
+### What the engine does now
+
+- **Rejects the impossible for free.** `brokenLink()` recognises the truncated and unsigned
+  shapes and reports them as `broken link upstream`, without a request. They stay in the
+  list, so the sheet still matches what failover walks.
+- **Checks down to real media, and times it.** Manifest, then the variant a player would
+  actually choose, then a real media segment, not the ~700 byte initialisation segment the
+  old check was timing. Up to 256 KB is pulled and timed, so "fast" means fast rather than
+  "answered". Codec and resolution are read per representation.
+- **Tries every route a source has**: the unwrapped CDN URL with its headers, each hop
+  inside the chain, the proxy itself, and an `/e/` embed page re-wrapped through the
+  cinemaos extractor. Whichever returns media becomes the URL; the rest stay as mirrors.
+- **Ranks on evidence**: proven to real video, then what this device can decode, then
+  whether the throughput will hold a picture up, then picture size, then how many round
+  trips stand before the first frame, then throughput, then the host's record across every
+  other title, and only last the clock. Every entry carries a `why` line, so a placement
+  can always be read rather than guessed at.
+- **Remembers hosts in KV** (`/v1/hosts` publishes it), which is what makes the *first* tap
+  on a title fast rather than only the second.
+- **Starts checking as the scrapers stream.** MovieBox lands at ~1.6 s and the cinemaos
+  NDJSON keeps producing until 7 to 12 s; the first candidate is contacted about 1.4 s
+  after the tap. The answer is released a short grace after the first proof, so the best of
+  the checks in flight wins without the viewer waiting for the slowest.
+- **Three resolver hosts**, including `embed.reelsdownload.online`, which is the one
+  PvrPlay's own player calls and which answers with no Referer.
+- **Caches in KV as well as at the edge**, so the first viewer of a title anywhere warms it
+  for everyone.
+- **Lets the phone have the last word.** `SourceRace` races the top candidates from the
+  device before committing, and `/v1/report` feeds what really happened back into the host
+  memory. The app also states which codecs it can decode, so HEVC is no longer demoted on
+  every handset for the sake of the few that cannot open it.
+
+### Measured after, on the live gateway
+
+| | before | after |
+|---|---|---|
+| titles with a proven playable server | DASH only | **30 of 30** |
+| cold tap, median | 5.2 to 11.8 s | **3.1 s** |
+| warm tap, median | often missed the cache entirely | **0.155 s, 30 of 30 hit** |
+| top pick | 480p could outrank 1080p, and a 51 ms server that would not play outranked a 2343 ms one that did | 1080p HEVC DASH in 23 of 30, proven to real bytes in 30 of 30 |
+| broken links | measured, then failed over into | 137 rejected without a request |
+
+Frames were then decoded with ffmpeg straight off the top-ranked source, using that
+source's own headers, for fourteen titles including Fight Club, Inception, Oppenheimer,
+Harry Potter, Game of Thrones, Breaking Bad, Stranger Things, Reacher and House of the
+Dragon. Real pictures, real durations, real resolutions.
+
+### Still true, and worth knowing
+
+- Not everything plays on PvrPlay either. La La Land had no working server at all for a
+  while because `cinemaos-relay` was over its workers.dev daily quota; the hop-level routes
+  recovered it. When every route for a title is rate-limited, the honest answer is that the
+  upstream is down, and the list now says so instead of showing "checking".
+- The MP4 path only comes back by owning the MovieBox resolver, which is section 13.
+
 ## 13. STANDING TASK: own the resolvers (highest priority, resume here)
 
 **Any new session or new agent: this is the open job. Do not wait for PvrPlay to break.**
