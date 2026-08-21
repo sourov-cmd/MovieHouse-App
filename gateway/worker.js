@@ -1338,6 +1338,178 @@ function capabilities(url) {
 
 /** Ask every resolver host at once and take whichever answers, rather than picking one
  *  host up front and paying its timeout when it is the one that is down. */
+// ---------- cinemaos: our own resolver, no PvrPlay in the path ----------
+//
+// Reverse-engineered from cinemaos.live's own web client on 2026-08-21, so the app can
+// resolve the biggest, most reliable source family (MovieBox and the cinemaos scrapers)
+// without going through PvrPlay at all. PvrPlay is the hacked site; this route owes it
+// nothing. Verified end to end: the secret below is accepted, the AES-256-GCM response
+// decrypts, and the source lists that come back are the same 1080p HEVC DASH streams that
+// measured 100% playable.
+//
+// The two families arrive at the same CDNs (sacdn/holly/nova.cinemaos.in in front of
+// hakunaymatata), which the existing unwrap()/proxyHostHeaders already know how to reach.
+
+const CINEMAOS_BASE = "https://cinemaos.live";
+const CINEMAOS_K1 = "a7f3b9c2e8d4f1a6b5c9e2d7f4a8b3c6e1d9f7a4b2c8e5d3f9a6b4c1e7d2f8a5";
+const CINEMAOS_K2 = "d3f8a5b2c9e6d1f7a4b8c5e2d9f3a6b1c7e4d8f2a9b5c3e7d4f1a8b6c2e9d5f3";
+const CINEMAOS_ENC_HEX = "a1b2c3d4e4f6477658455678901477567890abcdef1234567890abcdef123456";
+const CINEMAOS_GT = "6775dc8e702c08643385273df088c14952c590ddda02d14f";
+// The scrapers the web client offers, fast/reliable ones first. mb* are MovieBox.
+const CINEMAOS_SCRAPERS = ["mb2", "mb6", "va", "q4", "s7", "cj", "nm", "z2"];
+
+const hexToBytes = (h) => {
+  const a = new Uint8Array(h.length / 2);
+  for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16);
+  return a;
+};
+const bytesToHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+
+async function hmacHex(keyHex, msg) {
+  const k = await crypto.subtle.importKey("raw", hexToBytes(keyHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return bytesToHex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)));
+}
+
+/** The secret cinemaos checks: HMAC(K2, HMAC(K1, "tmdbId:..|imdbId:..|seasonId:..|episodeId:..")). */
+async function cinemaosSecret({ tmdbId, imdbId, seasonId, episodeId }) {
+  const parts = [];
+  if (tmdbId) parts.push("tmdbId:" + tmdbId);
+  if (imdbId) parts.push("imdbId:" + imdbId);
+  if (seasonId) parts.push("seasonId:" + seasonId);
+  if (episodeId) parts.push("episodeId:" + episodeId);
+  const inner = await hmacHex(CINEMAOS_K1, parts.join("|"));
+  return await hmacHex(CINEMAOS_K2, inner);
+}
+
+/** AES-256-GCM, key via PBKDF2 over the hex string (not the decoded bytes — the client
+ *  passes the hex string straight to pbkdf2, so we must too). */
+async function cinemaosDecrypt(o) {
+  const enc = hexToBytes(o.encrypted), iv = hexToBytes(o.cin), tag = hexToBytes(o.mao);
+  const ver = o.version || 0;
+  const salt = o.salt ? hexToBytes(o.salt)
+                      : new Uint8Array(await crypto.subtle.digest("SHA-256", iv)).slice(0, 32);
+  let keyBytes;
+  if (ver >= 1) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(CINEMAOS_ENC_HEX), { name: "PBKDF2" }, false, ["deriveBits"]);
+    keyBytes = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, base, 256));
+  } else {
+    keyBytes = hexToBytes(CINEMAOS_ENC_HEX);
+  }
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
+  const ct = new Uint8Array(enc.length + tag.length);
+  ct.set(enc); ct.set(tag, enc.length);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+/**
+ * cinemaos hides the real CDN behind its own `/p/<base64-headers>/<base64-url>` proxy,
+ * which answers 502 to a datacentre. The base64 parts carry the real hakunaymatata URL
+ * plus the Referer and signed Cookie it needs, so we decode them and hand the app the
+ * direct CDN URL, exactly as we do for PvrPlay's proxies. The proxy is kept as a mirror.
+ * Measured 2026-08-21: decoded direct URL 200 in 0.27s, the /p/ proxy 502.
+ */
+function cinemaosUnwrap(u) {
+  try {
+    const i = u.indexOf("/p/");
+    if (i < 0) return null;
+    const rest = u.slice(i + 3);
+    const parts = rest.split("/");
+    if (parts.length < 2) return null;
+    const b64 = (x) => {
+      let t = x.replace(/-/g, "+").replace(/_/g, "/");
+      t += "=".repeat((4 - (t.length % 4)) % 4);
+      return atob(t);
+    };
+    const headers = JSON.parse(b64(parts[0]));
+    let realB64 = parts.slice(1).join("/");
+    realB64 = realB64.replace(/\.(mpd|m3u8|mp4|ts|m4s)$/i, "");
+    const real = b64(realB64);
+    if (!/^https?:\/\//i.test(real)) return null;
+    const clean = {};
+    for (const [k, v] of Object.entries(headers)) if (typeof v === "string" && k.toLowerCase() !== "user-agent") clean[k] = v;
+    return { url: real, headers: clean };
+  } catch { return null; }
+}
+
+/** One scraper. Returns raw source objects in the shape normalise() already understands. */
+async function cinemaosScrape(scraper, type, id, imdb, title, year, season, episode, signal, onSource) {
+  const p = new URLSearchParams({ type, tmdbId: String(id) });
+  if (imdb) p.set("imdbId", imdb);
+  if (title) p.set("t", title);
+  if (year) p.set("ry", String(year));
+  if (type === "tv") { p.set("s", String(season || 1)); p.set("e", String(episode || 1)); }
+  p.set("secret", await cinemaosSecret({
+    tmdbId: id, imdbId: imdb,
+    seasonId: type === "tv" ? String(season || 1) : "",
+    episodeId: type === "tv" ? String(episode || 1) : "",
+  }));
+  p.set("_gt", CINEMAOS_GT);
+  p.set("scraper", scraper);
+  let r;
+  try {
+    r = await fetch(`${CINEMAOS_BASE}/api/providerv5/scrape?${p}`, {
+      signal, headers: { "user-agent": UA, "referer": `${CINEMAOS_BASE}/watch/${type}/${id}`, "accept": "application/json" },
+    });
+  } catch { return []; }
+  if (!r.ok) return [];
+  let j;
+  try { j = await r.json(); } catch { return []; }
+  let data = j;
+  if (j.encrypted && j.data) {
+    try { data = await cinemaosDecrypt(j.data); } catch { return []; }
+  }
+  if (!data || !data.sources) return [];
+  const out = [];
+  // sources is an object keyed by label, or occasionally an array.
+  const entries = Array.isArray(data.sources)
+    ? data.sources.map((s, i) => [s.server || s.label || String(i), s])
+    : Object.entries(data.sources);
+  let i = 0;
+  for (const [label, s] of entries) {
+    if (!s || !s.url) continue;
+    const un = cinemaosUnwrap(s.url);
+    const src = {
+      id: `cinemaos-${scraper}-${i++}`,
+      scraperId: scraper,
+      scraperName: data.name || "Cinemaos",
+      label: s.server || s.label || label,
+      quality: s.quality || "Auto",
+      type: (s.type || "hls").toLowerCase(),
+      url: un ? un.url : s.url,
+      headers: un ? un.headers : (s.headers && typeof s.headers === "object" ? s.headers : undefined),
+      mirrors: un ? [s.url] : undefined,
+    };
+    out.push(src);
+    if (onSource) onSource(src);
+  }
+  return out;
+}
+
+/** All cinemaos scrapers, feeding the same streaming pipeline as the hosts.
+ *
+ *  Concurrency is capped low on purpose: cinemaos answers "All backends failed" (502) when
+ *  several scrapers are fired at once from one IP, so firing all ten loses most of them.
+ *  Two at a time, MovieBox first, gets the reliable families through, and each one still
+ *  streams into the pipeline through onSource the moment it lands. Verified 2026-08-21.
+ */
+async function cinemaosGather(type, id, imdb, title, year, season, episode, signal, onSource) {
+  const out = [];
+  let i = 0;
+  const worker = async () => {
+    while (i < CINEMAOS_SCRAPERS.length) {
+      const scr = CINEMAOS_SCRAPERS[i++];
+      try {
+        const v = await cinemaosScrape(scr, type, id, imdb, title, year, season, episode, signal, onSource);
+        if (v && v.length) out.push(...v);
+      } catch {}
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  return out;
+}
+
+
 async function gather(env, type, id, season, episode, imdb, title, year, budgetMs) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
@@ -1348,7 +1520,8 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
   const epq = type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : "";
   const signal = AbortSignal.timeout(budgetMs);
 
-  const hosts = await orderedHosts(env);
+  const usePvrplay = env.USE_PVRPLAY !== "0";
+  const hosts = usePvrplay ? await orderedHosts(env) : [];
   const usedBy = new Map();
   const fast = [], slow = [];
   // Everything any resolver produces, in arrival order, so the caller can start checking
@@ -1374,6 +1547,23 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     slow.push(run("net77",    readJson,   `${base}/api/net77?${q}`));
     slow.push(run("screenscape", readJson, `${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}${epq}`));
   }
+  // Our own cinemaos resolver runs alongside the PvrPlay hosts and owes them nothing. It
+  // is a fast source: it produces the MovieBox and cinemaos families directly, which are
+  // the ones that measured 100% playable. A remote switch can drop PvrPlay entirely once
+  // this has proven itself in the wild (env.CONFIG usePvrplay / useCinemaos).
+  const useCinemaos = env.USE_CINEMAOS !== "0";
+  if (useCinemaos) {
+    // Our own resolver gets a generous deadline of its own: MovieBox answers in several
+    // seconds and is worth waiting for, and it feeds the pipeline through onSource as each
+    // scraper lands, so the fast cinemaos scrapers still arrive early.
+    const cinSignal = AbortSignal.timeout(Math.max(budgetMs, 28000));
+    fast.push(
+      cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource)
+        .then((v) => { if (v && v.length) usedBy.set("cinemaos-direct", CINEMAOS_BASE); return v; })
+        .catch(() => [])
+    );
+  }
+
   const flat = (rs) => rs.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   const fastP = Promise.allSettled(fast).then(flat);
   const slowP = Promise.allSettled(slow).then(flat);
@@ -1497,7 +1687,7 @@ async function routePlay(env, url, type, id, ctx) {
   // it starts are deliberately not awaited, so this returns as soon as they are in flight.
   const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs);
   const hosts = g.hosts;
-  const base = hosts[0];
+  const base = hosts[0] || "https://pvrplay.online";
   const usedBy = g.usedBy;
 
   const seen = new Set();
@@ -1546,7 +1736,7 @@ async function routePlay(env, url, type, id, ctx) {
     // Two stops, whichever comes first: a server proven down to real video bytes, or the
     // wall clock. Nothing is ever declared dead just because the clock ran out; it is
     // reported as not measured yet and the full pass behind this response settles it.
-    const stop = Date.now() + 9000;
+    const stop = Date.now() + 12000;
     const budget = { left: 60 };
     let proven = false;
     const results = [];
