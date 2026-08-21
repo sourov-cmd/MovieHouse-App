@@ -901,7 +901,7 @@ async function mapLimit(list, limit, fn) {
  * becomes the URL the app is given. The rest stay behind it as mirrors. Nothing is
  * dropped and nothing is assumed (R-I4, R-P11).
  */
-async function raceCheck(s, deep, timeoutMs, budget, known) {
+async function raceCheck(s, deep, timeoutMs, budget, known, deadline) {
   // A verdict already measured in this title's quick pass is not measured again: it was a
   // real request against the real CDN minutes ago, and re-running it only burns budget.
   const prior = known && known.get(s.url);
@@ -911,6 +911,12 @@ async function raceCheck(s, deep, timeoutMs, budget, known) {
   let last = null;
   for (const u of candidates) {
     if (budget.left <= 0) break;
+    // A whole-list deadline as well as a fetch budget: a handful of slow upstreams must
+    // never hold the answer back, and an entry we genuinely did not reach is reported as
+    // unchecked rather than dishonestly as dead.
+    if (deadline && Date.now() > deadline) {
+      return { ...s, ...(last || { ok: null, ttfbMs: null, depth: "not-reached" }) };
+    }
     budget.left -= 1;
     const r = deep ? await deepCheck({ ...s, url: u }, timeoutMs) : await probeSource({ ...s, url: u }, timeoutMs);
     if (r.ok) {
@@ -953,21 +959,23 @@ async function firstVerified(list, timeoutMs, budget) {
  * proven in the quick pass keeps its verdict. An entry the app has never contacted is
  * what used to stall failover in the middle of the list.
  */
-async function probeAll(list, deepLimit, timeoutMs, maxFetches, known, quick) {
+async function probeAll(list, deepLimit, timeoutMs, maxFetches, known, quick, wholeListMs) {
   const budget = { left: maxFetches };
+  const deadline = Date.now() + (wholeListMs || 9000);
   const deep = list.slice(0, deepLimit);
   const rest = list.slice(deepLimit);
 
   let deepRes, restRes;
   if (quick) {
-    // Answer as soon as one server is proven, rather than waiting for the slowest check.
-    const raced = await firstVerified(deep, timeoutMs, budget);
-    deepRes = raced.map((r, i) => r || { ...deep[i], ok: null, ttfbMs: null, depth: "checking" });
+    // The quick pass measures the head of the list properly and hands back the best of
+    // what it measured. Returning whichever server answered first is what put viewers on
+    // a weak server while a better one sat three rows down.
+    deepRes = await mapLimit(deep, 6, (s) => raceCheck(s, true, timeoutMs, budget, known, deadline));
     restRes = rest.map((s) => ({ ...s, ok: null, ttfbMs: null, depth: "checking" }));
   } else {
     [deepRes, restRes] = await Promise.all([
-      mapLimit(deep, 4, (s) => raceCheck(s, true, timeoutMs, budget, known)),
-      mapLimit(rest, 4, (s) => raceCheck(s, false, Math.min(timeoutMs, 2500), budget, known)),
+      mapLimit(deep, 4, (s) => raceCheck(s, true, timeoutMs, budget, known, deadline)),
+      mapLimit(rest, 5, (s) => raceCheck(s, false, Math.min(timeoutMs, 2000), budget, known, deadline)),
     ]);
   }
 
@@ -1067,7 +1075,7 @@ async function routePlay(env, url, type, id, ctx) {
   // Contact them for real before handing any of them to the player.
   // Quick pass: only enough of the list to start playing, so the tap is answered fast.
   // Full pass: the entire list, inside a fetch budget the platform can actually serve.
-  const deepLimit = full ? 8 : 5;
+  const deepLimit = full ? 8 : 6;
   if (!full) sources = sources.slice(0, 14);
   // The full pass inherits every verdict the quick pass already earned, so the complete
   // list is the union of both rather than a fresh guess that can contradict it.
@@ -1079,9 +1087,9 @@ async function routePlay(env, url, type, id, ctx) {
       known = new Map((prior.sources || []).map((s) => [s.url, s]));
     }
   }
-  const probed = await probeAll(sources, deepLimit, full ? 3000 : 2200, full ? 40 : 20, known, !full);
+  const probed = await probeAll(sources, deepLimit, full ? 2500 : 2200, full ? 40 : 22, known, !full, full ? 6500 : 3600);
   sources = probed;
-  const working = probed.filter((s) => s.ok).length;
+  let working = probed.filter((s) => s.ok).length;
 
   const payload = {
     type, id,
@@ -1103,11 +1111,19 @@ async function routePlay(env, url, type, id, ctx) {
     s.mime = MIME_FOR[s.type] || null;
   });
 
-  if (working === 0 && !full) {
-    // Nothing measurable answered on the quick pass, so go the long way before giving up.
-    const u2 = new URL(url.toString());
-    u2.searchParams.set("full", "1");
-    return routePlay(env, u2, type, id, ctx);
+  if (working === 0 && !full && sources.length) {
+    // Nothing was proven on the quick pass. Go deeper over the very same list rather than
+    // starting again from the resolvers, which is pure waiting the viewer can feel.
+    const second = await probeAll(sources, Math.min(8, sources.length), 2500, 30, null, false, 7000);
+    const gained = second.filter((x) => x.ok).length;
+    if (gained > 0) {
+      working = gained;
+      sources = second;
+      payload.sources = sources.slice(0, 40);
+      payload.count = sources.length;
+      payload.working = gained;
+      payload.sources.forEach((x, i) => { x.provider = publicName(i); x.mime = MIME_FOR[x.type] || null; });
+    }
   }
 
   if (sources.length && ctx) {
@@ -1350,7 +1366,14 @@ function onYouTubeIframeAPIReady() {
     },
     events: {
       onReady: function (e) { ready = true; size(); try { e.target.playVideo(); } catch (x) {} },
-      onStateChange: function () { size(); }
+      onStateChange: function (e) {
+        size();
+        // Tell the app the moment the picture is really running, so it can take its
+        // artwork down then rather than after a guessed delay.
+        if (e && e.data === 1 && window.MovieHouseTrailer && window.MovieHouseTrailer.onPlaying) {
+          try { window.MovieHouseTrailer.onPlaying(); } catch (x) {}
+        }
+      }
     }
   });
 }

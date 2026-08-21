@@ -29,6 +29,7 @@ import dev.sourovstore.moviehouse.ui.player.InlinePlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.Handoff
 import dev.sourovstore.moviehouse.ui.theme.*
 
 private val ButtonGrey = Color(0xFF2A2A2A)
@@ -44,6 +45,7 @@ fun DetailScreen(
     onOpen: (Card) -> Unit,
     onPlay: (TitleDetail, Int?, Int?) -> Unit,
     onEpisodesLoaded: (List<Episode>) -> Unit = {},
+    onDetailLoaded: (TitleDetail) -> Unit = {},
     onFullscreen: (TitleDetail, Int?, Int?) -> Unit = { _, _, _ -> },
 ) {
     var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
@@ -52,12 +54,18 @@ fun DetailScreen(
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
     var tab by remember(type, id) { mutableStateOf(0) }
     var inList by remember(type, id) { mutableStateOf(false) }
-    var inline by remember(type, id) { mutableStateOf(false) }
+    // Coming back from the full screen player, the small player picks the film up where
+    // it was left, with the same server and no loading.
+    var inline by remember(type, id) { mutableStateOf(Handoff.matchesTitle(type, id)) }
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(type, id) {
         runCatching { Api.title(type, id) }
-            .onSuccess { detail = it; if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1 }
+            .onSuccess {
+                detail = it
+                onDetailLoaded(it)
+                if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1
+            }
             .onFailure { error = it.message }
     }
     LaunchedEffect(detail?.id, season) {
@@ -102,13 +110,17 @@ fun DetailScreen(
                 if (inline) {
                     // Netflix starts a title inside the page rather than seizing the
                     // whole screen. Fitted, never cropped, with expand to go full.
+                    val back = Handoff.matchesTitle(d.type, d.id)
+                    val hs = if (back) Handoff.seasonEpisode() else (null to null)
+                    val sn = if (isTv) (hs.first ?: season) else null
+                    val ep = if (isTv) (hs.second ?: 1) else null
                     Box(Modifier.padding(top = topInset + 44.dp)) {
                         InlinePlayer(
                             type = d.type,
                             id = d.id,
-                            season = if (isTv) season else null,
-                            episode = if (isTv) 1 else null,
-                            onExpand = { onFullscreen(d, if (isTv) season else null, if (isTv) 1 else null) },
+                            season = sn,
+                            episode = ep,
+                            onExpand = { onFullscreen(d, sn, ep) },
                             onClose = { inline = false }
                         )
                     }
@@ -442,7 +454,7 @@ private fun TrailersAndAbout(d: TitleDetail, onTrailer: (String?) -> Unit) {
                     .clip(RoundedCornerShape(3.dp)).background(MhCard)
             ) {
                 if (playingTrailer) {
-                    TrailerSurface(youtubeUrl = d.trailer, modifier = Modifier.matchParentSize())
+                    TrailerSurface(youtubeUrl = d.trailer, modifier = Modifier.matchParentSize(), poster = d.backdrop)
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp)
                             .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))

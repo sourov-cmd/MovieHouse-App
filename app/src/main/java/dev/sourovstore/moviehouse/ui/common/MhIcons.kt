@@ -392,3 +392,21 @@ fun IconBrightness(size: Dp = 18.dp, tint: Color = Color.White, modifier: Modifi
             )
         }
     }
+
+/** Previous and next: a triangle against a bar, the way every player draws it. */
+@Composable
+fun IconStep(size: Dp = 22.dp, tint: Color = Color.White, forward: Boolean = true, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val bar = w * 0.085f
+        val p = Path()
+        if (forward) {
+            p.moveTo(w * 0.14f, w * 0.16f); p.lineTo(w * 0.70f, w * 0.50f); p.lineTo(w * 0.14f, w * 0.84f); p.close()
+            drawPath(p, tint)
+            drawLine(tint, Offset(w * 0.80f, w * 0.16f), Offset(w * 0.80f, w * 0.84f), bar, StrokeCap.Round)
+        } else {
+            p.moveTo(w * 0.86f, w * 0.16f); p.lineTo(w * 0.30f, w * 0.50f); p.lineTo(w * 0.86f, w * 0.84f); p.close()
+            drawPath(p, tint)
+            drawLine(tint, Offset(w * 0.20f, w * 0.16f), Offset(w * 0.20f, w * 0.84f), bar, StrokeCap.Round)
+        }
+    }

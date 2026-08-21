@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.HomeFeed
 import dev.sourovstore.moviehouse.data.Episode
+import dev.sourovstore.moviehouse.data.SeasonRef
 import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
@@ -58,6 +60,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         Settings.init(applicationContext)
+        Connectivity.init(applicationContext)
         enableEdgeToEdge()
         setContent {
             MovieHouseTheme {
@@ -70,6 +73,19 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(reload, Settings.familyMode) {
                     feed = null
                     runCatching { Api.home() }.onSuccess { feed = it }
+                }
+
+                // No connection means nothing can be streamed, so the app goes where the
+                // viewer's own downloads are. When it comes back, the feed is refetched
+                // once, by itself.
+                LaunchedEffect(Connectivity.online) {
+                    if (!Connectivity.online) {
+                        stack.clear(); stack.add(Screen.Shell)
+                        tab = Tab.DOWNLOADS
+                    } else if (Connectivity.wasOffline) {
+                        Connectivity.acknowledgeReturn()
+                        if (feed == null) reload += 1
+                    }
                 }
 
                 fun push(s: Screen) { stack.add(s) }
@@ -87,6 +103,8 @@ class MainActivity : ComponentActivity() {
                 val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 var scrolling by remember { mutableStateOf(false) }
                 var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
+                var seasonList by remember { mutableStateOf<List<SeasonRef>>(emptyList()) }
+                var nextUp by remember { mutableStateOf<Card?>(null) }
                 val scope = rememberCoroutineScope()
 
                 // Resolving starts on the tap itself, so the servers are being measured
@@ -186,27 +204,45 @@ class MainActivity : ComponentActivity() {
                             push(Screen.Play(d.type, d.id, s2, e, d.title))
                         },
                         onEpisodesLoaded = { episodeList = it },
+                        onDetailLoaded = { d ->
+                            seasonList = d.seasons
+                            // For a film there is no next episode, so the next thing to
+                            // watch is the first real recommendation, never an invention.
+                            nextUp = if (d.type == "tv") null
+                            else (d.recommendations + d.similar).firstOrNull { it.id != d.id }
+                        },
                         onFullscreen = { d, s2, e ->
                             lastPoster = d.poster
                             push(Screen.Play(d.type, d.id, s2, e, d.title))
                         }
                     )
 
-                    is Screen.Play -> PlayerScreen(
-                        type = cur.type,
-                        id = cur.id,
-                        season = cur.season,
-                        episode = cur.episode,
-                        titleHint = cur.title,
-                        posterHint = lastPoster,
-                        preloaded = PlayCache.get(cur.type, cur.id, cur.season, cur.episode),
-                        episodes = if (cur.type == "tv") episodeList else emptyList(),
-                        onEpisode = { n ->
-                            stack.removeAt(stack.lastIndex)
-                            stack.add(Screen.Play(cur.type, cur.id, cur.season, n, cur.title))
-                        },
-                        onBack = { pop() }
-                    )
+                    // Keyed on the episode, so switching episode really does load the new
+                    // one instead of leaving the previous stream running underneath.
+                    is Screen.Play -> key(cur.type, cur.id, cur.season, cur.episode) {
+                        PlayerScreen(
+                            type = cur.type,
+                            id = cur.id,
+                            season = cur.season,
+                            episode = cur.episode,
+                            titleHint = cur.title,
+                            posterHint = lastPoster,
+                            preloaded = PlayCache.get(cur.type, cur.id, cur.season, cur.episode),
+                            seasons = if (cur.type == "tv") seasonList else emptyList(),
+                            episodes = if (cur.type == "tv") episodeList else emptyList(),
+                            nextUp = nextUp,
+                            onEpisode = { sn, ep ->
+                                stack.removeAt(stack.lastIndex)
+                                stack.add(Screen.Play(cur.type, cur.id, sn, ep, cur.title))
+                            },
+                            onOpenTitle = { c ->
+                                warm(c)
+                                stack.removeAt(stack.lastIndex)
+                                stack.add(Screen.Detail(c.type, c.id))
+                            },
+                            onBack = { pop() }
+                        )
+                    }
                 }
             }
         }

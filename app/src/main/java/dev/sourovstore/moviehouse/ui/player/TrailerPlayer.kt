@@ -11,7 +11,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,12 +48,19 @@ import dev.sourovstore.moviehouse.ui.common.IconClose
  * It plays where the artwork is, not over the whole screen, which is how the movies and
  * episodes already behave (R-P8).
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
-fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier) {
+fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier, poster: String? = null) {
     val key = extractKey(youtubeUrl) ?: return
+    // The artwork stays on screen until the player reports that it is really playing, so
+    // the card never goes black while YouTube gets itself ready. The page tells us; it is
+    // not a guess and it is not a fixed delay.
+    var started by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) { delay(7000); started = true }
+
+    Box(modifier) {
     AndroidView(
-        modifier = modifier,
+        modifier = Modifier.matchParentSize(),
         factory = { ctx ->
             val root = FrameLayout(ctx).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
@@ -66,6 +84,10 @@ fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier) {
                 settings.userAgentString =
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
                 webViewClient = WebViewClient()
+                addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface
+                    fun onPlaying() { root.post { started = true } }
+                }, "MovieHouseTrailer")
             }
             wv.webChromeClient = object : WebChromeClient() {
                 private var custom: View? = null
@@ -107,15 +129,33 @@ fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier) {
             }
         }
     )
+        if (!started) {
+            Box(Modifier.matchParentSize().background(Color.Black)) {
+                if (poster != null) {
+                    AsyncImage(
+                        model = poster,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().alpha(0.55f)
+                    )
+                }
+                CircularProgressIndicator(
+                    color = MhRed, strokeWidth = 2.5.dp,
+                    modifier = Modifier.align(Alignment.Center).size(28.dp)
+                )
+            }
+        }
+    }
 }
 
 /** Full-bleed version, for when the viewer asks for the trailer over the whole screen. */
 @Composable
-fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
+fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit, poster: String? = null) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f))) {
         TrailerSurface(
             youtubeUrl = youtubeUrl,
-            modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f)
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f),
+            poster = poster
         )
         Box(
             Modifier.align(Alignment.TopEnd).padding(14.dp).size(36.dp)

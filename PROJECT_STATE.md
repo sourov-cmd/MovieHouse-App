@@ -1,6 +1,6 @@
 # MovieHouse — Project State and Plan
 
-Last updated: 2026-08-21
+Last updated: 2026-08-21 (second pass)
 
 Read this first, then `REQUIREMENTS.md`. Between them, a new session can continue without
 anything being re-explained. Requirement ids like **R-D4** point into `REQUIREMENTS.md`.
@@ -551,6 +551,59 @@ the list are all cinemaos MP4s behind PvrPlay's own `/api/cinemaos-video`, which
 answers `428 Precondition Required` because the signed CloudFront cookie it used to add is
 gone. Owning that resolver is section 13 and is now the highest priority for playback
 coverage, not only for independence.
+
+## 11h. Second pass on the player, 2026-08-21 evening
+
+Reported after the first fix landed: playback often started on a weak server while better
+ones sat in the list; the small player never said it was looking for a server, and going
+from small to full screen started the search again; press and hold for speed did nothing;
+episode switching from inside the player did not change the film; quality switching did
+nothing; the icons for subtitles and episodes were guesswork; the centre of the screen
+carried two skip buttons that duplicate the double tap; the trailer took a moment to
+appear on screen.
+
+**Best server, not first answer.** The quick pass used to return whichever candidate was
+proven first, which is how a viewer ended up on a slow server while a fast one sat three
+rows down. It now measures the head of the list properly and hands back the best of what
+it measured, ordered: proven down to real media bytes, then a codec every device decodes,
+then resolution, then first byte time. The app takes the top of that order, and while
+nothing has started playing yet it will upgrade to a better one the moment the full
+measured list lands. Once the picture is running it is never yanked away. Cold: quick 3.9
+to 5.6 s, full list 8 to 11 s. Warm, which is the normal case because resolving starts on
+the poster tap: **0.1 to 0.2 s**.
+
+**Two passes, then a person.** After the whole list has been tried twice the player stops
+and asks the viewer to write to support@sourovstore.dev, instead of looping.
+
+**Hand over, both directions.** `Handoff` carries the measured list, the running server and
+the exact position between the small player and the full screen one. Expanding, and coming
+back, now resume where the viewer was with the same server and no search at all.
+
+**Press and hold.** A finger held perfectly still sends no further pointer events, so an
+engine that only checked the clock when an event arrived could never fire it. It now waits
+with a deadline and counts the wait itself, which also makes it testable.
+
+**Episodes really change.** The player screen is keyed on the episode, so switching one
+tears down the old stream instead of leaving it running underneath. Seasons are in the
+player now as well, with the episode list fetched per season, and the whole control is
+absent for anything that has no episodes.
+
+**Quality is real.** The list is read from the running stream's own tracks, so nothing is
+offered that the server cannot deliver, and where a server sends one fixed size the player
+says so. Measured on Superman: the top HLS server carries 1008p, 672p and 336p.
+
+**Nothing is cut off.** Fit matches width for a film wider than the screen and height for
+one squarer than it, so no side and no top is sliced away. Zoom and Crop remain as the
+deliberate opposite.
+
+**Also.** Subtitles, Quality, Episodes and Servers are named in words like the server
+pill. The centre row is previous, play or pause, next. The trailer keeps its artwork up
+until the page reports that the picture is really playing, over a JavaScript bridge, not a
+guessed delay. With no connection the app goes to Downloads and recovers by itself.
+
+Nineteen tests cover the gesture engine, press and hold, the container ladder, server
+choice, the hand over and the fitting arithmetic, including one that keeps the original
+drag bug from ever coming back.
 
 ## 13. STANDING TASK: own the resolvers (highest priority, resume here)
 

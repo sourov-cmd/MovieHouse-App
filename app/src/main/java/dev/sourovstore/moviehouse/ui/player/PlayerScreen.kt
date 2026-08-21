@@ -13,10 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -50,9 +45,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -63,22 +59,22 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-private enum class Fit { FIT, FILL, STRETCH }
+private typealias Fit = PictureFit
 private enum class Sheet { NONE, SERVERS, QUALITY, SUBTITLES, EPISODES }
+
+/** One picture quality the running stream genuinely carries. */
+data class QualityOption(val height: Int, val label: String, val bitrate: Int)
 
 /**
  * The player.
  *
- * Startup is the thing that matters most, so the gateway answers the Play tap from the
- * two sub-second resolvers and warms the rest at the edge; a second viewer of the same
- * title is served from cache in about a tenth of a second. The app also asks for the
- * sources while the detail page is still open, so by the time Play is pressed the answer
- * is usually already in hand.
- *
- * Controls follow the YouTube grammar the owner asked for: double tap either side to
- * skip, hold to run at speed, drag the left half for brightness and the right half for
- * volume, pinch to zoom. Gesture read-outs appear only while the gesture is happening.
- * Everything else lives behind a tap and fades on its own.
+ * Choosing a server. Every candidate has already been contacted by the gateway, followed
+ * down to real media bytes, and ordered best first: proven before unproven, a codec every
+ * device can decode before one that not every device can, then resolution, then how fast
+ * the first bytes arrived. The player takes the top of that order, never "whichever
+ * answered first". If the measured list has not landed yet it says so and waits for it,
+ * because starting on a weak server and making the viewer find a better one by hand is
+ * worse than a second of honest waiting (R-P1, R-P10, R-P12).
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -90,31 +86,51 @@ fun PlayerScreen(
     titleHint: String,
     posterHint: String?,
     preloaded: PlayResponse?,
+    seasons: List<SeasonRef>,
     episodes: List<Episode>,
-    onEpisode: (Int) -> Unit,
+    nextUp: Card?,
+    onEpisode: (season: Int, episode: Int) -> Unit,
+    onOpenTitle: (Card) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
-    val config = LocalConfiguration.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val handoff = remember(type, id, season, episode) { Handoff.matches(type, id, season, episode) }
 
-    var sources by remember { mutableStateOf(preloaded?.sources ?: emptyList()) }
-    // What is actually loaded, held separately from the list so that the list growing in
-    // the background can never yank the stream out from under the viewer. This was the
-    // cause of servers being marked dead that in fact played when picked by hand.
-    var chosen by remember { mutableStateOf<PlaySource?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
-    var cycled by remember { mutableStateOf(false) }
-    var mirrorIndex by remember { mutableIntStateOf(-1) }
-    val index by remember { derivedStateOf { sources.indexOfFirst { it.url == chosen?.url } } }
-    var status by remember { mutableStateOf(if (sources.isEmpty()) "Finding a server" else "") }
-    var failed by remember { mutableStateOf(false) }
+    // Everything about which stream is running is keyed to the episode, so changing
+    // episode really does change the film rather than leaving the old one loaded.
+    var sources by remember(type, id, season, episode) {
+        mutableStateOf(
+            when {
+                handoff -> Handoff.sources
+                preloaded != null -> preloaded.sources
+                else -> emptyList()
+            }
+        )
+    }
+    var chosen by remember(type, id, season, episode) {
+        mutableStateOf(
+            if (handoff) Handoff.sources.firstOrNull { it.url == Handoff.chosenUrl } ?: bestOf(Handoff.sources)
+            else null
+        )
+    }
+    var attempt by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    var pass by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    var mirrorIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
+    var containerAttempt by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    var status by remember(type, id, season, episode) { mutableStateOf(if (chosen == null) "Finding the best server" else "") }
+    var failed by remember(type, id, season, episode) { mutableStateOf(false) }
+    var startedOnce by remember(type, id, season, episode) { mutableStateOf(handoff) }
+    var seekTarget by remember(type, id, season, episode) { mutableLongStateOf(if (handoff) Handoff.positionMs else -1L) }
 
-    var subs by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
-    var subIndex by remember { mutableIntStateOf(-1) }
+    var subs by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    var subIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
     var cueText by remember { mutableStateOf("") }
+
+    var seasonNow by remember(type, id) { mutableStateOf(season) }
+    var episodeList by remember(type, id) { mutableStateOf(episodes) }
 
     var playing by remember { mutableStateOf(true) }
     var buffering by remember { mutableStateOf(true) }
@@ -127,21 +143,15 @@ fun PlayerScreen(
     var fit by remember { mutableStateOf(Fit.FIT) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var speedHeld by remember { mutableStateOf(false) }
-    var maxHeight by remember { mutableIntStateOf(0) }
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
+    var qualities by remember(type, id, season, episode) { mutableStateOf<List<QualityOption>>(emptyList()) }
+    var qualityCap by remember { mutableIntStateOf(settingsHeightCap()) }
 
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSide by remember { mutableIntStateOf(0) }
-    var gauge by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    // Bumped on every read-out update and once more when the finger leaves, so the
-    // hide timer is always restarted by the latest event and can never be left behind
-    // by a value that happens to repeat. The read-out used to stay on screen because
-    // an identical value is not a state change and so never restarted the timer.
-    var gaugeSeq by remember { mutableIntStateOf(0) }
     var flashSeq by remember { mutableIntStateOf(0) }
-    // Which container this attempt is treating the stream as. 0 is what the gateway
-    // measured; the rest are the fallbacks.
-    var containerAttempt by remember { mutableIntStateOf(0) }
+    var gauge by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    var gaugeSeq by remember { mutableIntStateOf(0) }
 
     var coachStep by remember { mutableIntStateOf(if (Settings.coachDone) -1 else 0) }
 
@@ -149,8 +159,6 @@ fun PlayerScreen(
         ExoPlayer.Builder(context)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    // Deep buffers: the complaint was mid-playback stalling, and these
-                    // upstream CDNs are bursty rather than steady.
                     .setBufferDurationsMs(30_000, 120_000, 1_500, 4_000)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
@@ -159,7 +167,15 @@ fun PlayerScreen(
             .apply { playWhenReady = true }
     }
 
-    // Full immersive: the phone's status and navigation bars get out of the way.
+    val episodeIndex = episodeList.indexOfFirst { it.number == episode }
+    val hasPrev = type == "tv" && episodeIndex > 0
+    val hasNext = type == "tv" && episodeIndex >= 0 && episodeIndex + 1 < episodeList.size
+    val hasNextUp = type != "tv" && nextUp != null
+
+    fun handOver() {
+        Handoff.put(type, id, season, episode, player.currentPosition, sources, chosen?.url)
+    }
+
     DisposableEffect(Unit) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -177,28 +193,56 @@ fun PlayerScreen(
         }
     }
 
-    fun firstPlayable(list: List<PlaySource>) = list.firstOrNull { it.ok != false }
-
-    fun switchTo(src: PlaySource?) {
-        chosen = src; mirrorIndex = -1; attempt = 0; containerAttempt = 0
-    }
-
+    // Resolve. A measured list is used the moment it exists; otherwise the full measured
+    // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
-        if (sources.isEmpty()) {
-            runCatching { Api.play(type, id, season, episode) }
-                .onSuccess {
-                    sources = it.sources
-                    if (it.sources.isEmpty()) { failed = true; status = "No server has this yet" }
-                }
-                .onFailure { failed = true; status = "Could not reach MovieHouse" }
+        if (chosen == null && sources.any { it.ok == true }) {
+            chosen = bestOf(sources)
+            status = ""
         }
-        if (chosen == null) chosen = firstPlayable(sources)
-        // Fill out the rest of the measured list quietly. Never touches what is playing.
+        if (chosen == null) {
+            status = "Finding the best server"
+            runCatching { Api.play(type, id, season, episode) }.onSuccess {
+                if (it.sources.isNotEmpty() && chosen == null) {
+                    sources = it.sources
+                    if (it.sources.any { s -> s.ok == true }) { chosen = bestOf(it.sources); status = "" }
+                }
+            }
+        }
         runCatching { Api.play(type, id, season, episode, full = true) }
-            .onSuccess { if (it.sources.size > sources.size) sources = it.sources }
-        if (chosen == null) chosen = firstPlayable(sources)
-        runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { subs = it.subtitles }
+            .onSuccess { full ->
+                if (full.sources.isNotEmpty()) {
+                    PlayCache.put(type, id, season, episode, full)
+                    sources = full.sources
+                    val best = bestOf(full.sources)
+                    // Upgrade to the genuinely best server only while nothing has started
+                    // playing yet, so a running film is never yanked out from under anyone.
+                    if (best != null && (chosen == null || (!startedOnce && best.url != chosen?.url))) {
+                        chosen = best
+                        mirrorIndex = -1; attempt = 0; containerAttempt = 0
+                        status = ""
+                    }
+                }
+                if (chosen == null) { failed = true; status = "No server has this yet" }
+            }
+            .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
+        runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { list ->
+            subs = list.subtitles
+            if (subIndex < 0) {
+                val want = Settings.subtitleLanguage.take(2).lowercase()
+                val i = list.subtitles.indexOfFirst { it.language.lowercase().startsWith(want) }
+                if (i >= 0 && Settings.subtitleLanguage != "Off") subIndex = i
+            }
+        }
+    }
+
+    // Episodes for whichever season is showing, so the picker is real on every season.
+    LaunchedEffect(type, id, seasonNow) {
+        if (type != "tv") return@LaunchedEffect
+        val s = seasonNow ?: return@LaunchedEffect
+        if (s == season && episodes.isNotEmpty()) { episodeList = episodes; return@LaunchedEffect }
+        runCatching { Api.season(id, s) }.onSuccess { episodeList = it.episodes }
     }
 
     LaunchedEffect(chosen?.url, mirrorIndex, subIndex, attempt, containerAttempt) {
@@ -206,10 +250,6 @@ fun PlayerScreen(
         val url = if (mirrorIndex >= 0) src.mirrors.getOrNull(mirrorIndex) ?: return@LaunchedEffect else src.url
         status = ""
         val http = httpFactory(src.headers)
-
-        // State the container outright. Left to guess from a URL with no file extension,
-        // Media3 runs the progressive extractor over an HLS playlist and fails, which is
-        // why every HLS server was dead in the app while DASH played.
         val ladder = containerLadder(src.type, src.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val builder = MediaItem.Builder().setUri(url)
@@ -225,11 +265,18 @@ fun PlayerScreen(
                 )
             )
         }
+        // Where the viewer had got to survives a server change, a container retry and the
+        // hand over from the small player. It is never restarted from the beginning.
         val keep = player.currentPosition
         player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(builder.build()))
         player.prepare()
-        val resume = if (keep > 3000) keep else Settings.loadProgress(type, id, season, episode)
+        val resume = when {
+            seekTarget >= 0 -> seekTarget
+            keep > 3000 -> keep
+            else -> Settings.loadProgress(type, id, season, episode)
+        }
         if (resume > 3000) player.seekTo(resume)
+        seekTarget = -1L
         player.play()
     }
 
@@ -237,13 +284,25 @@ fun PlayerScreen(
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) duration = player.duration.coerceAtLeast(0L)
+                if (state == Player.STATE_READY) {
+                    duration = player.duration.coerceAtLeast(0L)
+                    startedOnce = true
+                    pass = 0
+                }
+                if (state == Player.STATE_ENDED && Settings.autoplayNext && hasNext) {
+                    onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number)
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
                 if (size.width > 0 && size.height > 0) {
                     videoAspect = size.width * size.pixelWidthHeightRatio / size.height
                 }
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                // The quality list is what this stream really carries, read off its own
+                // tracks. Nothing is offered that the server cannot actually deliver.
+                qualities = readQualities(tracks)
             }
             override fun onCues(cueGroup: CueGroup) {
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
@@ -254,28 +313,37 @@ fun PlayerScreen(
                 val at = playable.indexOfFirst { it.url == src?.url }
                 val ladder = containerLadder(src?.type, src?.mime)
                 when {
-                    // Read the wrong way rather than dead: try the same bytes as the next
-                    // container before writing the server off. Costs one prepare.
-                    src != null && isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size -> {
+                    src != null && isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size ->
                         containerAttempt += 1
-                    }
-                    // One retry on the same server: these CDNs drop the odd connection.
                     src != null && attempt == 0 -> attempt = 1
                     src != null && mirrorIndex + 1 < src.mirrors.size -> {
                         mirrorIndex += 1; attempt = 0; containerAttempt = 0
                     }
-                    at >= 0 && at + 1 < playable.size -> switchTo(playable[at + 1])
-                    !cycled && playable.isNotEmpty() -> {
-                        // Only after the end of the list is reached does it start over,
-                        // and only once, so a manual pick is never dragged back to the top.
-                        cycled = true; switchTo(playable.first())
+                    at >= 0 && at + 1 < playable.size -> {
+                        chosen = playable[at + 1]; mirrorIndex = -1; attempt = 0; containerAttempt = 0
                     }
-                    else -> { failed = true; status = "Every server failed" }
+                    pass < 1 && playable.isNotEmpty() -> {
+                        // Second and final pass over the whole list, then we stop and say so.
+                        pass += 1
+                        chosen = playable.first(); mirrorIndex = -1; attempt = 0; containerAttempt = 0
+                    }
+                    else -> {
+                        failed = true
+                        status = "We tried every server twice and none of them would play this.\n" +
+                            "Please tell us at support@sourovstore.dev"
+                    }
                 }
             }
         }
         player.addListener(l)
         onDispose { player.removeListener(l) }
+    }
+
+    // The picture quality cap, from Settings until the viewer says otherwise.
+    LaunchedEffect(qualityCap, qualities) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, if (qualityCap <= 0) Int.MAX_VALUE else qualityCap)
+            .build()
     }
 
     LaunchedEffect(Unit) {
@@ -289,9 +357,6 @@ fun PlayerScreen(
     LaunchedEffect(controls, playing, sheet) {
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
-    // Keyed on the counter, not the value: two identical values in a row are not a state
-    // change, so keying on the value left the timer running from the first one and, when
-    // a gesture ended on a repeated value, left the read-out on screen for good.
     LaunchedEffect(flashSeq) { if (flash != null) { delay(650); flash = null } }
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(750); gauge = null } }
 
@@ -299,36 +364,31 @@ fun PlayerScreen(
         when {
             sheet != Sheet.NONE -> sheet = Sheet.NONE
             locked -> locked = false
-            else -> onBack()
+            else -> { handOver(); onBack() }
         }
     }
 
-    fun seekBy(ms: Long) {
-        player.seekTo((player.currentPosition + ms).coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE))
-    }
-
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // The surface is shaped to the film, not the phone, so nothing is ever sliced off
-        // the sides and the picture is never stretched out of shape. Fit letterboxes,
-        // Zoom fills the screen by scaling evenly, Crop fills by cropping deliberately.
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val base = when (fit) {
-                Fit.FIT -> Modifier.fillMaxWidth().aspectRatio(videoAspect)
-                Fit.FILL -> Modifier.fillMaxSize()
-                Fit.STRETCH -> Modifier.fillMaxSize()
-            }
+        // The picture is shaped to the film, and Fit never crops: whichever way round the
+        // film is, it is fitted inside the screen with black at the edges rather than
+        // having its sides or its top and bottom cut off.
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val screenAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 16f / 9f
+            val base =
+                if (fit == Fit.CROP) Modifier.fillMaxSize()
+                else if (fitByWidth(videoAspect, screenAspect, fit)) Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                else Modifier.fillMaxHeight().aspectRatio(videoAspect)
             Box(
                 base.graphicsLayer {
-                    val extra = if (fit == Fit.FILL) 1.12f else 1f
-                    scaleX = zoom * extra
-                    scaleY = zoom * extra
+                    scaleX = zoom
+                    scaleY = zoom
                 }
             ) {
                 AndroidView(
                     factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it) } },
                     update = {
                         player.videoScalingMode =
-                            if (fit == Fit.STRETCH) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                            if (fit == Fit.CROP) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                             else C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                     },
                     modifier = Modifier.fillMaxSize()
@@ -336,8 +396,6 @@ fun PlayerScreen(
             }
         }
 
-        // One gesture engine, one finger stream, in PlayerGestures.kt where it can be
-        // driven by a test. This block only decides what each gesture means.
         if (!locked) {
             val volume = remember { VolumeAccumulator(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) }
             Box(
@@ -370,7 +428,6 @@ fun PlayerScreen(
                     },
                     onZoom = { factor ->
                         zoom = zoomAfter(zoom, factor)
-                        if (zoom > 1.01f) fit = Fit.FIT
                         gauge = "Zoom" to (zoom - 1f) / 2f
                         gaugeSeq += 1
                     },
@@ -394,15 +451,12 @@ fun PlayerScreen(
                     },
                     onGestureEnd = {
                         volume.reset()
-                        // Let go and the read-out starts its own countdown from now, so it
-                        // can never be left on screen by a value that happened to repeat.
                         if (gauge != null) gaugeSeq += 1
                     },
                 )
             )
         }
 
-        // subtitles
         if (cueText.isNotEmpty()) {
             Box(Modifier.fillMaxSize().padding(bottom = if (controls) 96.dp else 34.dp), Alignment.BottomCenter) {
                 Text(
@@ -449,21 +503,22 @@ fun PlayerScreen(
             }
         }
 
-        // Shown only while the gesture is happening, and it says how far it went, which
-        // is the part that was missing: a bar with no number tells the viewer nothing.
         gauge?.let { (label, v) ->
             Box(Modifier.fillMaxSize(), Alignment.Center) { GaugeReadout(label, v) }
         }
 
         if ((buffering && !failed) || status.isNotEmpty() || failed) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 if (!failed) CircularProgressIndicator(color = MhRed, strokeWidth = 3.dp)
                 if (status.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    Text(status, color = Color.White, fontSize = 13.sp)
+                    Text(status, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
                 }
                 if (failed) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         "Try again",
                         color = Color.Black,
@@ -471,9 +526,9 @@ fun PlayerScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
                             .clickable {
-                                failed = false; cycled = false; attempt = 0; mirrorIndex = -1
-                                chosen = sources.firstOrNull { it.ok != false } ?: sources.firstOrNull()
-                                status = "Finding a server"
+                                failed = false; pass = 0; attempt = 0; mirrorIndex = -1; containerAttempt = 0
+                                chosen = bestOf(sources)
+                                status = "Finding the best server"
                             }
                             .padding(horizontal = 22.dp, vertical = 8.dp)
                     )
@@ -497,37 +552,59 @@ fun PlayerScreen(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.clickable { onBack() }.padding(6.dp)) { IconBack(24.dp) }
+                    Box(Modifier.clickable { handOver(); onBack() }.padding(6.dp)) { IconBack(24.dp) }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(titleHint, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        if (season != null) Text("S$season E$episode", color = MhTextSecondary, fontSize = 11.sp)
+                        if (type == "tv" && episode != null) {
+                            val name = episodeList.firstOrNull { it.number == episode }?.name.orEmpty()
+                            Text(
+                                "S${seasonNow ?: season} E$episode" + if (name.isNotBlank()) " · $name" else "",
+                                color = MhTextSecondary, fontSize = 11.sp, maxLines = 1
+                            )
+                        }
                     }
                     IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else 1f }) {
                         IconMute(19.dp, Color.White, muted)
                     }
                     IconButtonBox({
-                        fit = when (fit) { Fit.FIT -> Fit.FILL; Fit.FILL -> Fit.STRETCH; Fit.STRETCH -> Fit.FIT }
+                        fit = when (fit) { Fit.FIT -> Fit.ZOOM; Fit.ZOOM -> Fit.CROP; Fit.CROP -> Fit.FIT }
                         zoom = 1f
+                        gauge = null
+                        flash = when (fit) { Fit.FIT -> "Fit"; Fit.ZOOM -> "Zoom"; Fit.CROP -> "Crop" }
+                        flashSide = 0
+                        flashSeq += 1
                     }) { IconFit(19.dp) }
                     IconButtonBox({ locked = true; controls = false }) { IconLock(18.dp, Color.White) }
                 }
 
+                // Centre row: play and pause between the previous and next episode, since
+                // skipping ten seconds already lives on a double tap either side.
                 Row(
                     Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(42.dp)
                 ) {
-                    Box(Modifier.clickable { seekBy(-Settings.doubleTapSeconds * 1000L) }.padding(8.dp)) {
-                        IconSkip(32.dp, back = true)
+                    if (hasPrev) {
+                        Box(
+                            Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex - 1].number) }
+                                .padding(8.dp)
+                        ) { IconStep(30.dp, Color.White, forward = false) }
                     }
                     Box(
                         Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
                             .clickable { if (playing) player.pause() else player.play() },
                         contentAlignment = Alignment.Center
                     ) { if (playing) IconPause(28.dp) else IconPlay(28.dp, Color.White) }
-                    Box(Modifier.clickable { seekBy(Settings.doubleTapSeconds * 1000L) }.padding(8.dp)) {
-                        IconSkip(32.dp, back = false)
+                    if (hasNext) {
+                        Box(
+                            Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number) }
+                                .padding(8.dp)
+                        ) { IconStep(30.dp, Color.White, forward = true) }
+                    } else if (hasNextUp) {
+                        Box(
+                            Modifier.clickable { nextUp?.let { onOpenTitle(it) } }.padding(8.dp)
+                        ) { IconStep(30.dp, Color.White, forward = true) }
                     }
                 }
 
@@ -546,12 +623,17 @@ fun PlayerScreen(
                         Spacer(Modifier.width(10.dp))
                         Text("-" + fmt((duration - position).coerceAtLeast(0)), color = MhTextSecondary, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
-                        if (type == "tv" && episodes.isNotEmpty()) {
-                            IconButtonBox({ sheet = Sheet.EPISODES }) { IconEpisodes(19.dp) }
+                        // Named in words, like the server, so nobody has to guess an icon.
+                        if (type == "tv" && (episodeList.isNotEmpty() || seasons.size > 1)) {
+                            Pill(if (seasons.size > 1) "Seasons" else "Episodes") { sheet = Sheet.EPISODES }
                         }
-                        IconButtonBox({ sheet = Sheet.SUBTITLES }) { IconSubtitle(19.dp, Color.White, subIndex >= 0) }
-                        IconButtonBox({ sheet = Sheet.QUALITY }) { IconQuality(19.dp) }
-                        Pill(chosen?.provider ?: "Servers") { sheet = Sheet.SERVERS }
+                        if (subs.isNotEmpty()) {
+                            Pill(if (subIndex >= 0) "Subtitles · " + subs[subIndex].language.uppercase() else "Subtitles") {
+                                sheet = Sheet.SUBTITLES
+                            }
+                        }
+                        Pill(qualityLabel(qualities, qualityCap)) { sheet = Sheet.QUALITY }
+                        Pill(chosen?.provider?.ifBlank { "Servers" } ?: "Servers") { sheet = Sheet.SERVERS }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -562,60 +644,79 @@ fun PlayerScreen(
             SheetPanel(onClose = { sheet = Sheet.NONE }) {
                 when (sheet) {
                     Sheet.SERVERS -> {
-                        SheetTitle("Servers")
+                        SheetTitle("Servers, best first")
                         LazyColumn(Modifier.heightIn(max = 300.dp)) {
                             items(sources) { s ->
-                                val mark = when (s.ok) { true -> "checked"; false -> "unreachable"; else -> "not checked" }
+                                val mark = when {
+                                    s.depth == "segment" || s.depth == "media" -> "video verified"
+                                    s.ok == true -> "answered"
+                                    s.ok == null -> "checking"
+                                    else -> "unreachable"
+                                }
                                 SheetRow(
                                     "${s.provider} · ${s.quality} · ${s.type.uppercase()}" +
                                         (s.ttfbMs?.let { " · ${it}ms" } ?: "") + " · $mark",
                                     s.url == chosen?.url
                                 ) {
-                                    // A hand-picked server starts its own run: no wrapping
-                                    // back to the top behind the viewer's back.
-                                    chosen = s; mirrorIndex = -1; attempt = 0; cycled = true
-                                    failed = false; sheet = Sheet.NONE
+                                    chosen = s; mirrorIndex = -1; attempt = 0; containerAttempt = 0
+                                    pass = 1; failed = false; sheet = Sheet.NONE
                                 }
                             }
                         }
                     }
                     Sheet.QUALITY -> {
                         SheetTitle("Quality")
-                        // Never offer more than the running server carries: a 720p source
-                        // cannot become 1080p by asking.
-                        val cap = sourceCeiling(chosen?.quality)
-                        val options = listOf(0 to "Auto", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p")
-                            .filter { it.first == 0 || it.first <= cap }
-                        options.forEach { (h, label) ->
-                            SheetRow(label, maxHeight == h) {
-                                maxHeight = h
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                    .setMaxVideoSize(if (h == 0) Int.MAX_VALUE else 10000, if (h == 0) Int.MAX_VALUE else h)
-                                    .build()
-                                sheet = Sheet.NONE
+                        if (qualities.isEmpty()) {
+                            Text(
+                                "This server sends one fixed picture size, so there is nothing to switch between.",
+                                color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        } else {
+                            SheetRow("Auto", qualityCap <= 0) { qualityCap = 0; sheet = Sheet.NONE }
+                            qualities.forEach { q ->
+                                SheetRow(q.label, qualityCap == q.height) { qualityCap = q.height; sheet = Sheet.NONE }
                             }
+                            Text(
+                                "Read from the running stream, so every choice here is one the server really carries.",
+                                color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                            )
                         }
-                        Text(
-                            "This server carries up to ${chosen?.quality ?: "?"}. Pick another server for more.",
-                            color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
-                        )
                     }
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
                         SheetRow("Off", subIndex < 0) { subIndex = -1; sheet = Sheet.NONE }
-                        subs.forEachIndexed { i, t ->
-                            SheetRow("${t.language} · ${t.label.take(38)}", i == subIndex) { subIndex = i; sheet = Sheet.NONE }
+                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                            items(subs.size) { i ->
+                                SheetRow("${subs[i].language} · ${subs[i].label.take(34)}", i == subIndex) {
+                                    subIndex = i; sheet = Sheet.NONE
+                                }
+                            }
                         }
                         if (subs.isEmpty()) {
                             Text("No subtitles found for this title", color = MhTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
                         }
                     }
                     Sheet.EPISODES -> {
-                        SheetTitle("Episodes")
-                        LazyColumn(Modifier.heightIn(max = 260.dp)) {
-                            items(episodes) { e ->
-                                SheetRow("${e.number}. ${e.name}", e.number == episode) {
-                                    sheet = Sheet.NONE; onEpisode(e.number)
+                        SheetTitle(if (seasons.size > 1) "Seasons and episodes" else "Episodes")
+                        if (seasons.size > 1) {
+                            LazyColumn(Modifier.heightIn(max = 92.dp)) {
+                                items(seasons) { sn ->
+                                    SheetRow(sn.name.ifBlank { "Season ${sn.number}" }, sn.number == (seasonNow ?: season)) {
+                                        seasonNow = sn.number
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                            items(episodeList) { e ->
+                                SheetRow(
+                                    "${e.number}. ${e.name}",
+                                    e.number == episode && (seasonNow ?: season) == season
+                                ) {
+                                    sheet = Sheet.NONE
+                                    handOver()
+                                    onEpisode(seasonNow ?: 1, e.number)
                                 }
                             }
                         }
@@ -633,6 +734,47 @@ fun PlayerScreen(
     }
 }
 
+/**
+ * The best server is the top of the order the gateway measured: proven down to real media
+ * bytes first, then a codec every device decodes, then resolution, then first byte time.
+ * Anything genuinely proven always beats anything merely plausible.
+ */
+fun bestOf(list: List<PlaySource>): PlaySource? =
+    list.firstOrNull { it.ok == true && (it.depth == "segment" || it.depth == "media") }
+        ?: list.firstOrNull { it.ok == true }
+        ?: list.firstOrNull { it.ok == null }
+
+/** What the running stream really offers, read from its own tracks. */
+@androidx.annotation.OptIn(UnstableApi::class)
+fun readQualities(tracks: Tracks): List<QualityOption> {
+    val out = ArrayList<QualityOption>()
+    for (group in tracks.groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO) continue
+        for (i in 0 until group.length) {
+            if (!group.isTrackSupported(i)) continue
+            val f = group.getTrackFormat(i)
+            val h = f.height
+            if (h <= 0) continue
+            out.add(QualityOption(h, h.toString() + "p", if (f.bitrate > 0) f.bitrate else 0))
+        }
+    }
+    return out.distinctBy { it.height }.sortedByDescending { it.height }
+}
+
+fun qualityLabel(list: List<QualityOption>, cap: Int): String = when {
+    cap > 0 -> cap.toString() + "p"
+    list.isEmpty() -> "Quality"
+    else -> "Auto"
+}
+
+/** The ceiling the viewer set in Settings, honoured until they choose otherwise. */
+fun settingsHeightCap(): Int = when (Settings.streamQuality) {
+    "Low" -> 480
+    "Medium" -> 720
+    "High" -> 1080
+    else -> 0
+}
+
 private fun systemBrightness(context: Context): Float {
     return try {
         val v = android.provider.Settings.System.getInt(
@@ -640,20 +782,6 @@ private fun systemBrightness(context: Context): Float {
         )
         (v / 255f).coerceIn(0.01f, 1f)
     } catch (_: Throwable) { 0.5f }
-}
-
-/** Highest picture height this server actually offers. */
-private fun sourceCeiling(quality: String?): Int {
-    val q = (quality ?: "").uppercase()
-    return when {
-        q.contains("2160") || q.contains("4K") || q == "ORG" -> 2160
-        q.contains("1440") -> 1440
-        q.contains("1080") || q.contains("FHD") -> 1080
-        q.contains("720") -> 720
-        q.contains("480") -> 480
-        q.contains("360") -> 360
-        else -> 2160
-    }
 }
 
 @Composable
@@ -674,6 +802,7 @@ private fun Pill(label: String, onClick: () -> Unit) {
         color = Color.White,
         fontSize = 11.sp,
         fontWeight = FontWeight.Medium,
+        maxLines = 1,
         modifier = Modifier.padding(start = 6.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(Color.White.copy(alpha = 0.15f))
@@ -749,14 +878,6 @@ private fun CoachOverlay(step: Int, onNext: () -> Unit) {
     }
 }
 
-private fun fmt(ms: Long): String {
-    if (ms <= 0) return "0:00"
-    val t = ms / 1000
-    val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
-    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
-}
-
-
 /**
  * The read-out that appears while a volume, brightness or zoom gesture is running, and
  * disappears with it. Kept as its own composable so it can be rendered and captured in a
@@ -789,4 +910,11 @@ fun GaugeReadout(label: String, value: Float) {
             Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(MhRed))
         }
     }
+}
+
+private fun fmt(ms: Long): String {
+    if (ms <= 0) return "0:00"
+    val t = ms / 1000
+    val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }

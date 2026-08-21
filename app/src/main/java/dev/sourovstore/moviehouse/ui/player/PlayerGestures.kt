@@ -6,7 +6,11 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+
+private const val HOLD_TICK = 120L
+private const val HOLD_AFTER = 360L
 
 /** Which half of the picture the finger went down on. */
 enum class DragSide { LEFT, RIGHT }
@@ -47,10 +51,24 @@ fun Modifier.playerGestures(
         var mode = 0 // 0 undecided, 1 vertical drag, 2 hold, 3 pinch
         var holding = false
         var moved = false
+        var stillFor = 0L
         val downAt = System.currentTimeMillis()
 
         while (true) {
-            val ev = awaitPointerEvent()
+            // A finger held perfectly still produces no further events, so waiting for one
+            // meant press-and-hold could never fire. Wait with a deadline instead.
+            val ev = withTimeoutOrNull(if (mode == 0) HOLD_TICK else 5_000L) { awaitPointerEvent() }
+            if (ev == null) {
+                // Nothing arrived, so the finger is still down and has not moved. Count
+                // the wait itself rather than reading a wall clock, which is what makes
+                // this both correct and testable.
+                stillFor += HOLD_TICK
+                if (mode == 0 && stillFor >= HOLD_AFTER) {
+                    mode = 2
+                    if (enabled) { holding = true; onHold(true) }
+                }
+                continue
+            }
             val fingers = ev.changes.count { it.pressed }
             if (fingers == 0) break
 
@@ -78,7 +96,7 @@ fun Modifier.playerGestures(
                     mode = 1; moved = true
                 } else if (abs(dx) > slop) {
                     moved = true
-                } else if (System.currentTimeMillis() - downAt > 400) {
+                } else if (System.currentTimeMillis() - downAt > HOLD_AFTER) {
                     mode = 2
                     if (enabled) { holding = true; onHold(true) }
                 }

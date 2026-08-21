@@ -12,6 +12,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconDownloads
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -37,7 +38,17 @@ fun DownloadsScreen(topInset: Dp, bottomInset: Dp) {
         ) {
             IconDownloads(44.dp, MhTextDim)
             Spacer(Modifier.height(14.dp))
-            Text("Nothing downloaded yet", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (Connectivity.online) "Nothing downloaded yet" else "You are offline",
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+            )
+            if (!Connectivity.online) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Anything you have downloaded still plays with no connection. Everything else waits here until you are back on.",
+                    color = MhTextSecondary, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 "Downloads are unlimited and live on this device, so they never cost you a plan slot. " +

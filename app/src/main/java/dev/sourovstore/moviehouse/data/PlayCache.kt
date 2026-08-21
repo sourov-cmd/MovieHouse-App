@@ -22,3 +22,41 @@ object PlayCache {
         map[key(type, id, season, episode)] = System.currentTimeMillis() to value
     }
 }
+
+/**
+ * A live playback being handed from one surface to another: the small player on the
+ * detail page to the full screen one, and back again. It carries the already measured
+ * server list, which server is running and where the viewer had got to, so neither
+ * direction has to look for a server again or start the film from the beginning.
+ */
+object Handoff {
+    private var key: String? = null
+    var positionMs: Long = 0L; private set
+    var sources: List<PlaySource> = emptyList(); private set
+    var chosenUrl: String? = null; private set
+    private var at: Long = 0L
+
+    fun put(type: String, id: Int, season: Int?, episode: Int?, positionMs: Long, sources: List<PlaySource>, chosenUrl: String?) {
+        key = PlayCache.key(type, id, season, episode)
+        this.positionMs = positionMs
+        this.sources = sources
+        this.chosenUrl = chosenUrl
+        at = System.currentTimeMillis()
+    }
+
+    /** True when this exact title and episode was just handed over, within the last minute. */
+    fun matches(type: String, id: Int, season: Int?, episode: Int?): Boolean =
+        key == PlayCache.key(type, id, season, episode) && System.currentTimeMillis() - at < 60_000
+
+    /** Matches the title, whichever episode: used by the detail page when the player closes. */
+    fun matchesTitle(type: String, id: Int): Boolean =
+        key?.startsWith("$type:$id:") == true && System.currentTimeMillis() - at < 60_000
+
+    fun seasonEpisode(): Pair<Int?, Int?> {
+        val p = key?.split(":") ?: return null to null
+        if (p.size < 4) return null to null
+        return p[2].toIntOrNull()?.takeIf { it > 0 } to p[3].toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    fun clear() { key = null; sources = emptyList(); chosenUrl = null; positionMs = 0L }
+}

@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.ui.player
 
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultHttpDataSource
+import kotlin.math.abs
 
 /**
  * Everything the player needs to know about a stream before it opens it.
@@ -64,3 +65,27 @@ internal fun httpFactory(headers: Map<String, String>): DefaultHttpDataSource.Fa
 
 /** True when the failure is the container being read the wrong way, not the server dying. */
 internal fun isContainerProblem(code: Int): Boolean = code in 3001..3004
+
+/** How the picture is fitted to the screen. */
+enum class PictureFit { FIT, ZOOM, CROP }
+
+/**
+ * Which side of the picture is matched to the screen.
+ *
+ * FIT must never cut anything off: a film wider than the screen is matched by width with
+ * black above and below, and a film narrower than the screen is matched by height with
+ * black at the sides. Matching by width in both cases, which is what the player used to
+ * do, cuts the top and bottom off anything squarer than the screen.
+ *
+ * ZOOM is the deliberate opposite: fill the screen and accept that the overflowing side
+ * runs off the edge. CROP hands the same job to the surface.
+ */
+fun fitByWidth(videoAspect: Float, screenAspect: Float, fit: PictureFit): Boolean = when (fit) {
+    PictureFit.FIT -> videoAspect >= screenAspect
+    PictureFit.ZOOM -> videoAspect < screenAspect
+    PictureFit.CROP -> true
+}
+
+/** True when this combination shows the whole frame with nothing cut off. */
+fun showsWholeFrame(videoAspect: Float, screenAspect: Float, fit: PictureFit): Boolean =
+    fit == PictureFit.FIT || abs(videoAspect - screenAspect) < 0.001f

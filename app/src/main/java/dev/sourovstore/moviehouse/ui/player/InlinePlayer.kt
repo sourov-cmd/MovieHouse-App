@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -51,8 +52,22 @@ fun InlinePlayer(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    var sources by remember { mutableStateOf(PlayCache.get(type, id, season, episode)?.sources ?: emptyList()) }
-    var chosen by remember { mutableStateOf<PlaySource?>(null) }
+    // Coming back from the full screen player, the measured list, the running server and
+    // the exact position are already in hand, so this starts playing with no search and
+    // no loading at all.
+    val handoff = remember(type, id, season, episode) { Handoff.matches(type, id, season, episode) }
+    var sources by remember {
+        mutableStateOf(
+            if (handoff) Handoff.sources else PlayCache.get(type, id, season, episode)?.sources ?: emptyList()
+        )
+    }
+    var chosen by remember {
+        mutableStateOf(
+            if (handoff) Handoff.sources.firstOrNull { it.url == Handoff.chosenUrl } ?: bestOf(Handoff.sources) else null
+        )
+    }
+    var status by remember { mutableStateOf(if (handoff) "" else "Finding the best server") }
+    var seekTarget by remember { mutableLongStateOf(if (handoff) Handoff.positionMs else -1L) }
     var attempt by remember { mutableIntStateOf(0) }
     var containerAttempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
@@ -82,21 +97,30 @@ fun InlinePlayer(
     }
 
     LaunchedEffect(Unit) {
-        if (sources.isEmpty()) {
-            runCatching { Api.play(type, id, season, episode) }
-                .onSuccess { sources = it.sources; if (it.sources.isEmpty()) failed = true }
-                .onFailure { failed = true }
-        }
-        if (chosen == null) chosen = sources.firstOrNull { it.ok != false } ?: sources.firstOrNull()
+        if (chosen == null && sources.any { it.ok == true }) { chosen = bestOf(sources); status = "" }
         if (chosen == null) {
-            runCatching { Api.play(type, id, season, episode, full = true) }
+            runCatching { Api.play(type, id, season, episode) }
                 .onSuccess {
-                    sources = it.sources
-                    chosen = it.sources.firstOrNull { s2 -> s2.ok != false }
-                    if (chosen == null) failed = true
+                    if (it.sources.isNotEmpty()) {
+                        sources = it.sources
+                        if (it.sources.any { s2 -> s2.ok == true }) { chosen = bestOf(it.sources); status = "" }
+                    }
                 }
-                .onFailure { failed = true }
+                .onFailure { }
         }
+        runCatching { Api.play(type, id, season, episode, full = true) }
+            .onSuccess { full ->
+                if (full.sources.isNotEmpty()) {
+                    PlayCache.put(type, id, season, episode, full)
+                    sources = full.sources
+                    val best = bestOf(full.sources)
+                    if (best != null && (chosen == null || (!ready && best.url != chosen?.url))) {
+                        chosen = best; attempt = 0; containerAttempt = 0; status = ""
+                    }
+                }
+                if (chosen == null) { failed = true; status = "No server has this yet" }
+            }
+            .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
     }
 
     LaunchedEffect(chosen?.url, attempt, containerAttempt) {
@@ -107,10 +131,17 @@ fun InlinePlayer(
         val ladder = containerLadder(s.type, s.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
+        val keep = player.currentPosition
         player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
         player.prepare()
-        val resume = Settings.loadProgress(type, id, season, episode)
+        val resume = when {
+            seekTarget >= 0 -> seekTarget
+            keep > 3000 -> keep
+            else -> Settings.loadProgress(type, id, season, episode)
+        }
         if (resume > 3000) player.seekTo(resume)
+        seekTarget = -1L
+        status = ""
         player.play()
     }
 
@@ -156,14 +187,22 @@ fun InlinePlayer(
             modifier = Modifier.fillMaxSize()
         )
 
+        // The small player says what it is doing too, instead of sitting on a black box.
         if (!ready && !failed) {
-            Box(Modifier.matchParentSize(), Alignment.Center) {
+            Column(Modifier.matchParentSize().padding(8.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = MhRed, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                if (status.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(status, color = Color.White, fontSize = 11.sp)
+                }
             }
         }
         if (failed) {
-            Box(Modifier.matchParentSize(), Alignment.Center) {
-                Text("No server has this right now", color = Color.White, fontSize = 12.sp)
+            Box(Modifier.matchParentSize().padding(horizontal = 24.dp), Alignment.Center) {
+                Text(
+                    "We tried every server and none of them would play this. Please tell us at support@sourovstore.dev",
+                    color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center
+                )
             }
         }
 
@@ -173,8 +212,11 @@ fun InlinePlayer(
                     Modifier.align(Alignment.TopEnd).padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Round { onClose() } // close
-                    Round(expand = true) { onExpand(player.currentPosition) }
+                    Round { Handoff.clear(); onClose() } // close
+                    Round(expand = true) {
+                        Handoff.put(type, id, season, episode, player.currentPosition, sources, chosen?.url)
+                        onExpand(player.currentPosition)
+                    }
                 }
                 Box(
                     Modifier.align(Alignment.Center).size(46.dp).clip(CircleShape)

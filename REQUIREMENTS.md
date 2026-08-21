@@ -128,6 +128,22 @@ was used to sign in to any tool.
   and delivery format the sources hand back is expected to work.
 - **R-P3** Never show the viewer an internal provider name. Servers are numbered.
 - **R-P4** The phone's own status and navigation bars must not sit on top of the film.
+- **R-P5b** The centre of the player carries previous, play or pause, and next. Skipping
+  by ten seconds lives on the double tap, so it is not repeated as a button. Next means the
+  next episode where there is one, and the next thing worth watching where there is not.
+  Where a title has no episodes at all, neither control appears.
+- **R-P16** Playback always starts on the best measured server, not on the first one that
+  answered. The list the viewer can open is in that same order, best at the top.
+- **R-P17** After the whole list has been tried twice, stop and tell the viewer to write to
+  support@sourovstore.dev rather than looping.
+- **R-P18** Moving between the small player on the detail page and the full screen player,
+  in either direction, keeps the same server and the same position and starts playing
+  again by itself, with no fresh search and no loading.
+- **R-P19** Quality is read from the running stream. Only sizes the server really carries
+  are offered, choosing one really changes the picture, and where a server sends a single
+  fixed size the player says so instead of offering a choice that does nothing.
+- **R-P20** With no connection the app goes to Downloads, where whatever the viewer already
+  has still plays, and picks up by itself when the connection returns.
 - **R-P5** YouTube-style controls: double tap either side to skip by an amount the user
   can change in Settings; press and hold to run at speed and return to normal on release;
   pinch to zoom; drag for brightness on one half and volume on the other; Zoom, Crop and
@@ -150,7 +166,10 @@ was used to sign in to any tool.
 - **R-P12** The server list the viewer sees and the list the app fails over through are
   the same list.
 - **R-P13** After exhausting every server, start again rather than stopping.
-- **R-P14** Player controls are icons. Only the server name is text.
+- **R-P14** Player controls are icons, with one exception the owner added on 2026-08-21:
+  the things a viewer has to choose between are named in words, not left as a symbol to
+  decode. Servers, Subtitles, Quality and Episodes or Seasons are text; play, pause,
+  previous, next, lock, mute and fit stay as icons.
 - **R-P15** Quality must never offer more than the running server actually carries.
 
 ## E. Playback and downloads
