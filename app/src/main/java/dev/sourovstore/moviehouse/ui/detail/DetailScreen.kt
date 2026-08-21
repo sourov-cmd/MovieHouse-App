@@ -27,6 +27,7 @@ import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.InlinePlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
+import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.theme.*
 
@@ -428,23 +429,42 @@ private fun EpisodeRow(e: Episode, onPlay: () -> Unit) {
 /** Trailer plus the deep metadata block: this is where MovieHouse goes past the big platforms. */
 @Composable
 private fun TrailersAndAbout(d: TitleDetail, onTrailer: (String?) -> Unit) {
+    // The trailer starts where its artwork is, exactly as a film or an episode does from
+    // the hero (R-P8). It used to take over the whole screen, and the picture never
+    // arrived at all.
+    var playingTrailer by remember(d.id) { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         if (d.trailer != null) {
             Text("Trailer", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Box {
-                AsyncImage(
-                    model = d.backdrop,
-                    contentDescription = "Trailer",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(3.dp)).background(MhCard)
-                )
-                Box(Modifier.matchParentSize().clickable { onTrailer(d.trailer) }, contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(3.dp)).background(MhCard)
+            ) {
+                if (playingTrailer) {
+                    TrailerSurface(youtubeUrl = d.trailer, modifier = Modifier.matchParentSize())
                     Box(
-                        Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+                        Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp)
+                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { playingTrailer = false },
                         contentAlignment = Alignment.Center
-                    ) { IconPlay(20.dp, Color.White) }
+                    ) { IconClose(13.dp, Color.White) }
+                } else {
+                    AsyncImage(
+                        model = d.backdrop,
+                        contentDescription = "Trailer",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Box(
+                        Modifier.matchParentSize().clickable { playingTrailer = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+                            contentAlignment = Alignment.Center
+                        ) { IconPlay(20.dp, Color.White) }
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))

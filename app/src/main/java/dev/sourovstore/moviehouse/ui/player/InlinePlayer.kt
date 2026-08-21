@@ -54,6 +54,7 @@ fun InlinePlayer(
     var sources by remember { mutableStateOf(PlayCache.get(type, id, season, episode)?.sources ?: emptyList()) }
     var chosen by remember { mutableStateOf<PlaySource?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    var containerAttempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(true) }
@@ -98,13 +99,15 @@ fun InlinePlayer(
         }
     }
 
-    LaunchedEffect(chosen?.url, attempt) {
+    LaunchedEffect(chosen?.url, attempt, containerAttempt) {
         val s = chosen ?: return@LaunchedEffect
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
-            .setAllowCrossProtocolRedirects(true)
-            .apply { if (s.headers.isNotEmpty()) setDefaultRequestProperties(s.headers) }
-        player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(MediaItem.fromUri(s.url)))
+        val http = httpFactory(s.headers)
+        // Same rule as the full player: say what the container is instead of leaving
+        // Media3 to guess it from a URL that carries no file extension.
+        val ladder = containerLadder(s.type, s.mime)
+        val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
+        val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
+        player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
         player.prepare()
         val resume = Settings.loadProgress(type, id, season, episode)
         if (resume > 3000) player.seekTo(resume)
@@ -121,9 +124,11 @@ fun InlinePlayer(
             override fun onPlayerError(error: PlaybackException) {
                 val playable = sources.filter { it.ok != false }
                 val at = playable.indexOfFirst { it.url == chosen?.url }
+                val ladder = containerLadder(chosen?.type, chosen?.mime)
                 when {
+                    isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size -> containerAttempt += 1
                     attempt == 0 -> attempt = 1
-                    at >= 0 && at + 1 < playable.size -> { chosen = playable[at + 1]; attempt = 0 }
+                    at >= 0 && at + 1 < playable.size -> { chosen = playable[at + 1]; attempt = 0; containerAttempt = 0 }
                     else -> failed = true
                 }
             }

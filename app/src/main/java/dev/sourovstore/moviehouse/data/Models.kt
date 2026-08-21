@@ -184,6 +184,11 @@ data class PlaySource(
     /** Null when it was never contacted, true when the CDN really answered. */
     val ok: Boolean? = null,
     val ttfbMs: Int? = null,
+    /** What the gateway measured the bytes to be, so the player never has to guess. */
+    val mime: String? = null,
+    val codec: String? = null,
+    /** How deep the check went: segment and media mean real video bytes arrived. */
+    val depth: String? = null,
 )
 
 @Serializable

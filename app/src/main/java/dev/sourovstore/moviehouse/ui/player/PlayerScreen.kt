@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -132,6 +133,15 @@ fun PlayerScreen(
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSide by remember { mutableIntStateOf(0) }
     var gauge by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    // Bumped on every read-out update and once more when the finger leaves, so the
+    // hide timer is always restarted by the latest event and can never be left behind
+    // by a value that happens to repeat. The read-out used to stay on screen because
+    // an identical value is not a state change and so never restarted the timer.
+    var gaugeSeq by remember { mutableIntStateOf(0) }
+    var flashSeq by remember { mutableIntStateOf(0) }
+    // Which container this attempt is treating the stream as. 0 is what the gateway
+    // measured; the rest are the fallbacks.
+    var containerAttempt by remember { mutableIntStateOf(0) }
 
     var coachStep by remember { mutableIntStateOf(if (Settings.coachDone) -1 else 0) }
 
@@ -169,6 +179,10 @@ fun PlayerScreen(
 
     fun firstPlayable(list: List<PlaySource>) = list.firstOrNull { it.ok != false }
 
+    fun switchTo(src: PlaySource?) {
+        chosen = src; mirrorIndex = -1; attempt = 0; containerAttempt = 0
+    }
+
     LaunchedEffect(type, id, season, episode) {
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
         if (sources.isEmpty()) {
@@ -187,18 +201,19 @@ fun PlayerScreen(
         runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { subs = it.subtitles }
     }
 
-    LaunchedEffect(chosen?.url, mirrorIndex, subIndex, attempt) {
+    LaunchedEffect(chosen?.url, mirrorIndex, subIndex, attempt, containerAttempt) {
         val src = chosen ?: return@LaunchedEffect
         val url = if (mirrorIndex >= 0) src.mirrors.getOrNull(mirrorIndex) ?: return@LaunchedEffect else src.url
         status = ""
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(20_000)
-            .apply { if (src.headers.isNotEmpty()) setDefaultRequestProperties(src.headers) }
+        val http = httpFactory(src.headers)
 
+        // State the container outright. Left to guess from a URL with no file extension,
+        // Media3 runs the progressive extractor over an HLS playlist and fails, which is
+        // why every HLS server was dead in the app while DASH played.
+        val ladder = containerLadder(src.type, src.mime)
+        val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val builder = MediaItem.Builder().setUri(url)
+        if (mime != null) builder.setMimeType(mime)
         subs.getOrNull(subIndex)?.let { t ->
             builder.setSubtitleConfigurations(
                 listOf(
@@ -237,16 +252,23 @@ fun PlayerScreen(
                 val src = chosen
                 val playable = sources.filter { it.ok != false }
                 val at = playable.indexOfFirst { it.url == src?.url }
+                val ladder = containerLadder(src?.type, src?.mime)
                 when {
-                    // One retry on the same server first: these CDNs drop the odd
-                    // connection, and a second attempt usually succeeds.
+                    // Read the wrong way rather than dead: try the same bytes as the next
+                    // container before writing the server off. Costs one prepare.
+                    src != null && isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size -> {
+                        containerAttempt += 1
+                    }
+                    // One retry on the same server: these CDNs drop the odd connection.
                     src != null && attempt == 0 -> attempt = 1
-                    src != null && mirrorIndex + 1 < src.mirrors.size -> { mirrorIndex += 1; attempt = 0 }
-                    at >= 0 && at + 1 < playable.size -> { chosen = playable[at + 1]; mirrorIndex = -1; attempt = 0 }
+                    src != null && mirrorIndex + 1 < src.mirrors.size -> {
+                        mirrorIndex += 1; attempt = 0; containerAttempt = 0
+                    }
+                    at >= 0 && at + 1 < playable.size -> switchTo(playable[at + 1])
                     !cycled && playable.isNotEmpty() -> {
                         // Only after the end of the list is reached does it start over,
                         // and only once, so a manual pick is never dragged back to the top.
-                        cycled = true; chosen = playable.first(); mirrorIndex = -1; attempt = 0
+                        cycled = true; switchTo(playable.first())
                     }
                     else -> { failed = true; status = "Every server failed" }
                 }
@@ -267,8 +289,11 @@ fun PlayerScreen(
     LaunchedEffect(controls, playing, sheet) {
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
-    LaunchedEffect(flash) { if (flash != null) { delay(650); flash = null } }
-    LaunchedEffect(gauge) { if (gauge != null) { delay(900); gauge = null } }
+    // Keyed on the counter, not the value: two identical values in a row are not a state
+    // change, so keying on the value left the timer running from the first one and, when
+    // a gesture ended on a repeated value, left the read-out on screen for good.
+    LaunchedEffect(flashSeq) { if (flash != null) { delay(650); flash = null } }
+    LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(750); gauge = null } }
 
     BackHandler {
         when {
@@ -311,98 +336,69 @@ fun PlayerScreen(
             }
         }
 
-        // One gesture engine. Three separate detectors were competing for the same
-        // pointer, which is why volume and brightness never moved: the tap detector
-        // claimed the finger before a drag was ever recognised.
+        // One gesture engine, one finger stream, in PlayerGestures.kt where it can be
+        // driven by a test. This block only decides what each gesture means.
         if (!locked) {
+            val volume = remember { VolumeAccumulator(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) }
             Box(
-                Modifier.fillMaxSize().pointerInput(Settings.doubleTapSeconds, Settings.gesturesEnabled, duration) {
-                    val slop = viewConfiguration.touchSlop
-                    var lastTapAt = 0L
-                    var lastTapX = 0f
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val startX = down.position.x
-                        val startY = down.position.y
-                        val rightHalf = startX > size.width / 2f
-                        var mode = 0            // 0 undecided, 1 vertical drag, 2 long press
-                        var accum = 0f
-                        val downAt = System.currentTimeMillis()
-                        var moved = false
-
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull() ?: break
-                            if (!ch.pressed) break
-
-                            val dy = ch.position.y - startY
-                            val dx = ch.position.x - startX
-
-                            if (mode == 0) {
-                                if (Settings.gesturesEnabled && abs(dy) > slop && abs(dy) > abs(dx)) {
-                                    mode = 1; moved = true
-                                } else if (abs(dx) > slop) {
-                                    moved = true
-                                } else if (System.currentTimeMillis() - downAt > 400) {
-                                    mode = 2
-                                    if (Settings.gesturesEnabled) {
-                                        speedHeld = true
-                                        player.setPlaybackSpeed(Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f)
-                                    }
-                                }
+                Modifier.fillMaxSize().playerGestures(
+                    enabled = Settings.gesturesEnabled,
+                    onVerticalDrag = { side, upPx, heightPx ->
+                        if (side == DragSide.RIGHT) {
+                            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            val move = volume.consume(upPx, heightPx)
+                            if (move != 0) {
+                                val v = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + move).coerceIn(0, max)
+                                audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+                                muted = v == 0
                             }
-
-                            if (mode == 1) {
-                                ch.consume()
-                                val step = ch.positionChange().y
-                                accum += -step
-                                val span = size.height.toFloat().coerceAtLeast(1f)
-                                if (rightHalf) {
-                                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                    val stepPx = span / (max.coerceAtLeast(1) * 1.4f)
-                                    while (abs(accum) >= stepPx) {
-                                        val dir = if (accum > 0) 1 else -1
-                                        val v = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + dir).coerceIn(0, max)
-                                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                                        accum -= dir * stepPx
-                                        gauge = "Volume" to v.toFloat() / max
-                                    }
-                                } else {
-                                    val w = activity?.window
-                                    if (w != null) {
-                                        val a = w.attributes
-                                        val cur = if (a.screenBrightness < 0f) 0.5f else a.screenBrightness
-                                        val v = (cur + (-step / (span * 0.6f))).coerceIn(0.01f, 1f)
-                                        a.screenBrightness = v
-                                        w.attributes = a
-                                        gauge = "Brightness" to v
-                                    }
-                                }
+                            val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            gauge = "Volume" to now.toFloat() / max.coerceAtLeast(1)
+                            gaugeSeq += 1
+                        } else {
+                            val w = activity?.window
+                            if (w != null) {
+                                val a = w.attributes
+                                val cur = if (a.screenBrightness < 0f) systemBrightness(context) else a.screenBrightness
+                                val v = brightnessAfter(cur, upPx, heightPx)
+                                a.screenBrightness = v
+                                w.attributes = a
+                                gauge = "Brightness" to v
+                                gaugeSeq += 1
                             }
                         }
-
-                        if (speedHeld) { speedHeld = false; player.setPlaybackSpeed(1f) }
-
-                        if (mode == 0 && !moved) {
-                            val now = System.currentTimeMillis()
-                            val isDouble = now - lastTapAt < 300 && abs(startX - lastTapX) < 120f
-                            if (isDouble && Settings.gesturesEnabled) {
-                                val secs = Settings.doubleTapSeconds
-                                if (startX < size.width / 2f) {
-                                    player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
-                                    flashSide = -1; flash = "-" + secs + "s"
-                                } else {
-                                    player.seekTo(player.currentPosition + secs * 1000L)
-                                    flashSide = 1; flash = "+" + secs + "s"
-                                }
-                                lastTapAt = 0L
-                            } else {
-                                lastTapAt = now; lastTapX = startX
-                                if (coachStep < 0) controls = !controls
-                            }
+                    },
+                    onZoom = { factor ->
+                        zoom = zoomAfter(zoom, factor)
+                        if (zoom > 1.01f) fit = Fit.FIT
+                        gauge = "Zoom" to (zoom - 1f) / 2f
+                        gaugeSeq += 1
+                    },
+                    onDoubleTap = { forward ->
+                        val secs = Settings.doubleTapSeconds
+                        if (forward) {
+                            player.seekTo(player.currentPosition + secs * 1000L)
+                            flashSide = 1; flash = "+" + secs + "s"
+                        } else {
+                            player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
+                            flashSide = -1; flash = "-" + secs + "s"
                         }
-                    }
-                }
+                        flashSeq += 1
+                    },
+                    onSingleTap = { if (coachStep < 0) controls = !controls },
+                    onHold = { on ->
+                        speedHeld = on
+                        player.setPlaybackSpeed(
+                            if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f else 1f
+                        )
+                    },
+                    onGestureEnd = {
+                        volume.reset()
+                        // Let go and the read-out starts its own countdown from now, so it
+                        // can never be left on screen by a value that happened to repeat.
+                        if (gauge != null) gaugeSeq += 1
+                    },
+                )
             )
         }
 
@@ -453,20 +449,10 @@ fun PlayerScreen(
             }
         }
 
+        // Shown only while the gesture is happening, and it says how far it went, which
+        // is the part that was missing: a bar with no number tells the viewer nothing.
         gauge?.let { (label, v) ->
-            Box(Modifier.fillMaxSize(), Alignment.Center) {
-                Column(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.66f))
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(label, color = Color.White, fontSize = 12.sp)
-                    Spacer(Modifier.height(7.dp))
-                    Box(Modifier.width(120.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                        Box(Modifier.fillMaxWidth(v.coerceIn(0f, 1f)).fillMaxHeight().background(MhRed))
-                    }
-                }
-            }
+            Box(Modifier.fillMaxSize(), Alignment.Center) { GaugeReadout(label, v) }
         }
 
         if ((buffering && !failed) || status.isNotEmpty() || failed) {
@@ -647,6 +633,15 @@ fun PlayerScreen(
     }
 }
 
+private fun systemBrightness(context: Context): Float {
+    return try {
+        val v = android.provider.Settings.System.getInt(
+            context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS
+        )
+        (v / 255f).coerceIn(0.01f, 1f)
+    } catch (_: Throwable) { 0.5f }
+}
+
 /** Highest picture height this server actually offers. */
 private fun sourceCeiling(quality: String?): Int {
     val q = (quality ?: "").uppercase()
@@ -759,4 +754,39 @@ private fun fmt(ms: Long): String {
     val t = ms / 1000
     val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+}
+
+
+/**
+ * The read-out that appears while a volume, brightness or zoom gesture is running, and
+ * disappears with it. Kept as its own composable so it can be rendered and captured in a
+ * test rather than described.
+ */
+@Composable
+fun GaugeReadout(label: String, value: Float) {
+    Column(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.66f))
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when (label) {
+                "Volume" -> IconMute(15.dp, Color.White, value <= 0f)
+                "Brightness" -> IconBrightness(15.dp, Color.White)
+                else -> IconFit(15.dp)
+            }
+            Spacer(Modifier.width(7.dp))
+            Text(label, color = Color.White, fontSize = 12.sp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (label == "Zoom") String.format("%.1fx", 1f + value * 2f)
+                else (value.coerceIn(0f, 1f) * 100).toInt().toString() + "%",
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        Box(Modifier.width(140.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(MhRed))
+        }
+    }
 }

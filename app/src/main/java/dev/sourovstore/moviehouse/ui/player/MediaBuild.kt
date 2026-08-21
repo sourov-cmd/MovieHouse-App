@@ -1,0 +1,66 @@
+package dev.sourovstore.moviehouse.ui.player
+
+import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.DefaultHttpDataSource
+
+/**
+ * Everything the player needs to know about a stream before it opens it.
+ *
+ * The single biggest reason a server that the gateway had proved playable still refused
+ * to play in the app: Media3 works out what a URL contains from the file extension in the
+ * path, and these sources almost never have one. `.../m3u8-proxy?url=...` and
+ * `.../hlsproxy?embed=...` both end in a path segment with no dot, so Media3 fell back to
+ * the progressive extractor, which cannot read an HLS playlist, and threw
+ * UnrecognizedInputFormatException. DASH survived only because its URL happens to end in
+ * `.mpd`. That is exactly the pattern reported: DASH and HEVC DASH played, HLS and MP4
+ * did not.
+ *
+ * So the container is now stated outright, from what the gateway measured the bytes to
+ * be, and if that is ever wrong the player walks the remaining containers before it
+ * blames the server (R-P2, R-P11).
+ */
+internal const val PLAYER_UA =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+
+internal fun declaredMime(type: String?, mime: String?): String? {
+    if (!mime.isNullOrBlank()) return mime
+    return when ((type ?: "").lowercase()) {
+        "hls", "m3u8" -> MimeTypes.APPLICATION_M3U8
+        "dash", "mpd" -> MimeTypes.APPLICATION_MPD
+        "ss", "smoothstreaming" -> MimeTypes.APPLICATION_SS
+        "mp4", "mkv", "webm", "progressive", "file" -> MimeTypes.VIDEO_MP4
+        else -> null
+    }
+}
+
+/**
+ * Ordered list of containers to try for one URL. The first is what the server said it is;
+ * the rest are the only other things it could possibly be. A wrong label costs one extra
+ * prepare instead of costing the viewer the whole server.
+ */
+internal fun containerLadder(type: String?, mime: String?): List<String?> =
+    (listOf(declaredMime(type, mime), MimeTypes.APPLICATION_M3U8, MimeTypes.APPLICATION_MPD, MimeTypes.VIDEO_MP4, null))
+        .distinct()
+
+/**
+ * The CDNs behind these sources check Referer, Origin and signed Cookies. A browser can
+ * never send them cross-origin, which is why the web player needs a proxy at all; a
+ * native app can, so the app talks to the CDN directly. A source that carries its own
+ * User-Agent keeps it: overriding it is what some hosts key their signature on.
+ */
+internal fun httpFactory(headers: Map<String, String>): DefaultHttpDataSource.Factory {
+    val clean = headers.filterKeys { k ->
+        !k.equals("host", true) && !k.equals("content-length", true) && !k.equals("accept-encoding", true)
+    }
+    val ua = clean.entries.firstOrNull { it.key.equals("user-agent", true) }?.value ?: PLAYER_UA
+    val rest = clean.filterKeys { !it.equals("user-agent", true) }
+    return DefaultHttpDataSource.Factory()
+        .setUserAgent(ua)
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(12_000)
+        .setReadTimeoutMs(20_000)
+        .apply { if (rest.isNotEmpty()) setDefaultRequestProperties(rest) }
+}
+
+/** True when the failure is the container being read the wrong way, not the server dying. */
+internal fun isContainerProblem(code: Int): Boolean = code in 3001..3004

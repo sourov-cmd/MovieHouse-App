@@ -1,6 +1,6 @@
 # MovieHouse — Project State and Plan
 
-Last updated: 2026-08-19
+Last updated: 2026-08-21
 
 Read this first, then `REQUIREMENTS.md`. Between them, a new session can continue without
 anything being re-explained. Requirement ids like **R-D4** point into `REQUIREMENTS.md`.
@@ -445,6 +445,112 @@ Still open:
 
 - Downloads. Deliberately not started: it belongs after accounts, in phase 5.
 - Independence from PvrPlay. See section 13.
+
+## 11g. Why HLS and MP4 would not play, and the gestures, 2026-08-21
+
+The owner reported five things: some titles that play on the live PvrPlay do not play in
+the app; only DASH, HEVC DASH and HEVC servers work while HLS and MP4 never do; trailers
+give sound but no picture; volume and brightness drags do nothing and their read-out never
+goes away; pinch to zoom does nothing. Every one of them was reproduced against the live
+system before anything was changed, and every fix below was verified afterwards.
+
+### The container was never stated, so HLS was handed to the wrong reader
+
+Media3 works out what a URL contains from the file extension in its path. Almost none of
+these sources has one:
+
+| Real source URL, live on 2026-08-21 | what Media3 inferred |
+|---|---|
+| `raindrop.risefall.workers.dev/m3u8-proxy?url=...` | nothing, last path segment has no dot |
+| `nova.cinemaos.in/api/hlsproxy?embed=...` | nothing |
+| `proxy.cinemaos.live/cors-m3u8-proxy?url=...` | nothing |
+| `rozgarlelo.modiplay.xyz/proxy.php?serve_m3u8=1&url=...` | `.php` |
+| `.../hls3/01/08235/....urlset/master.txt` | `.txt` |
+| `sacdn.hakunaymatata.com/dash/..../index_web.mpd` | **DASH, correctly** |
+
+With nothing inferred, Media3 runs the progressive extractor over an HLS playlist and
+throws `UnrecognizedInputFormatException`; the player treated that as the server being
+dead and failed over, all the way down the list. DASH played because its URL happens to
+end `.mpd`. That is the whole of "only DASH works".
+
+Fixed on both sides. The gateway now reports the container it actually measured the bytes
+to be, as a `type` and a `mime`, and the app states it outright on the `MediaItem`. If a
+scraper ever mislabels a source, the player walks the remaining containers before it
+blames the server (`containerLadder`, covered by `ContainerLadderTest`).
+
+### The app was being handed the proxy instead of the CDN, without the headers
+
+These sources hide the real CDN behind a proxy because a browser cannot send `Referer`,
+`Origin` or a signed `Cookie` cross-origin. The proxy carries those in its own query
+string. A native app has no such limit, so the gateway now sees through the proxy and
+hands over the real CDN URL plus the exact headers, keeping the proxy behind it as a
+mirror. Measured: the same file, direct with its headers, returns a real playlist and real
+segments. Both routes are tried and whichever actually returns media becomes the one the
+app is given, so unwrapping can never cost us a working server.
+
+### Checks that passed while the stream still refused to play
+
+- A 200 from a segment proved nothing: some hosts answer an anti-bot **one pixel PNG** with
+  status 200. Segments are now checked for an MPEG-TS sync byte or an ISO-BMFF box, and a
+  server that answers with anything else is honestly marked dead.
+- `healthyHost()` probed `/api/screenscape-extract`, which upstream removed. Both hosts
+  therefore looked unhealthy on every single call and the verdict was never cached, so the
+  play route paid two four second timeouts before it started. It now probes a route that
+  exists.
+- The edge cache never worked. `caches.default` silently drops a write whose key is not on
+  a hostname inside our own zone, and the key was `https://cache.moviehouse/...`. Warm
+  responses were therefore never warm.
+- Server names were applied to the payload **after** it was written to the cache, so every
+  cached response reached the app with a blank server name.
+- The whole list is now measured inside a fetch budget and in waves, because the platform
+  keeps only a handful of connections open at once and firing forty probes at it turned
+  healthy servers into timeouts. The full pass inherits the quick pass's verdicts, so the
+  two can never contradict each other.
+- The Play tap is answered by the first server proven down to real media rather than by the
+  slowest check finishing. Measured cold 2.4 to 5 s, warm 0.08 to 0.12 s, and the app
+  starts resolving on the poster tap, so a normal tap lands on the warm path.
+
+**Coverage is back.** Superman: four HLS servers, real H.264 1920x1008 frames decoded.
+Game of Thrones S01E01: DASH 1080p and HLS 1080p, real frames decoded. Fight Club: DASH
+1080p HEVC, real frames decoded.
+
+### Trailers: sound but no picture
+
+On Android the YouTube embed takes the video into the Fullscreen API as soon as it starts
+on a small surface, and hands the picture to the host application through
+`WebChromeClient.onShowCustomView`. The app used the base `WebChromeClient`, which ignores
+that call, so the picture was handed over and dropped while the audio carried on. The
+callback is now honoured and the video is attached to the trailer's own view; the page the
+gateway serves also switches the fullscreen control off, pins playback inline and re-sizes
+the player through the IFrame API. The trailer now plays **where its artwork is**, like a
+film or an episode does, instead of taking over the screen.
+
+### Gestures
+
+One engine, in `PlayerGestures.kt`, with tests. Three faults:
+
+1. the drag distance was read **after** the pointer change was consumed, and Compose
+   reports a consumed change as zero movement. Volume therefore never moved at all, and
+   brightness only ever jumped once, to the default it started from, then stuck. Kept as a
+   regression test (`LegacyGestureRegressionTest`) so it cannot come back.
+2. nothing handled a second finger, so pinch to zoom did not exist. It does now, clamped
+   between 1x and 3x.
+3. the read-out's hide timer was keyed on its own value, and an identical value is not a
+   state change, so the timer was never restarted and the read-out could be left on screen
+   for good. It is keyed on a counter now and the countdown restarts when the finger lifts.
+
+The read-out also says how far the gesture went, as a percentage or a zoom factor, which
+is what was missing.
+
+### Also found, not yet acted on
+
+`/api/screenscape-extract` and every showbox-shaped route now answer 404 on both
+`pvrplay.online` and `pvrplay.in`. Screenscape was the direct MP4 and MKV path, up to 4K
+with HTTP Range, and the one download-friendly source. Its loss is why the MP4 entries in
+the list are all cinemaos MP4s behind PvrPlay's own `/api/cinemaos-video`, which now
+answers `428 Precondition Required` because the signed CloudFront cookie it used to add is
+gone. Owning that resolver is section 13 and is now the highest priority for playback
+coverage, not only for independence.
 
 ## 13. STANDING TASK: own the resolvers (highest priority, resume here)
 

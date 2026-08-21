@@ -1,9 +1,12 @@
 package dev.sourovstore.moviehouse.ui.player
 
 import android.annotation.SuppressLint
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,47 +18,105 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.sourovstore.moviehouse.BuildConfig
 import dev.sourovstore.moviehouse.ui.common.IconClose
 
 /**
- * Trailers come from TMDB as YouTube ids, and the only legitimate way to play them is
- * YouTube's own embedded player, which carries YouTube's branding. The owner accepted
- * that trade for trailers specifically. Nothing else in the app uses a web view for its
- * interface: this is a video surface, not a shell.
+ * Trailers are YouTube ids, and YouTube's own player is the only legitimate way to show
+ * them. The owner accepted that for trailers only; nothing else in the app is a web view.
  *
- * Loading the embed URL on its own fails with YouTube error 153, "video player
- * configuration error", because the embed insists on being inside a page with a real
- * origin. So the gateway serves that page from our own domain and the iframe sits inside
- * it. Verified end to end: the inner player reaches readyState 4 and the clock advances.
+ * Why the picture was missing while the sound played.
+ * On Android the YouTube player hands the video to the Fullscreen API as soon as it
+ * starts on a small surface. The host application is then asked for somewhere to put it
+ * through WebChromeClient.onShowCustomView. The default WebChromeClient ignores that
+ * request, so the picture is handed over and dropped while the audio carries on playing.
+ * That is exactly the symptom reported. The request is now honoured and the video is
+ * attached to this very view, and the embed is also asked to stay inline in the first
+ * place, with the fullscreen control switched off in the page the gateway serves.
+ *
+ * It plays where the artwork is, not over the whole screen, which is how the movies and
+ * episodes already behave (R-P8).
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
+fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier) {
     val key = extractKey(youtubeUrl) ?: return
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f))) {
-        Box(Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f)) {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.userAgentString =
-                            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
-                        settings.allowContentAccess = true
-                        settings.allowFileAccess = false
-                        settings.javaScriptCanOpenWindowsAutomatically = false
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        webViewClient = WebViewClient()
-                        webChromeClient = WebChromeClient()
-                        loadUrl(dev.sourovstore.moviehouse.BuildConfig.API_BASE + "/v1/trailer?key=" + key)
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            val root = FrameLayout(ctx).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            val wv = WebView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.userAgentString =
+                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+                webViewClient = WebViewClient()
+            }
+            wv.webChromeClient = object : WebChromeClient() {
+                private var custom: View? = null
+                private var cb: CustomViewCallback? = null
+                override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                    if (custom != null) { callback.onCustomViewHidden(); return }
+                    custom = view
+                    cb = callback
+                    view.setBackgroundColor(android.graphics.Color.BLACK)
+                    root.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    wv.visibility = View.INVISIBLE
+                }
+                override fun onHideCustomView() {
+                    custom?.let { root.removeView(it) }
+                    custom = null
+                    wv.visibility = View.VISIBLE
+                    cb?.onCustomViewHidden()
+                    cb = null
+                }
+            }
+            root.addView(wv)
+            // Loaded from our own domain: the embed refuses about:blank and answers with
+            // error 153 when it has no real parent page.
+            wv.loadUrl(BuildConfig.API_BASE + "/v1/trailer?key=" + key)
+            root
+        },
+        onRelease = { root ->
+            for (i in 0 until root.childCount) {
+                (root.getChildAt(i) as? WebView)?.let {
+                    it.loadUrl("about:blank")
+                    it.stopLoading()
+                    it.destroy()
+                }
+            }
         }
+    )
+}
+
+/** Full-bleed version, for when the viewer asks for the trailer over the whole screen. */
+@Composable
+fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f))) {
+        TrailerSurface(
+            youtubeUrl = youtubeUrl,
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f)
+        )
         Box(
             Modifier.align(Alignment.TopEnd).padding(14.dp).size(36.dp)
                 .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
@@ -66,16 +127,8 @@ fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit) {
 }
 
 private fun extractKey(url: String): String? {
-    val v = Regex("[?&]v=([A-Za-z0-9_-]{6,})").find(url)?.groupValues?.get(1)
-    if (v != null) return v
-    return Regex("youtu\\.be/([A-Za-z0-9_-]{6,})").find(url)?.groupValues?.get(1)
+    Regex("[?&]v=([A-Za-z0-9_-]{6,})").find(url)?.groupValues?.get(1)?.let { return it }
+    Regex("youtu\\.be/([A-Za-z0-9_-]{6,})").find(url)?.groupValues?.get(1)?.let { return it }
+    Regex("embed/([A-Za-z0-9_-]{6,})").find(url)?.groupValues?.get(1)?.let { return it }
+    return if (Regex("^[A-Za-z0-9_-]{6,20}$").matches(url)) url else null
 }
-
-private fun html(key: String) = """
-<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;padding:0;background:#000;height:100%}iframe{border:0;width:100%;height:100%}</style>
-</head><body>
-<iframe src="https://www.youtube.com/embed/$key?autoplay=1&playsinline=1&modestbranding=1&rel=0"
- allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
-</body></html>
-""".trimIndent()

@@ -371,3 +371,24 @@ fun IconEpisodes(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier
         drawLine(tint, Offset(w * 0.16f, w * 0.50f), Offset(w * 0.84f, w * 0.50f), t, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.16f, w * 0.72f), Offset(w * 0.60f, w * 0.72f), t, StrokeCap.Round)
     }
+
+/** Sun mark for the brightness read-out. Drawn, like every other icon here. */
+@Composable
+fun IconBrightness(size: Dp = 18.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val c = Offset(w / 2f, w / 2f)
+        drawCircle(tint, radius = w * 0.20f, center = c)
+        val t = w * 0.08f
+        for (i in 0 until 8) {
+            val a = Math.PI / 4 * i
+            val inner = w * 0.30f
+            val outer = w * 0.44f
+            drawLine(
+                tint,
+                Offset(c.x + (Math.cos(a) * inner).toFloat(), c.y + (Math.sin(a) * inner).toFloat()),
+                Offset(c.x + (Math.cos(a) * outer).toFloat(), c.y + (Math.sin(a) * outer).toFloat()),
+                t, StrokeCap.Round
+            )
+        }
+    }
