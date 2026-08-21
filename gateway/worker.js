@@ -1827,7 +1827,10 @@ async function routePlay(env, url, type, id, ctx) {
     }))));
   }
 
-  if (all.length && ctx) {
+  // Never cache a failure. A transient upstream hiccup that yields zero playable servers
+  // must not be served for the next five minutes; only a result with real, playable
+  // servers is worth remembering.
+  if (payload.working > 0 && ctx) {
     const body = JSON.stringify(payload);
     const store = () => new Response(body, {
       headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
