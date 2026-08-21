@@ -5,34 +5,7 @@ const IMG = "https://image.tmdb.org/t/p";
 // Resolver hosts are tried in order and a dead one is skipped automatically, with the
 // verdict cached for a minute. Adding or removing a host is a one line Worker deploy that
 // reaches every user at once, with no app update. See docs/RESOLVER-INDEPENDENCE.md.
-const RESOLVER_HOSTS = ["https://pvrplay.online", "https://pvrplay.in"];
-
-async function healthyHost() {
-  // The cache key must live on a hostname inside our own zone; Cloudflare silently drops
-  // cache writes for any other host, which is why this verdict was never actually reused.
-  const key = new Request("https://api.sourovstore.dev/__cache/resolver-host", { method: "GET" });
-  const hit = await caches.default.match(key);
-  if (hit) return (await hit.json()).host;
-  for (const h of RESOLVER_HOSTS) {
-    try {
-      // Probed against a route that exists. /api/screenscape-extract was removed upstream
-      // on 2026-08-21, so probing it marked every host unhealthy and cost the play route
-      // two four second timeouts before it even started resolving.
-      const r = await fetch(`${h}/api/redflix-extract?type=movie&tmdb_id=550`, {
-        signal: AbortSignal.timeout(4000),
-        headers: { "user-agent": UA },
-      });
-      if (r.ok) {
-        try { r.body?.cancel(); } catch {}
-        await caches.default.put(key, new Response(JSON.stringify({ host: h }), {
-          headers: { "content-type": "application/json", "cache-control": "public, max-age=60" },
-        }));
-        return h;
-      }
-    } catch {}
-  }
-  return RESOLVER_HOSTS[0];
-}
+const RESOLVER_HOSTS = ["https://embed.reelsdownload.online", "https://pvrplay.online", "https://pvrplay.in"];
 
 // Certificates we treat as adult. Used for Family Mode, never guessed from genre.
 const ADULT_CERTS = new Set(["R", "NC-17", "X", "TV-MA", "18", "18+", "A", "R18+"]);
@@ -534,33 +507,88 @@ async function routePerson(env, id) {
 
 
 // ---------- playback ----------
-// Five resolvers are raced in parallel. Every returned URL is unwrapped: when a source
-// comes back wrapped in a third-party CORS relay we hand the app the real CDN URL plus
-// the exact headers that CDN wants, because a native player can send Cookie and Referer
-// itself and needs no relay. Verified: direct fetch with these headers returns real
-// segments, and the same URL without them returns 403.
-/**
- * Third party players hide the real CDN behind a proxy, and the proxy carries the header
- * the CDN insists on inside its own query string. A browser needs that proxy because of
- * CORS. A native app does not: Media3 can send Referer, Origin and Cookie itself, so the
- * app is handed the real CDN URL plus the exact headers it wants, and the proxy is kept
- * behind it as a mirror rather than thrown away (R-I4).
- *
- * Recognised shapes, all seen live on 2026-08-21:
- *   .../m3u8-proxy?url=<real>&referer=<r>&origin=<o>
- *   .../cors-m3u8-proxy?url=<real>&headers={"Referer":"..."}
- *   .../mp4-proxy?url=<real>&referer=<r>
- *   .../proxy.php?serve_m3u8=1&url=<real>&ref=<r>&ebd=<o>
- *   https://pvrplay.online/api/cinemaos-video?url=<real>&headers={...}
- *   https://<name>-relay.workers.dev/?url=<real>&headers={...}
- */
+//
+// Rewritten 2026-08-21 after measuring 277 real sources across 18 titles against the live
+// resolvers. Everything in this section is driven by what those measurements showed, and
+// every claim in a comment was reproduced live before it was written down.
+//
+// What the measurement found, and what each part below does about it:
+//
+//  1. MP4 is not "unsupported", it is broken upstream. 13 of 16 MovieBoxV2 MP4 links come
+//     back with the last query parameter replaced by U+FFFD, and the CloudFront ones have
+//     no Key-Pair-Id at all. Every one of them answers 428 or 403 MissingKey, direct, via
+//     the proxy, cleaned, and with every header combination. 111 MP4 sources over 18
+//     titles, none playable. They used to eat about 40% of the probe budget and every
+//     failover attempt. `brokenLink()` now rejects them before a single byte is fetched
+//     and says why, instead of pretending to measure them.
+//
+//  2. HLS was judged with a stopwatch that was too short. A working Multimovies stream
+//     answered in 11.5 s, then 8.4 s, then 2.2 s on three consecutive tries. The old
+//     quick pass allowed 2200 ms per source and 3600 ms for the whole list, so a healthy
+//     HLS server was recorded as dead. Budgets are per family now, and slow does not mean
+//     dead: it means slow, and it is ranked as slow.
+//
+//  3. The relay family got no headers. `proxyHostHeaders` only knew *.cinemaos.in and
+//     *.cinemaos.live, so cinemaos-relay.<random>.workers.dev, where most HLS actually
+//     lives, was called with no Referer or Origin at all.
+//
+//  4. Relay hostnames rotate inside an hour and burn out. Seen live: qjkl1qn at 18:47,
+//     qqpjxex at 19:05, and several answering Cloudflare error 1027, which is the
+//     workers.dev daily quota and lasts until 00:00 UTC. That is a property of the route,
+//     not of the film, so it is remembered per host rather than rediscovered per title.
+//
+//  5. The order decided who got measured, and the order was a guess. The old rank() put
+//     HLS above DASH before anything had been contacted, then only the first six were
+//     checked. DASH was the one family with a 100% success rate in the survey, so the
+//     guess was actively pushing the good servers out of the measured window.
+//
+//  6. A number measured at Cloudflare's edge is not what the phone will get. Redflix's
+//     proxy answers our datacentre with Cloudflare's "Just a moment" challenge and
+//     hanerix answers 403, while the same hosts commonly work from a mobile IP. So the
+//     edge verdict is published as evidence, never as a death sentence, and the app is
+//     given a short `race` list to settle it from the device (`/v1/report` feeds the
+//     result back so the ranking learns from real phones).
+//
+//  7. Nothing measured throughput. The old check read the DASH initialisation segment,
+//     which is about 700 bytes, so its "speed" was meaningless. A server can answer in
+//     60 ms and then deliver at 100 KB/s. Real media segments are pulled now and timed.
+//
+//  8. Codec was read wrong and then weighted backwards. codecFromManifest returned the
+//     first codecs="..." string in the whole manifest, so a multi-representation MPD was
+//     mislabelled, and H.264 was then preferred over HEVC across the board. On the fleet
+//     this project actually serves, HEVC DASH is the fastest and most reliable family.
+//     The client states what it can decode and the ranking respects that.
+
 const PROXY_PATH_RE =
   /(m3u8[-_]?proxy|mp4[-_]?proxy|hls[-_]?proxy|hlsproxy|cors-m3u8-proxy|proxy\.php|cinemaos-video|\/api\/proxy|\/proxy\b|relay)/i;
 const MEDIA_URL_RE = /\.(m3u8|mpd|mp4|mkv|webm|m4v|ts|txt)(\?|$)/i;
-const MEDIA_PATH_RE = /(\/hls\/|\/dash\/|\/resource\/|\/stream\/|\/file\d?\/|playstream|master|index_web)/i;
+const MEDIA_PATH_RE = /(\/hls\/|\/dash\/|\/resource\/|\/stream\/|\/file\d?\/|playstream|master|index_web|\/bt\/)/i;
+const EMBED_PAGE_RE = /^https?:\/\/[^/]+\/e\/[A-Za-z0-9_-]+\/?$/i;
 
 function looksLikeMedia(u) {
   return MEDIA_URL_RE.test(u) || MEDIA_PATH_RE.test(u);
+}
+
+/**
+ * Links that cannot possibly work, recognised without spending a request.
+ *
+ * All three shapes were confirmed live on 2026-08-21 against bcdn3, macdn and hcdn
+ * hakunaymatata: a truncated signature answers 428 Precondition Required, and a
+ * CloudFront URL with no Key-Pair-Id answers 403 MissingKey. Cleaning the tail, adding
+ * Range, adding a Referer, going through PvrPlay's own /api/cinemaos-video and wrapping
+ * it in aoneroom's playstream were all tried; every one of them still failed.
+ *
+ * These are reported to the client as skipped with a reason, never silently dropped, so
+ * the server sheet can say "broken link upstream" instead of "checking" forever.
+ */
+function brokenLink(u) {
+  const s = decodeURIComponent(String(u || ""));
+  if (!s) return "empty";
+  if (s.includes("\uFFFD")) return "truncated-upstream";
+  if (/[?&]$/.test(s) || /[?&]=/.test(s)) return "truncated-upstream";
+  if (/[?&]Signature=/.test(s) && !/[?&]Key-Pair-Id=/.test(s)) return "unsigned-cloudfront";
+  if (/[?&]Policy=/.test(s) && !/[?&]Signature=/.test(s)) return "unsigned-cloudfront";
+  return null;
 }
 
 function headersFromQuery(q) {
@@ -580,16 +608,21 @@ function headersFromQuery(q) {
   return h;
 }
 
-/** Proxies that cannot be unwrapped still refuse anonymous callers, so give them the
- *  Referer of the site they belong to. Measured: without it the CDN answers 403. */
+/**
+ * The site a host belongs to, so it can be given the Referer and Origin it checks for.
+ * Extended after finding that the whole cinemaos-relay.*.workers.dev family, which is
+ * where most HLS lives, was being called with no headers at all.
+ */
 function proxyHostHeaders(host) {
-  const h = host.toLowerCase();
-  if (h.endsWith("cinemaos.in") || h.endsWith("cinemaos.live")) {
-    return { Referer: "https://cinemaos.live/", Origin: "https://cinemaos.live" };
-  }
-  if (h.endsWith("pvrplay.online") || h.endsWith("pvrplay.in")) {
-    return { Referer: "https://pvrplay.online/", Origin: "https://pvrplay.online" };
-  }
+  const h = String(host || "").toLowerCase();
+  const site = (u) => ({ Referer: u + "/", Origin: u });
+  if (/(^|\.)cinemaos\.(in|live)$/.test(h)) return site("https://cinemaos.live");
+  if (/cinemaos/.test(h)) return site("https://cinemaos.live");
+  if (/(risefall|wackstream|digitalcinemaos|dolphin-d55)\.workers\.dev$/.test(h)) return site("https://cinemaos.live");
+  if (/(^|\.)modiplay\.xyz$/.test(h) || /(^|\.)hanerix\.com$/.test(h)) return site("https://hanerix.com");
+  if (/(^|\.)pvrplay\.(online|in)$/.test(h)) return site("https://pvrplay.online");
+  if (/(^|\.)reelsdownload\.online$/.test(h)) return site("https://pvrplay.online");
+  if (/aoneroom|hakunaymatata/.test(h)) return site("https://moviebox.ng");
   return {};
 }
 
@@ -601,7 +634,7 @@ function unwrap(raw, base) {
   if (url.startsWith("/")) url = base + url;
   if (!/^https?:/i.test(url)) return null;
 
-  for (let hop = 0; hop < 3; hop++) {
+  for (let hop = 0; hop < 4; hop++) {
     let u;
     try { u = new URL(url); } catch { break; }
     if (!PROXY_PATH_RE.test(u.pathname) && !PROXY_PATH_RE.test(u.hostname)) break;
@@ -617,13 +650,14 @@ function unwrap(raw, base) {
     headers = { ...found, ...headers };
     url = target;
   }
+  try { headers = { ...proxyHostHeaders(new URL(url).hostname), ...headers }; } catch {}
   return { url, headers, proxies };
 }
 
 /** Viewers see a plain server number and the quality, never our upstream's name. */
 function publicName(i) { return "Server " + (i + 1); }
 
-function normalise(src, base, family) {
+function normalise(src, base) {
   const u = unwrap(src.url, base);
   if (!u) return null;
   const mirrors = [];
@@ -631,24 +665,67 @@ function normalise(src, base, family) {
     const mm = unwrap(m, base);
     if (mm && mm.url !== u.url && !mirrors.includes(mm.url)) mirrors.push(mm.url);
   }
-  // The proxy we just saw through is a genuine second route to the same file: some CDNs
-  // answer the proxy's datacentre and refuse a phone, and some do the opposite. Keep both.
   for (const p of u.proxies || []) if (!mirrors.includes(p)) mirrors.push(p);
   const headers = { ...(src.headers && typeof src.headers === "object" ? src.headers : {}), ...u.headers };
   return {
     id: src.id,
     provider: "",
-    internal: src.scraperName || src.scraperId || "",
+    internal: src.scraperId || src.scraperName || "",
     label: src.label || "",
     quality: src.quality || "Auto",
-    type: src.type || "hls",
+    type: (src.type || "hls").toLowerCase(),
     url: u.url,
+    raw: src.url && String(src.url).startsWith("/") ? base + src.url : String(src.url || ""),
     headers,
     mirrors: mirrors.slice(0, 4),
-    verified: src.verified === true,
     latencyMs: src.latencyMs ?? null,
-    speed: src.speed || null,
   };
+}
+
+/**
+ * Every route we know of to the same file, richest first.
+ *
+ * A source is not one URL, it is a set of ways to reach one file, and which of them works
+ * depends on who is asking. Measured live: the unwrapped CDN URL works for cinemaos s7
+ * while the relay in front of it times out, and the reverse is true for q4, where the
+ * relay returns a real playlist and the direct host 404s. So both are tried and whichever
+ * actually returns media becomes the URL the app is given. Nothing is thrown away.
+ */
+function routesFor(s, health) {
+  const out = [];
+  const seen = new Set();
+  const add = (url, headers, via) => {
+    if (!url || !/^https?:/i.test(url)) return;
+    const key = url + "|" + JSON.stringify(headers || {});
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ url, headers: headers || {}, via });
+  };
+  add(s.url, s.headers, "direct");
+  for (const m of s.mirrors || []) {
+    let h = s.headers;
+    try { h = { ...proxyHostHeaders(new URL(m).hostname), ...s.headers }; } catch {}
+    add(m, h, "mirror");
+  }
+  if (s.raw && s.raw !== s.url) {
+    let h = {};
+    try { h = proxyHostHeaders(new URL(s.raw).hostname); } catch {}
+    add(s.raw, h, "proxy");
+  }
+  // An /e/<id> page is a player page, not a stream. cinemaos publishes an extractor for
+  // exactly this shape; wrapping the page in it turns a dead entry into a real playlist.
+  for (const r of [...out]) {
+    if (EMBED_PAGE_RE.test(r.url)) {
+      add("https://nova.cinemaos.in/api/hlsproxy?embed=" + encodeURIComponent(r.url),
+          proxyHostHeaders("nova.cinemaos.in"), "extract");
+    }
+  }
+  // A route on a host that has worked before is tried before one on a host that has not,
+  // so the extra route a source carries costs a request only when it has to.
+  if (health) {
+    out.sort((a, b) => hostScore(health, hostOf(b.url)) - hostScore(health, hostOf(a.url)));
+  }
+  return out.slice(0, 5);
 }
 
 const QUALITY_RANK = (q) => {
@@ -661,31 +738,20 @@ const QUALITY_RANK = (q) => {
   if (s.includes("360")) return 360;
   return 500;
 };
-const TYPE_RANK = { hls: 3, dash: 2, mp4: 1 };
 
-function rank(list) {
-  return list.sort((a, b) => {
-    if (a.verified !== b.verified) return a.verified ? -1 : 1;
-    const q = QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality);
-    if (q) return q;
-    const t = (TYPE_RANK[b.type] || 0) - (TYPE_RANK[a.type] || 0);
-    if (t) return t;
-    if (a.latencyMs != null && b.latencyMs != null) return a.latencyMs - b.latencyMs;
-    return 0;
-  });
-}
-
-async function readJson(url, signal) {
-  const r = await fetch(url, { signal, headers: { "user-agent": UA } });
+async function readJson(url, signal, headers) {
+  const r = await fetch(url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
   if (!r.ok) return [];
   const b = await r.json();
   return b && b.found && Array.isArray(b.sources) ? b.sources : [];
 }
 
-/** NDJSON arrives a line at a time; take whatever has landed when the deadline hits. */
-async function readNdjson(url, signal) {
+/** NDJSON arrives a line at a time; take whatever has landed when the deadline hits.
+ *  `onSource` is called the moment each line lands, so measuring can start on the first
+ *  candidate instead of waiting seven to twelve seconds for the scraper to finish. */
+async function readNdjson(url, signal, headers, onSource) {
   const out = [];
-  const r = await fetch(url, { signal, headers: { "user-agent": UA } });
+  const r = await fetch(url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
   if (!r.ok || !r.body) return out;
   const reader = r.body.getReader();
   const dec = new TextDecoder();
@@ -702,7 +768,7 @@ async function readNdjson(url, signal) {
         if (!line) continue;
         try {
           const o = JSON.parse(line);
-          if (o.source) out.push(o.source);
+          if (o.source) { out.push(o.source); if (onSource) onSource(o.source); }
         } catch {}
       }
     }
@@ -712,51 +778,23 @@ async function readNdjson(url, signal) {
 
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
-/**
- * Resolved sources are cached at the edge for three minutes. The first viewer of a title
- * pays the resolver round trip; everyone after that is served from cache in milliseconds,
- * which is also what keeps the resolvers from being hammered as the audience grows.
- */
 function playCacheKey(type, id, season, episode, family, full) {
   return new Request(
-    `https://api.sourovstore.dev/__cache/play/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}`,
+    `https://api.sourovstore.dev/__cache/play4/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}`,
     { method: "GET" }
   );
 }
 
+// ---------- what the bytes really are ----------
 
-/**
- * Every candidate is contacted for real before the app is told about it, with that
- * source's own headers, all in parallel. Nothing is ever handed over unchecked.
- */
-async function probeSource(s, timeoutMs) {
-  const t0 = Date.now();
-  try {
-    const r = await fetch(s.url, {
-      method: "GET",
-      headers: { ...s.headers, "user-agent": UA, range: "bytes=0-1" },
-      signal: AbortSignal.timeout(timeoutMs),
-      redirect: "follow",
-    });
-    const ms = Date.now() - t0;
-    const ok = r.status === 200 || r.status === 206;
-    try { r.body?.cancel(); } catch {}
-    return { ok, status: r.status, ttfbMs: ms, depth: "head" };
-  } catch {
-    return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "head" };
-  }
-}
-
-/** What the bytes actually are, rather than what the scraper called them. Media3 needs
- *  this right: handed an HLS playlist without being told, it runs the progressive
- *  extractor and throws UnrecognizedInputFormatException, which is exactly why every
- *  HLS server failed in the app while DASH, whose URL ends in .mpd, played. */
 function sniffType(text, bytes) {
   if (text) {
-    const head = text.slice(0, 600);
+    const head = text.slice(0, 800);
     if (head.includes("#EXTM3U")) return "hls";
     if (head.includes("<MPD")) return "dash";
     if (head.includes("<SmoothStreamingMedia")) return "ss";
+    if (/^\s*<(!doctype|html)/i.test(head)) return "html";
+    if (/^\s*\{/.test(head) && /"error"/i.test(head)) return "json-error";
   }
   if (bytes && bytes.length >= 12) {
     const tag = String.fromCharCode(...bytes.slice(4, 8));
@@ -766,120 +804,449 @@ function sniffType(text, bytes) {
   return null;
 }
 
-/**
- * A one byte reply from a manifest proves very little: an HLS playlist can load while its
- * segments 403, and a DASH manifest can load while its init segment is expired. So the
- * check follows the manifest down to real media bytes, and while it is there it also
- * records what the container really is.
- */
-/** A 200 from a segment is not proof. Anti-bot layers answer with a one pixel PNG or an
- *  HTML page and still return 200, which is how a "checked" server could still refuse to
- *  play. Real video starts with an MPEG-TS sync byte or an ISO-BMFF box. */
+/** A 200 is not proof: anti-bot layers answer with a one pixel PNG or an HTML page and
+ *  still return 200. Real video starts with an MPEG-TS sync byte or an ISO-BMFF box. */
 function looksLikeMediaBytes(b) {
   if (!b || b.length < 8) return false;
-  if (b[0] === 0x47) return true;                                  // MPEG-TS
+  if (b[0] === 0x47) return true;                                   // MPEG-TS
   const tag = String.fromCharCode(b[4], b[5], b[6], b[7]);
-  if (["ftyp", "styp", "moof", "sidx", "moov", "free", "skip", "mdat"].includes(tag)) return true;
+  if (["ftyp", "styp", "moof", "sidx", "moov", "free", "skip", "mdat", "emsg"].includes(tag)) return true;
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return true; // Matroska
-  if (b[0] === 0xff && (b[1] & 0xf0) === 0xf0) return true;        // ADTS audio
-  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true; // ID3 in a TS/AAC segment
+  if (b[0] === 0xff && (b[1] & 0xf0) === 0xf0) return true;         // ADTS audio
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true; // ID3
   return false;
 }
 
-/** What the manifest says it is encoded with, so H.264 can be preferred over HEVC for
- *  real rather than by reading the label the scraper happened to write. */
-function codecFromManifest(text) {
-  const m = text.match(/CODECS="([^"]+)"/i) || text.match(/codecs="([^"]+)"/i);
-  if (!m) return null;
-  const c = m[1].toLowerCase();
-  if (c.includes("hvc1") || c.includes("hev1")) return "hevc";
-  if (c.includes("avc1") || c.includes("avc3")) return "h264";
-  if (c.includes("av01")) return "av1";
-  if (c.includes("vp9") || c.includes("vp09")) return "vp9";
+function codecName(c) {
+  const s = String(c || "").toLowerCase();
+  if (s.includes("hvc1") || s.includes("hev1") || s.includes("h265") || s.includes("hevc")) return "hevc";
+  if (s.includes("avc1") || s.includes("avc3") || s.includes("h264")) return "h264";
+  if (s.includes("av01")) return "av1";
+  if (s.includes("vp9") || s.includes("vp09")) return "vp9";
   return null;
 }
 
-async function deepCheck(s, timeoutMs) {
+/**
+ * HLS master playlists list every variant with its own bandwidth, resolution and codec.
+ * Pick the one the device can actually decode and is allowed to play, rather than reading
+ * whichever CODECS string happened to appear first, which is what used to label a mixed
+ * manifest HEVC when the stream the player would choose was H.264.
+ */
+function pickHlsVariant(text, baseUrl, cap) {
+  const lines = text.split("\n").map((l) => l.trim());
+  const variants = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith("#EXT-X-STREAM-INF")) continue;
+    const attrs = lines[i];
+    let uri = "";
+    for (let j = i + 1; j < lines.length; j++) {
+      if (!lines[j] || lines[j].startsWith("#")) continue;
+      uri = lines[j]; break;
+    }
+    if (!uri) continue;
+    const res = attrs.match(/RESOLUTION=(\d+)x(\d+)/i);
+    const bw = attrs.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
+    const cd = attrs.match(/CODECS="([^"]+)"/i);
+    variants.push({
+      uri,
+      height: res ? Number(res[2]) : 0,
+      bandwidth: bw ? Number(bw[1]) : 0,
+      codec: codecName(cd ? cd[1] : ""),
+    });
+  }
+  if (!variants.length) {
+    const plain = lines.find((l) => l && !l.startsWith("#"));
+    return plain ? { uri: plain, height: 0, bandwidth: 0, codec: codecName(text) } : null;
+  }
+  const allowed = variants.filter((v) => canDecode(v.codec, cap) && (!cap.maxHeight || !v.height || v.height <= cap.maxHeight));
+  const pool = allowed.length ? allowed : variants;
+  pool.sort((a, b) => (b.height - a.height) || (b.bandwidth - a.bandwidth));
+  return pool[0];
+}
+
+/** The Representation a player would really choose out of an MPD. */
+function pickDashRepresentation(text, cap) {
+  const reps = [];
+  const re = /<Representation\b([^>]*)>([\s\S]*?)<\/Representation>|<Representation\b([^>]*)\/>/gi;
+  let m;
+  while ((m = re.exec(text))) {
+    const attrs = m[1] || m[3] || "";
+    const inner = m[2] || "";
+    const id = (attrs.match(/\bid="([^"]+)"/i) || [])[1] || "0";
+    const height = Number((attrs.match(/\bheight="(\d+)"/i) || [])[1] || 0);
+    const bandwidth = Number((attrs.match(/\bbandwidth="(\d+)"/i) || [])[1] || 0);
+    const codec = codecName((attrs.match(/\bcodecs="([^"]+)"/i) || [])[1] || "");
+    const mime = (attrs.match(/\bmimeType="([^"]+)"/i) || [])[1] || "";
+    if (mime && !/video/i.test(mime) && height === 0) continue;
+    reps.push({ id, height, bandwidth, codec, inner, attrs });
+  }
+  if (!reps.length) return null;
+  const video = reps.filter((r) => r.height > 0);
+  const pool0 = video.length ? video : reps;
+  const allowed = pool0.filter((r) => canDecode(r.codec, cap) && (!cap.maxHeight || !r.height || r.height <= cap.maxHeight));
+  const pool = allowed.length ? allowed : pool0;
+  pool.sort((a, b) => (b.height - a.height) || (b.bandwidth - a.bandwidth));
+  return pool[0];
+}
+
+function canDecode(codec, cap) {
+  if (!codec) return true;
+  if (codec === "hevc") return cap.hevc !== false;
+  if (codec === "av1") return cap.av1 === true;
+  if (codec === "vp9") return cap.vp9 !== false;
+  return true;
+}
+
+function absUrl(u, base) { try { return new URL(u, base).toString(); } catch { return null; } }
+
+/** Read a body up to a cap without waiting for the whole file, and time it honestly. */
+async function readSome(res, max) {
+  const reader = res.body?.getReader();
+  if (!reader) return { bytes: new Uint8Array(0), firstMs: 0 };
+  const chunks = [];
+  let total = 0;
   const t0 = Date.now();
-  const H = { ...s.headers, "user-agent": UA };
-  const abs = (u, base) => { try { return new URL(u, base).toString(); } catch { return null; } };
+  let firstMs = null;
   try {
-    let url = s.url;
+    while (total < max) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (firstMs === null) firstMs = Date.now() - t0;
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch {}
+  try { await reader.cancel(); } catch {}
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return { bytes: out, firstMs: firstMs ?? 0 };
+}
+
+const SEGMENT_SAMPLE = 262144; // 256 KB is enough to time a real segment without wasting the CDN's bandwidth
+
+/**
+ * Follow one route all the way down to real video and report what actually happened.
+ *
+ * manifest -> the variant a player would choose -> a real media segment (not the ~700
+ * byte initialisation segment the old check timed) -> verify the bytes are video ->
+ * measure time to first byte and throughput over up to 256 KB.
+ */
+async function checkRoute(route, cap, timeoutMs) {
+  const H = { ...route.headers, "user-agent": route.headers["user-agent"] || UA };
+  const t0 = Date.now();
+  const fail = (reason, status, extra) => ({
+    ok: false, reason, status: status || 0, ttfbMs: Date.now() - t0, ...(extra || {}),
+  });
+  try {
+    let url = route.url;
+    let codec = null, height = 0, container = null;
+
     for (let hop = 0; hop < 3; hop++) {
-      const r = await fetch(url, {
-        headers: hop === 0 ? H : { ...H, range: "bytes=0-1048576" },
-        signal: AbortSignal.timeout(timeoutMs),
-        redirect: "follow",
-      });
-      if (!r.ok && r.status !== 206) {
-        return { ok: false, status: r.status, ttfbMs: Date.now() - t0, depth: "manifest" };
-      }
-      const buf = new Uint8Array(await r.arrayBuffer());
-      const text = new TextDecoder("utf-8", { fatal: false }).decode(buf.slice(0, 200000));
-      const kind = sniffType(text, buf);
+      const r = await fetch(url, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+      if (r.status === 429) return fail("rate-limited", 429);
+      if (!r.ok && r.status !== 206) return fail(r.status === 403 ? "forbidden" : "manifest-" + r.status, r.status);
+      const { bytes } = await readSome(r, 400000);
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 300000));
+      const kind = sniffType(text, bytes);
+      const finalUrl = r.url || url;
+
+      if (kind === "html") return fail(/just a moment|challenge|cf-browser/i.test(text) ? "bot-challenge" : "html-not-media", r.status);
+      if (kind === "json-error") return fail("upstream-error", r.status, { detail: text.slice(0, 90) });
 
       if (kind === "mp4" || kind === "mkv") {
-        return { ok: looksLikeMediaBytes(buf), status: r.status, ttfbMs: Date.now() - t0, depth: "media", type: "mp4" };
+        if (!looksLikeMediaBytes(bytes)) return fail("not-media-bytes", r.status);
+        const s = await sampleSegment(finalUrl, H, timeoutMs);
+        return {
+          ok: s.ok, reason: s.ok ? "media" : s.reason, status: s.status, depth: "media",
+          type: kind === "mkv" ? "mkv" : "mp4", ttfbMs: s.ttfbMs ?? (Date.now() - t0),
+          kbps: s.kbps, codec: null, height: 0, url: finalUrl,
+        };
       }
 
       if (kind === "hls") {
-        const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-        const next = lines.find((l) => !l.startsWith("#"));
-        if (!next) return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "empty-playlist", type: "hls" };
-        const child = abs(next, r.url || url);
-        if (!child) return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "bad-uri", type: "hls" };
+        container = "hls";
+        const v = pickHlsVariant(text, finalUrl, cap);
+        if (!v) return fail("empty-playlist", r.status, { type: "hls" });
+        codec = v.codec || codec;
+        height = v.height || height;
+        const child = absUrl(v.uri, finalUrl);
+        if (!child) return fail("bad-uri", 0, { type: "hls" });
         if (/\.m3u8(\?|$)/i.test(child) && hop < 2) { url = child; continue; }
-        const seg = await fetch(child, { headers: { ...H, range: "bytes=0-8191" }, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
-        const okStatus = seg.status === 200 || seg.status === 206;
-        const bytes = okStatus ? new Uint8Array((await seg.arrayBuffer()).slice(0, 64)) : null;
-        const real = okStatus && looksLikeMediaBytes(bytes);
+        const seg = await firstHlsSegment(child, H, timeoutMs);
+        if (!seg.url) return fail(seg.reason || "no-segment", seg.status || 0, { type: "hls", codec, height });
+        const s = await sampleSegment(seg.url, H, timeoutMs);
         return {
-          ok: real, status: seg.status, ttfbMs: Date.now() - t0,
-          depth: real ? "segment" : "fake-segment", type: "hls", codec: codecFromManifest(text),
+          ok: s.ok, reason: s.ok ? "media" : s.reason, status: s.status, depth: s.ok ? "segment" : "fake-segment",
+          type: "hls", ttfbMs: Date.now() - t0, kbps: s.kbps, codec, height, url: route.url,
         };
       }
 
       if (kind === "dash") {
-        const un = (x) => x.replace(/&amp;/g, "&");
-        const baseTag = text.match(/<BaseURL>([^<]+)<\/BaseURL>/);
-        const init = text.match(/initialization="([^"]+)"/);
-        const media = text.match(/media="([^"]+)"/);
-        const rep = text.match(/<Representation id="([^"]+)"/);
-        const rid = rep ? rep[1] : "0";
-        const base = baseTag ? un(baseTag[1]) : (r.url || url);
-        let target = null;
-        if (init) target = abs(un(init[1]).replace("$RepresentationID$", rid), base);
-        else if (media) target = abs(un(media[1]).replace("$RepresentationID$", rid).replace(/\$Number%?0?\d*d?\$/, "1"), base);
-        if (!target) return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "no-init", type: "dash" };
-        const seg = await fetch(target, { headers: { ...H, range: "bytes=0-8191" }, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
-        const okStatus = seg.status === 200 || seg.status === 206;
-        const bytes = okStatus ? new Uint8Array((await seg.arrayBuffer()).slice(0, 64)) : null;
-        const real = okStatus && looksLikeMediaBytes(bytes);
+        container = "dash";
+        const rep = pickDashRepresentation(text, cap);
+        if (!rep) return fail("no-representation", r.status, { type: "dash" });
+        codec = rep.codec || codec;
+        height = rep.height || height;
+        const target = dashSegmentUrl(text, rep, finalUrl);
+        if (!target) return fail("no-segment-template", 0, { type: "dash", codec, height });
+        const s = await sampleSegment(target, H, timeoutMs);
         return {
-          ok: real, status: seg.status, ttfbMs: Date.now() - t0,
-          depth: real ? "segment" : "fake-segment", type: "dash", codec: codecFromManifest(text),
+          ok: s.ok, reason: s.ok ? "media" : s.reason, status: s.status, depth: s.ok ? "segment" : "fake-segment",
+          type: "dash", ttfbMs: Date.now() - t0, kbps: s.kbps, codec, height, url: route.url,
         };
       }
 
-      return { ok: false, status: r.status, ttfbMs: Date.now() - t0, depth: "unknown-body" };
+      // A playlist that is neither: some hosts serve the manifest as .txt or octet-stream.
+      if (text.includes("#EXTINF") || text.includes("<Period")) { url = finalUrl; continue; }
+      return fail("unknown-body", r.status, { type: container });
     }
-    return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "too-many-hops" };
-  } catch {
-    return { ok: false, status: 0, ttfbMs: Date.now() - t0, depth: "timeout" };
+    return fail("too-many-hops", 0);
+  } catch (e) {
+    return fail(String(e && e.name) === "TimeoutError" ? "timeout" : "network", 0);
   }
 }
 
-/** H.264 plays on every Android device; HEVC does not. Prefer what will decode. */
-function codecPenalty(s) {
-  if (s.codec === "h264") return 0;
-  if (s.codec === "hevc") return 1;
-  if (s.codec === "av1" || s.codec === "vp9") return 2;
-  const q = (s.quality || "").toUpperCase();
-  return q.includes("HEVC") || q.includes("H265") || q.includes("H.265") ? 1 : 0;
+/** The first real media segment of a media playlist, skipping the init map. */
+async function firstHlsSegment(playlistUrl, H, timeoutMs) {
+  try {
+    const r = await fetch(playlistUrl, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+    if (!r.ok && r.status !== 206) return { url: null, status: r.status, reason: "playlist-" + r.status };
+    const { bytes } = await readSome(r, 300000);
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    const lines = text.split("\n").map((l) => l.trim());
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith("#EXTINF")) {
+        for (let j = i + 1; j < lines.length; j++) {
+          if (!lines[j] || lines[j].startsWith("#")) continue;
+          return { url: absUrl(lines[j], r.url || playlistUrl), status: r.status };
+        }
+      }
+    }
+    const plain = lines.find((l) => l && !l.startsWith("#"));
+    return plain ? { url: absUrl(plain, r.url || playlistUrl), status: r.status }
+                 : { url: null, status: r.status, reason: "empty-playlist" };
+  } catch (e) {
+    return { url: null, status: 0, reason: String(e && e.name) === "TimeoutError" ? "timeout" : "network" };
+  }
 }
 
-/** The platform keeps only a handful of connections open at once, so firing forty probes
- *  at it turns healthy servers into timeouts. Work in waves instead. */
+/**
+ * A real DASH media segment, not the initialisation segment.
+ *
+ * The old check fetched `initialization=`, which on these CDNs is about 700 bytes. Timing
+ * that is how a server could be recorded at 12 KB/s and still be called fast, and how a
+ * host whose init segment is cached while its media segments 403 could pass.
+ */
+function dashSegmentUrl(text, rep, baseUrl) {
+  const un = (x) => String(x).replace(/&amp;/g, "&");
+  const baseTag = text.match(/<BaseURL>([^<]+)<\/BaseURL>/);
+  const base = baseTag ? absUrl(un(baseTag[1]), baseUrl) : baseUrl;
+  const scope = rep.inner && /<SegmentTemplate/i.test(rep.inner) ? rep.inner : text;
+  const tpl = scope.match(/<SegmentTemplate\b([^>]*)>/i) || text.match(/<SegmentTemplate\b([^>]*)>/i);
+  const attrs = tpl ? tpl[1] : "";
+  const media = (attrs.match(/\bmedia="([^"]+)"/i) || [])[1];
+  const init = (attrs.match(/\binitialization="([^"]+)"/i) || [])[1];
+  const start = Number((attrs.match(/\bstartNumber="(\d+)"/i) || [])[1] || 1);
+  const fill = (t, n) =>
+    un(t).replace(/\$RepresentationID\$/g, rep.id)
+         .replace(/\$Bandwidth\$/g, String(rep.bandwidth || 0))
+         .replace(/\$Number(%0(\d+)d)?\$/g, (_, __, w) => (w ? String(n).padStart(Number(w), "0") : String(n)))
+         .replace(/\$Time\$/g, "0");
+  if (media) return absUrl(fill(media, start), base);
+  // SegmentList or a single BaseURL file: fall back to the initialisation, which at least
+  // proves the CDN will serve this representation's bytes.
+  const list = scope.match(/<SegmentURL\b[^>]*\bmedia="([^"]+)"/i);
+  if (list) return absUrl(un(list[1]), base);
+  if (init) return absUrl(fill(init, start), base);
+  return base;
+}
+
+/** Pull up to 256 KB of a segment and time it, so "fast" means fast, not "answered". */
+async function sampleSegment(url, H, timeoutMs) {
+  const t0 = Date.now();
+  try {
+    const r = await fetch(url, {
+      headers: { ...H, range: `bytes=0-${SEGMENT_SAMPLE - 1}` },
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: "follow",
+    });
+    if (r.status !== 200 && r.status !== 206) {
+      return { ok: false, status: r.status, reason: r.status === 403 ? "segment-forbidden" : "segment-" + r.status };
+    }
+    const { bytes, firstMs } = await readSome(r, SEGMENT_SAMPLE);
+    const ms = Math.max(Date.now() - t0, 1);
+    const ok = looksLikeMediaBytes(bytes);
+    return {
+      ok, status: r.status,
+      reason: ok ? "media" : "not-media-bytes",
+      ttfbMs: firstMs || ms,
+      kbps: ok && bytes.length > 16384 ? Math.round((bytes.length / 1024) / (ms / 1000)) : null,
+      bytes: bytes.length,
+    };
+  } catch (e) {
+    return { ok: false, status: 0, reason: String(e && e.name) === "TimeoutError" ? "segment-timeout" : "segment-network" };
+  }
+}
+
+// ---------- host memory ----------
+//
+// Relay hostnames rotate within the hour and burn out for the rest of the UTC day, and a
+// CDN that 428s one link 428s all of them. That is a property of the host, not of the
+// film, so it is remembered across titles. This is what makes the *first* tap on a title
+// fast: the order is already informed before a single byte is fetched.
+
+const HEALTH_KEY = "hosts:v1";
+let HEALTH_CACHE = null;
+let HEALTH_AT = 0;
+
+async function loadHealth(env) {
+  if (HEALTH_CACHE && Date.now() - HEALTH_AT < 30000) return HEALTH_CACHE;
+  let data = {};
+  try {
+    if (env.HEALTH) {
+      const raw = await env.HEALTH.get(HEALTH_KEY);
+      if (raw) data = JSON.parse(raw) || {};
+    }
+  } catch {}
+  HEALTH_CACHE = data;
+  HEALTH_AT = Date.now();
+  return data;
+}
+
+function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch { return ""; } }
+
+/** A score in [0,1]; 0.5 for a host nothing is known about, so it is neither favoured
+ *  nor punished for being new. */
+function hostScore(health, host) {
+  const h = health[host];
+  if (!h || !h.n) return 0.5;
+  const rate = h.ok / h.n;
+  const weight = Math.min(h.n, 20) / 20;
+  return 0.5 + (rate - 0.5) * weight;
+}
+
+async function saveHealth(env, updates) {
+  if (!env.HEALTH || !updates.length) return;
+  try {
+    const raw = await env.HEALTH.get(HEALTH_KEY);
+    const data = raw ? JSON.parse(raw) : {};
+    for (const u of updates) {
+      if (!u.host) continue;
+      const h = data[u.host] || { n: 0, ok: 0, ttfb: 0, kbps: 0, last: 0 };
+      // Decay so a host that recovers is not held down by last week's failures.
+      if (h.n > 60) { h.n = Math.round(h.n / 2); h.ok = Math.round(h.ok / 2); }
+      h.n += 1;
+      if (u.ok) h.ok += 1;
+      if (u.ttfbMs) h.ttfb = h.ttfb ? Math.round(h.ttfb * 0.7 + u.ttfbMs * 0.3) : u.ttfbMs;
+      if (u.kbps) h.kbps = h.kbps ? Math.round(h.kbps * 0.7 + u.kbps * 0.3) : u.kbps;
+      if (u.reason) h.why = u.reason;
+      h.last = Date.now();
+      data[u.host] = h;
+    }
+    HEALTH_CACHE = data; HEALTH_AT = Date.now();
+    await env.HEALTH.put(HEALTH_KEY, JSON.stringify(data), { expirationTtl: 60 * 60 * 24 * 14 });
+  } catch {}
+}
+
+// ---------- ranking ----------
+//
+// Not "lowest ms wins". Lowest ms was exactly the thing that put viewers on a server that
+// would not play: measured on Game of Thrones S01E01, a host answering in 51 ms was
+// rejected at the segment level while one answering in 2343 ms delivered real frames.
+// Evidence first, then how quickly it will start, then how good the picture is, and only
+// then the clock.
+
+function startupCost(s) {
+  // How many round trips stand between pressing Play and the first frame.
+  // DASH: manifest, then a segment whose init is tiny.       -> cheapest, measured fastest
+  // MP4:  one request, but no adaptation and a slow seek.
+  // HLS:  master, then media playlist, then a segment.       -> one extra hop, always
+  if (s.type === "dash") return 0;
+  if (s.type === "mp4" || s.type === "mkv") return 1;
+  return 2;
+}
+
+function speedBucket(kbps) {
+  if (!kbps) return 3;
+  if (kbps >= 3000) return 0;
+  if (kbps >= 1200) return 1;
+  if (kbps >= 400) return 2;
+  return 4;
+}
+
+/** Enough headroom to keep the buffer ahead of the picture. 800 KB/s is 6.4 Mbit/s, which
+ *  carries 1080p HEVC with room to spare; below that a big picture buffers mid-film, which
+ *  to a viewer is the same complaint as "it takes loading". Unknown is not punished. */
+function comfortable(s) {
+  if (s.kbps == null) return 0;
+  return s.kbps >= 800 ? 0 : 1;
+}
+
+/** Resolution in bands, so 1008p and 1080p are treated as the same picture rather than
+ *  the list reshuffling over seventy two lines nobody can see. */
+function heightBand(s) {
+  const h = s.height || QUALITY_RANK(s.quality) || 0;
+  if (h >= 1900) return 0;   // 4K
+  if (h >= 1300) return 1;   // 1440
+  if (h >= 950) return 2;    // 1080
+  if (h >= 650) return 3;    // 720
+  if (h >= 400) return 4;    // 480
+  return 5;
+}
+
+/**
+ * The order, and why it is this order.
+ *
+ *  1 proven to play         a measurement, never a label
+ *  2 real video bytes       a manifest that loads is not a film that plays
+ *  3 the device can decode  offering HEVC to a phone that cannot is offering nothing
+ *  4 will not stall         a stream that buffers mid-film is the same complaint as
+ *                           "it takes loading", so throughput comes before picture size
+ *  5 picture size           in bands, biggest first
+ *  6 time to first frame    DASH needs one hop fewer than HLS before the first frame
+ *  7 throughput             faster still, within the comfortable band
+ *  8 host record            what this host has done for us across every other title
+ *  9 the clock              last, because it was never enough on its own
+ */
+function scoreOf(s, cap, health) {
+  const proven = s.ok === true;
+  const unknown = s.ok == null;
+  return [
+    proven ? 0 : unknown ? 1 : 2,
+    proven && (s.depth === "segment" || s.depth === "media") ? 0 : 1,
+    canDecode(s.codec, cap) ? 0 : 1,
+    comfortable(s),
+    heightBand(s),
+    startupCost(s),
+    speedBucket(s.kbps),
+    Math.round((1 - hostScore(health, hostOf(s.url))) * 10),
+    Math.min(s.ttfbMs == null ? 9999 : s.ttfbMs, 9999),
+  ];
+}
+
+function cmpScore(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
+/** One line the owner can read in the server sheet explaining the placement. */
+function whyOf(s) {
+  if (s.skipped) return "skipped: " + s.skipped;
+  if (s.ok === false) return "not playable: " + (s.reason || "failed");
+  if (s.ok == null) return "not measured yet";
+  const bits = [];
+  bits.push(s.depth === "segment" || s.depth === "media" ? "real video bytes" : "answered");
+  if (s.height) bits.push(s.height + "p");
+  if (s.codec) bits.push(s.codec.toUpperCase());
+  bits.push((s.type || "").toUpperCase());
+  if (s.kbps) bits.push(s.kbps + " KB/s");
+  if (s.ttfbMs != null) bits.push(s.ttfbMs + " ms");
+  return bits.join(", ");
+}
+
+/** Work in waves: the platform keeps only a handful of connections open at once, and
+ *  firing forty probes at it turns healthy servers into timeouts. */
 async function mapLimit(list, limit, fn) {
   const out = new Array(list.length);
   let i = 0;
@@ -895,125 +1262,193 @@ async function mapLimit(list, limit, fn) {
 }
 
 /**
- * A source usually has more than one route to the same file: the real CDN URL we saw
- * through the proxy, plus the proxy itself. Some CDNs answer a datacentre and refuse a
- * phone, some do the reverse, so both are tried and whichever actually returns media
- * becomes the URL the app is given. The rest stay behind it as mirrors. Nothing is
- * dropped and nothing is assumed (R-I4, R-P11).
+ * Measure one source by trying its routes in order and keeping the first that delivers
+ * real video. The route that worked becomes the URL the app is given; the rest stay
+ * behind it as mirrors, so unwrapping can never cost us a working server.
  */
-async function raceCheck(s, deep, timeoutMs, budget, known, deadline) {
-  // A verdict already measured in this title's quick pass is not measured again: it was a
-  // real request against the real CDN minutes ago, and re-running it only burns budget.
+async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes) {
   const prior = known && known.get(s.url);
-  if (prior && prior.ok === true) return { ...s, ...prior, provider: s.provider, reused: true };
+  if (prior && prior.ok === true) return { ...s, ...prior, reused: true };
+  if (s.skipped) return { ...s, ok: false, reason: s.skipped };
 
-  const candidates = [s.url, ...(s.mirrors || [])].slice(0, deep ? 3 : 2);
+  const routes = routesFor(s, s.health).slice(0, maxRoutes || 5);
   let last = null;
-  for (const u of candidates) {
-    if (budget.left <= 0) break;
-    // A whole-list deadline as well as a fetch budget: a handful of slow upstreams must
-    // never hold the answer back, and an entry we genuinely did not reach is reported as
-    // unchecked rather than dishonestly as dead.
-    if (deadline && Date.now() > deadline) {
-      return { ...s, ...(last || { ok: null, ttfbMs: null, depth: "not-reached" }) };
-    }
+  for (const r of routes) {
+    if (budget.left <= 0) return { ...s, ...(last || { ok: null, reason: "no-budget" }) };
+    // The wall clock is checked before a route starts and also caps how long that route
+    // may run, otherwise one slow upstream started just under the deadline holds the whole
+    // answer open for another twelve seconds.
+    const left = deadline ? deadline - Date.now() : timeoutMs;
+    if (left < 900) return { ...s, ...(last || { ok: null, reason: "not-reached" }) };
     budget.left -= 1;
-    const r = deep ? await deepCheck({ ...s, url: u }, timeoutMs) : await probeSource({ ...s, url: u }, timeoutMs);
-    if (r.ok) {
-      const others = [...candidates.filter((x) => x !== u), ...(s.mirrors || []).filter((x) => !candidates.includes(x))];
-      return { ...s, url: u, mirrors: [...new Set(others)].slice(0, 4), ...r };
+    const res = await checkRoute(r, cap, Math.min(timeoutMs, left));
+    if (res.ok) {
+      const others = routes.filter((x) => x.url !== r.url).map((x) => x.url);
+      return {
+        ...s, url: r.url, headers: r.headers, via: r.via,
+        mirrors: [...new Set(others)].slice(0, 4), ...res,
+      };
     }
-    last = r;
+    last = res;
   }
-  return { ...s, ...(last || { ok: false, ttfbMs: null, depth: "no-budget" }) };
+  return { ...s, ...(last || { ok: false, reason: "unreachable" }) };
+}
+
+// ---------- the play route ----------
+
+const MIME_FOR = { hls: "application/x-mpegURL", dash: "application/dash+xml", ss: "application/vnd.ms-sstr+xml", mp4: "video/mp4", mkv: "video/x-matroska" };
+
+function capabilities(url) {
+  const g = (k, d) => {
+    const v = url.searchParams.get(k);
+    if (v == null) return d;
+    return v === "1" || v === "true";
+  };
+  return {
+    hevc: g("hevc", true),      // the fleet decodes HEVC; a device says otherwise with hevc=0
+    av1: g("av1", false),
+    vp9: g("vp9", true),
+    maxHeight: Number(url.searchParams.get("maxh") || 0) || 0,
+  };
+}
+
+/** Ask every resolver host at once and take whichever answers, rather than picking one
+ *  host up front and paying its timeout when it is the one that is down. */
+async function gather(env, type, id, season, episode, imdb, title, year, budgetMs) {
+  const common = new URLSearchParams({ type, tmdb_id: String(id) });
+  if (imdb) common.set("imdb_id", imdb);
+  if (title) common.set("title", title);
+  if (year) common.set("year", String(year));
+  if (type === "tv") { common.set("season", String(season || 1)); common.set("episode", String(episode || 1)); }
+  const q = common.toString();
+  const epq = type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : "";
+  const signal = AbortSignal.timeout(budgetMs);
+
+  const hosts = await orderedHosts(env);
+  const usedBy = new Map();
+  const fast = [], slow = [];
+  // Everything any resolver produces, in arrival order, so the caller can start checking
+  // the first candidate about a second after the tap rather than after the last scraper
+  // has finished talking.
+  const arrived = [];
+  const waiters = [];
+  const onSource = (src) => {
+    arrived.push(src);
+    while (waiters.length) waiters.shift()();
+  };
+  const nextArrival = () => new Promise((r) => waiters.push(r));
+  for (const base of hosts) {
+    const H = proxyHostHeaders(new URL(base).hostname);
+    const run = (p, fn, url) =>
+      fn(url, signal, H, onSource).then((v) => { if (v && v.length) usedBy.set(p, base); return v; })
+        .catch(() => []);
+    // MovieBox answers in about 1.6 s and is the family that measured 100% playable, so
+    // it is worth starting on before the slow scrapers have finished talking.
+    fast.push(run("moviebox", readNdjson, `${base}/api/moviebox?${q}`));
+    fast.push(run("redflix",  readJson,   `${base}/api/redflix-extract?type=${type}&tmdb_id=${id}${epq}`));
+    slow.push(run("cinemaos", readNdjson, `${base}/api/cinemaos-extract?${q}`));
+    slow.push(run("net77",    readJson,   `${base}/api/net77?${q}`));
+    slow.push(run("screenscape", readJson, `${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}${epq}`));
+  }
+  const flat = (rs) => rs.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  const fastP = Promise.allSettled(fast).then(flat);
+  const slowP = Promise.allSettled(slow).then(flat);
+  const allDone = Promise.allSettled([fastP, slowP]).then(() => { while (waiters.length) waiters.shift()(); });
+  return { fast: fastP, slow: slowP, arrived, nextArrival, allDone, hosts, usedBy };
 }
 
 /**
- * The Play tap does not need every server measured, it needs one that certainly works.
- * So the top candidates are followed down to real media in parallel and the first one
- * whose bytes arrive answers the request; the others keep going and land in the full
- * list a moment later. This is what turns a cold tap from "wait for the slowest check"
- * into "start on the fastest proven server" (R-P1, R-P10).
+ * Hands out candidates as they arrive, best first among whatever is queued.
+ *
+ * Several checks run at once and each asks for the next candidate when it is free, so a
+ * slow scraper never blocks a fast one and the checks are already finished by the time
+ * the last line of NDJSON lands.
  */
-async function firstVerified(list, timeoutMs, budget) {
-  const results = new Array(list.length).fill(null);
-  return await new Promise((resolve) => {
-    let settled = false;
-    let pending = list.length;
-    if (!pending) return resolve(results);
-    list.forEach((s, i) => {
-      raceCheck(s, true, timeoutMs, budget, null).then((r) => {
-        results[i] = r;
-        if (r.ok && !settled) { settled = true; resolve(results); }
-        if (--pending === 0 && !settled) { settled = true; resolve(results); }
-      }).catch(() => {
-        if (--pending === 0 && !settled) { settled = true; resolve(results); }
-      });
-    });
-  });
+function candidateStream(g, collect, health, cap) {
+  const ready = [];
+  const skipped = [];
+  const seenUrl = new Set();
+  let cursor = 0;
+  const drain = () => {
+    while (cursor < g.arrived.length) {
+      const list = collect([g.arrived[cursor++]]);
+      for (const n of list) {
+        if (seenUrl.has(n.url)) continue;
+        seenUrl.add(n.url);
+        if (n.skipped) skipped.push(n); else ready.push(n);
+      }
+    }
+    // Among what is queued right now, take the one most likely to be both playable and
+    // quick to start: fewest round trips, best host record, biggest declared picture.
+    ready.sort((a, b) => cmpScore(
+      [startupCost(a), Math.round((1 - hostScore(health, hostOf(a.url))) * 10), -QUALITY_RANK(a.quality)],
+      [startupCost(b), Math.round((1 - hostScore(health, hostOf(b.url))) * 10), -QUALITY_RANK(b.quality)],
+    ));
+  };
+  let finished = false;
+  g.allDone.then(() => { finished = true; });
+  return {
+    skipped,
+    remaining: () => { drain(); return ready.slice(); },
+    async take(deadline) {
+      while (true) {
+        drain();
+        if (ready.length) return ready.shift();
+        if (finished || Date.now() >= deadline) return null;
+        await Promise.race([g.nextArrival(), new Promise((r) => setTimeout(r, 120))]);
+      }
+    },
+  };
+}
+
+/** Resolve a promise, or give up on it and carry on. Nothing that is merely slow is
+ *  allowed to hold the Play tap open. */
+function within(promise, ms, fallback) {
+  return Promise.race([promise, new Promise((r) => setTimeout(() => r(fallback), ms))]);
 }
 
 /**
- * The whole list is measured, not a prefix of it. The top is followed all the way down to
- * real media bytes; everything below it gets a real range request, and anything already
- * proven in the quick pass keeps its verdict. An entry the app has never contacted is
- * what used to stall failover in the middle of the list.
+ * Resolver hosts, best first. pvrplay's own player calls embed.reelsdownload.online, so
+ * that is the one closest to the source and it answers with no Referer at all; the two
+ * pvrplay hostnames stay as fallbacks. Adding or removing a host is one Worker deploy
+ * that reaches every user at once, with no app update.
  */
-async function probeAll(list, deepLimit, timeoutMs, maxFetches, known, quick, wholeListMs) {
-  const budget = { left: maxFetches };
-  const deadline = Date.now() + (wholeListMs || 9000);
-  const deep = list.slice(0, deepLimit);
-  const rest = list.slice(deepLimit);
-
-  let deepRes, restRes;
-  if (quick) {
-    // The quick pass measures the head of the list properly and hands back the best of
-    // what it measured. Returning whichever server answered first is what put viewers on
-    // a weak server while a better one sat three rows down.
-    deepRes = await mapLimit(deep, 6, (s) => raceCheck(s, true, timeoutMs, budget, known, deadline));
-    restRes = rest.map((s) => ({ ...s, ok: null, ttfbMs: null, depth: "checking" }));
-  } else {
-    [deepRes, restRes] = await Promise.all([
-      mapLimit(deep, 4, (s) => raceCheck(s, true, timeoutMs, budget, known, deadline)),
-      mapLimit(rest, 5, (s) => raceCheck(s, false, Math.min(timeoutMs, 2000), budget, known, deadline)),
-    ]);
-  }
-
-  const all = [...deepRes, ...restRes];
-  const good = all.filter((s) => s.ok === true);
-  const unknown = all.filter((s) => s.ok === null || s.ok === undefined);
-  const bad = all.filter((s) => s.ok === false);
-  good.sort((a, b) => {
-    const d = (b.depth === "segment" || b.depth === "media" ? 1 : 0) - (a.depth === "segment" || a.depth === "media" ? 1 : 0);
-    if (d) return d;
-    const c = codecPenalty(a) - codecPenalty(b);
-    if (c) return c;
-    const q = QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality);
-    if (q) return q;
-    return (a.ttfbMs || 9999) - (b.ttfbMs || 9999);
-  });
-  bad.sort((a, b) => (a.ttfbMs || 9999) - (b.ttfbMs || 9999));
-  return [...good, ...unknown, ...bad];
+async function orderedHosts(env) {
+  const health = await loadHealth(env);
+  return [...RESOLVER_HOSTS].sort((a, b) => hostScore(health, hostOf(b)) - hostScore(health, hostOf(a)));
 }
-
-/** The container the player must be told about, so nothing is left to guess from a URL
- *  that carries no file extension at all. */
-const MIME_FOR = { hls: "application/x-mpegURL", dash: "application/dash+xml", ss: "application/vnd.ms-sstr+xml", mp4: "video/mp4" };
 
 async function routePlay(env, url, type, id, ctx) {
   const family = familyOn(url);
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
-  // Fast path first. The two JSON resolvers answer in well under a second, so the player
-  // can start on them while the slow NDJSON scrapers keep filling the server list.
   const full = url.searchParams.get("full") === "1";
-  const budget = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 8000 : 2200)));
+  const cap = capabilities(url);
+  const gatherMs = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 14000 : 5000)));
 
   const ck = playCacheKey(type, id, season, episode, family, full);
+  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}`;
   const hit = await caches.default.match(ck);
   if (hit) {
     const body = await hit.json();
-    return json({ ...body, cached: true });
+    return json({ ...body, cached: "edge" });
+  }
+  // The edge cache lives in one datacentre. KV is global, so the first viewer of a title
+  // anywhere warms it for everybody, which is the difference between "the first person to
+  // watch this waits" and "nobody waits".
+  if (env.HEALTH) {
+    try {
+      const raw = await env.HEALTH.get(kvKey);
+      if (raw) {
+        const body = JSON.parse(raw);
+        if (body && Date.now() - (body.resolvedAt || 0) < 240000) {
+          if (ctx) ctx.waitUntil(caches.default.put(ck, new Response(raw, {
+            headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
+          })));
+          return json({ ...body, cached: "kv" });
+        }
+      }
+    } catch {}
   }
 
   const meta = await tmdb(env, `/${type}/${id}`, { append_to_response: "external_ids,release_dates,content_ratings" }, 3600);
@@ -1021,7 +1456,6 @@ async function routePlay(env, url, type, id, ctx) {
   const year = String(meta.release_date || meta.first_air_date || "").slice(0, 4);
   const imdb = meta.external_ids?.imdb_id || meta.imdb_id || "";
 
-  // Family Mode is enforced here too: a restricted title never resolves at all.
   let cert = null;
   if (type === "movie") {
     const us = (meta.release_dates?.results || []).find((r) => r.iso_3166_1 === "US");
@@ -1033,124 +1467,234 @@ async function routePlay(env, url, type, id, ctx) {
     return json({ error: "blocked_by_family_mode", certification: cert }, 403);
   }
 
-  const base = await healthyHost();
-  const common = new URLSearchParams({ type, tmdb_id: String(id) });
-  if (imdb) common.set("imdb_id", imdb);
-  if (title) common.set("title", title);
-  if (year) common.set("year", year);
-  if (type === "tv") {
-    common.set("season", String(season || 1));
-    common.set("episode", String(episode || 1));
-  }
-  const q = common.toString();
-  const signal = AbortSignal.timeout(budget);
-
-  const epq = type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : "";
-  const fast = [
-    readJson(`${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}${epq}`, signal),
-    readJson(`${base}/api/redflix-extract?type=${type}&tmdb_id=${id}${epq}`, signal),
-  ];
-  const slow = [
-    readNdjson(`${base}/api/cinemaos-extract?${q}`, signal),
-    readNdjson(`${base}/api/moviebox?${q}`, signal),
-    readJson(`${base}/api/net77?${q}`, signal),
-  ];
-  // Even the quick pass listens to the streaming scrapers for as long as its deadline
-  // allows, so it usually has several candidates rather than only the two JSON ones.
-  const settled = await Promise.allSettled([...fast, ...slow]);
-  let raw = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-
-
+  const t0 = Date.now();
+  const health = await loadHealth(env);
+  // gather() is async only because it reads the host memory first; the resolver fetches
+  // it starts are deliberately not awaited, so this returns as soon as they are in flight.
+  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs);
+  const hosts = g.hosts;
+  const base = hosts[0];
+  const usedBy = g.usedBy;
 
   const seen = new Set();
-  let sources = rank(
-    raw.map((s) => normalise(s, base, family)).filter((s) => {
-      if (!s || !/^https?:/.test(s.url)) return false;
-      if (seen.has(s.url)) return false;
-      seen.add(s.url);
-      return true;
-    })
-  );
+  const collect = (raw) => {
+    const out = [];
+    for (const s of raw) {
+      const n = normalise(s, base);
+      if (!n || !/^https?:/.test(n.url)) continue;
+      if (seen.has(n.url)) continue;
+      seen.add(n.url);
+      const bad = brokenLink(n.url) && brokenLink(n.raw || n.url);
+      // Rejected entries stay in the payload with the reason. Hiding them is how a list
+      // of "servers" stops matching what failover actually walks, which is how the sheet
+      // came to show seven while failover tried nine.
+      if (bad) { n.skipped = bad; n.ok = false; n.reason = bad; }
+      n.health = health;
+      out.push(n);
+    }
+    return out;
+  };
 
-  // Contact them for real before handing any of them to the player.
-  // Quick pass: only enough of the list to start playing, so the tap is answered fast.
-  // Full pass: the entire list, inside a fetch budget the platform can actually serve.
-  const deepLimit = full ? 8 : 6;
-  if (!full) sources = sources.slice(0, 14);
-  // The full pass inherits every verdict the quick pass already earned, so the complete
-  // list is the union of both rather than a fresh guess that can contradict it.
+  const stream = candidateStream(g, collect, health, cap);
+  let measured = [];
+  let unreached = [];
   let known = null;
+
   if (full) {
-    const priorHit = await caches.default.match(playCacheKey(type, id, season, episode, family, false));
-    if (priorHit) {
-      const prior = await priorHit.json();
-      known = new Map((prior.sources || []).map((s) => [s.url, s]));
+    // The background pass has time: every source, every route, generous per-source limits.
+    if (!known) {
+      const priorHit = await caches.default.match(playCacheKey(type, id, season, episode, family, false));
+      if (priorHit) {
+        const prior = await priorHit.json();
+        known = new Map((prior.sources || []).filter((x) => x.ok).map((x) => [x.url, x]));
+      }
+    }
+    await g.allDone;
+    const everything = stream.remaining();
+    const budget = { left: 160 };
+    measured = await mapLimit(everything, 6, (x) => measure(x, cap, 14000, budget, Date.now() + 26000, known, 5));
+  } else {
+    // The Play tap. Checks run against candidates as the scrapers produce them, so the
+    // first one is being contacted about a second after the tap instead of after the
+    // slowest scraper has finished. Measured on the live resolvers: MovieBox lands at
+    // ~1.6 s, the cinemaos stream keeps producing until 7 to 12 s.
+    //
+    // Two stops, whichever comes first: a server proven down to real video bytes, or the
+    // wall clock. Nothing is ever declared dead just because the clock ran out; it is
+    // reported as not measured yet and the full pass behind this response settles it.
+    const stop = Date.now() + 9000;
+    const budget = { left: 60 };
+    let proven = false;
+    const results = [];
+    // One proven server is enough to start on, but not enough to choose well. So the
+    // answer is released a short grace period after the first proof, which lets the
+    // checks already in flight land and the best of them win, without making the viewer
+    // wait for the slowest one. Measured: the grace costs about a second and regularly
+    // upgrades a 480p pick to 1080p.
+    let release = null;
+    const firstProof = new Promise((r) => { release = r; });
+    const runner = async () => {
+      while (Date.now() < stop) {
+        const src = await stream.take(stop);
+        if (!src) return;
+        const r = await measure(src, cap, 6500, budget, stop, null, 3);
+        results.push(r);
+        if (r.ok === true) {
+          if (!proven) { proven = true; setTimeout(release, 1200); }
+          return;
+        }
+        if (proven) return;
+      }
+    };
+    const sweeping = Promise.all([runner(), runner(), runner(), runner(), runner(), runner()]);
+    await Promise.race([sweeping, firstProof]);
+
+    if (!results.some((r) => r.ok === true)) {
+      // Nothing proven on the first sweep. Wait for the slow scrapers and go wider over
+      // everything, with the allowance HLS actually needs, rather than starting again at
+      // the resolvers, which is pure waiting the viewer can feel.
+      await within(g.allDone, 6000, null);
+      const rest = stream.remaining();
+      const budget2 = { left: 70 };
+      const second = await mapLimit(rest.slice(0, 14), 7, (x) => measure(x, cap, 9000, budget2, Date.now() + 13000, null, 3));
+      measured = [...results, ...second];
+      unreached = rest.slice(14).map((x) => ({ ...x, ok: null, reason: "queued" }));
+    } else {
+      measured = results;
+      unreached = stream.remaining().map((x) => ({ ...x, ok: null, reason: "queued" }));
     }
   }
-  const probed = await probeAll(sources, deepLimit, full ? 2500 : 2200, full ? 40 : 22, known, !full, full ? 6500 : 3600);
-  sources = probed;
-  let working = probed.filter((s) => s.ok).length;
+
+  const skipped = stream.skipped;
+  const gatherMsTaken = Date.now() - t0;
+
+  let all = [...measured, ...unreached, ...skipped];
+  all.forEach((s) => { delete s.health; });
+
+  // Every entry the pass could not reach is honestly "not measured yet", never silently
+  // dead: an unknown in the middle of the list is what used to stall failover.
+  all.forEach((s) => { if (s.ok === undefined) s.ok = null; });
+  all.sort((a, b) => cmpScore(scoreOf(a, cap, health), scoreOf(b, cap, health)));
+
+  all.forEach((s, i) => {
+    s.provider = publicName(i);
+    s.mime = MIME_FOR[s.type] || null;
+    s.why = whyOf(s);
+    delete s.raw;
+  });
 
   const payload = {
     type, id,
     season: type === "tv" ? Number(season || 1) : null,
     episode: type === "tv" ? Number(episode || 1) : null,
     title, year, imdb, certification: cert,
-    count: sources.length,
-    working,
-    sources: sources.slice(0, 40),
+    count: all.length,
+    working: all.filter((s) => s.ok === true).length,
+    skipped: skipped.length,
+    sources: all.slice(0, 60),
+    // The three the device should race for itself before committing. An edge verdict is
+    // evidence, not proof, because Cloudflare's datacentre and a phone on a mobile network
+    // are treated very differently by these CDNs.
+    race: raceList(all, 3),
+    resolvers: Object.fromEntries(usedBy),
+    gatherMs: gatherMsTaken,
+    totalMs: Date.now() - t0,
+    // Signed CDN URLs expire. The app re-resolves rather than blaming the server when a
+    // stream that was proven minutes ago starts answering 403 or 428.
+    resolvedAt: Date.now(),
+    ttlMs: 240000,
     full,
     cached: false,
   };
 
-  // Numbering and the container hint are part of the payload, so the cached copy carries
-  // them too. They used to be applied after the cache was written, which is why every
-  // warm response arrived with a blank server name.
-  payload.sources.forEach((s, i) => {
-    s.provider = publicName(i);
-    s.mime = MIME_FOR[s.type] || null;
-  });
-
-  if (working === 0 && !full && sources.length) {
-    // Nothing was proven on the quick pass. Go deeper over the very same list rather than
-    // starting again from the resolvers, which is pure waiting the viewer can feel.
-    const second = await probeAll(sources, Math.min(8, sources.length), 2500, 30, null, false, 7000);
-    const gained = second.filter((x) => x.ok).length;
-    if (gained > 0) {
-      working = gained;
-      sources = second;
-      payload.sources = sources.slice(0, 40);
-      payload.count = sources.length;
-      payload.working = gained;
-      payload.sources.forEach((x, i) => { x.provider = publicName(i); x.mime = MIME_FOR[x.type] || null; });
-    }
+  if (ctx) {
+    ctx.waitUntil(saveHealth(env, all.filter((s) => s.ok != null && !s.skipped).map((s) => ({
+      host: hostOf(s.url), ok: s.ok === true, ttfbMs: s.ttfbMs, kbps: s.kbps, reason: s.reason,
+    }))));
   }
 
-  if (sources.length && ctx) {
-    const store = () => new Response(JSON.stringify(payload), {
-      headers: { "content-type": "application/json", "cache-control": "public, max-age=300" },
+  if (all.length && ctx) {
+    const body = JSON.stringify(payload);
+    const store = () => new Response(body, {
+      headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
     });
     ctx.waitUntil(caches.default.put(ck, store()));
-    // A full pass also satisfies the quick key, so the next Play tap gets the complete,
-    // already-measured list without waiting for anything.
-    if (full && working > 0) {
+    if (env.HEALTH) ctx.waitUntil(env.HEALTH.put(kvKey, body, { expirationTtl: 300 }).catch(() => {}));
+    if (full && payload.working > 0) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false), store()));
+      if (env.HEALTH) {
+        const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0`;
+        ctx.waitUntil(env.HEALTH.put(quickKey, body, { expirationTtl: 300 }).catch(() => {}));
+      }
     }
-    // Warm the full list in the background so the server picker is instant when opened.
     if (!full) {
       ctx.waitUntil((async () => {
         try {
           const u2 = new URL(url.toString());
           u2.searchParams.set("full", "1");
-          await routePlay(env, u2, type, id, null);
+          // ctx is passed on, otherwise the background pass measures the whole list and
+          // then throws the result away instead of caching it, which is why the complete
+          // server sheet never turned up a moment after the tap.
+          await routePlay(env, u2, type, id, ctx);
         } catch {}
       })());
     }
   }
 
-  return json(payload, sources.length ? 200 : 404, { "cache-control": "private, max-age=0, no-store" });
+  return json(payload, all.length ? 200 : 404, { "cache-control": "private, max-age=0, no-store" });
 }
 
+/** Three routes for the device to settle between, on three different hosts where that is
+ *  possible: racing three URLs on one CDN only measures that CDN twice over. */
+function raceList(all, n) {
+  const out = [], hosts = new Set();
+  for (const s of all) {
+    if (s.ok === false) continue;
+    const h = hostOf(s.url);
+    if (hosts.has(h)) continue;
+    hosts.add(h); out.push(s.url);
+    if (out.length >= n) return out;
+  }
+  for (const s of all) {
+    if (s.ok === false || out.includes(s.url)) continue;
+    out.push(s.url);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+/**
+ * What actually happened on a real device.
+ *
+ * The edge and a phone are not the same client, so the only way the ranking can learn
+ * which hosts a real viewer can reach is to be told. The app posts one small object after
+ * every start and every failover, and it feeds the same host memory the edge check does.
+ */
+async function routeReport(env, request, ctx) {
+  let body = null;
+  try { body = await request.json(); } catch {}
+  if (!body || !body.url) return json({ ok: false, error: "bad_request" }, 400);
+  const update = {
+    host: hostOf(body.url),
+    ok: body.ok === true,
+    ttfbMs: Number(body.firstFrameMs || body.ttfbMs || 0) || null,
+    kbps: Number(body.kbps || 0) || null,
+    reason: String(body.reason || "").slice(0, 40) || null,
+  };
+  if (ctx) ctx.waitUntil(saveHealth(env, [update])); else await saveHealth(env, [update]);
+  return json({ ok: true, host: update.host });
+}
+
+/** What the host memory currently believes, so a claim can always be checked. */
+async function routeHosts(env) {
+  const health = await loadHealth(env);
+  const rows = Object.entries(health).map(([host, h]) => ({
+    host, checks: h.n, ok: h.ok, rate: h.n ? Math.round((h.ok / h.n) * 100) : null,
+    ttfbMs: h.ttfb || null, kbps: h.kbps || null, lastReason: h.why || null,
+    lastSeen: h.last ? new Date(h.last).toISOString() : null,
+  })).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || b.checks - a.checks);
+  return json({ ok: true, hosts: rows, ts: new Date().toISOString() });
+}
 
 // ---------- subtitles ----------
 // SubDL keys are tried in turn so one running out never takes captions down.
@@ -1407,13 +1951,15 @@ export default {
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
-      if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 2 });
+      if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 4, build: "play-engine-2026-08-21" });
       if (p === "/v1/config") return routeConfig(env);
       if (p === "/v1/home") return routeHome(env, url, countryOf(request));
       if (p === "/v1/genres") return routeGenres(env);
       if (p === "/v1/browse") return routeBrowse(env, url);
       if (p === "/v1/search") return routeSearch(env, url);
       if (p === "/v1/health") return routeHealth();
+      if (p === "/v1/hosts") return routeHosts(env);
+      if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request));
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
@@ -1423,7 +1969,13 @@ export default {
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
-      if (m) return routePlay(env, url, m[1], m[2], ctx);
+      if (m) {
+        try {
+          return await routePlay(env, url, m[1], m[2], ctx);
+        } catch (e) {
+          return json({ error: "play_failed", name: String(e && e.name), detail: String(e && e.message).slice(0, 300), stack: String(e && e.stack).slice(0, 900) }, 500);
+        }
+      }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url);
