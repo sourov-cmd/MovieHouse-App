@@ -94,9 +94,11 @@ object SubtitleCache {
      * "this film has no subtitles" and "this film has subtitles".
      */
     suspend fun bestFor(context: Context, list: List<SubtitleTrack>, language: String, tries: Int = 4): Pair<Int, Uri>? {
-        val want = language.take(2).lowercase()
+        // Matched on the real ISO code, not on the first two letters of a display name:
+        // "Bengali".take(2) is "be", which is Belarusian.
+        val want = dev.sourovstore.moviehouse.ui.player.langBase(language)
         val order = list.withIndex()
-            .filter { it.value.language.take(2).lowercase() == want }
+            .filter { dev.sourovstore.moviehouse.ui.player.langBase(it.value.language) == want }
             .map { it.index }
         var spent = 0
         for (i in order) {

@@ -43,8 +43,14 @@ class SubtitleTest {
         // A title routinely lists fifteen English captions. Tagged plain "en" they collapse
         // into one track, so picking the third would silently show the first.
         assertNotEquals(subtitleTag(0, "English"), subtitleTag(2, "English"))
-        assertTrue(subtitleTag(3, "English").startsWith("en"))
-        assertTrue(subtitleTag(3, "Bengali").startsWith("bn"))
+        assertEquals("en-x-3", subtitleTag(3, "English"))
+        // "Bengali".take(2) is "be", which is Belarusian. The display name is mapped.
+        assertEquals("bn-x-3", subtitleTag(3, "Bengali"))
+        assertEquals("hi-x-0", subtitleTag(0, "Hindi"))
+        assertEquals("ta-x-0", subtitleTag(0, "Tamil"))
+        assertEquals("pt-x-0", subtitleTag(0, "Brazillian Portuguese"))
+        assertEquals("ko-x-0", subtitleTag(0, "Korean"))
+        assertEquals("en-x-0", subtitleTag(0, "en"))
         assertEquals("un-x-1", subtitleTag(1, ""))
     }
 
