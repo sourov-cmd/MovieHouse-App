@@ -1,0 +1,18 @@
+== ex/classes.dex ==
+  GatewaySignKey = 1
+  SignAlgorithm = 4
+  x-tr-signature = 3
+  HttpSigner = 0
+  wefeed-mobile-bff = 7
+== ex/classes6.dex ==
+  GatewaySignKey = 1
+  SignAlgorithm = 1
+  x-tr-signature = 1
+  HttpSigner = 2
+  wefeed-mobile-bff = 127
+== ex/classes7.dex ==
+  GatewaySignKey = 1
+  SignAlgorithm = 1
+  x-tr-signature = 1
+  HttpSigner = 0
+  wefeed-mobile-bff = 69
