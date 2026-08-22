@@ -855,9 +855,11 @@ async function readNdjson(url, signal, headers, onSource) {
 
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
-function playCacheKey(type, id, season, episode, family, full) {
+function playCacheKey(type, id, season, episode, family, full, noPvrplay) {
+  // noPvrplay is part of the key. Without it a PvrPlay-free measurement is answered out of
+  // the cache the ordinary path just filled, and the independence test proves nothing.
   return new Request(
-    `https://api.sourovstore.dev/__cache/play4/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}`,
+    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}`,
     { method: "GET" }
   );
 }
@@ -1495,8 +1497,23 @@ const CINEMAOS_K1 = "a7f3b9c2e8d4f1a6b5c9e2d7f4a8b3c6e1d9f7a4b2c8e5d3f9a6b4c1e7d
 const CINEMAOS_K2 = "d3f8a5b2c9e6d1f7a4b8c5e2d9f3a6b1c7e4d8f2a9b5c3e7d4f1a8b6c2e9d5f3";
 const CINEMAOS_ENC_HEX = "a1b2c3d4e4f6477658455678901477567890abcdef1234567890abcdef123456";
 const CINEMAOS_GT = "6775dc8e702c08643385273df088c14952c590ddda02d14f";
-// The scrapers the web client offers, fast/reliable ones first. mb* are MovieBox.
-const CINEMAOS_SCRAPERS = ["mb2", "mb6", "va", "q4", "s7", "cj", "nm", "z2"];
+/**
+ * The scrapers cinemaos ships today, read off its own bundle on 2026-08-22:
+ *   mb2 MovieBoxV2 · q4 Multimovies · va Vidapi · vn VidnestFun · vf Vidfast
+ *   s3 Screenscape · z2 Rive · vc Vidcore · h0 Xpass
+ *
+ * The old list still carried mb6, s7, cj and nm, which the site has retired, so every call
+ * to them was a wasted round trip. Measured on Fight Club with the signature fixed: mb2
+ * returned 14 sources in 542 ms, va 3 in 1.4 s, h0 5 in 12.7 s, the rest empty. So mb2 is
+ * asked first and is worth waiting for.
+ */
+const CINEMAOS_SCRAPERS = ["mb2", "va", "h0", "q4", "z2", "vn", "vf", "s3", "vc"];
+
+/** cinemaos's own client allows MovieBox 65 s and everything else 20 s. It is not being
+ *  slow for nothing: mb2 is the family that actually carries the film. */
+function cinemaosTimeout(scraper) {
+  return scraper === "mb2" ? 45000 : 20000;
+}
 
 const hexToBytes = (h) => {
   const a = new Uint8Array(h.length / 2);
@@ -1505,8 +1522,24 @@ const hexToBytes = (h) => {
 };
 const bytesToHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-async function hmacHex(keyHex, msg) {
-  const k = await crypto.subtle.importKey("raw", hexToBytes(keyHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+/**
+ * HMAC-SHA256 with the key taken as text, which is what cinemaos actually does.
+ *
+ * This one line is why our own resolver had never produced a single source. The keys look
+ * like hex, so this decoded them into 32 bytes before signing. cinemaos does
+ * `createHmac("sha256", key)` in Node with the key as a *string*, and Node then uses its
+ * 64 UTF-8 bytes. Different key, different signature, and the API answers every request
+ * with 502 "All backends failed" — which reads exactly like an upstream outage, so it was
+ * never questioned, and every `/v1/play` we have ever served came from PvrPlay alone.
+ *
+ * Verified 2026-08-22 against a signature captured from cinemaos's own web client:
+ *   message  tmdbId:550|imdbId:tt0137523
+ *   as text  310473c52944e0768a389eb2c851423a24b7eb1cf34d25c0b3d9bda87357bbfb   <- matches
+ *   as hex   e7df8f610e44cd7cda7b69bcca65ca426c725d45d18a07496cf8b73fe490c79a   <- what we sent
+ */
+async function hmacHex(keyText, msg) {
+  const k = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(keyText), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return bytesToHex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)));
 }
 
@@ -1588,8 +1621,14 @@ async function cinemaosScrape(scraper, type, id, imdb, title, year, season, epis
   p.set("scraper", scraper);
   let r;
   try {
+    // Each scraper gets the allowance cinemaos's own client gives it, capped by the
+    // caller's overall deadline. MovieBox regularly needs tens of seconds and is the one
+    // that carries the film, so cutting it short at 5 s was throwing away the best family.
+    const own = AbortSignal.timeout(cinemaosTimeout(scraper));
+    const both = (AbortSignal.any ? AbortSignal.any([signal, own]) : own);
     r = await fetch(`${CINEMAOS_BASE}/api/providerv5/scrape?${p}`, {
-      signal, headers: { "user-agent": UA, "referer": `${CINEMAOS_BASE}/watch/${type}/${id}`, "accept": "application/json" },
+      signal: both,
+      headers: { "user-agent": UA, "referer": `${CINEMAOS_BASE}/watch/${type}/${id}`, "accept": "application/json" },
     });
   } catch { return []; }
   if (!r.ok) return [];
@@ -1645,12 +1684,15 @@ async function cinemaosGather(type, id, imdb, title, year, season, episode, sign
       } catch {}
     }
   };
-  await Promise.all([worker(), worker()]);
+  // Three at a time. Two was chosen when every call was failing the signature check and
+  // looked like throttling; with the signature right, cinemaos answers mb2 in half a
+  // second. Three keeps well inside what it tolerates and gets the whole list back sooner.
+  await Promise.all([worker(), worker(), worker()]);
   return out;
 }
 
 
-async function gather(env, type, id, season, episode, imdb, title, year, budgetMs) {
+async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
   if (title) common.set("title", title);
@@ -1660,7 +1702,11 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
   const epq = type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : "";
   const signal = AbortSignal.timeout(budgetMs);
 
-  const usePvrplay = env.USE_PVRPLAY !== "0";
+  // `nopvr=1` answers the only question that matters about the hacked site: what is left
+  // if PvrPlay disappears tomorrow. It is a measurement switch, per request, so the
+  // independence of this gateway can be proved at any time without a deploy and without
+  // taking anything away from viewers while it is being proved.
+  const usePvrplay = env.USE_PVRPLAY !== "0" && !noPvrplay;
   const hosts = usePvrplay ? await orderedHosts(env) : [];
   const usedBy = new Map();
   const fast = [], slow = [];
@@ -1787,8 +1833,9 @@ async function routePlay(env, url, type, id, ctx) {
   const cap = capabilities(url);
   const gatherMs = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 14000 : 5000)));
 
-  const ck = playCacheKey(type, id, season, episode, family, full);
-  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}`;
+  const noPvrplay = url.searchParams.get("nopvr") === "1";
+  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay);
+  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}`;
   const hit = await caches.default.match(ck);
   if (hit) {
     const body = await hit.json();
@@ -1832,7 +1879,7 @@ async function routePlay(env, url, type, id, ctx) {
   const health = await loadHealth(env);
   // gather() is async only because it reads the host memory first; the resolver fetches
   // it starts are deliberately not awaited, so this returns as soon as they are in flight.
-  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs);
+  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay);
   const hosts = g.hosts;
   const base = hosts[0] || "https://pvrplay.online";
   const usedBy = g.usedBy;
@@ -1866,7 +1913,7 @@ async function routePlay(env, url, type, id, ctx) {
   if (full) {
     // The background pass has time: every source, every route, generous per-source limits.
     if (!known) {
-      const priorHit = await caches.default.match(playCacheKey(type, id, season, episode, family, false));
+      const priorHit = await caches.default.match(playCacheKey(type, id, season, episode, family, false, noPvrplay));
       if (priorHit) {
         const prior = await priorHit.json();
         known = new Map((prior.sources || []).filter((x) => x.ok).map((x) => [x.url, x]));
@@ -2017,9 +2064,9 @@ async function routePlay(env, url, type, id, ctx) {
     ctx.waitUntil(caches.default.put(ck, store()));
     if (env.HEALTH) ctx.waitUntil(env.HEALTH.put(kvKey, body, { expirationTtl: keepFor + 60 }).catch(() => {}));
     if (full && payload.working > 0) {
-      ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false), store()));
+      ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
       if (env.HEALTH) {
-        const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0`;
+        const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}`;
         ctx.waitUntil(env.HEALTH.put(quickKey, body, { expirationTtl: 300 }).catch(() => {}));
       }
     }
