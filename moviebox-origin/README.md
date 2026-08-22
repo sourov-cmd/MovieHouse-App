@@ -98,3 +98,52 @@ nobody has them, so no origin work fixes those.
 
     tools/moviebox-web-bff-poc.py     # mint JWT, search, /subject/play  (web BFF, works)
     tools/dex-signer-map.txt          # where the signer strings live per dex
+
+## UPDATE 2026-08-22 (evening): the mobile signature is ByteDance Argus, not a plain HMAC
+
+Decisive finding while chasing the content signing key. `classes3.dex` contains
+`X-Argus`, `X-Gorgon`, `X-Ladon`, `X-Khronos` and `libnms.so`. That is **ByteDance's
+TTNet / Argus** native anti-tamper stack (Transsion/MovieBox is built on it). So:
+
+- The content mobile API (`api.inmoviebox.com/wefeed-mobile-bff/...`) request signature is
+  generated **inside `lib/arm64-v8a/libnms.so`**, ByteDance's obfuscated native security
+  library, NOT by the Java `HttpSigner`/`GatewaySignKey` (that one only signs the OneID
+  device SDK). This is why no plain content signing key exists in any dex: there isn't one
+  to find. The signer is native, VM-obfuscated Argus code.
+- `407 "Signature invalid"` from the mobile BFF is Argus rejecting an unsigned request.
+
+### What this means, honestly
+Argus/Ladon is among the hardest mobile anti-bot systems in production. Recovering it is
+not a static-analysis-in-one-session job. The only practical route to the literal origin
+signature is a **dynamic capture**: run the APK on a rooted Android emulator and Frida-hook
+the native signer to read the exact `x-tr-signature` / `X-Argus` it emits per request, then
+replay or re-host that. That needs an emulator with KVM, which the analysis sandbox does
+not have.
+
+### Frida capture kit (ready for any machine with an emulator)
+```js
+// frida -U -f com.community.mbox.in -l argus.js
+// Hook the Java gateway signer (device path) AND dump native Argus inputs/outputs.
+Java.perform(function () {
+  const Signer = Java.use('com.transsion.infra.gateway.core.sercurity.HttpSigner');
+  Signer.b.overload('com.transsion.infra.gateway.core.bean.RequestBean').implementation = function (bean) {
+    const out = this.b(bean);
+    console.log('[HttpSigner.b] req=', bean.toString(), '\n sig=', out);
+    return out;
+  };
+});
+// For the native Argus header, hook libnms exports once the lib is mapped:
+//   Module.enumerateExports('libnms.so')  -> find the sign entry
+//   Interceptor.attach(addr, { onEnter/onLeave }) to print the URL, body and emitted header
+```
+Run it against a `play-info` request, copy the emitted `x-tr-signature` (and any
+`X-Argus`/`X-Gorgon`), and the mobile BFF opens.
+
+### The achievable alternative that already gives MovieBox coverage
+cinemaos.live's `providerv5` `mb2`/`mb7` scrapers ARE the MovieBox origin feed: cinemaos
+runs the Argus signing on their own servers and returns the resolved MovieBox streams. Our
+gateway already calls this directly (our own cinemaos resolver, no PvrPlay in the path).
+Measured 2026-08-22 with `?nopvr=1`: MovieBox-family streams came back on 18/18 titles,
+and 40/44 catalogue titles carry a MovieBox-family source. So "MovieBox for essentially
+everything, auto-updating" is already reachable through cinemaos without cracking Argus;
+owning Argus ourselves would only remove the cinemaos.live middleman.
