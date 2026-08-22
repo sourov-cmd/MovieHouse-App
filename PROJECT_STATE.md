@@ -767,9 +767,102 @@ Next step for this thread: capture a full interactive session against showbox.me
 cinemaos.live, then implement those two resolvers inside our Worker. Between them they
 cover the best-quality path and the widest coverage path.
 
-## 12. Next action
+## 12. Next action (superseded by section 13)
 
 Phase 3, the player. Everything runs on Cloudflare account 2 only, since the zone lives
 there and Workers, D1, KV and R2 must share the account with the zone to serve
 api.sourovstore.dev. Account 1 stays unused. Nothing is blocked; no new credential is
 needed before Phase 5.
+
+## 13. The 2026-08-22 playback survey, and what it changed
+
+Everything in section 12 assumed the gateway's edge check was telling the truth about which
+servers work. It was not. Every source the gateway produced for eight titles, 240 of them,
+was replayed from an ordinary network with the same URL and the same headers the app is
+handed:
+
+| what the edge said | what actually happened | count |
+|---|---|---|
+| playable | played | 28 |
+| **not playable** | **played** | **79** |
+| not playable | did not play | 131 |
+| playable | did not play | 2 |
+
+A third of every server sheet was a false negative. Broken down by the verdict the edge
+recorded:
+
+| edge verdict | family | really played | rate |
+|---|---|---|---|
+| refused at the segment | DASH | 5 of 5 | 100% |
+| rate limited (429) | DASH | 31 of 35 | 89% |
+| could not open | HLS | 21 of 54 | 39% |
+| 403 | HLS | 4 of 11 | 36% |
+| could not open | MP4 | 5 of 70 | 7% |
+
+`h5-api.aoneroom.com` alone was 31 of 35: it answers a Cloudflare datacentre with 429 and
+an ordinary client with a 1080p HEVC manifest. `hcdn.hakunaymatata.com` was 0 of 52 and is
+genuinely dead, which is what host memory is for.
+
+Following the 116 sources that did play all the way to a real media segment settled the
+family question, and it matches what was reported from using the app:
+
+| family | sources | median time to real video | median picture |
+|---|---|---|---|
+| **HEVC DASH** | 72 | **668 ms** | 1080p |
+| HLS | 39 | 1770 ms | 800p |
+| MP4 | 5 | 308 ms | one fixed rendition |
+
+Two more things the survey killed:
+
+- **"truncated-upstream" was the wrong diagnosis.** The tail on those MovieBox links is a
+  tab and a U+FFFD glued onto a URL whose `sign` and `t` are both complete. Trimmed, the
+  macdn CloudFront family answers 206 with real `ftypisom` bytes. The `hcdn` ones still
+  428, but that is a measurement, not a guess about the shape of a string.
+- **The host memory was learning the wrong lesson.** Edge-blind verdicts were being written
+  into it as black marks, so the ranking taught itself to bury the aoneroom family, which
+  is one of the two families that actually plays.
+
+### What is in place now
+
+Gateway (`gateway/worker.js`, deployed):
+- An edge verdict that describes our vantage point (429, a connection the datacentre cannot
+  open, 403, a bot challenge) is `ok:null` with `edgeBlind`, never `ok:false`.
+- `blindOdds()` orders those by the table above, so DASH the edge was rate limited by is
+  raced before MP4 it could not open.
+- `familyRank()` encodes the measurement: HEVC DASH, DASH, HEVC HLS, HLS, progressive.
+- `cleanUrl()` trims the junk tail; `hardBroken()` rejects only what is not a URL.
+- The quick pass releases 250 ms after proving HEVC DASH instead of 1200 ms.
+- `race` grew from 3 URLs to 6, proven first, then edge-blind, one host each.
+
+App:
+- `SourceRace` contacts up to 24 candidates in waves of 8, first real video bytes wins, and
+  cancels the losing sockets rather than waiting on them.
+- The race runs on the **detail page**, so Play starts on a server this handset has already
+  pulled real video out of.
+- Failover walks every server in the sheet; the `ok != false` filter is gone.
+- A stall is a failure of that server: nine seconds of buffering while the viewer is trying
+  to watch moves to the next server at the same second of the film.
+- Buffers retuned: start at 700 ms, resume after a rebuffer at 2 s, 50 s ahead, 30 s back
+  buffer so a short seek backwards costs nothing.
+
+### Measured after the change
+
+| title | before | after | phone's pick | race cost |
+|---|---|---|---|---|
+| Breaking Bad S01E01 | 3 of 33 | 27 usable | HEVC DASH 1080p | 571 ms |
+| Dune: Part Two | **0 of 22** | 19 usable | HEVC DASH 1080p | 810 ms |
+| Fight Club | 2 of 30 | 30 usable | HEVC DASH 1080p | 542 ms |
+| Game of Thrones S01E01 | 4 of 20 | 16 usable | HEVC DASH 1080p | 546 ms |
+| Inception | 4 of 26 | 29 usable | HEVC DASH 1080p | 781 ms |
+| Interstellar | 2 of 20 | 20 usable | HEVC DASH 1080p | 1512 ms |
+| Oppenheimer | 4 of 32 | 42 usable | HEVC DASH 720p | 850 ms |
+| Stranger Things S01E01 | 2 of 57 | 30 usable | HEVC DASH 1080p | 595 ms |
+
+Eight of eight now start on HEVC DASH, every one of them found inside the first wave of
+eight probes. Seeking twenty minutes into the film returns real video at 263 to 270 ms and
+740 to 860 KB/s, which is what the retuned buffer needs to not spin.
+
+## 14. Next action
+
+Watch `/v1/report` for a week: it is now the only thing teaching host memory what real
+handsets can reach, and it is the signal that will let `USE_PVRPLAY` be turned off for good.
