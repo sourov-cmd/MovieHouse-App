@@ -862,7 +862,7 @@ Eight of eight now start on HEVC DASH, every one of them found inside the first 
 eight probes. Seeking twenty minutes into the film returns real video at 263 to 270 ms and
 740 to 860 KB/s, which is what the retuned buffer needs to not spin.
 
-## 15. Next action
+## 16. Next action
 
 Watch `/v1/report` for a week: it is now the only thing teaching host memory what real
 handsets can reach, and it is the signal that will let `USE_PVRPLAY` be turned off for good.
@@ -932,4 +932,72 @@ Captions default to **Off**.
 
 The 22nd is Pather Panchali, which has no caption on any source we can reach. Four titles
 needed the second caption in the list; three needed the direct-source fallback.
+
+## 15. Catalogue coverage and PvrPlay independence, measured 2026-08-22
+
+Two questions were outstanding: does the whole catalogue actually play, and what is left
+if PvrPlay is taken away. Both are now measured rather than assumed.
+
+### Coverage
+
+195 titles pulled from 42 live category rows (new 2026 releases, classics, anime, Korean,
+Hindi, Bengali, Tamil, Telugu, Malayalam, Spanish, Japanese, documentaries, kids, every
+streaming-service row), resolved and then raced on real bytes.
+
+| | |
+|---|---|
+| titles that play | **181 of 195 (92.8%)** |
+| not released yet | 4 (Dune: Part Three, Avengers: Secret Wars 2027, The Dog Stars, 剑来院线剧场版) |
+| foreign daily broadcast | 8 (Tagesschau, Jornal Nacional, Gran hermano, Binnelanders, GZSZ, Secret Lives, Paradise Hotel, Forging Justice) |
+| genuine gaps | 2 (Accidental Partners 2026, Men on a Mission) |
+| **of releasable content** | **181 of 183 = 98.9%** |
+
+A methodology note worth keeping: resolving six titles at once throttles the upstreams and
+makes healthy titles report zero servers. 20 of the 34 apparent failures in the first pass
+played perfectly when asked one at a time. Any future coverage run must be paced, and this
+is also a real production risk under load.
+
+### Our own resolver had never worked, and that was two bugs
+
+**1. The signature.** cinemaos signs with `createHmac("sha256", key)` in Node, passing the
+key as a *string*, so Node uses its 64 UTF-8 bytes. `hmacHex` treated the same value as hex
+and decoded it to 32 bytes first. Every signature was wrong, and cinemaos answers a wrong
+signature with `502 All backends failed`, which reads exactly like an upstream outage.
+Verified against a signature captured from cinemaos's own web client:
+
+    message      tmdbId:550|imdbId:tt0137523
+    key as text  310473c52944e0768a389eb2c851423a24b7eb1cf34d25c0b3d9bda87357bbfb   <- theirs
+    key as hex   e7df8f610e44cd7cda7b69bcca65ca426c725d45d18a07496cf8b73fe490c79a   <- ours
+
+So every `/v1/play` ever served came from PvrPlay alone, and `USE_PVRPLAY=0` would have
+taken playback down with it.
+
+**2. Television.** cinemaos builds its query by spreading the same object it hands to
+`generateContentHash`, so the parameter names are literally `seasonId` and `episodeId`. We
+signed those and then asked with `s` and `e`. Every episode of every series failed on all
+nine scrapers.
+
+Also corrected: the scraper list still called mb6, s7, cj and nm, which cinemaos retired,
+and never called vn, vf, s3, vc or h0, which it added. The live list, read off its bundle:
+
+    mb2 MovieBoxV2 · q4 Multimovies · va Vidapi · vn VidnestFun · vf Vidfast
+    s3 Screenscape · z2 Rive · vc Vidcore · h0 Xpass
+
+Each scraper now gets the allowance cinemaos's own client gives it (45 s for MovieBox, 20 s
+otherwise). On Fight Club: mb2 14 sources in 542 ms, va 3 in 1.4 s, h0 5 in 12.7 s.
+
+### Independence, measured with `?nopvr=1`
+
+`?nopvr=1` resolves with PvrPlay excluded. The play cache key includes the flag, without
+which the measurement is answered out of the cache the ordinary path just filled.
+
+| resolve path | plays | films | television | sources |
+|---|---|---|---|---|
+| with PvrPlay | 24/24 | 18/18 | 6/6 | 644 |
+| without, before these fixes | 17/24 | 17/18 | **0/6** | 106 |
+| without, after these fixes | 19/24 | 13/18 | **6/6** | 120 |
+
+Honest reading: television is now fully covered without PvrPlay, films are not. cinemaos
+alone is redundancy, not yet a replacement, and it throttles a datacentre under load. The
+remaining gap is what MovieBox origin (section 13 of `resolver-independence`) is for.
 
