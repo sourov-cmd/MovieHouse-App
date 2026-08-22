@@ -816,8 +816,8 @@ const QUALITY_RANK = (q) => {
   return 500;
 };
 
-async function readJson(url, signal, headers) {
-  const r = await fetch(url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
+async function readJson(url, signal, headers, _onSource, q) {
+  const r = await qfetch(q, url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
   if (!r.ok) return [];
   const b = await r.json();
   return b && b.found && Array.isArray(b.sources) ? b.sources : [];
@@ -826,9 +826,9 @@ async function readJson(url, signal, headers) {
 /** NDJSON arrives a line at a time; take whatever has landed when the deadline hits.
  *  `onSource` is called the moment each line lands, so measuring can start on the first
  *  candidate instead of waiting seven to twelve seconds for the scraper to finish. */
-async function readNdjson(url, signal, headers, onSource) {
+async function readNdjson(url, signal, headers, onSource, q) {
   const out = [];
-  const r = await fetch(url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
+  const r = await qfetch(q, url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
   if (!r.ok || !r.body) return out;
   const reader = r.body.getReader();
   const dec = new TextDecoder();
@@ -854,6 +854,42 @@ async function readNdjson(url, signal, headers, onSource) {
 }
 
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+
+/**
+ * The subrequest quota, one per invocation.
+ *
+ * Why this exists, measured on 2026-08-22 with a live `wrangler tail` on the deployed
+ * worker: of eight cold television episodes, four came back `exceededCpu` -> HTTP 503
+ * ("error code: 1102") and seven of the eight threw
+ * "Too many subrequests by single Worker invocation" inside the resolve. Every one of
+ * those throws was swallowed by a `catch` and the source list was silently truncated,
+ * which is why a title could report two servers here and fifteen on the site it came
+ * from. A cached episode costs one subrequest and 1.4 ms of CPU and always played; a
+ * cold one fired 3 hosts x 5 endpoints + 9 scrapers + a measurement pass + the whole
+ * thing again inside ctx.waitUntil, and regularly did not.
+ *
+ * The platform cap is per invocation, so it is not something to be lucky about: every
+ * outbound call goes through qfetch() and the resolve degrades to "not measured yet",
+ * which the app already treats as a live candidate, instead of dying at the platform's
+ * hand and taking the answer with it.
+ */
+const SUBREQUEST_CAP = 44;
+function makeQuota(max) { return { used: 0, max, denied: 0 }; }
+function quotaLeft(q) { return q ? Math.max(0, q.max - q.used) : 99; }
+function quotaTake(q, n = 1) {
+  if (!q) return true;
+  if (q.used + n > q.max) { q.denied += 1; return false; }
+  q.used += n;
+  return true;
+}
+async function qfetch(q, url, init) {
+  if (!quotaTake(q)) {
+    const e = new Error("subrequest budget spent");
+    e.name = "QuotaError";
+    throw e;
+  }
+  return fetch(url, init);
+}
 
 function playCacheKey(type, id, season, episode, family, full, noPvrplay) {
   // noPvrplay is part of the key. Without it a PvrPlay-free measurement is answered out of
@@ -1002,7 +1038,7 @@ async function readSome(res, max) {
   return { bytes: out, firstMs: firstMs ?? 0 };
 }
 
-const SEGMENT_SAMPLE = 262144; // 256 KB is enough to time a real segment without wasting the CDN's bandwidth
+const SEGMENT_SAMPLE = 65536; // 64 KB proves the bytes are video and times the host; 256 KB only cost CPU
 
 /**
  * Follow one route all the way down to real video and report what actually happened.
@@ -1011,7 +1047,7 @@ const SEGMENT_SAMPLE = 262144; // 256 KB is enough to time a real segment withou
  * byte initialisation segment the old check timed) -> verify the bytes are video ->
  * measure time to first byte and throughput over up to 256 KB.
  */
-async function checkRoute(route, cap, timeoutMs) {
+async function checkRoute(route, cap, timeoutMs, q) {
   const H = { ...route.headers, "user-agent": route.headers["user-agent"] || UA };
   const t0 = Date.now();
   const fail = (reason, status, extra) => ({
@@ -1022,11 +1058,11 @@ async function checkRoute(route, cap, timeoutMs) {
     let codec = null, height = 0, container = null;
 
     for (let hop = 0; hop < 3; hop++) {
-      const r = await fetch(url, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+      const r = await qfetch(q, url, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
       if (r.status === 429) return fail("rate-limited", 429);
       if (!r.ok && r.status !== 206) return fail(r.status === 403 ? "forbidden" : "manifest-" + r.status, r.status);
-      const { bytes } = await readSome(r, 400000);
-      const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 300000));
+      const { bytes } = await readSome(r, 120000);
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 120000));
       const kind = sniffType(text, bytes);
       const finalUrl = r.url || url;
 
@@ -1035,7 +1071,7 @@ async function checkRoute(route, cap, timeoutMs) {
 
       if (kind === "mp4" || kind === "mkv") {
         if (!looksLikeMediaBytes(bytes)) return fail("not-media-bytes", r.status);
-        const s = await sampleSegment(finalUrl, H, timeoutMs);
+        const s = await sampleSegment(finalUrl, H, timeoutMs, q);
         return {
           ok: s.ok, reason: s.ok ? "media" : s.reason, status: s.status, depth: "media",
           type: kind === "mkv" ? "mkv" : "mp4", ttfbMs: s.ttfbMs ?? (Date.now() - t0),
@@ -1052,9 +1088,9 @@ async function checkRoute(route, cap, timeoutMs) {
         const child = absUrl(v.uri, finalUrl);
         if (!child) return fail("bad-uri", 0, { type: "hls" });
         if (/\.m3u8(\?|$)/i.test(child) && hop < 2) { url = child; continue; }
-        const seg = await firstHlsSegment(child, H, timeoutMs);
+        const seg = await firstHlsSegment(child, H, timeoutMs, q);
         if (!seg.url) return fail(seg.reason || "no-segment", seg.status || 0, { type: "hls", codec, height });
-        const s = await sampleSegment(seg.url, H, timeoutMs);
+        const s = await sampleSegment(seg.url, H, timeoutMs, q);
         return {
           ok: s.ok, reason: s.ok ? "media" : s.reason, status: s.status, depth: s.ok ? "segment" : "fake-segment",
           type: "hls", ttfbMs: Date.now() - t0, kbps: s.kbps, codec, height, url: route.url,
@@ -1069,7 +1105,7 @@ async function checkRoute(route, cap, timeoutMs) {
         height = rep.height || height;
         const target = dashSegmentUrl(text, rep, finalUrl);
         if (!target) return fail("no-segment-template", 0, { type: "dash", codec, height });
-        const s = await sampleSegment(target, H, timeoutMs);
+        const s = await sampleSegment(target, H, timeoutMs, q);
         return {
           ok: s.ok, reason: s.ok ? "media" : s.reason, status: s.status, depth: s.ok ? "segment" : "fake-segment",
           type: "dash", ttfbMs: Date.now() - t0, kbps: s.kbps, codec, height, url: route.url,
@@ -1082,16 +1118,17 @@ async function checkRoute(route, cap, timeoutMs) {
     }
     return fail("too-many-hops", 0);
   } catch (e) {
-    return fail(String(e && e.name) === "TimeoutError" ? "timeout" : "network", 0);
+    const n = String(e && e.name);
+    return fail(n === "TimeoutError" ? "timeout" : n === "QuotaError" ? "no-budget" : "network", 0);
   }
 }
 
 /** The first real media segment of a media playlist, skipping the init map. */
-async function firstHlsSegment(playlistUrl, H, timeoutMs) {
+async function firstHlsSegment(playlistUrl, H, timeoutMs, q) {
   try {
-    const r = await fetch(playlistUrl, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+    const r = await qfetch(q, playlistUrl, { headers: H, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
     if (!r.ok && r.status !== 206) return { url: null, status: r.status, reason: "playlist-" + r.status };
-    const { bytes } = await readSome(r, 300000);
+    const { bytes } = await readSome(r, 120000);
     const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
     const lines = text.split("\n").map((l) => l.trim());
     for (let i = 0; i < lines.length; i++) {
@@ -1106,7 +1143,8 @@ async function firstHlsSegment(playlistUrl, H, timeoutMs) {
     return plain ? { url: absUrl(plain, r.url || playlistUrl), status: r.status }
                  : { url: null, status: r.status, reason: "empty-playlist" };
   } catch (e) {
-    return { url: null, status: 0, reason: String(e && e.name) === "TimeoutError" ? "timeout" : "network" };
+    const n = String(e && e.name);
+    return { url: null, status: 0, reason: n === "TimeoutError" ? "timeout" : n === "QuotaError" ? "no-budget" : "network" };
   }
 }
 
@@ -1142,10 +1180,10 @@ function dashSegmentUrl(text, rep, baseUrl) {
 }
 
 /** Pull up to 256 KB of a segment and time it, so "fast" means fast, not "answered". */
-async function sampleSegment(url, H, timeoutMs) {
+async function sampleSegment(url, H, timeoutMs, q) {
   const t0 = Date.now();
   try {
-    const r = await fetch(url, {
+    const r = await qfetch(q, url, {
       headers: { ...H, range: `bytes=0-${SEGMENT_SAMPLE - 1}` },
       signal: AbortSignal.timeout(timeoutMs),
       redirect: "follow",
@@ -1164,7 +1202,8 @@ async function sampleSegment(url, H, timeoutMs) {
       bytes: bytes.length,
     };
   } catch (e) {
-    return { ok: false, status: 0, reason: String(e && e.name) === "TimeoutError" ? "segment-timeout" : "segment-network" };
+    const n = String(e && e.name);
+    return { ok: false, status: 0, reason: n === "TimeoutError" ? "segment-timeout" : n === "QuotaError" ? "no-budget" : "segment-network" };
   }
 }
 
@@ -1515,7 +1554,7 @@ async function mapLimit(list, limit, fn) {
  * real video. The route that worked becomes the URL the app is given; the rest stay
  * behind it as mirrors, so unwrapping can never cost us a working server.
  */
-async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes) {
+async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q) {
   const prior = known && known.get(s.url);
   if (prior && prior.ok === true) return { ...s, ...prior, reused: true };
   if (s.skipped) return { ...s, ok: false, reason: s.skipped };
@@ -1541,13 +1580,17 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes) {
 
   for (const r of routes) {
     if (budget.left <= 0) return settle(last || { ok: null, reason: "no-budget", edgeBlind: true });
+    // Three subrequests is what one route can cost (manifest, variant, segment). Stopping
+    // here leaves the source as an unmeasured candidate the phone can still race, rather
+    // than letting the platform kill the whole invocation halfway through the answer.
+    if (quotaLeft(q) < 3) return settle(last || { ok: null, reason: "no-budget", edgeBlind: true });
     // The wall clock is checked before a route starts and also caps how long that route
     // may run, otherwise one slow upstream started just under the deadline holds the whole
     // answer open for another twelve seconds.
     const left = deadline ? deadline - Date.now() : timeoutMs;
     if (left < 900) return settle(last || { ok: null, reason: "not-reached", edgeBlind: true });
     budget.left -= 1;
-    const res = await checkRoute(r, cap, Math.min(timeoutMs, left));
+    const res = await checkRoute(r, cap, Math.min(timeoutMs, left), q);
     if (res.ok) {
       const others = routes.filter((x) => x.url !== r.url).map((x) => x.url);
       return {
@@ -1608,6 +1651,11 @@ const CINEMAOS_GT = "6775dc8e702c08643385273df088c14952c590ddda02d14f";
  * asked first and is worth waiting for.
  */
 const CINEMAOS_SCRAPERS = ["mb2", "va", "h0", "q4", "z2", "vn", "vf", "s3", "vc"];
+/** The three that actually produce, measured 2026-08-22: mb2 14 sources in 542 ms, va 3
+ *  in 1.4 s, h0 5 in 12.7 s, the other six empty. The tap asks only these; the deep pass
+ *  behind it asks all nine. Nine calls on the tap is nine subrequests spent on six
+ *  scrapers that return nothing, and the cap is what decides whether the answer survives. */
+const CINEMAOS_FAST = ["mb2", "va", "h0"];
 
 /** cinemaos's own client allows MovieBox 65 s and everything else 20 s. It is not being
  *  slow for nothing: mb2 is the family that actually carries the film. */
@@ -1706,7 +1754,7 @@ function cinemaosUnwrap(u) {
 }
 
 /** One scraper. Returns raw source objects in the shape normalise() already understands. */
-async function cinemaosScrape(scraper, type, id, imdb, title, year, season, episode, signal, onSource) {
+async function cinemaosScrape(scraper, type, id, imdb, title, year, season, episode, signal, onSource, q) {
   const p = new URLSearchParams({ type, tmdbId: String(id) });
   if (imdb) p.set("imdbId", imdb);
   if (title) p.set("t", title);
@@ -1735,7 +1783,7 @@ async function cinemaosScrape(scraper, type, id, imdb, title, year, season, epis
     // that carries the film, so cutting it short at 5 s was throwing away the best family.
     const own = AbortSignal.timeout(cinemaosTimeout(scraper));
     const both = (AbortSignal.any ? AbortSignal.any([signal, own]) : own);
-    r = await fetch(`${CINEMAOS_BASE}/api/providerv5/scrape?${p}`, {
+    r = await qfetch(q, `${CINEMAOS_BASE}/api/providerv5/scrape?${p}`, {
       signal: both,
       headers: { "user-agent": UA, "referer": `${CINEMAOS_BASE}/watch/${type}/${id}`, "accept": "application/json" },
     });
@@ -1781,14 +1829,16 @@ async function cinemaosScrape(scraper, type, id, imdb, title, year, season, epis
  *  Two at a time, MovieBox first, gets the reliable families through, and each one still
  *  streams into the pipeline through onSource the moment it lands. Verified 2026-08-21.
  */
-async function cinemaosGather(type, id, imdb, title, year, season, episode, signal, onSource) {
+async function cinemaosGather(type, id, imdb, title, year, season, episode, signal, onSource, q, list) {
   const out = [];
+  const scrapers = list || CINEMAOS_SCRAPERS;
   let i = 0;
   const worker = async () => {
-    while (i < CINEMAOS_SCRAPERS.length) {
-      const scr = CINEMAOS_SCRAPERS[i++];
+    while (i < scrapers.length) {
+      const scr = scrapers[i++];
+      if (quotaLeft(q) < 4) return;
       try {
-        const v = await cinemaosScrape(scr, type, id, imdb, title, year, season, episode, signal, onSource);
+        const v = await cinemaosScrape(scr, type, id, imdb, title, year, season, episode, signal, onSource, q);
         if (v && v.length) out.push(...v);
       } catch {}
     }
@@ -1801,13 +1851,13 @@ async function cinemaosGather(type, id, imdb, title, year, season, episode, sign
 }
 
 
-async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay) {
+async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
   if (title) common.set("title", title);
   if (year) common.set("year", String(year));
   if (type === "tv") { common.set("season", String(season || 1)); common.set("episode", String(episode || 1)); }
-  const q = common.toString();
+  const qs = common.toString();
   const epq = type === "tv" ? `&season=${season || 1}&episode=${episode || 1}` : "";
   const signal = AbortSignal.timeout(budgetMs);
 
@@ -1816,7 +1866,13 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
   // independence of this gateway can be proved at any time without a deploy and without
   // taking anything away from viewers while it is being proved.
   const usePvrplay = env.USE_PVRPLAY !== "0" && !noPvrplay;
-  const hosts = usePvrplay ? await orderedHosts(env) : [];
+  const ranked = usePvrplay ? await orderedHosts(env) : [];
+  // The three resolver hosts are the same software answering with the same sources, so on
+  // the tap only the healthiest is asked: three hosts x three endpoints is nine
+  // subrequests spent to be told the same thing three times, and the cap is what decides
+  // whether there is any budget left to measure what comes back. The deep pass asks all
+  // of them, because there it is redundancy rather than waste.
+  const hosts = deep ? ranked : ranked.slice(0, 1);
   const usedBy = new Map();
   const fast = [], slow = [];
   // Everything any resolver produces, in arrival order, so the caller can start checking
@@ -1832,15 +1888,20 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
   for (const base of hosts) {
     const H = proxyHostHeaders(new URL(base).hostname);
     const run = (p, fn, url) =>
-      fn(url, signal, H, onSource).then((v) => { if (v && v.length) usedBy.set(p, base); return v; })
+      fn(url, signal, H, onSource, q).then((v) => { if (v && v.length) usedBy.set(p, base); return v; })
         .catch(() => []);
     // MovieBox answers in about 1.6 s and is the family that measured 100% playable, so
     // it is worth starting on before the slow scrapers have finished talking.
-    fast.push(run("moviebox", readNdjson, `${base}/api/moviebox?${q}`));
+    fast.push(run("moviebox", readNdjson, `${base}/api/moviebox?${qs}`));
     fast.push(run("redflix",  readJson,   `${base}/api/redflix-extract?type=${type}&tmdb_id=${id}${epq}`));
-    slow.push(run("cinemaos", readNdjson, `${base}/api/cinemaos-extract?${q}`));
-    slow.push(run("net77",    readJson,   `${base}/api/net77?${q}`));
-    slow.push(run("screenscape", readJson, `${base}/api/screenscape-extract?type=${type}&tmdb_id=${id}${epq}`));
+    slow.push(run("cinemaos", readNdjson, `${base}/api/cinemaos-extract?${qs}`));
+    // net77 and screenscape are not called any more, and this is not a decision, it is a
+    // measurement. Checked on all three hosts on 2026-08-22:
+    //   /api/net77            -> {"found":false,"cfBlocked":true} everywhere
+    //   /api/screenscape-extract -> HTTP 404, the site's own HTML 404 page, everywhere
+    // Six subrequests per resolve for two endpoints that cannot return a source. That
+    // budget now goes to measuring the sources the live resolvers do return. If
+    // screenscape comes back, restore it here; the parser never needed changing.
   }
   // Our own cinemaos resolver runs alongside the PvrPlay hosts and owes them nothing. It
   // is a fast source: it produces the MovieBox and cinemaos families directly, which are
@@ -1853,7 +1914,7 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     // scraper lands, so the fast cinemaos scrapers still arrive early.
     const cinSignal = AbortSignal.timeout(Math.max(budgetMs, 28000));
     fast.push(
-      cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource)
+      cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource, q, deep ? CINEMAOS_SCRAPERS : CINEMAOS_FAST)
         .then((v) => { if (v && v.length) usedBy.set("cinemaos-direct", CINEMAOS_BASE); return v; })
         .catch(() => [])
     );
@@ -1943,6 +2004,11 @@ async function routePlay(env, url, type, id, ctx) {
   const gatherMs = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 14000 : 5000)));
 
   const noPvrplay = url.searchParams.get("nopvr") === "1";
+  // One quota for the whole invocation. Five are reserved up front for the things that
+  // are not resolving: TMDB, the store read, the health read and the two writes behind
+  // the answer. Everything else has to fit in what is left.
+  const quota = makeQuota(SUBREQUEST_CAP);
+  quotaTake(quota, 5);
   const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay);
   const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}`;
   const hit = await caches.default.match(ck);
@@ -1958,7 +2024,7 @@ async function routePlay(env, url, type, id, ctx) {
       const raw = await storeGet(env, kvKey);
       if (raw) {
         const body = JSON.parse(raw);
-        if (body && Date.now() - (body.resolvedAt || 0) < (body.working > 0 ? 240000 : 90000)) {
+        if (body && Date.now() - (body.resolvedAt || 0) < (body.working > 0 ? 600000 : 180000)) {
           if (ctx) ctx.waitUntil(caches.default.put(ck, new Response(raw, {
             headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
           })));
@@ -1988,7 +2054,7 @@ async function routePlay(env, url, type, id, ctx) {
   const health = await loadHealth(env);
   // gather() is async only because it reads the host memory first; the resolver fetches
   // it starts are deliberately not awaited, so this returns as soon as they are in flight.
-  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay);
+  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full);
   const hosts = g.hosts;
   const base = hosts[0] || "https://pvrplay.online";
   const usedBy = g.usedBy;
@@ -2031,7 +2097,7 @@ async function routePlay(env, url, type, id, ctx) {
     await g.allDone;
     const everything = stream.remaining();
     const budget = { left: 160 };
-    measured = await mapLimit(everything, 6, (x) => measure(x, cap, 14000, budget, Date.now() + 26000, known, 5));
+    measured = await mapLimit(everything, 5, (x) => measure(x, cap, 14000, budget, Date.now() + 26000, known, 3, quota));
   } else {
     // The Play tap. Checks run against candidates as the scrapers produce them, so the
     // first one is being contacted about a second after the tap instead of after the
@@ -2056,7 +2122,7 @@ async function routePlay(env, url, type, id, ctx) {
       while (Date.now() < stop) {
         const src = await stream.take(stop);
         if (!src) return;
-        const r = await measure(src, cap, 6500, budget, stop, null, 3);
+        const r = await measure(src, cap, 6500, budget, stop, null, 2, quota);
         results.push(r);
         if (r.ok === true) {
           if (!proven) {
@@ -2086,9 +2152,9 @@ async function routePlay(env, url, type, id, ctx) {
       await within(g.allDone, 6000, null);
       const rest = stream.remaining();
       const budget2 = { left: 70 };
-      const second = await mapLimit(rest.slice(0, 14), 7, (x) => measure(x, cap, 9000, budget2, Date.now() + 13000, null, 3));
+      const second = await mapLimit(rest.slice(0, 8), 4, (x) => measure(x, cap, 9000, budget2, Date.now() + 13000, null, 2, quota));
       measured = [...results, ...second];
-      unreached = rest.slice(14).map((x) => ({ ...x, ok: null, reason: "queued" }));
+      unreached = rest.slice(8).map((x) => ({ ...x, ok: null, reason: "queued" }));
     } else {
       measured = results;
       unreached = stream.remaining().map((x) => ({ ...x, ok: null, reason: "queued" }));
@@ -2138,6 +2204,11 @@ async function routePlay(env, url, type, id, ctx) {
     resolvers: Object.fromEntries(usedBy),
     gatherMs: gatherMsTaken,
     totalMs: Date.now() - t0,
+    // What this answer cost the platform. `budgetDenied` above zero means the invocation
+    // ran into its own ceiling and stopped measuring, which is the honest version of what
+    // used to happen silently one layer lower.
+    budgetUsed: quota.used,
+    budgetDenied: quota.denied,
     // Signed CDN URLs expire. The app re-resolves rather than blaming the server when a
     // stream that was proven minutes ago starts answering 403 or 428.
     resolvedAt: Date.now(),
@@ -2164,7 +2235,7 @@ async function routePlay(env, url, type, id, ctx) {
   // can play those, and re-resolving from scratch on the next tap is pure waiting. It is
   // kept for a shorter while, because it is a weaker answer than a proven one.
   const worthKeeping = payload.working > 0 || payload.maybe > 0;
-  const keepFor = payload.working > 0 ? 240 : 90;
+  const keepFor = payload.working > 0 ? 600 : 180;
   if (worthKeeping && ctx) {
     const body = JSON.stringify(payload);
     const store = () => new Response(body, {
@@ -2182,21 +2253,24 @@ async function routePlay(env, url, type, id, ctx) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
       void quickKey;
     }
-    if (!full) {
-      ctx.waitUntil((async () => {
-        try {
-          const u2 = new URL(url.toString());
-          u2.searchParams.set("full", "1");
-          // ctx is passed on, otherwise the background pass measures the whole list and
-          // then throws the result away instead of caching it, which is why the complete
-          // server sheet never turned up a moment after the tap.
-          await routePlay(env, u2, type, id, ctx);
-        } catch {}
-      })());
-    }
+    // The deep pass is NOT started from here any more.
+    //
+    // It ran inside ctx.waitUntil of this same invocation, which means it spent this
+    // invocation's subrequests and this invocation's CPU: the tap paid for the survey.
+    // Measured on the live worker 2026-08-22, cold television episodes: four of eight
+    // invocations were killed with "Worker exceeded CPU time limit" and answered the app
+    // HTTP 503, and seven of eight threw "Too many subrequests by single Worker
+    // invocation" while gathering. The app already asks for `full=1` itself, on its own
+    // invocation with its own budget, one line after the quick call
+    // (PlayerScreen.kt and DetailScreen.kt both do it), so this was duplicated work that
+    // cost viewers the answer they were waiting for.
   }
 
-  return json(payload, all.length ? 200 : 404, { "cache-control": "private, max-age=0, no-store" });
+  // Always 200, even with nothing in it. A 404 here becomes IllegalStateException("HTTP
+  // 404") in the app's Api.get, which surfaces as "Could not reach MovieHouse" -- an
+  // outage message for what is really "no server has this episode". count: 0 says that
+  // honestly and lets the app keep its own retry and its own wording.
+  return json(payload, 200, { "cache-control": "private, max-age=0, no-store" });
 }
 
 /** Three routes for the device to settle between, on three different hosts where that is
@@ -2589,15 +2663,16 @@ export default {
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
-      if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 4, build: "play-engine-2026-08-21" });
+      if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 5, build: "play-engine-2026-08-22-quota" });
       if (p === "/v1/config") return routeConfig(env);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
       if (p === "/v1/health") {
         return json({
-          build: "store-2026-08-22",
+          build: "quota-2026-08-22",
           store: await storeStatus(env),
           resolvers: RESOLVER_HOSTS,
+          subrequestCap: SUBREQUEST_CAP,
           usePvrplay: env.USE_PVRPLAY !== "0",
           useCinemaos: env.USE_CINEMAOS !== "0",
         });

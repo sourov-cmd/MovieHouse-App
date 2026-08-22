@@ -215,8 +215,13 @@ fun PlayerScreen(
     // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
-        if (chosen == null && sources.any { it.ok != false }) {
-            chosen = bestOf(sources) ?: sources.firstOrNull { it.ok != false }
+        if (chosen == null && sources.any { it.usable }) {
+            // Never narrow this to ok != false. A sheet where the gateway could reach
+            // nothing is not a sheet with nothing playable in it: of 240 sources surveyed
+            // on 2026-08-22, 79 that the edge recorded as dead served real video from an
+            // ordinary network. Starting on the first usable one and letting failover walk
+            // the rest is always better than refusing to start.
+            chosen = bestOf(sources) ?: sources.firstOrNull { it.usable }
             status = ""
         }
         if (chosen == null) {
@@ -233,7 +238,9 @@ fun PlayerScreen(
                     // so the first survivor is started even when the gateway proved none of
                     // them: from Cloudflare's datacentre most of these answer 429 or refuse
                     // the connection outright, and from a handset they play.
-                    val pick = bestOf(ordered) ?: ordered.firstOrNull { s -> s.ok != false }
+                    val pick = bestOf(ordered)
+                        ?: ordered.firstOrNull { s -> s.ok != false }
+                        ?: ordered.firstOrNull { s -> s.usable }
                     if (pick != null) { chosen = pick; status = "" }
                 }
             }
@@ -243,7 +250,9 @@ fun PlayerScreen(
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
                     sources = full.sources
-                    val best = bestOf(full.sources) ?: full.sources.firstOrNull { it.ok != false }
+                    val best = bestOf(full.sources)
+                        ?: full.sources.firstOrNull { it.ok != false }
+                        ?: full.sources.firstOrNull { it.usable }
                     // Upgrade to the genuinely best server only while nothing has started
                     // playing yet, so a running film is never yanked out from under anyone.
                     if (best != null && (chosen == null || (!startedOnce && best.url != chosen?.url))) {

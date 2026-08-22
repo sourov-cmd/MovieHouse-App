@@ -24,15 +24,39 @@ object Api {
     private fun fam(first: Boolean = false) =
         if (Settings.familyMode) (if (first) "?family=1" else "&family=1") else ""
 
+    /**
+     * One retry on a 5xx, because a 5xx from this gateway is not a verdict about the title.
+     *
+     * Measured against the live gateway on 2026-08-22: of 13 cold television episodes, 4
+     * answered HTTP 503 "error code: 1102", and a `wrangler tail` on the worker recorded
+     * those same invocations as `exceededCpu` with the exception "Worker exceeded CPU time
+     * limit". The episode was fine; the resolve was cut off. Without a retry that reaches
+     * the viewer as "Could not reach MovieHouse" and the episode simply does not play,
+     * which is exactly what was reported for every episode after the first: episode 1 is
+     * answered from the cache and costs nothing, every later episode is resolved cold.
+     */
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url(BuildConfig.API_BASE + path)
-            .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
-            .build()
-        client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IllegalStateException("HTTP " + res.code)
-            res.body?.string() ?: throw IllegalStateException("empty body")
+        var last: Exception? = null
+        for (attempt in 0..1) {
+            if (attempt > 0) kotlinx.coroutines.delay(700)
+            val req = Request.Builder()
+                .url(BuildConfig.API_BASE + path)
+                .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
+                .build()
+            try {
+                client.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        return@withContext res.body?.string() ?: throw IllegalStateException("empty body")
+                    }
+                    // 4xx is an answer. 5xx is the gateway being cut off mid-answer.
+                    if (res.code < 500) throw IllegalStateException("HTTP " + res.code)
+                    last = IllegalStateException("HTTP " + res.code)
+                }
+            } catch (e: java.io.IOException) {
+                last = e
+            }
         }
+        throw last ?: IllegalStateException("request failed")
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
