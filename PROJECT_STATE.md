@@ -862,7 +862,74 @@ Eight of eight now start on HEVC DASH, every one of them found inside the first 
 eight probes. Seeking twenty minutes into the film returns real video at 263 to 270 ms and
 740 to 860 KB/s, which is what the retuned buffer needs to not spin.
 
-## 14. Next action
+## 15. Next action
 
 Watch `/v1/report` for a week: it is now the only thing teaching host memory what real
 handsets can reach, and it is the signal that will let `USE_PVRPLAY` be turned off for good.
+
+## 14. The caption survey, 2026-08-22, and what it changed
+
+Playback was fast after section 13, and then captions brought the loading back. Reported
+symptoms: captions switch themselves on, the film reloads the moment they do, sometimes the
+spinner never leaves, changing server does not help, turning captions off usually does.
+Those are not four bugs. They are one bug with two halves, and both were measured across
+22 titles in 12 categories.
+
+### Half one: every caption in the app was broken
+
+`dl.subdl.com` meters downloads on the `api_key`, and ours was spent. It answered
+`429 api_download_limit_exceeded` — "Free daily download limit reached (50/day)" — for all
+22 titles, so the player was being handed a 12 byte error page where a subtitle should be.
+
+| download URL | worked |
+|---|---|
+| with our `api_key` | 6 of 42 |
+| with the key stripped | **40 of 42** |
+
+The key was also inside every subtitle URL the app handed out, so it was being given to
+every user in plain text. It no longer leaves the Worker.
+
+Separately, `dl.opensubtitles.org` refuses our datacentre exactly as several video CDNs do:
+200 with a 44 KB SRT to a handset, nothing at all to the Worker. Three of the 22 titles need
+the phone to fetch the file itself.
+
+### Half two: the player treated a caption as part of the video
+
+- The prepare effect was keyed on `subIndex`, so every caption change tore the media source
+  down and called `prepare()` again. The caption list lands a few seconds after playback
+  starts and auto-selected English, so the film reloaded itself, every time, for everybody.
+- The caption was side-loaded straight off the network, so ExoPlayer merged a text track
+  that was answering 429 into the video and sat in `STATE_BUFFERING` waiting for it.
+  Changing server reattached the same dead caption, which is why changing server did not
+  help. Turning captions off rebuilt without it, which is why that did.
+- `MimeTypes.TEXT_VTT` was hardcoded and `language` was `take(2)` of a display name, so
+  "Bengali" became "be", which is Belarusian, and fifteen English captions all collapsed
+  into one selectable track.
+
+### What is in place now
+
+Gateway: `publicSubtitleSrc` strips the key from anything a client sees; the file is fetched
+without the key first and with it only as a fallback; a caption with no cues is a 422 rather
+than an empty WEBVTT the player waits on; conversions are cached at the edge for a week; and
+each entry carries `src`, the real home of the file.
+
+App: `SubtitleCache` downloads captions to the cache directory, gateway first and source
+second, repairs the legacy code pages Arabic and Bengali still ship in, converts SRT to VTT
+and rejects anything without cues. Only local `file://` tracks are ever attached, so a
+caption host cannot stall a film. `subIndex` is no longer a key of the prepare effect, so
+choosing a caption already on disk is a track selection and nothing else. `bestFor` walks
+the next few captions of the same language when the first is broken. A text track failure
+drops captions and keeps playing and can never send the player round the server list.
+Captions default to **Off**.
+
+### Measured after the change
+
+| | before | after |
+|---|---|---|
+| titles with a working caption | 0 of 22 | **21 of 22** |
+| median time to a usable caption | never | 437 ms |
+| video reloads caused by a caption | one per caption change | **none** |
+
+The 22nd is Pather Panchali, which has no caption on any source we can reach. Four titles
+needed the second caption in the list; three needed the direct-source fallback.
+
