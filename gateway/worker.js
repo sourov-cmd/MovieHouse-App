@@ -1611,7 +1611,16 @@ async function cinemaosScrape(scraper, type, id, imdb, title, year, season, epis
   if (imdb) p.set("imdbId", imdb);
   if (title) p.set("t", title);
   if (year) p.set("ry", String(year));
-  if (type === "tv") { p.set("s", String(season || 1)); p.set("e", String(episode || 1)); }
+  // seasonId and episodeId, not s and e. cinemaos builds its query by spreading the same
+  // object it hands to generateContentHash, so the parameter names are literally the field
+  // names: `..."tv" === type && { seasonId, episodeId }`. Sending s/e signs one thing and
+  // asks for another, and the API answers "All backends failed" for every scraper.
+  // Measured 2026-08-22 on Breaking Bad S01E01: s=/e= failed on all nine scrapers,
+  // seasonId=/episodeId= succeeded on all nine.
+  if (type === "tv") {
+    p.set("seasonId", String(season || 1));
+    p.set("episodeId", String(episode || 1));
+  }
   p.set("secret", await cinemaosSecret({
     tmdbId: id, imdbId: imdb,
     seasonId: type === "tv" ? String(season || 1) : "",
