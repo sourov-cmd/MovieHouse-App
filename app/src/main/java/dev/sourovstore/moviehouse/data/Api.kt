@@ -14,9 +14,15 @@ import java.util.concurrent.TimeUnit
 object Api {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
+    /**
+     * 40 s, not 25. `?full=1` is the complete measured sheet and it measured at 43 s on
+     * 2026-08-22, so OkHttp threw before it ever arrived and the phone was left with
+     * whatever the quick tap had found. The gateway now answers the deep pass in 13 to 20
+     * seconds, and this leaves room for a slow network on top of that.
+     */
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 

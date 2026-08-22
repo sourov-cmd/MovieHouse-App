@@ -1912,7 +1912,7 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     // Our own resolver gets a generous deadline of its own: MovieBox answers in several
     // seconds and is worth waiting for, and it feeds the pipeline through onSource as each
     // scraper lands, so the fast cinemaos scrapers still arrive early.
-    const cinSignal = AbortSignal.timeout(Math.max(budgetMs, 28000));
+    const cinSignal = AbortSignal.timeout(deep ? Math.max(budgetMs, 12000) : Math.max(budgetMs, 28000));
     fast.push(
       cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource, q, deep ? CINEMAOS_SCRAPERS : CINEMAOS_FAST)
         .then((v) => { if (v && v.length) usedBy.set("cinemaos-direct", CINEMAOS_BASE); return v; })
@@ -2094,10 +2094,14 @@ async function routePlay(env, url, type, id, ctx) {
         known = new Map((prior.sources || []).filter((x) => x.ok).map((x) => [x.url, x]));
       }
     }
-    await g.allDone;
+    // The deep pass has to answer inside the app's own patience. OkHttp gives this call
+    // 25 s (Api.kt readTimeout) and then throws, so a pass that takes 43 s, which is what
+    // it measured at on 2026-08-22, never reaches the phone at all: the viewer is left on
+    // whatever the quick tap found and the complete sheet is built for nobody.
+    await within(g.allDone, 9000, null);
     const everything = stream.remaining();
-    const budget = { left: 160 };
-    measured = await mapLimit(everything, 5, (x) => measure(x, cap, 14000, budget, Date.now() + 26000, known, 3, quota));
+    const budget = { left: 60 };
+    measured = await mapLimit(everything, 5, (x) => measure(x, cap, 8000, budget, Date.now() + 11000, known, 2, quota));
   } else {
     // The Play tap. Checks run against candidates as the scrapers produce them, so the
     // first one is being contacted about a second after the tap instead of after the
