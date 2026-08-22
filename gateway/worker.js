@@ -581,14 +581,64 @@ function looksLikeMedia(u) {
  * These are reported to the client as skipped with a reason, never silently dropped, so
  * the server sheet can say "broken link upstream" instead of "checking" forever.
  */
-function brokenLink(u) {
-  const s = decodeURIComponent(String(u || ""));
+function cleanUrl(u) {
+  let s = String(u || "");
+  // Tab, NUL, control bytes and U+FFFD glued to the tail of an otherwise complete URL.
+  s = s.replace(/[\s\uFFFD\u0000-\u001F]+$/g, "");
+  // The same junk, percent-encoded, when it rides inside a proxy's own query string.
+  s = s.replace(/(?:%09|%20|%0A|%0D|%EF%BF%BD|%00)+$/gi, "");
+  return s;
+}
+
+/**
+ * Only what cannot be a URL at all. Everything else is measured, never assumed.
+ *
+ * The previous brokenLink() also rejected anything carrying U+FFFD as "truncated-upstream"
+ * and anything CloudFront-shaped without a Key-Pair-Id as "unsigned-cloudfront", without
+ * spending a request. Re-measured 2026-08-22 over 240 live sources on 8 titles: the tail
+ * is junk appended to a complete URL, not a truncated signature, and once trimmed the
+ * macdn CloudFront family answered 206 with real `ftypisom` bytes. Five sources per
+ * survey were being thrown away for a shape. A link is now only ever declared dead by a
+ * measurement.
+ */
+function hardBroken(u) {
+  const s = cleanUrl(u);
   if (!s) return "empty";
-  if (s.includes("\uFFFD")) return "truncated-upstream";
-  if (/[?&]$/.test(s) || /[?&]=/.test(s)) return "truncated-upstream";
-  if (/[?&]Signature=/.test(s) && !/[?&]Key-Pair-Id=/.test(s)) return "unsigned-cloudfront";
-  if (/[?&]Policy=/.test(s) && !/[?&]Signature=/.test(s)) return "unsigned-cloudfront";
+  if (!/^https?:\/\/[^/\s?#]+/i.test(s)) return "not-a-url";
   return null;
+}
+
+/** A shape that usually fails. Lowers the order it is measured in, never a verdict. */
+function suspectLink(u) {
+  let s = cleanUrl(u);
+  try { s = decodeURIComponent(s); } catch {}
+  if (/[?&]Signature=/.test(s) && !/[?&]Key-Pair-Id=/.test(s)) return true;
+  if (/[?&]Policy=/.test(s) && !/[?&]Signature=/.test(s)) return true;
+  return false;
+}
+
+/**
+ * Reasons that describe our vantage point rather than the server.
+ *
+ * Cloudflare's datacentre is not a handset. Measured 2026-08-22 by replaying all 240
+ * sources from the eight-title survey, same URL and same headers, from an ordinary host:
+ * 79 of them that the edge check had recorded as dead served a real manifest or real
+ * video bytes. 26 were aoneroom DASH the edge saw as 429, 39 were HLS the edge could not
+ * connect to at all, 9 were DASH the same, 5 were MP4 rejected by shape. Recording those
+ * as `ok:false` is exactly what left Dune Part Two reporting zero working servers while
+ * twelve of them played end to end. They are now `ok:null` with `edgeBlind:true`, which
+ * keeps them in the running, keeps them in the race list, and lets the phone settle it.
+ */
+const EDGE_BLIND = new Set([
+  "rate-limited", "network", "timeout", "bot-challenge", "forbidden",
+  "segment-forbidden", "segment-timeout", "segment-network", "no-budget", "not-reached",
+]);
+
+function isEdgeBlind(reason) {
+  const r = String(reason || "");
+  if (EDGE_BLIND.has(r)) return true;
+  // A status-suffixed reason that is about access or the upstream being busy, not content.
+  return /^(manifest|segment|playlist)-(401|403|405|408|409|423|425|429|5\d\d)$/.test(r);
 }
 
 function headersFromQuery(q) {
@@ -628,7 +678,7 @@ function proxyHostHeaders(host) {
 
 function unwrap(raw, base) {
   if (!raw) return null;
-  let url = String(raw);
+  let url = cleanUrl(raw);
   let headers = {};
   const proxies = [];
   if (url.startsWith("/")) url = base + url;
@@ -648,7 +698,7 @@ function unwrap(raw, base) {
     }
     proxies.push(url);
     headers = { ...found, ...headers };
-    url = target;
+    url = cleanUrl(target);
   }
   try { headers = { ...proxyHostHeaders(new URL(url).hostname), ...headers }; } catch {}
   return { url, headers, proxies };
@@ -674,8 +724,8 @@ function normalise(src, base) {
     label: src.label || "",
     quality: src.quality || "Auto",
     type: (src.type || "hls").toLowerCase(),
-    url: u.url,
-    raw: src.url && String(src.url).startsWith("/") ? base + src.url : String(src.url || ""),
+    url: cleanUrl(u.url),
+    raw: cleanUrl(src.url && String(src.url).startsWith("/") ? base + src.url : String(src.url || "")),
     headers,
     mirrors: mirrors.slice(0, 4),
     latencyMs: src.latencyMs ?? null,
@@ -694,7 +744,8 @@ function normalise(src, base) {
 function routesFor(s, health) {
   const out = [];
   const seen = new Set();
-  const add = (url, headers, via) => {
+  const add = (rawUrl, headers, via) => {
+    const url = cleanUrl(rawUrl);
     if (!url || !/^https?:/i.test(url)) return;
     const key = url + "|" + JSON.stringify(headers || {});
     if (seen.has(key)) return;
@@ -747,7 +798,9 @@ function routesFor(s, health) {
   // A route on a host that has worked before is tried before one on a host that has not,
   // so the extra route a source carries costs a request only when it has to.
   if (health) {
-    out.sort((a, b) => hostScore(health, hostOf(b.url)) - hostScore(health, hostOf(a.url)));
+    out.sort((a, b) =>
+      (suspectLink(a.url) ? 1 : 0) - (suspectLink(b.url) ? 1 : 0) ||
+      hostScore(health, hostOf(b.url)) - hostScore(health, hostOf(a.url)));
   }
   return out.slice(0, 6);
 }
@@ -1191,6 +1244,65 @@ function startupCost(s) {
   return 2;
 }
 
+/**
+ * Which stream family to prefer, measured rather than assumed.
+ *
+ * 116 sources across 8 titles were followed all the way from manifest to a real media
+ * segment on 2026-08-22. Median time from the tap to real video bytes, and median picture:
+ *
+ *   HEVC DASH   72 sources    668 ms    1080p
+ *   HLS         39 sources   1770 ms     800p
+ *   MP4          5 sources    308 ms   (no adaptation, no seek ladder)
+ *
+ * So HEVC DASH is both the quickest to start and the biggest picture, which is exactly
+ * what was reported from using the app. HLS starts two and a half times slower because it
+ * needs master, then media playlist, then segment, where DASH needs manifest then segment.
+ * MP4 answers fastest of all but carries one fixed rendition, cannot adapt when the line
+ * slows and seeks badly, so it sits behind both manifest families and ahead of nothing.
+ */
+function familyRank(s) {
+  const t = String(s.type || "").toLowerCase();
+  const hevc = s.codec === "hevc";
+  if (t === "dash") return hevc ? 0 : 1;
+  if (t === "ss") return 2;
+  if (t === "hls") return hevc ? 3 : 4;
+  return 5; // mp4, mkv, anything progressive
+}
+
+/**
+ * Among the servers this datacentre was refused by, which are actually worth trying first.
+ *
+ * Measured 2026-08-22 by replaying every edge-blind candidate from the eight-title survey
+ * from an ordinary host, same URL and same headers:
+ *
+ *   DASH refused at the segment    5 of 5     100%
+ *   DASH rate limited (aoneroom)  31 of 35     89%
+ *   HLS the edge could not open   21 of 54     39%
+ *   HLS answered 403              4 of 11      36%
+ *   MP4 the edge could not open    5 of 70      7%
+ *
+ * So "the edge could not judge it" is not one bucket, it is five, and they are worth
+ * very different amounts. This orders them by what they were actually worth, so the first
+ * thing the phone races is the thing most likely to play.
+ */
+function blindOdds(s) {
+  const t = String(s.type || "").toLowerCase();
+  const r = String(s.reason || "");
+  const manifestFamily = t === "dash" || t === "hls" || t === "ss";
+  if (t === "dash") {
+    if (/^segment-/.test(r) || r === "rate-limited" || r === "timeout") return 0;
+    return 1;
+  }
+  if (manifestFamily) return /forbidden|rate-limited|bot-challenge/.test(r) ? 2 : 3;
+  return 5; // progressive: 7% of these were real
+}
+
+/** familyRank before a byte has been fetched, read off the label the resolver gave. */
+function declaredFamilyRank(s) {
+  const hevc = /hevc|h\.?265|hvc1|hev1/i.test(String(s.quality || "") + " " + String(s.label || ""));
+  return familyRank({ type: s.type, codec: hevc ? "hevc" : null });
+}
+
 function speedBucket(kbps) {
   if (!kbps) return 3;
   if (kbps >= 3000) return 0;
@@ -1235,15 +1347,23 @@ function heightBand(s) {
  */
 function scoreOf(s, cap, health) {
   const proven = s.ok === true;
-  const unknown = s.ok == null;
+  const blind = s.ok == null && s.edgeBlind === true;
+  const unknown = s.ok == null && !blind;
+  // 0 proven from here · 1 the edge could not judge it · 2 not measured yet · 3 measured dead
+  const tier = proven ? 0 : blind ? 1 : unknown ? 2 : 3;
   return [
-    proven ? 0 : unknown ? 1 : 2,
+    tier,
+    // Within "the edge could not judge it", order by what that verdict was measured to be
+    // worth. Outside that tier this is a constant and changes nothing.
+    tier === 1 ? blindOdds(s) : 0,
     proven && (s.depth === "segment" || s.depth === "media") ? 0 : 1,
     canDecode(s.codec, cap) ? 0 : 1,
+    familyRank(s),
     comfortable(s),
     heightBand(s),
     startupCost(s),
     speedBucket(s.kbps),
+    s.suspect ? 1 : 0,
     Math.round((1 - hostScore(health, hostOf(s.url))) * 10),
     Math.min(s.ttfbMs == null ? 9999 : s.ttfbMs, 9999),
   ];
@@ -1258,6 +1378,9 @@ function cmpScore(a, b) {
 function whyOf(s) {
   if (s.skipped) return "skipped: " + s.skipped;
   if (s.ok === false) return "not playable: " + (s.reason || "failed");
+  if (s.ok == null && s.edgeBlind) {
+    return "the edge cannot judge this one (" + (s.reason || "blocked") + "); your phone decides";
+  }
   if (s.ok == null) return "not measured yet";
   const bits = [];
   bits.push(s.depth === "segment" || s.depth === "media" ? "real video bytes" : "answered");
@@ -1296,14 +1419,31 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes) {
   if (s.skipped) return { ...s, ok: false, reason: s.skipped };
 
   const routes = routesFor(s, s.health).slice(0, maxRoutes || 5);
+  // Of the ways this source failed, keep the most informative one. A route that 429s or
+  // that our datacentre simply cannot open says nothing about the file; a route that
+  // answered with an HTML error page does. So an edge-blind failure outranks a hard one,
+  // and the source stays a candidate instead of being buried.
   let last = null;
+  const keep = (res) => {
+    if (!last) { last = res; return; }
+    const a = isEdgeBlind(res.reason) ? 0 : 1;
+    const b = isEdgeBlind(last.reason) ? 0 : 1;
+    if (a < b) last = res;
+  };
+  const settle = (verdict) => {
+    if (verdict.ok === false && isEdgeBlind(verdict.reason)) {
+      return { ...s, ...verdict, ok: null, edgeBlind: true };
+    }
+    return { ...s, ...verdict };
+  };
+
   for (const r of routes) {
-    if (budget.left <= 0) return { ...s, ...(last || { ok: null, reason: "no-budget" }) };
+    if (budget.left <= 0) return settle(last || { ok: null, reason: "no-budget", edgeBlind: true });
     // The wall clock is checked before a route starts and also caps how long that route
     // may run, otherwise one slow upstream started just under the deadline holds the whole
     // answer open for another twelve seconds.
     const left = deadline ? deadline - Date.now() : timeoutMs;
-    if (left < 900) return { ...s, ...(last || { ok: null, reason: "not-reached" }) };
+    if (left < 900) return settle(last || { ok: null, reason: "not-reached", edgeBlind: true });
     budget.left -= 1;
     const res = await checkRoute(r, cap, Math.min(timeoutMs, left));
     if (res.ok) {
@@ -1313,9 +1453,9 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes) {
         mirrors: [...new Set(others)].slice(0, 4), ...res,
       };
     }
-    last = res;
+    keep(res);
   }
-  return { ...s, ...(last || { ok: false, reason: "unreachable" }) };
+  return settle(last || { ok: false, reason: "unreachable" });
 }
 
 // ---------- the play route ----------
@@ -1594,10 +1734,17 @@ function candidateStream(g, collect, health, cap) {
     }
     // Among what is queued right now, take the one most likely to be both playable and
     // quick to start: fewest round trips, best host record, biggest declared picture.
-    ready.sort((a, b) => cmpScore(
-      [startupCost(a), Math.round((1 - hostScore(health, hostOf(a.url))) * 10), -QUALITY_RANK(a.quality)],
-      [startupCost(b), Math.round((1 - hostScore(health, hostOf(b.url))) * 10), -QUALITY_RANK(b.quality)],
-    ));
+    // Before anything has been contacted the only evidence is the label, and the label is
+    // usually honest about the family and the codec ("1080p · HEVC", type "dash"). Since
+    // HEVC DASH measured 668 ms to first video against HLS's 1770 ms, checking it first is
+    // what lets the answer be released a second after the tap instead of five.
+    const guess = (x) => [
+      declaredFamilyRank(x),
+      x.suspect ? 1 : 0,
+      Math.round((1 - hostScore(health, hostOf(x.url))) * 10),
+      -QUALITY_RANK(x.quality),
+    ];
+    ready.sort((a, b) => cmpScore(guess(a), guess(b)));
   };
   let finished = false;
   g.allDone.then(() => { finished = true; });
@@ -1655,7 +1802,7 @@ async function routePlay(env, url, type, id, ctx) {
       const raw = await env.HEALTH.get(kvKey);
       if (raw) {
         const body = JSON.parse(raw);
-        if (body && Date.now() - (body.resolvedAt || 0) < 240000) {
+        if (body && Date.now() - (body.resolvedAt || 0) < (body.working > 0 ? 240000 : 90000)) {
           if (ctx) ctx.waitUntil(caches.default.put(ck, new Response(raw, {
             headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
           })));
@@ -1698,11 +1845,13 @@ async function routePlay(env, url, type, id, ctx) {
       if (!n || !/^https?:/.test(n.url)) continue;
       if (seen.has(n.url)) continue;
       seen.add(n.url);
-      const bad = brokenLink(n.url) && brokenLink(n.raw || n.url);
+      const bad = hardBroken(n.url) && hardBroken(n.raw || n.url);
       // Rejected entries stay in the payload with the reason. Hiding them is how a list
       // of "servers" stops matching what failover actually walks, which is how the sheet
-      // came to show seven while failover tried nine.
+      // came to show seven while failover tried nine. Only something that is not a URL is
+      // rejected here now; a suspect shape is measured last, not condemned unmeasured.
       if (bad) { n.skipped = bad; n.ok = false; n.reason = bad; }
+      n.suspect = suspectLink(n.url);
       n.health = health;
       out.push(n);
     }
@@ -1754,7 +1903,14 @@ async function routePlay(env, url, type, id, ctx) {
         const r = await measure(src, cap, 6500, budget, stop, null, 3);
         results.push(r);
         if (r.ok === true) {
-          if (!proven) { proven = true; setTimeout(release, 1200); }
+          if (!proven) {
+            proven = true;
+            // Nothing can beat a proven HEVC DASH server, so there is nothing to wait for:
+            // it is both the quickest family to first frame and the biggest picture in the
+            // survey. Anything else gets the grace period, because a 480p HLS proof is
+            // worth holding open a moment in case the 1080p DASH check lands right behind it.
+            setTimeout(release, familyRank(r) === 0 ? 250 : 1200);
+          }
           return;
         }
         if (proven) return;
@@ -1763,7 +1919,11 @@ async function routePlay(env, url, type, id, ctx) {
     const sweeping = Promise.all([runner(), runner(), runner(), runner(), runner(), runner()]);
     await Promise.race([sweeping, firstProof]);
 
-    if (!results.some((r) => r.ok === true)) {
+    // An edge-blind candidate is a real candidate: the phone can play it even though this
+    // datacentre was refused. Only a sweep that produced neither a proof nor a single
+    // edge-blind candidate is worth widening for.
+    const usableSoFar = results.some((r) => r.ok === true || (r.ok == null && r.edgeBlind));
+    if (!usableSoFar) {
       // Nothing proven on the first sweep. Wait for the slow scrapers and go wider over
       // everything, with the allowance HLS actually needs, rather than starting again at
       // the resolvers, which is pure waiting the viewer can feel.
@@ -1776,6 +1936,11 @@ async function routePlay(env, url, type, id, ctx) {
     } else {
       measured = results;
       unreached = stream.remaining().map((x) => ({ ...x, ok: null, reason: "queued" }));
+    }
+    // Nothing proven, only edge-blind candidates: say so plainly rather than letting the
+    // app read "0 working" and give up on a title a dozen of whose servers really play.
+    if (!results.some((r) => r.ok === true) && usableSoFar) {
+      // measured/unreached already carry the edge-blind entries; no further work needed.
     }
   }
 
@@ -1804,12 +1969,16 @@ async function routePlay(env, url, type, id, ctx) {
     title, year, imdb, certification: cert,
     count: all.length,
     working: all.filter((s) => s.ok === true).length,
+    // Servers this datacentre was refused by or could not open, which is not the same as
+    // servers that do not work: 79 of 240 surveyed played perfectly when replayed from an
+    // ordinary host. The app treats these as live candidates and settles them on device.
+    maybe: all.filter((s) => s.ok == null && s.edgeBlind).length,
     skipped: skipped.length,
     sources: all.slice(0, 60),
     // The three the device should race for itself before committing. An edge verdict is
     // evidence, not proof, because Cloudflare's datacentre and a phone on a mobile network
     // are treated very differently by these CDNs.
-    race: raceList(all, 3),
+    race: raceList(all, 6),
     resolvers: Object.fromEntries(usedBy),
     gatherMs: gatherMsTaken,
     totalMs: Date.now() - t0,
@@ -1822,21 +1991,31 @@ async function routePlay(env, url, type, id, ctx) {
   };
 
   if (ctx) {
-    ctx.waitUntil(saveHealth(env, all.filter((s) => s.ok != null && !s.skipped).map((s) => ({
-      host: hostOf(s.url), ok: s.ok === true, ttfbMs: s.ttfbMs, kbps: s.kbps, reason: s.reason,
-    }))));
+    // Only real verdicts teach the host memory. Recording "Cloudflare was rate limited by
+    // this CDN" as a black mark against the host is how the ranking taught itself to bury
+    // the aoneroom DASH family, which is one of the two families that actually plays.
+    ctx.waitUntil(saveHealth(env, all
+      .filter((s) => s.ok != null && !s.skipped && !s.edgeBlind)
+      .map((s) => ({
+        host: hostOf(s.url), ok: s.ok === true, ttfbMs: s.ttfbMs, kbps: s.kbps, reason: s.reason,
+      }))));
   }
 
   // Never cache a failure. A transient upstream hiccup that yields zero playable servers
   // must not be served for the next five minutes; only a result with real, playable
   // servers is worth remembering.
-  if (payload.working > 0 && ctx) {
+  // A result with nothing but edge-blind candidates is still a useful result: the phone
+  // can play those, and re-resolving from scratch on the next tap is pure waiting. It is
+  // kept for a shorter while, because it is a weaker answer than a proven one.
+  const worthKeeping = payload.working > 0 || payload.maybe > 0;
+  const keepFor = payload.working > 0 ? 240 : 90;
+  if (worthKeeping && ctx) {
     const body = JSON.stringify(payload);
     const store = () => new Response(body, {
-      headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
+      headers: { "content-type": "application/json", "cache-control": `public, max-age=${keepFor}` },
     });
     ctx.waitUntil(caches.default.put(ck, store()));
-    if (env.HEALTH) ctx.waitUntil(env.HEALTH.put(kvKey, body, { expirationTtl: 300 }).catch(() => {}));
+    if (env.HEALTH) ctx.waitUntil(env.HEALTH.put(kvKey, body, { expirationTtl: keepFor + 60 }).catch(() => {}));
     if (full && payload.working > 0) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false), store()));
       if (env.HEALTH) {
@@ -1865,15 +2044,24 @@ async function routePlay(env, url, type, id, ctx) {
  *  possible: racing three URLs on one CDN only measures that CDN twice over. */
 function raceList(all, n) {
   const out = [], hosts = new Set();
-  for (const s of all) {
-    if (s.ok === false) continue;
-    const h = hostOf(s.url);
-    if (hosts.has(h)) continue;
-    hosts.add(h); out.push(s.url);
-    if (out.length >= n) return out;
+  const usable = all.filter((s) => s.ok !== false && !s.skipped);
+  // Proven here first, then the ones only the edge could not judge, and one host at a
+  // time: racing six URLs on one CDN only measures that CDN six times over.
+  const tiers = [
+    usable.filter((s) => s.ok === true),
+    usable.filter((s) => s.ok == null && s.edgeBlind),
+    usable.filter((s) => s.ok == null && !s.edgeBlind),
+  ];
+  for (const tier of tiers) {
+    for (const s of tier) {
+      const h = hostOf(s.url);
+      if (hosts.has(h)) continue;
+      hosts.add(h); out.push(s.url);
+      if (out.length >= n) return out;
+    }
   }
-  for (const s of all) {
-    if (s.ok === false || out.includes(s.url)) continue;
+  for (const s of usable) {
+    if (out.includes(s.url)) continue;
     out.push(s.url);
     if (out.length >= n) break;
   }

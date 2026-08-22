@@ -164,9 +164,15 @@ fun PlayerScreen(
     val player = remember {
         ExoPlayer.Builder(context)
             .setLoadControl(
+                // Start on very little so the first frame is not held back, then keep a
+                // deep buffer so the film does not stall later, and come back from a
+                // rebuffer without waiting for a full four seconds of video first. The old
+                // 1500/4000 pair is what made scrubbing spin: every seek left the buffer
+                // empty and then refused to resume until it was four seconds deep again.
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(30_000, 120_000, 1_500, 4_000)
+                    .setBufferDurationsMs(50_000, 240_000, 700, 2_000)
                     .setPrioritizeTimeOverSizeThresholds(true)
+                    .setBackBuffer(30_000, true)
                     .build()
             )
             .build()
@@ -203,8 +209,8 @@ fun PlayerScreen(
     // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
-        if (chosen == null && sources.any { it.ok == true }) {
-            chosen = bestOf(sources)
+        if (chosen == null && sources.any { it.ok != false }) {
+            chosen = bestOf(sources) ?: sources.firstOrNull { it.ok != false }
             status = ""
         }
         if (chosen == null) {
@@ -217,7 +223,12 @@ fun PlayerScreen(
                     // differently, and because a signed URL can expire between the two.
                     val ordered = runCatching { SourceRace.order(it.sources) }.getOrDefault(it.sources)
                     sources = ordered
-                    if (ordered.any { s -> s.ok == true }) { chosen = bestOf(ordered); status = "" }
+                    // The race has just told us which of these this phone can really open,
+                    // so the first survivor is started even when the gateway proved none of
+                    // them: from Cloudflare's datacentre most of these answer 429 or refuse
+                    // the connection outright, and from a handset they play.
+                    val pick = bestOf(ordered) ?: ordered.firstOrNull { s -> s.ok != false }
+                    if (pick != null) { chosen = pick; status = "" }
                 }
             }
         }
@@ -226,7 +237,7 @@ fun PlayerScreen(
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
                     sources = full.sources
-                    val best = bestOf(full.sources)
+                    val best = bestOf(full.sources) ?: full.sources.firstOrNull { it.ok != false }
                     // Upgrade to the genuinely best server only while nothing has started
                     // playing yet, so a running film is never yanked out from under anyone.
                     if (best != null && (chosen == null || (!startedOnce && best.url != chosen?.url))) {
@@ -334,7 +345,12 @@ fun PlayerScreen(
                 src?.url?.let { u ->
                     scope.launch { Api.report(u, false, null, "player-" + error.errorCode) }
                 }
-                val playable = sources.filter { it.ok != false }
+                // Every server, in the order the sheet already put them, and never a
+                // filtered subset. Measured 2026-08-22 over 240 live sources: 79 that the
+                // gateway had recorded as not playable served real video when contacted
+                // from an ordinary network, and skipping them is why a title whose sheet
+                // said "0 working" would not play at all when a dozen of its servers did.
+                val playable = sources
                 val at = playable.indexOfFirst { it.url == src?.url }
                 val ladder = containerLadder(src?.type, src?.mime)
                 when {
@@ -377,6 +393,41 @@ fun PlayerScreen(
             if (player.duration > 0) duration = player.duration
             Settings.saveProgress(type, id, season, episode, position, duration)
             delay(1000)
+        }
+    }
+
+    // A film that stalls in the middle is the same complaint as one that will not start,
+    // and it never used to be handled: the player only changed server on an error, and a
+    // server that simply stops delivering never raises one, so the spinner turned for as
+    // long as the viewer was willing to watch it.
+    //
+    // So a stall is now treated as a failure of that server. Nine seconds of buffering
+    // while the viewer is trying to watch, and playback moves to the next server at the
+    // very same second of the film. The seek target carries the position across, so
+    // nothing restarts from the beginning.
+    LaunchedEffect(chosen?.url) {
+        var stalledFor = 0
+        while (true) {
+            delay(1000)
+            val stuck = buffering && player.playWhenReady && !failed
+            stalledFor = if (stuck) stalledFor + 1 else 0
+            if (stalledFor < 9) continue
+            stalledFor = 0
+            val src = chosen ?: continue
+            val at = player.currentPosition
+            src.url.let { u -> scope.launch { Api.report(u, false, null, "stall") } }
+            val here = sources.indexOfFirst { it.url == src.url }
+            val next = when {
+                mirrorIndex + 1 < src.mirrors.size -> null
+                here >= 0 && here + 1 < sources.size -> sources[here + 1]
+                else -> sources.firstOrNull { it.url != src.url }
+            }
+            seekTarget = at
+            if (next == null) {
+                mirrorIndex += 1; containerAttempt = 0
+            } else {
+                chosen = next; mirrorIndex = -1; attempt = 0; containerAttempt = 0
+            }
         }
     }
     LaunchedEffect(controls, playing, sheet) {

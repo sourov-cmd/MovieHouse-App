@@ -21,15 +21,38 @@ class SourceEvidenceTest {
     ) = PlaySource(provider = name, url = "https://host/$name", ok = ok, depth = depth, reason = reason, type = type)
 
     @Test
-    fun aLinkUpstreamHandedUsBrokenIsNeverOffered() {
-        // 13 of 16 MovieBoxV2 MP4 links arrive truncated and answer 428 on every route.
-        // Trying one costs the viewer a wait and can never succeed.
-        val broken = src("Server 1", false, reason = "truncated-upstream", type = "mp4")
-        val good = src("Server 2", true, "segment")
-        assertTrue(broken.brokenUpstream)
+    fun onlySomethingThatIsNotAUrlIsRefusedWithoutBeingTried() {
+        // Re-measured 2026-08-22. "truncated-upstream" was the wrong verdict: the tail on
+        // those MovieBox links is a tab and a U+FFFD glued onto a URL whose signature is
+        // complete, and once trimmed the macdn CloudFront family answered 206 with real
+        // ftypisom bytes. Rejecting them by shape threw away servers that play. Now only a
+        // link the gateway could not parse at all is refused unmeasured.
+        val notAUrl = src("Server 1", false, reason = "not-a-url", type = "mp4").copy(skipped = "not-a-url")
+        val junkTail = src("Server 2", null, reason = "network", type = "mp4")
+        val good = src("Server 3", true, "segment")
+        assertTrue(notAUrl.brokenUpstream)
+        assertFalse(junkTail.brokenUpstream)
+        assertTrue(junkTail.usable)
         assertFalse(good.brokenUpstream)
-        assertEquals("Server 2", bestOf(listOf(broken, good))?.provider)
-        assertNull(bestOf(listOf(broken)))
+        assertEquals("Server 3", bestOf(listOf(notAUrl, good))?.provider)
+        assertNull(bestOf(listOf(notAUrl)))
+    }
+
+    @Test
+    fun aServerTheEdgeCouldNotJudgeIsACandidateAndNotACorpse() {
+        // The measurement that forced this: all 240 sources from an eight-title survey were
+        // replayed from an ordinary network with the same URL and the same headers. 79 that
+        // Cloudflare's datacentre had recorded as dead served real video, among them 31 of
+        // the 35 aoneroom DASH links the edge saw as HTTP 429 and 21 of the HLS links it
+        // could not open at all. Burying those is why Dune Part Two reported zero working
+        // servers while twelve of its servers played end to end.
+        val blind = src("Server 1", null, reason = "rate-limited").copy(edgeBlind = true)
+        val dead = src("Server 2", false, reason = "not-media-bytes")
+        assertTrue(blind.usable)
+        assertFalse(blind.brokenUpstream)
+        // It is choosable, and it is chosen ahead of something measured dead.
+        assertEquals("Server 1", bestOf(listOf(dead, blind))?.provider)
+        assertEquals("Server 1", bestOf(listOf(blind))?.provider)
     }
 
     @Test

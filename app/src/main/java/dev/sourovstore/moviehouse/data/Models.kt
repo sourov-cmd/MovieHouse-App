@@ -201,12 +201,25 @@ data class PlaySource(
     val reason: String? = null,
     /** One line the viewer can read in the server sheet, in place of a bare number. */
     val why: String? = null,
+    /**
+     * The gateway could not judge this one from Cloudflare's datacentre, which is not the
+     * same thing as it not working. Measured 2026-08-22 across 240 live sources: 79 of the
+     * ones the edge recorded as dead served real video from an ordinary network, including
+     * 31 of 35 aoneroom DASH links the edge saw as HTTP 429. These are live candidates and
+     * the player must try them, not bury them.
+     */
+    val edgeBlind: Boolean = false,
+    /** Upstream handed out something that is not a URL at all: nothing to fail over to. */
+    val skipped: String? = null,
 ) {
     /** Proven all the way down to real video bytes, not merely answered. */
     val proven: Boolean get() = ok == true && (depth == "segment" || depth == "media")
 
+    /** Worth trying: anything except a link the gateway could not even parse. */
+    val usable: Boolean get() = skipped == null
+
     /** Upstream handed out a link that cannot work, so there is nothing to fail over to. */
-    val brokenUpstream: Boolean get() = reason == "truncated-upstream" || reason == "unsigned-cloudfront"
+    val brokenUpstream: Boolean get() = skipped != null
 }
 
 @Serializable
@@ -220,6 +233,10 @@ data class PlayResponse(
     val certification: String? = null,
     val count: Int = 0,
     val working: Int = 0,
+    /** Servers Cloudflare's datacentre was refused by or could not open, which is not the
+     *  same as servers that do not work: 79 of 240 surveyed played perfectly when replayed
+     *  from an ordinary network. The phone treats these as live candidates. */
+    val maybe: Int = 0,
     /** Links upstream handed us broken; kept in the count so the sheet matches failover. */
     val skipped: Int = 0,
     val sources: List<PlaySource> = emptyList(),

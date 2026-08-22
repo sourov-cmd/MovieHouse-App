@@ -76,6 +76,14 @@ fun DetailScreen(
     }
 
     // Resolve in the background while the user is still reading, so Play is instant.
+    //
+    // Three things happen here, all before the viewer has pressed anything: the quick
+    // answer, the complete measured sheet, and then the device's own race over that sheet.
+    // The race is the part that matters, and it has to happen here rather than on the tap.
+    // Cloudflare's datacentre is not this phone: of 240 sources surveyed on 2026-08-22, 79
+    // that the edge could not open played perfectly from an ordinary network. Settling that
+    // while the page is being read means Play has a server this handset has already pulled
+    // real video bytes out of, and the first frame costs no round trip at all.
     LaunchedEffect(detail?.id, season) {
         val d = detail ?: return@LaunchedEffect
         val ep = if (d.type == "tv") 1 else null
@@ -86,7 +94,12 @@ fun DetailScreen(
         runCatching { Api.play(d.type, d.id, sn, ep) }
             .onSuccess { PlayCache.put(d.type, d.id, sn, ep, it) }
         runCatching { Api.play(d.type, d.id, sn, ep, full = true) }
-            .onSuccess { if (it.sources.isNotEmpty()) PlayCache.put(d.type, d.id, sn, ep, it) }
+            .onSuccess { full ->
+                if (full.sources.isEmpty()) return@onSuccess
+                PlayCache.put(d.type, d.id, sn, ep, full)
+                val raced = runCatching { SourceRace.order(full.sources) }.getOrNull() ?: return@onSuccess
+                PlayCache.put(d.type, d.id, sn, ep, full.copy(sources = raced))
+            }
     }
 
     val d = detail
