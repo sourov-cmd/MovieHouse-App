@@ -133,6 +133,12 @@ fun PlayerScreen(
 
     var subs by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     var subIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
+    // Captions already on disk, as file:// URIs paired with the language they carry. Only
+    // these are ever attached to the media item, so the caption host can never become part
+    // of playback, and switching between two that are already here is a track selection
+    // rather than a reload.
+    var subFiles by remember(type, id, season, episode) { mutableStateOf<List<Pair<Int, android.net.Uri>>>(emptyList()) }
+    var subNote by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
     var cueText by remember { mutableStateOf("") }
 
     var seasonNow by remember(type, id) { mutableStateOf(season) }
@@ -251,10 +257,19 @@ fun PlayerScreen(
             .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
         runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { list ->
             subs = list.subtitles
-            if (subIndex < 0) {
-                val want = Settings.subtitleLanguage.take(2).lowercase()
-                val i = list.subtitles.indexOfFirst { it.language.lowercase().startsWith(want) }
-                if (i >= 0 && Settings.subtitleLanguage != "Off") subIndex = i
+            // Captions are never switched on behind the viewer's back. They used to be,
+            // and because turning one on rebuilt the whole media source, the film reloaded
+            // a few seconds after it started, every single time, for everybody.
+            if (Settings.subtitleLanguage == "Off" || subIndex >= 0) return@onSuccess
+            // A default language is a request to have it ready, not a request to interrupt.
+            // It is downloaded quietly and only shown once it is a real file on disk, so
+            // the picture never waits for a caption host.
+            val found = runCatching {
+                SubtitleCache.bestFor(context, list.subtitles, Settings.subtitleLanguage)
+            }.getOrNull()
+            if (found != null) {
+                subFiles = (subFiles + (found.first to found.second)).distinctBy { it.first }
+                subIndex = found.first
             }
         }
     }
@@ -267,7 +282,20 @@ fun PlayerScreen(
         runCatching { Api.season(id, s) }.onSuccess { episodeList = it.episodes }
     }
 
-    LaunchedEffect(chosen?.url, mirrorIndex, subIndex, attempt, containerAttempt) {
+    // subIndex is deliberately NOT a key here.
+    //
+    // It used to be, and that single line was the "subtitles make it load forever" bug.
+    // Every caption change tore the media source down and called prepare() again, so the
+    // film reloaded from scratch the moment the caption list arrived and auto-selected a
+    // language. Worse, the caption was side-loaded straight off the network, so ExoPlayer
+    // merged a text track that was answering 429 into the video and sat in
+    // STATE_BUFFERING waiting for it. Changing server could not help, because the same
+    // dead caption was reattached every time; turning captions off did help, because that
+    // rebuilt without it. That is exactly the behaviour that was reported.
+    //
+    // Now: the video is prepared for its own reasons only, captions are attached as local
+    // files that are already on disk, and choosing between them is track selection.
+    LaunchedEffect(chosen?.url, mirrorIndex, attempt, containerAttempt, subFiles) {
         val src = chosen ?: return@LaunchedEffect
         val url = if (mirrorIndex >= 0) src.mirrors.getOrNull(mirrorIndex) ?: return@LaunchedEffect else src.url
         status = ""
@@ -276,15 +304,15 @@ fun PlayerScreen(
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val builder = MediaItem.Builder().setUri(url)
         if (mime != null) builder.setMimeType(mime)
-        subs.getOrNull(subIndex)?.let { t ->
+        if (subFiles.isNotEmpty()) {
             builder.setSubtitleConfigurations(
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(t.url))
+                subFiles.mapNotNull { (i, uri) ->
+                    val t = subs.getOrNull(i) ?: return@mapNotNull null
+                    MediaItem.SubtitleConfiguration.Builder(uri)
                         .setMimeType(MimeTypes.TEXT_VTT)
-                        .setLanguage(t.language.take(8))
-                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .setLanguage(subtitleTag(i, t.language))
                         .build()
-                )
+                }
             )
         }
         // Where the viewer had got to survives a server change, a container retry and the
@@ -292,7 +320,13 @@ fun PlayerScreen(
         val keep = player.currentPosition
         preparedAt = System.currentTimeMillis()
         reportedUrl = null
-        player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(builder.build()))
+        // DefaultDataSource, not the raw HTTP factory: captions are local files now, and an
+        // HttpDataSource cannot open a file:// URI. It also stops the video CDN's Referer,
+        // Origin and signed Cookie being sent to a caption host, which they never wanted.
+        val sources = DefaultMediaSourceFactory(
+            androidx.media3.datasource.DefaultDataSource.Factory(context, http)
+        )
+        player.setMediaSource(sources.createMediaSource(builder.build()))
         player.prepare()
         val resume = when {
             seekTarget >= 0 -> seekTarget
@@ -341,6 +375,17 @@ fun PlayerScreen(
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
             override fun onPlayerError(error: PlaybackException) {
+                // A caption is never a reason to abandon a server. If a text track is what
+                // broke, drop the captions and keep the picture: the viewer came for the
+                // film. This is what used to send the player round the whole server list
+                // twice, failing identically each time, because the same dead caption was
+                // reattached to every server it tried.
+                if (subFiles.isNotEmpty() && isTextTrackProblem(error)) {
+                    subFiles = emptyList()
+                    subIndex = -1
+                    subNote = "Subtitles turned off so the film can play"
+                    return
+                }
                 val src = chosen
                 src?.url?.let { u ->
                     scope.launch { Api.report(u, false, null, "player-" + error.errorCode) }
@@ -379,6 +424,53 @@ fun PlayerScreen(
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
+
+    /**
+     * Turning a caption on, off, or swapping languages.
+     *
+     * If the file is already on disk this is a track selection and nothing else: no
+     * reload, no rebuffer, no chance of the caption host being able to stall the film.
+     * If it is not on disk yet it is fetched first, and only a caption that arrived whole
+     * is ever attached. A caption that cannot be had says so and playback carries on.
+     */
+    LaunchedEffect(subIndex, subs) {
+        if (subIndex < 0) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            return@LaunchedEffect
+        }
+        val chosenSub = subs.getOrNull(subIndex) ?: return@LaunchedEffect
+        if (subFiles.none { it.first == subIndex }) {
+            subNote = "Fetching subtitles"
+            val uri = runCatching { SubtitleCache.ensure(context, chosenSub) }.getOrNull()
+            if (uri == null) {
+                // Six of twenty titles surveyed have a broken first English entry, and for
+                // three of them the very next one is a complete caption. So the next few
+                // of the same language are tried before anyone is told there are none.
+                val alt = runCatching {
+                    SubtitleCache.bestFor(context, subs, chosenSub.language)
+                }.getOrNull()
+                if (alt == null) {
+                    subNote = "That subtitle could not be loaded"
+                    subIndex = -1
+                    return@LaunchedEffect
+                }
+                subFiles = (subFiles + alt).distinctBy { it.first }
+                subIndex = alt.first
+                subNote = null
+                return@LaunchedEffect
+            }
+            subFiles = (subFiles + (subIndex to uri)).distinctBy { it.first }
+        }
+        subNote = null
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredTextLanguage(subtitleTag(subIndex, chosenSub.language))
+            .build()
+    }
+
+    LaunchedEffect(subNote) { if (subNote != null) { delay(2600); subNote = null } }
 
     // The picture quality cap, from Settings until the viewer says otherwise.
     LaunchedEffect(qualityCap, qualities) {
@@ -823,6 +915,35 @@ fun PlayerScreen(
  * measured yet. A link upstream handed us broken is never offered, because there is
  * nothing there to fail over to and trying it only costs the viewer a wait.
  */
+/**
+ * A language tag unique to one entry in the sheet.
+ *
+ * A title routinely lists fifteen English captions. Tagging them all "en" makes them one
+ * track as far as track selection is concerned, so picking the third would silently show
+ * the first. The index rides along in the tag's subtag so each one is its own track.
+ */
+fun subtitleTag(index: Int, language: String): String {
+    val base = language.take(2).lowercase().ifBlank { "un" }
+    return base + "-x-" + index
+}
+
+/** True when what failed was a caption, not the video. */
+fun isTextTrackProblem(error: PlaybackException): Boolean {
+    if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED) return false
+    var c: Throwable? = error.cause
+    var depth = 0
+    while (c != null && depth < 6) {
+        val n = c.javaClass.simpleName
+        val m = c.message.orEmpty()
+        if (n.contains("SubtitleDecoder", true) || n.contains("Subrip", true) ||
+            m.contains("vtt", true) || m.contains("subtitle", true) || m.contains("/subs/", true)
+        ) return true
+        c = c.cause
+        depth += 1
+    }
+    return false
+}
+
 fun bestOf(list: List<PlaySource>): PlaySource? {
     val usable = list.filterNot { it.brokenUpstream }
     return usable.firstOrNull { it.proven }

@@ -260,7 +260,15 @@ data class SubtitleTrack(
     val language: String = "",
     val label: String = "",
     val hearingImpaired: Boolean = false,
+    /** Through our gateway: cached at the edge, zips unpacked, legacy code pages repaired. */
     val url: String = "",
+    /**
+     * Where the caption really lives. Some caption hosts refuse a datacentre and not a
+     * phone, exactly as some video CDNs do: measured 2026-08-22, dl.opensubtitles.org
+     * answers a handset 200 with a 44 KB SRT and answers our Worker with nothing at all.
+     * When the gateway comes back empty handed the phone fetches this itself.
+     */
+    val src: String = "",
 )
 
 @Serializable

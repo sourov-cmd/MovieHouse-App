@@ -36,7 +36,10 @@ object Settings {
         downloadQuality = sp.getString(K_DLQ, "Standard") ?: "Standard"
         streamQuality = sp.getString(K_STQ, "Auto") ?: "Auto"
         preferredAudio = sp.getString(K_AUDIO, "Original") ?: "Original"
-        subtitleLanguage = sp.getString(K_SUBS, "English") ?: "English"
+        // Off by default. Switching captions on for everybody, unasked, is what made the
+        // film reload a few seconds after it started, and a caption nobody chose is not
+        // worth one second of loading to anybody.
+        subtitleLanguage = sp.getString(K_SUBS, "Off") ?: "Off"
         subtitleSize = sp.getString(K_SUBSIZE, "Medium") ?: "Medium"
         background = sp.getBoolean(K_BG, false)
         pip = sp.getBoolean(K_PIP, true)
@@ -89,7 +92,7 @@ object Settings {
     var downloadQuality by mutableStateOf("Standard"); private set
     var streamQuality by mutableStateOf("Auto"); private set
     var preferredAudio by mutableStateOf("Original"); private set
-    var subtitleLanguage by mutableStateOf("English"); private set
+    var subtitleLanguage by mutableStateOf("Off"); private set
     var subtitleSize by mutableStateOf("Medium"); private set
     var background by mutableStateOf(false); private set
     var pip by mutableStateOf(true); private set

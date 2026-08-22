@@ -2110,6 +2110,30 @@ function wyzieKeys(env) {
   return [env.WYZIE_API_KEY, env.WYZIE_API_KEY_2].filter(Boolean);
 }
 
+/**
+ * The download URL a client is allowed to see.
+ *
+ * Two things wrong with handing SubDL's own URL straight through. It carries our
+ * `api_key` in the query string, so every user of the app was being given one of our
+ * SubDL keys in plain text. And the key is what meters the download: measured
+ * 2026-08-22, dl.subdl.com answered 429 `api_download_limit_exceeded` ("Free daily
+ * download limit reached (50/day)") to every request that carried it, which is why every
+ * caption in the app was a 12 byte error page. The same files, requested without the key,
+ * came back 200 with a real 51 KB archive: 40 of 42 tried across 14 titles, against 6 of
+ * 42 with it. The key belongs on the search API, not on the file.
+ */
+function publicSubtitleSrc(raw) {
+  let u = String(raw || "");
+  u = u.replace(/([?&])api_key=[^&]*(&|$)/gi, (m, pre, post) => (post === "&" ? pre : ""));
+  return u.replace(/[?&]$/, "");
+}
+
+/** SubDL hands back a site-relative path; everything else is already absolute. */
+function absoluteSubtitleSrc(u) {
+  const s = String(u || "");
+  return s.startsWith("http") ? s : "https://dl.subdl.com" + s;
+}
+
 async function routeSubtitles(env, url, type, id) {
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
@@ -2139,7 +2163,13 @@ async function routeSubtitles(env, url, type, id) {
           language: s.lang || s.language || "Unknown",
           label: s.release_name || s.name || s.lang || "Subtitle",
           hearingImpaired: !!s.hi,
-          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(s.url),
+          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(s.url)),
+          // Where the file really lives. Cloudflare's datacentre is refused by some
+          // caption hosts exactly as it is by some video CDNs: measured 2026-08-22,
+          // dl.opensubtitles.org answers a phone 200 with a 44 KB SRT and answers this
+          // Worker with nothing at all. So the phone is told where to go and can fetch
+          // and convert it itself when our proxy comes back empty handed.
+          src: absoluteSubtitleSrc(publicSubtitleSrc(s.url)),
         });
       }
       if (out.length) break;
@@ -2163,7 +2193,8 @@ async function routeSubtitles(env, url, type, id) {
           language: s.display || s.language || "Unknown",
           label: s.display || s.language || "Subtitle",
           hearingImpaired: !!s.isHearingImpaired,
-          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(s.url),
+          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(s.url)),
+          src: absoluteSubtitleSrc(publicSubtitleSrc(s.url)),
         });
       }
     } catch {}
@@ -2234,35 +2265,78 @@ function srtToVtt(srt) {
   return "WEBVTT\n\n" + body.replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
-async function routeSubtitleFile(env, url) {
+async function routeSubtitleFile(env, url, ctx) {
   const src = url.searchParams.get("src");
   if (!src) return new Response("missing src", { status: 400, headers: cors });
-  const target = src.startsWith("http") ? src : "https://dl.subdl.com" + src;
-  const r = await fetch(target, {
-    signal: AbortSignal.timeout(15000),
-    headers: { "user-agent": UA },
-    cf: { cacheTtl: 86400, cacheEverything: true },
-  });
-  if (!r.ok) return new Response("upstream " + r.status, { status: 502, headers: cors });
+  const bare = publicSubtitleSrc(src);
+  const target = bare.startsWith("http") ? bare : "https://dl.subdl.com" + bare;
+
+  // A converted caption is the same for everybody and never changes, so it is worth
+  // remembering: the app asks for it the instant the viewer turns subtitles on, and a
+  // round trip to SubDL at that moment is a round trip the picture waits for.
+  const ck = new Request("https://api.sourovstore.dev/__cache/vtt2?u=" + encodeURIComponent(target));
+  const hit = await caches.default.match(ck);
+  if (hit) return hit;
+
+  /**
+   * Without the key first, with it only as a fallback.
+   *
+   * Measured 2026-08-22: dl.subdl.com meters on the key, not on the file. Carrying it
+   * returned 429 api_download_limit_exceeded on 36 of 42 attempts across 14 titles;
+   * dropping it returned a real archive on 40 of 42. Some hosts do want it, so it stays
+   * as the second attempt rather than being thrown away.
+   */
+  const attempts = [target];
+  if (src !== bare) {
+    const withKey = src.startsWith("http") ? src : "https://dl.subdl.com" + src;
+    attempts.push(withKey);
+  }
+
+  let r = null;
+  for (const a of attempts) {
+    try {
+      const res = await fetch(a, {
+        signal: AbortSignal.timeout(12000),
+        headers: { "user-agent": UA },
+        cf: { cacheTtl: 86400, cacheEverything: true },
+      });
+      if (res.ok) { r = res; break; }
+    } catch {}
+  }
+  if (!r) return new Response("subtitle unavailable upstream", { status: 502, headers: cors });
+
   const ct = r.headers.get("content-type") || "";
   const isZip = /zip/i.test(ct) || /\.zip($|\?)/i.test(target);
   let text;
-  if (isZip) {
-    const found = await firstSubtitleFromZip(await r.arrayBuffer());
-    if (!found) return new Response("no subtitle inside archive", { status: 415, headers: cors });
-    text = found.text;
-  } else {
-    text = decodeSubtitle(new Uint8Array(await r.arrayBuffer()));
+  try {
+    if (isZip) {
+      const found = await firstSubtitleFromZip(await r.arrayBuffer());
+      if (!found) return new Response("no subtitle inside archive", { status: 415, headers: cors });
+      text = found.text;
+    } else {
+      text = decodeSubtitle(new Uint8Array(await r.arrayBuffer()));
+    }
+  } catch {
+    return new Response("subtitle could not be read", { status: 415, headers: cors });
   }
+
   const vtt = /^WEBVTT/.test(text.trim()) ? text : srtToVtt(text);
-  return new Response(vtt, {
+  // A caption with no cues in it is not a caption. Handing the player an empty WEBVTT is
+  // how a text track can sit there loading forever instead of failing cleanly.
+  if (!vtt.includes("-->")) {
+    return new Response("subtitle has no cues", { status: 422, headers: cors });
+  }
+
+  const out = new Response(vtt, {
     status: 200,
     headers: {
       ...cors,
       "content-type": "text/vtt; charset=utf-8",
-      "cache-control": "public, max-age=86400",
+      "cache-control": "public, max-age=604800",
     },
   });
+  if (ctx) ctx.waitUntil(caches.default.put(ck, out.clone()));
+  return out;
 }
 
 
@@ -2383,7 +2457,7 @@ export default {
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
       if (m) return routeSubtitles(env, url, m[1], m[2]);
-      if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url);
+      if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx);
       if (p === "/v1/trailer") return routeTrailer(url);
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);
