@@ -1175,6 +1175,91 @@ async function sampleSegment(url, H, timeoutMs) {
 // film, so it is remembered across titles. This is what makes the *first* tap on a title
 // fast: the order is already informed before a single byte is fetched.
 
+
+// ---------- durable store ----------
+//
+// One small interface in front of whatever storage this deployment happens to have, so a
+// dead namespace, an exhausted quota or a whole new Cloudflare account is a binding change
+// and nothing else. Nothing above this line knows which backend it is talking to.
+//
+// Why it exists: on 2026-08-22 the KV namespace hit `10048 free usage limit for this
+// operation for today` and every write started failing. Reads kept working, so nothing
+// broke visibly, but the host memory silently stopped learning and the global play cache
+// stopped warming. The gateway was spending five to six KV writes on every single tap,
+// which is about 170 taps a day against KV's free write allowance of 1000.
+//
+// Order of preference, best first:
+//   STORE  a D1 database. Free tier is 100,000 writes a day, a hundred times KV's 1,000.
+//   HEALTH the original KV namespace, kept as a fallback and for reading old data.
+//   edge   caches.default, which is free and unmetered but only per datacentre.
+//
+// Adding a backend means adding a binding and a branch here. Moving accounts means
+// creating the same two bindings in the new account and redeploying. See
+// docs/RUNBOOK-PORTABILITY.md in the MovieHouse2 repo.
+
+const STORE_TABLE = "kv";
+
+async function storeGet(env, key) {
+  if (env.STORE) {
+    try {
+      const row = await env.STORE.prepare(
+        `SELECT v, exp FROM ${STORE_TABLE} WHERE k = ?1`).bind(key).first();
+      if (row && (!row.exp || row.exp * 1000 > Date.now())) return row.v;
+      if (row) return null;
+    } catch {}
+  }
+  if (env.HEALTH) {
+    try { return await env.HEALTH.get(key); } catch {}
+  }
+  return null;
+}
+
+/** Returns true when the value was really persisted somewhere durable. */
+async function storePut(env, key, value, ttlSeconds) {
+  const exp = ttlSeconds ? Math.floor(Date.now() / 1000) + ttlSeconds : null;
+  if (env.STORE) {
+    try {
+      await env.STORE.prepare(
+        `INSERT INTO ${STORE_TABLE} (k, v, exp) VALUES (?1, ?2, ?3)
+         ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp`)
+        .bind(key, value, exp).run();
+      return true;
+    } catch {}
+  }
+  if (env.HEALTH) {
+    try {
+      await env.HEALTH.put(key, value, ttlSeconds ? { expirationTtl: ttlSeconds } : undefined);
+      return true;
+    } catch {}
+  }
+  return false;
+}
+
+/** Which backend actually answered, for /v1/health. Never throws. */
+async function storeStatus(env) {
+  const out = { d1: "absent", kv: "absent" };
+  if (env.STORE) {
+    try {
+      await env.STORE.prepare(`SELECT 1 FROM ${STORE_TABLE} LIMIT 1`).first();
+      out.d1 = "read-ok";
+      const probe = "__probe:" + Math.random().toString(36).slice(2, 8);
+      await env.STORE.prepare(
+        `INSERT INTO ${STORE_TABLE} (k, v, exp) VALUES (?1, ?2, ?3)`)
+        .bind(probe, "1", Math.floor(Date.now() / 1000) + 60).run();
+      out.d1 = "write-ok";
+    } catch (e) { out.d1 = "error: " + String(e && e.message).slice(0, 80); }
+  }
+  if (env.HEALTH) {
+    try {
+      await env.HEALTH.get("hosts:v1");
+      out.kv = "read-ok";
+      await env.HEALTH.put("__probe", "1", { expirationTtl: 60 });
+      out.kv = "write-ok";
+    } catch (e) { out.kv = "error: " + String(e && e.message).slice(0, 80); }
+  }
+  return out;
+}
+
 const HEALTH_KEY = "hosts:v1";
 let HEALTH_CACHE = null;
 let HEALTH_AT = 0;
@@ -1183,10 +1268,8 @@ async function loadHealth(env) {
   if (HEALTH_CACHE && Date.now() - HEALTH_AT < 30000) return HEALTH_CACHE;
   let data = {};
   try {
-    if (env.HEALTH) {
-      const raw = await env.HEALTH.get(HEALTH_KEY);
-      if (raw) data = JSON.parse(raw) || {};
-    }
+    const raw = await storeGet(env, HEALTH_KEY);
+    if (raw) data = JSON.parse(raw) || {};
   } catch {}
   HEALTH_CACHE = data;
   HEALTH_AT = Date.now();
@@ -1205,11 +1288,23 @@ function hostScore(health, host) {
   return 0.5 + (rate - 0.5) * weight;
 }
 
+/**
+ * Fold what just happened into the host memory, and persist it sparingly.
+ *
+ * This used to write on every single request. With five or six writes per tap the KV free
+ * allowance of 1000 a day was gone after about 170 taps, and then the memory stopped
+ * learning entirely without anything appearing to break. The verdicts are applied to the
+ * in-memory copy immediately, so ranking is always current within this isolate, and the
+ * durable copy is refreshed at most once a minute.
+ */
+let HEALTH_DIRTY = false;
+let HEALTH_SAVED_AT = 0;
+
 async function saveHealth(env, updates) {
-  if (!env.HEALTH || !updates.length) return;
+  if (!updates.length) return;
   try {
-    const raw = await env.HEALTH.get(HEALTH_KEY);
-    const data = raw ? JSON.parse(raw) : {};
+    const raw = HEALTH_CACHE || JSON.parse((await storeGet(env, HEALTH_KEY)) || "{}");
+    const data = raw || {};
     for (const u of updates) {
       if (!u.host) continue;
       const h = data[u.host] || { n: 0, ok: 0, ttfb: 0, kbps: 0, last: 0 };
@@ -1223,8 +1318,13 @@ async function saveHealth(env, updates) {
       h.last = Date.now();
       data[u.host] = h;
     }
-    HEALTH_CACHE = data; HEALTH_AT = Date.now();
-    await env.HEALTH.put(HEALTH_KEY, JSON.stringify(data), { expirationTtl: 60 * 60 * 24 * 14 });
+    HEALTH_CACHE = data; HEALTH_AT = Date.now(); HEALTH_DIRTY = true;
+    // At most once a minute. Everything learned in between is still applied in memory and
+    // is carried by whichever request happens to be the one that flushes.
+    if (Date.now() - HEALTH_SAVED_AT < 60000) return;
+    HEALTH_SAVED_AT = Date.now();
+    const ok = await storePut(env, HEALTH_KEY, JSON.stringify(data), 60 * 60 * 24 * 14);
+    if (ok) HEALTH_DIRTY = false;
   } catch {}
 }
 
@@ -1853,9 +1953,9 @@ async function routePlay(env, url, type, id, ctx) {
   // The edge cache lives in one datacentre. KV is global, so the first viewer of a title
   // anywhere warms it for everybody, which is the difference between "the first person to
   // watch this waits" and "nobody waits".
-  if (env.HEALTH) {
+  {
     try {
-      const raw = await env.HEALTH.get(kvKey);
+      const raw = await storeGet(env, kvKey);
       if (raw) {
         const body = JSON.parse(raw);
         if (body && Date.now() - (body.resolvedAt || 0) < (body.working > 0 ? 240000 : 90000)) {
@@ -2071,13 +2171,16 @@ async function routePlay(env, url, type, id, ctx) {
       headers: { "content-type": "application/json", "cache-control": `public, max-age=${keepFor}` },
     });
     ctx.waitUntil(caches.default.put(ck, store()));
-    if (env.HEALTH) ctx.waitUntil(env.HEALTH.put(kvKey, body, { expirationTtl: keepFor + 60 }).catch(() => {}));
+    ctx.waitUntil(storePut(env, kvKey, body, keepFor + 60).catch(() => {}));
     if (full && payload.working > 0) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
-      if (env.HEALTH) {
-        const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}`;
-        ctx.waitUntil(env.HEALTH.put(quickKey, body, { expirationTtl: 300 }).catch(() => {}));
-      }
+      // The quick key is not written separately any more. It doubled every play's write
+      // count for a copy the edge cache already holds, and write budget is the scarce
+      // thing here: KV's free allowance is 1000 a day and this gateway was spending five
+      // or six of them per tap.
+      const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}`;
+      ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
+      void quickKey;
     }
     if (!full) {
       ctx.waitUntil((async () => {
@@ -2488,6 +2591,17 @@ export default {
     try {
       if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 4, build: "play-engine-2026-08-21" });
       if (p === "/v1/config") return routeConfig(env);
+      // Which storage backend is actually alive. A quota that runs out is invisible
+      // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
+      if (p === "/v1/health") {
+        return json({
+          build: "store-2026-08-22",
+          store: await storeStatus(env),
+          resolvers: RESOLVER_HOSTS,
+          usePvrplay: env.USE_PVRPLAY !== "0",
+          useCinemaos: env.USE_CINEMAOS !== "0",
+        });
+      }
       if (p === "/v1/home") return routeHome(env, url, countryOf(request));
       if (p === "/v1/genres") return routeGenres(env);
       if (p === "/v1/browse") return routeBrowse(env, url);
