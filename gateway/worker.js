@@ -1871,15 +1871,26 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q)
         const inner = originOf(r);
         if (inner && inner.url !== r.url) prefer = { url: inner.url, headers: { ...inner.headers, ...r.headers } };
       }
-      if (prefer) {
+      // SAFETY ROLLBACK 2026-08-23 evening. Handing the phone the origin URL as the
+      // PRIMARY broke playback on the owner's device: the gateway still reported 1080p
+      // HEVC DASH at 6400 KB/s, because a Cloudflare colo reaches those CDNs, but the
+      // handset could not play a single title. The origin routes carry signed CloudFront
+      // cookies and per-host Referer/Origin headers, and anything that stops those from
+      // being applied exactly - or an origin that simply refuses that network - turns a
+      // proven source into a dead one.
+      //
+      // The route we actually PROVED goes back to being the primary. The origin is not
+      // thrown away: it becomes the first mirror, so failover reaches it immediately and
+      // the app can still upgrade to it, but nothing depends on it working.
+      if (prefer && prefer.url !== r.url) {
+        const others2 = routes.filter((x) => x.url !== r.url).map((x) => x.url);
         return {
           ...s, ...res,
-          url: prefer.url,
-          headers: prefer.headers,
-          via: "origin",
-          originPreferred: true,
-          provenVia: r.via || "relay",
-          mirrors: [...new Set([r.url, ...others])].slice(0, 4),
+          url: r.url,
+          headers: r.headers,
+          via: r.via,
+          originAvailable: prefer.url,
+          mirrors: [...new Set([prefer.url, ...others2])].slice(0, 4),
         };
       }
       return {
