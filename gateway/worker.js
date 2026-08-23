@@ -2064,6 +2064,13 @@ async function cinemaosScrape(scraper, type, id, imdb, title, year, season, epis
     seasonId: type === "tv" ? String(season || 1) : "",
     episodeId: type === "tv" ? String(episode || 1) : "",
   }));
+  // cinemaos renamed this query param from _gt to _ck on 2026-08-23 (same constant value).
+  // The endpoint answers 403 {"error":"Forbidden"} to any scrape request that lacks _ck,
+  // which silently took our entire independent (nopvr) path to zero sources for every
+  // title while pvrplay carried everything. Verified live: _ck alone -> 200 with 14
+  // MovieBoxV2 sources for Fight Club; _gt alone -> 403; both present -> 200. We send both,
+  // so a rename in either direction cannot break us again.
+  p.set("_ck", CINEMAOS_GT);
   p.set("_gt", CINEMAOS_GT);
   p.set("scraper", scraper);
   let r;
