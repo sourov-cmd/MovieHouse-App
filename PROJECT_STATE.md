@@ -2,7 +2,8 @@
 
 Last updated: 2026-08-21 (second pass)
 
-Read this first, then `REQUIREMENTS.md`. Between them, a new session can continue without
+Read this first, then `REQUIREMENTS.md`, then `GATEWAY-BEES-2026-08-23.md` for how the
+gateway is deployed today (it runs as five scripts, not one) and why. Between them, a new session can continue without
 anything being re-explained. Requirement ids like **R-D4** point into `REQUIREMENTS.md`.
 
 ## 1. Where the build stands
@@ -30,6 +31,7 @@ Everything below was checked live, not assumed.
 |---|---|---|
 | Cloudflare account 2 | `Snrgngbd@gmail.com`, id `2a32b6fbe7428f1dda56286a26300bdf` | token valid, full access |
 | Zone | `sourovstore.dev`, id `314e2b6cbb29cb7b8f43e6fa1786c4f5` | live |
+| Bee fleet `mh-bee-1..4` | account 2, workers.dev, same `gateway/worker.js` with `IS_BEE=1`. Carry the route probes and the cinemaos decrypt so no invocation crosses the free plan's 10 ms CPU ceiling. See `GATEWAY-BEES-2026-08-23.md` | live 2026-08-23, `USE_BEES=1` |
 | Worker `moviehouse-api` | custom domain `api.sourovstore.dev`, compat date 2026-08-01, bindings: `TMDB_API_KEY`, `TMDB_API_KEY_2`, `TMDB_READ_TOKEN` | live |
 | Other workers on account 2 | `sourovstore-adserver` on `ads.sourovstore.dev`, `livevista-push-cron` | not ours, leave alone (**R-J1**) |
 | Turnstile | 7 widgets exist on account 2, one already named `sourovstore.dev` | reusable |

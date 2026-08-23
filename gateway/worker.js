@@ -1267,24 +1267,46 @@ function beeList(env) {
   return String(env.BEE_URLS || "").split(",").map((x) => x.trim()).filter(Boolean);
 }
 
-function pickBee(bees, seed) {
+/**
+ * The fleet in the order this job should try it.
+ *
+ * Deterministic per job, so the same route lands on the same bee and its warm connections,
+ * but rotated by the seed so the fleet is used evenly. Order BEE_URLS so that consecutive
+ * entries sit on DIFFERENT Cloudflare accounts: the next bee in the list is then also the
+ * next daily-request pool, and an account that has spent its 100,000 requests (Cloudflare
+ * answers `error code: 1027` at the edge, which arrives here as a plain non-ok response)
+ * is stepped over without anybody touching a setting.
+ */
+function beeOrder(bees, seed) {
   let h = 2166136261;
   const t = String(seed || "");
   for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-  return bees[h % bees.length];
+  const start = h % bees.length;
+  return bees.slice(start).concat(bees.slice(0, start));
 }
 
 /** One subrequest here buys a whole invocation's budget over there. */
 async function beeCall(env, bees, job, body, timeoutMs, q, seed) {
-  const bee = pickBee(bees, seed);
-  const r = await qfetch(q, bee + "/v1/bee/" + job, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-bee-key": env.BEE_KEY || "" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!r || !r.ok) throw new Error("bee " + (r && r.status));
-  return r.json();
+  const order = beeOrder(bees, seed);
+  const tries = Math.min(order.length, 2);
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    if (quotaLeft(q) < 1) break;
+    try {
+      const r = await qfetch(q, order[i] + "/v1/bee/" + job, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-bee-key": env.BEE_KEY || "" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (r && r.ok) return await r.json();
+      // Not a verdict about the job: a bee out of daily requests, mid-deploy, or 403 on a
+      // rotated key. The next bee in the order is on the next account, so try that before
+      // paying for the job in this invocation.
+      last = new Error("bee " + (r && r.status));
+    } catch (e) { last = e; }
+  }
+  throw last || new Error("no bee");
 }
 
 async function checkRoute(route, cap, timeoutMs, q, env) {
