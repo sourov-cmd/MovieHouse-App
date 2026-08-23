@@ -1772,11 +1772,35 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q)
       // So the phone is handed the origin, and the route we actually proved becomes the
       // first mirror. Nothing is lost: the app races these on device before committing and
       // walks the mirrors the moment one stalls.
-      if (blindOrigin && blindOrigin.url !== r.url) {
+      // Two ways the origin earns the phone's traffic.
+      //
+      // (a) blindOrigin: the origin refused THIS datacentre (429, 403, a connection a
+      //     colo cannot open). That is a vantage point, not a verdict.
+      //
+      // (b) wrapperOf: the route that worked is literally a wrapper carrying this very
+      //     origin URL inside it - a cinemaos /p/ proxy or a ?url= relay around the same
+      //     file. Whatever the origin answered us, the wrapper is fetching those exact
+      //     bytes from it right now, so the file is reachable and the only question is
+      //     who fetches it. Measured with ffmpeg, Avatar: The Way of Water, same minute:
+      //     the wrapper delivered 161-503 KB/s and the origin behind it 404-1230 KB/s,
+      //     every single time. The phone is not a colo, so it gets the origin and the
+      //     wrapper that we proved becomes the first mirror.
+      const originOf = (route) => {
+        try {
+          const u = unwrap(route.url, "");
+          return u && u.url !== route.url ? u : null;
+        } catch { return null; }
+      };
+      let prefer = blindOrigin && blindOrigin.url !== r.url ? blindOrigin : null;
+      if (!prefer) {
+        const inner = originOf(r);
+        if (inner && inner.url !== r.url) prefer = { url: inner.url, headers: { ...inner.headers, ...r.headers } };
+      }
+      if (prefer) {
         return {
           ...s, ...res,
-          url: blindOrigin.url,
-          headers: blindOrigin.headers,
+          url: prefer.url,
+          headers: prefer.headers,
           via: "origin",
           originPreferred: true,
           provenVia: r.via || "relay",
