@@ -996,11 +996,30 @@ const QUALITY_RANK = (q) => {
   return 500;
 };
 
-async function readJson(url, signal, headers, _onSource, q) {
+/**
+ * A plain JSON resolver. It MUST feed onSource, exactly as readNdjson does.
+ *
+ * This one line lost an entire source family. `candidateStream` reads only what
+ * `onSource` pushed into `g.arrived`; the array a resolver returns is used for nothing
+ * but the `usedBy` bookkeeping. readNdjson called onSource, readJson took the callback
+ * and named it `_onSource` to say "unused" - so every redflix source ever produced,
+ * for every title, was fetched, parsed, counted as a working resolver in the payload,
+ * and then silently dropped before it could be measured.
+ *
+ * Found 2026-08-23 from a title the owner reported as unplayable, The Death of Robin
+ * Hood (tmdb 1284465). pvrplay had it: /api/moviebox and /api/cinemaos-extract both
+ * answered {"found":false} and /api/redflix-extract answered found:true with a 720p HLS
+ * source that unwraps cleanly to vibuxer.com. Our gateway reported
+ * resolvers:{redflix:...} and count:0 in the same breath, which is the signature of
+ * this bug: the resolver ran, produced, and its output went nowhere.
+ */
+async function readJson(url, signal, headers, onSource, q) {
   const r = await qfetch(q, url, { signal, headers: { "user-agent": UA, ...(headers || {}) } });
   if (!r.ok) return [];
   const b = await r.json();
-  return b && b.found && Array.isArray(b.sources) ? b.sources : [];
+  const list = b && b.found && Array.isArray(b.sources) ? b.sources : [];
+  for (const src of list) if (src && onSource) onSource(src);
+  return list;
 }
 
 /** NDJSON arrives a line at a time; take whatever has landed when the deadline hits.
