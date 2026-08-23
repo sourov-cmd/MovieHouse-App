@@ -839,27 +839,48 @@ async function run(){
   //   403 region        -> Bangladesh is refused as well
   //   407 signature     -> the region gate is PASSED and only Argus remains
   //   200 with streams  -> the origin is ours outright
-  card("— now the MOBILE API, where the real streams live —","",""); 
-  const MB=[["https://api.inmoviebox.com","api.inmoviebox.com"],["https://apii.inmoviebox.com","apii.inmoviebox.com"]];
-  let best="403";
-  for(const [host,label] of MB){
-    for(const [an,ah] of [["bearer",{"Authorization":"Bearer "+jwt}],["client-token",{"X-Client-Token":tok}]]){
-      try{
-        const r=await fetch(host+"/wefeed-mobile-bff/subject-api/play-info?subjectId=7148079028095045304&se=0&ep=0",{headers:ah});
-        const txt=await r.text();
-        let msg=txt.slice(0,150);
-        try{ const j=JSON.parse(txt); msg=(j.message||j.msg||JSON.stringify(j).slice(0,120)); }catch(e){}
-        const hasStream=/hakunay|\.mpd|\.m3u8|"url"/.test(txt);
-        const sig=/signature/i.test(txt)||r.status===407;
-        if(hasStream) best="200"; else if(sig&&best!=="200") best="407";
-        card(label+" ("+an+")", r.status+" — "+msg, hasStream?"ok":(sig?"warn":"bad"));
-      }catch(e){ card(label+" ("+an+")","blocked by the browser: "+e,"bad"); }
-    }
+  // apii.inmoviebox.com answered a Bangladeshi phone 441 "miss token" where it answers a
+  // Cloudflare colo 403 "Service not available in current region". Two different gates,
+  // and Bangladesh is INSIDE the outer one. The inner gate is now the whole job.
+  //
+  // apii sits behind CloudFront whose CORS preflight refuses the authorization header,
+  // which is why every bearer probe came back "Failed to fetch": the browser never sent
+  // them. Everything below avoids a preflight - x-client-token only, which apii does
+  // allow, plus the JWT carried in the query string, which needs no header at all.
+  card("— MOBILE API: the gate Bangladesh already passed —","","");
+  const SID2="7148079028095045304";
+  const PP="/wefeed-mobile-bff/subject-api/play-info";
+  const qs="?subjectId="+SID2+"&se=0&ep=0";
+  const tries=[
+    ["apii + x-client-token","https://apii.inmoviebox.com"+PP+qs,{"X-Client-Token":tok}],
+    ["apii + token= in url","https://apii.inmoviebox.com"+PP+qs+"&token="+encodeURIComponent(jwt),{"X-Client-Token":tok}],
+    ["apii + access_token=","https://apii.inmoviebox.com"+PP+qs+"&access_token="+encodeURIComponent(jwt),{"X-Client-Token":tok}],
+    ["apii, no headers at all","https://apii.inmoviebox.com"+PP+qs,{}],
+    ["api + x-client-token","https://api.inmoviebox.com"+PP+qs,{"X-Client-Token":tok}],
+    ["api + token= in url","https://api.inmoviebox.com"+PP+qs+"&token="+encodeURIComponent(jwt),{"X-Client-Token":tok}],
+  ];
+  let best=-1, note="";
+  for(const tr of tries){
+    const label=tr[0], url=tr[1], hdr=tr[2];
+    try{
+      const r=await fetch(url,{headers:hdr});
+      const txt=await r.text();
+      let msg=txt.slice(0,140);
+      try{ const jj=JSON.parse(txt); msg=(jj.message||jj.msg||JSON.stringify(jj).slice(0,130)); }catch(e){}
+      const streams=/hakunay|\.mpd|\.m3u8/.test(txt);
+      const sig=/signature/i.test(txt);
+      const region=/region/i.test(txt);
+      const score = streams?3 : sig?2 : region?0 : 1;
+      if(score>best){ best=score; note=label+" -> "+r.status+" "+msg.slice(0,70); }
+      card(label, r.status+" — "+msg, streams?"ok":(sig?"warn":(region?"bad":"warn")));
+    }catch(e){ card(label,"browser refused it (CORS preflight)","bad"); }
   }
-  const verdict = best==="200" ? "STREAMS RETURNED — the origin is ours, no middleman needed"
-                : best==="407" ? "REGION GATE PASSED — only the Argus signature is left"
-                : "region-blocked here too";
-  card("MOBILE API VERDICT", verdict, best==="403"?"bad":"ok");
+  const verdict = best===3 ? "STREAMS RETURNED — MovieBox origin is ours outright"
+                : best===2 ? "SIGNATURE GATE REACHED — region passed, only Argus remains"
+                : best===1 ? "REGION PASSED, token gate reached — Argus signing is the last step"
+                : "region-blocked from this network";
+  card("MOBILE API VERDICT", verdict, best>=1?"ok":"bad");
+  if(note) card("best answer seen", note, "");
 }
 </script></body></html>`;
 
