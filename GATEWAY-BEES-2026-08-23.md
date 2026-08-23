@@ -72,7 +72,7 @@ no-op for exactly the sources it was written for, and it did not touch CPU at al
 ## The fix: split the invocation, do not cut the work
 
 The ceiling is **per invocation**, not per account and not per day. So nothing was removed
-from the answer. `mh-bee-1` through `mh-bee-4` run **this same `gateway/worker.js`** with
+from the answer. `mh-bee-1` through `mh-bee-8` run **this same `gateway/worker.js`** with
 `IS_BEE=1` and take the two expensive jobs, each inside its own fresh 10 ms and its own
 fresh 50 subrequests:
 
@@ -86,8 +86,11 @@ phone -> api.sourovstore.dev  (moviehouse-api, the orchestrator)
              |   TMDB metadata, ranking, cache, D1 + KV. ~2-7 ms CPU.
              |   one subrequest per bee call, where doing the job itself cost up to three
              v
-         mh-bee-1..4.snrgngbd.workers.dev   (same file, IS_BEE=1)
-             probe / cin, each with its own 10 ms and its own 50 subrequests
+         mh-bee-1..4.snrgngbd.workers.dev      account 2   (same file, IS_BEE=1)
+         mh-bee-5..8.sourovstore.workers.dev   account 1   (same file, IS_BEE=1)
+             probe / cin, each with its own 10 ms and its own 50 subrequests.
+             BEE_URLS interleaves the two accounts, so the next bee in the order is
+             always the next daily-request pool.
 ```
 
 Behaviour is identical by construction: the bees call the same `checkRouteLocal` and
@@ -138,8 +141,12 @@ with nothing to walk. More budget restored the spread on its own.
 all of them or they drift:
 
 ```
-moviehouse-api  mh-bee-1  mh-bee-2  mh-bee-3  mh-bee-4
+account 2 (2a32b6fbe7428f1dda56286a26300bdf): moviehouse-api  mh-bee-1  mh-bee-2  mh-bee-3  mh-bee-4
+account 1 (77563fc6ddc6972e535f97bfb5e123bc): mh-bee-5  mh-bee-6  mh-bee-7  mh-bee-8
 ```
+
+Nine scripts, two accounts, one file. The account 1 workers.dev subdomain is
+`sourovstore`, created 2026-08-23; that account was empty until then (R-J2).
 
 Always upload with `keep_bindings`, or the secrets and the KV and D1 bindings are wiped:
 
@@ -185,12 +192,29 @@ invocations**. Cached answers cost one invocation and no bees.
 |---|---|---|
 | CPU per invocation | 10 ms | solved by the fleet, add bees to add headroom |
 | Subrequests per invocation | 50 | 44 cap in `qfetch`, plus 50 more per bee |
-| Requests per day, per account | 100,000 | ~7,000 fully cold resolves a day per account |
+| Requests per day, per account | 100,000 | two accounts, ~14,000 fully cold resolves a day in total |
 | KV writes per day | 1,000 | why `storePut` sits behind a swappable store |
 | KV reads per day | 100,000 | shared with everything else on the account |
 | D1 rows written per day | 100,000 | health and cache writes |
 | D1 rows read per day | 5,000,000 | not close |
 
-Every one of these disappears on Workers Paid at 5 USD a month, which also raises CPU to
-5 minutes and subrequests to 10,000. The fleet is the right free answer and it is not a
-substitute for that once there are real users.
+### Where the remaining ceiling actually sits
+
+Two accounts give 200,000 invocations a day. A cold resolve spends about 14 of them, a
+cached tap spends one. So the fleet tops out near **14,000 fully cold resolves a day**, and
+a great deal more taps than that, because a popular title is resolved once and served from
+cache to everybody else.
+
+Running out is not a crash and nothing is corrupted. Cloudflare answers `error code: 1027`
+for the account that is spent, `beeCall` steps to the next pool, and if both pools are gone
+the orchestrator does the job locally exactly as it did before the fleet existed. Only then
+can the 10 ms wall return, and only until 00:00 UTC, when both pools reset.
+
+The genuine single point of failure is that `api.sourovstore.dev` and the orchestrator both
+live on account 2. After the split account 2 spends roughly seven invocations per cold
+resolve and one per cached tap, so it is not the pool that runs out first.
+
+Every one of these limits disappears on Workers Paid at 5 USD a month, which also raises CPU
+to 5 minutes and subrequests to 10,000. The fleet is the right free answer and it is not a
+substitute for that once there are real users. The signal to switch: cold resolves passing
+about 10,000 a day, or D1 row writes approaching 100,000 a day.

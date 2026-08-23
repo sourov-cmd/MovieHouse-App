@@ -31,11 +31,11 @@ Everything below was checked live, not assumed.
 |---|---|---|
 | Cloudflare account 2 | `Snrgngbd@gmail.com`, id `2a32b6fbe7428f1dda56286a26300bdf` | token valid, full access |
 | Zone | `sourovstore.dev`, id `314e2b6cbb29cb7b8f43e6fa1786c4f5` | live |
-| Bee fleet `mh-bee-1..4` | account 2, workers.dev, same `gateway/worker.js` with `IS_BEE=1`. Carry the route probes and the cinemaos decrypt so no invocation crosses the free plan's 10 ms CPU ceiling. See `GATEWAY-BEES-2026-08-23.md` | live 2026-08-23, `USE_BEES=1` |
+| Bee fleet `mh-bee-1..8` | four on account 2 (`snrgngbd.workers.dev`), four on account 1 (`sourovstore.workers.dev`), interleaved in `BEE_URLS` so the next bee is the next daily-request pool. Same `gateway/worker.js`, same `gateway/worker.js` with `IS_BEE=1`. Carry the route probes and the cinemaos decrypt so no invocation crosses the free plan's 10 ms CPU ceiling. See `GATEWAY-BEES-2026-08-23.md` | live 2026-08-23, `USE_BEES=1` |
 | Worker `moviehouse-api` | custom domain `api.sourovstore.dev`, compat date 2026-08-01, bindings: `TMDB_API_KEY`, `TMDB_API_KEY_2`, `TMDB_READ_TOKEN` | live |
 | Other workers on account 2 | `sourovstore-adserver` on `ads.sourovstore.dev`, `livevista-push-cron` | not ours, leave alone (**R-J1**) |
 | Turnstile | 7 widgets exist on account 2, one already named `sourovstore.dev` | reusable |
-| Cloudflare account 1 | `Sourovstorebd@gmail.com`, id `77563fc6ddc6972e535f97bfb5e123bc` | token valid, completely empty, ours to fill (**R-J2**) |
+| Cloudflare account 1 | `Sourovstorebd@gmail.com`, id `77563fc6ddc6972e535f97bfb5e123bc`, workers.dev subdomain `sourovstore` created 2026-08-23 | hosts `mh-bee-5..8` (**R-J2** done) |
 | D1 / KV / R2 / Queues | none created yet on either account | to do |
 | Brevo | domain `sourovstore.dev` authenticated and verified by DNS on 2026-08-19, free plan, 300 sends/day | ready |
 | Brevo senders | only `Sowrovroy453@gmail.com` named "Vpnprovidor" exists | must add a MovieHouse sender on the authenticated domain before any mail goes out (**R-A4**, **R-C3**) |
