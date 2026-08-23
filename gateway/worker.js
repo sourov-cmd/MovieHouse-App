@@ -1246,7 +1246,86 @@ const SEGMENT_SAMPLE = 65536; // 64 KB proves the bytes are video and times the 
  * byte initialisation segment the old check timed) -> verify the bytes are video ->
  * measure time to first byte and throughput over up to 256 KB.
  */
-async function checkRoute(route, cap, timeoutMs, q) {
+// ---------- bee fan-out ----------
+//
+// Cloudflare's free plan gives each invocation 10 ms of CPU and 50 subrequests, and that
+// ceiling, not the sources, is what stopped playback on 2026-08-23. Workers analytics for
+// that day, script moviehouse-api: 177 invocations killed in the 18:00 hour and 38 in the
+// 19:00 hour, every one of them with cpuTimeP50 pinned at exactly 10000 us, while the same
+// titles resolved from another colo returned five and six proven servers. The app reads a
+// killed invocation as "Could not reach MovieHouse" or "no server would play this".
+//
+// The limit is per invocation, not per account and not per day, so the work is SPLIT
+// rather than cut. `mh-bee-*` run this exact file with IS_BEE=1 and take the two expensive
+// jobs - probing a route down to real video bytes, and the cinemaos scrape with its
+// AES-256-GCM decrypt - each inside its own fresh 10 ms and its own fresh 50 subrequests.
+// Not one source, resolver or ranking rule is removed; only the accounting is spread out.
+// A bee that fails or times out falls straight back to doing the job here, so the fleet
+// can go away entirely and the gateway still answers.
+function beeList(env) {
+  if (!env || env.IS_BEE === "1" || env.USE_BEES !== "1") return [];
+  return String(env.BEE_URLS || "").split(",").map((x) => x.trim()).filter(Boolean);
+}
+
+function pickBee(bees, seed) {
+  let h = 2166136261;
+  const t = String(seed || "");
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return bees[h % bees.length];
+}
+
+/** One subrequest here buys a whole invocation's budget over there. */
+async function beeCall(env, bees, job, body, timeoutMs, q, seed) {
+  const bee = pickBee(bees, seed);
+  const r = await qfetch(q, bee + "/v1/bee/" + job, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-bee-key": env.BEE_KEY || "" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!r || !r.ok) throw new Error("bee " + (r && r.status));
+  return r.json();
+}
+
+async function checkRoute(route, cap, timeoutMs, q, env) {
+  const bees = beeList(env);
+  if (!bees.length) return checkRouteLocal(route, cap, timeoutMs, q);
+  try {
+    return await beeCall(env, bees, "probe", { route, cap, timeoutMs }, timeoutMs + 2000, q, route.url);
+  } catch {
+    return checkRouteLocal(route, cap, timeoutMs, q);
+  }
+}
+
+async function cinemaosGather(type, id, imdb, title, year, season, episode, signal, onSource, q, list, env) {
+  const bees = beeList(env);
+  const scrapers = list || CINEMAOS_SCRAPERS;
+  if (!bees.length) return cinemaosGatherLocal(type, id, imdb, title, year, season, episode, signal, onSource, q, scrapers);
+  // Spread the scrapers over the fleet: the decrypt is the CPU cost and no single
+  // invocation should carry all nine of them.
+  const groups = Math.min(bees.length, Math.max(1, Math.ceil(scrapers.length / 3)));
+  const slices = [];
+  for (let i = 0; i < groups; i++) slices.push(scrapers.filter((_, k) => k % groups === i));
+  const out = [];
+  let landed = 0;
+  await Promise.all(slices.map(async (slice, gi) => {
+    if (!slice.length) return;
+    try {
+      const arr = await beeCall(env, bees, "cin",
+        { type, id, imdb, title, year, season, episode, scrapers: slice },
+        Math.max(12000, 28000), q, String(id) + ":" + gi);
+      if (Array.isArray(arr)) {
+        landed++;
+        for (const src of arr) { out.push(src); if (onSource) onSource(src); }
+      }
+    } catch {}
+  }));
+  // Every bee refused. Rather than hand back an empty family, do it here as before.
+  if (!landed) return cinemaosGatherLocal(type, id, imdb, title, year, season, episode, signal, onSource, q, scrapers);
+  return out;
+}
+
+async function checkRouteLocal(route, cap, timeoutMs, q) {
   const H = { ...route.headers, "user-agent": route.headers["user-agent"] || UA };
   const t0 = Date.now();
   const fail = (reason, status, extra) => ({
@@ -1783,7 +1862,7 @@ async function mapLimit(list, limit, fn) {
  * real video. The route that worked becomes the URL the app is given; the rest stay
  * behind it as mirrors, so unwrapping can never cost us a working server.
  */
-async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q) {
+async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q, env) {
   const prior = known && known.get(s.url);
   if (prior && prior.ok === true) return { ...s, ...prior, reused: true };
   if (s.skipped) return { ...s, ok: false, reason: s.skipped };
@@ -1823,7 +1902,7 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q)
     const left = deadline ? deadline - Date.now() : timeoutMs;
     if (left < 900) return settle(last || { ok: null, reason: "not-reached", edgeBlind: true });
     budget.left -= 1;
-    const res = await checkRoute(r, cap, Math.min(timeoutMs, left), q);
+    const res = await checkRoute(r, cap, Math.min(timeoutMs, left), q, env);
     if (res.ok) {
       const others = routes.filter((x) => x.url !== r.url).map((x) => x.url);
       // The file plays. The remaining question is which way in to hand the phone, and the
@@ -2137,7 +2216,7 @@ async function cinemaosScrape(scraper, type, id, imdb, title, year, season, epis
  *  Two at a time, MovieBox first, gets the reliable families through, and each one still
  *  streams into the pipeline through onSource the moment it lands. Verified 2026-08-21.
  */
-async function cinemaosGather(type, id, imdb, title, year, season, episode, signal, onSource, q, list) {
+async function cinemaosGatherLocal(type, id, imdb, title, year, season, episode, signal, onSource, q, list) {
   const out = [];
   const scrapers = list || CINEMAOS_SCRAPERS;
   let i = 0;
@@ -2222,7 +2301,7 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     // scraper lands, so the fast cinemaos scrapers still arrive early.
     const cinSignal = AbortSignal.timeout(deep ? Math.max(budgetMs, 12000) : Math.max(budgetMs, 28000));
     fast.push(
-      cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource, q, deep ? CINEMAOS_SCRAPERS : CINEMAOS_FAST)
+      cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource, q, deep ? CINEMAOS_SCRAPERS : CINEMAOS_FAST, env)
         .then((v) => { if (v && v.length) usedBy.set("cinemaos-direct", CINEMAOS_BASE); return v; })
         .catch(() => [])
     );
@@ -2411,7 +2490,7 @@ async function routePlay(env, url, type, id, ctx) {
     await within(g.allDone, 9000, null);
     const everything = stream.remaining();
     const budget = { left: 60 };
-    measured = await mapLimit(everything, 5, (x) => measure(x, cap, 8000, budget, Date.now() + 11000, known, 2, quota));
+    measured = await mapLimit(everything, 5, (x) => measure(x, cap, 8000, budget, Date.now() + 11000, known, 2, quota, env));
   } else {
     // The Play tap. Checks run against candidates as the scrapers produce them, so the
     // first one is being contacted about a second after the tap instead of after the
@@ -2465,7 +2544,7 @@ async function routePlay(env, url, type, id, ctx) {
         if (quotaLeft(quota) < 6) return;
         const src = await stream.take(stop);
         if (!src) return;
-        const r = await measure(src, cap, 6500, budget, stop, null, 2, quota);
+        const r = await measure(src, cap, 6500, budget, stop, null, 2, quota, env);
         results.push(r);
         if (r.ok === true) {
           if (goodEnough(r)) {
@@ -2496,7 +2575,7 @@ async function routePlay(env, url, type, id, ctx) {
       await within(g.allDone, 6000, null);
       const rest = stream.remaining();
       const budget2 = { left: 70 };
-      const second = await mapLimit(rest.slice(0, 8), 4, (x) => measure(x, cap, 9000, budget2, Date.now() + 13000, null, 2, quota));
+      const second = await mapLimit(rest.slice(0, 8), 4, (x) => measure(x, cap, 9000, budget2, Date.now() + 13000, null, 2, quota, env));
       measured = [...results, ...second];
       unreached = rest.slice(8).map((x) => ({ ...x, ok: null, reason: "queued" }));
     } else {
@@ -3014,6 +3093,21 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
       if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 5, build: "play-engine-2026-08-22-quota" });
+      if (p === "/v1/bee/probe" || p === "/v1/bee/cin") {
+        if (env.IS_BEE !== "1" || !env.BEE_KEY || request.headers.get("x-bee-key") !== env.BEE_KEY) {
+          return json({ error: "forbidden" }, 403);
+        }
+        if (request.method !== "POST") return json({ error: "post_only" }, 405);
+        const body = await request.json();
+        const bq = { max: SUBREQUEST_CAP, used: 0 };
+        if (p === "/v1/bee/probe") {
+          return json(await checkRouteLocal(body.route, body.cap, body.timeoutMs || 8000, bq));
+        }
+        const out = await cinemaosGatherLocal(
+          body.type, body.id, body.imdb, body.title, body.year, body.season, body.episode,
+          AbortSignal.timeout(26000), null, bq, body.scrapers);
+        return json(out);
+      }
       if (p === "/v1/config") return routeConfig(env);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
