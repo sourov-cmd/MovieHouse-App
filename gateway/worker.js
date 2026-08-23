@@ -684,9 +684,25 @@ function unwrap(raw, base) {
   if (url.startsWith("/")) url = base + url;
   if (!/^https?:/i.test(url)) return null;
 
-  for (let hop = 0; hop < 4; hop++) {
+  for (let hop = 0; hop < 5; hop++) {
     let u;
     try { u = new URL(url); } catch { break; }
+    // cinemaos hides the origin in the PATH, not the query: /p/<base64 headers>/<base64
+    // url>. The generic peeler only ever looked at ?url=, so every source that arrived
+    // through a resolver other than our own cinemaos client stopped one layer short and
+    // the app was handed holly.cinemaos.in instead of the MovieBox CDN behind it.
+    // Measured 2026-08-23 on Avatar: The Way of Water, same file, same minute:
+    //   holly.cinemaos.in  693 KB/s   ->  sacdn2.hakunaymatata.com  1155 KB/s
+    // Peeling it here means every resolver's output reaches the origin, not just ours.
+    if (/\/p\//.test(u.pathname)) {
+      const inner = cinemaosUnwrap(url);
+      if (inner && inner.url !== url) {
+        proxies.push(url);
+        headers = { ...inner.headers, ...headers };
+        url = cleanUrl(inner.url);
+        continue;
+      }
+    }
     if (!PROXY_PATH_RE.test(u.pathname) && !PROXY_PATH_RE.test(u.hostname)) break;
     const q = u.searchParams;
     const target = q.get("url") || q.get("u") || q.get("src") || q.get("file") || q.get("link");
@@ -703,6 +719,114 @@ function unwrap(raw, base) {
   try { headers = { ...proxyHostHeaders(new URL(url).hostname), ...headers }; } catch {}
   return { url, headers, proxies };
 }
+
+
+/**
+ * /mbtest — a one-page probe that runs in the VIEWER's browser, not ours.
+ *
+ * MovieBox's own web BFF authenticates any anonymous caller (X-Client-Token -> JWT) and
+ * then decides whether to hand over streams based on where the caller is. Measured
+ * 2026-08-23 from both a Cloudflare datacentre and an ordinary cloud host: both are seen
+ * as `countryCode: US`, and both get `hasResource:false`, `streams:[]`,
+ * `maxResolution:480`. That is a region gate on the resource layer, not an auth failure.
+ *
+ * We cannot answer the only question that matters from here, because "here" is always the
+ * wrong country. But MovieBox reflects any Origin in access-control-allow-origin and sets
+ * access-control-expose-headers: *, so a browser on a phone in an allowed region can make
+ * exactly the same calls and read exactly the same answer. This page is that test, and it
+ * costs the gateway nothing: every request it makes goes phone -> MovieBox directly.
+ *
+ * If it comes back with streams, the Android app can call MovieBox itself, with no
+ * cinemaos, no relay and no proxy in the path at all - and native code has no CORS to
+ * satisfy either.
+ */
+const MBTEST_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MovieBox origin probe</title>
+<style>
+body{background:#000;color:#fff;font:15px/1.55 -apple-system,Roboto,sans-serif;margin:0;padding:16px}
+h1{font-size:19px;margin:0 0 4px}.sub{color:#b3b3b3;font-size:13px;margin-bottom:16px}
+.card{background:#141414;border:1px solid #262626;border-radius:12px;padding:12px 14px;margin:10px 0}
+.k{color:#b3b3b3;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.v{font-size:17px;font-weight:600;word-break:break-all}
+.ok{color:#46D369}.bad{color:#E50914}.warn{color:#f5a623}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:#8a8a8a;margin:6px 0 0}
+button{background:#E50914;color:#fff;border:0;border-radius:8px;padding:12px 18px;font-size:15px;font-weight:600;width:100%;margin-top:8px}
+</style></head><body>
+<h1>MovieBox origin probe</h1>
+<div class="sub">This runs on YOUR phone, from YOUR network. Nothing is proxied.</div>
+<button onclick="run()">Run the test</button>
+<div id="out"></div>
+<script>
+const H5="https://h5-api.aoneroom.com/wefeed-h5api-bff";
+const SIDS=[["7148079028095045304","Fight Club"],["2109495361273219144","Avatar: The Way of Water"],
+            ["6268300615831947768","Iron Man"],["5536780830346985944","Goodfellas"]];
+async function md5(s){
+  // tiny md5 (public domain style implementation, kept short)
+  function L(a,b){return(a<<b)|(a>>>(32-b))}
+  function A(a,b){var l=(a&0xFFFF)+(b&0xFFFF),m=(a>>16)+(b>>16)+(l>>16);return(m<<16)|(l&0xFFFF)}
+  function C(q,a,b,x,s,t){return A(L(A(A(a,q),A(x,t)),s),b)}
+  function FF(a,b,c,d,x,s,t){return C((b&c)|(~b&d),a,b,x,s,t)}
+  function GG(a,b,c,d,x,s,t){return C((b&d)|(c&~d),a,b,x,s,t)}
+  function HH(a,b,c,d,x,s,t){return C(b^c^d,a,b,x,s,t)}
+  function II(a,b,c,d,x,s,t){return C(c^(b|~d),a,b,x,s,t)}
+  function W(s){var n=s.length,b=[],i;for(i=0;i<n*8;i+=8)b[i>>5]|=(s.charCodeAt(i/8)&255)<<(i%32);return b}
+  function X(b){var h="0123456789abcdef",o="",i;for(i=0;i<b.length*4;i++)o+=h.charAt((b[i>>2]>>((i%4)*8+4))&15)+h.charAt((b[i>>2]>>((i%4)*8))&15);return o}
+  var x=W(s),len=s.length*8;x[len>>5]|=0x80<<(len%32);x[(((len+64)>>>9)<<4)+14]=len;
+  var a=1732584193,b=-271733879,c=-1732584194,d=271733878,i;
+  for(i=0;i<x.length;i+=16){var oa=a,ob=b,oc=c,od=d;
+   a=FF(a,b,c,d,x[i],7,-680876936);d=FF(d,a,b,c,x[i+1],12,-389564586);c=FF(c,d,a,b,x[i+2],17,606105819);b=FF(b,c,d,a,x[i+3],22,-1044525330);
+   a=FF(a,b,c,d,x[i+4],7,-176418897);d=FF(d,a,b,c,x[i+5],12,1200080426);c=FF(c,d,a,b,x[i+6],17,-1473231341);b=FF(b,c,d,a,x[i+7],22,-45705983);
+   a=FF(a,b,c,d,x[i+8],7,1770035416);d=FF(d,a,b,c,x[i+9],12,-1958414417);c=FF(c,d,a,b,x[i+10],17,-42063);b=FF(b,c,d,a,x[i+11],22,-1990404162);
+   a=FF(a,b,c,d,x[i+12],7,1804603682);d=FF(d,a,b,c,x[i+13],12,-40341101);c=FF(c,d,a,b,x[i+14],17,-1502002290);b=FF(b,c,d,a,x[i+15],22,1236535329);
+   a=GG(a,b,c,d,x[i+1],5,-165796510);d=GG(d,a,b,c,x[i+6],9,-1069501632);c=GG(c,d,a,b,x[i+11],14,643717713);b=GG(b,c,d,a,x[i],20,-373897302);
+   a=GG(a,b,c,d,x[i+5],5,-701558691);d=GG(d,a,b,c,x[i+10],9,38016083);c=GG(c,d,a,b,x[i+15],14,-660478335);b=GG(b,c,d,a,x[i+4],20,-405537848);
+   a=GG(a,b,c,d,x[i+9],5,568446438);d=GG(d,a,b,c,x[i+14],9,-1019803690);c=GG(c,d,a,b,x[i+3],14,-187363961);b=GG(b,c,d,a,x[i+8],20,1163531501);
+   a=GG(a,b,c,d,x[i+13],5,-1444681467);d=GG(d,a,b,c,x[i+2],9,-51403784);c=GG(c,d,a,b,x[i+7],14,1735328473);b=GG(b,c,d,a,x[i+12],20,-1926607734);
+   a=HH(a,b,c,d,x[i+5],4,-378558);d=HH(d,a,b,c,x[i+8],11,-2022574463);c=HH(c,d,a,b,x[i+11],16,1839030562);b=HH(b,c,d,a,x[i+14],23,-35309556);
+   a=HH(a,b,c,d,x[i+1],4,-1530992060);d=HH(d,a,b,c,x[i+4],11,1272893353);c=HH(c,d,a,b,x[i+7],16,-155497632);b=HH(b,c,d,a,x[i+10],23,-1094730640);
+   a=HH(a,b,c,d,x[i+13],4,681279174);d=HH(d,a,b,c,x[i],11,-358537222);c=HH(c,d,a,b,x[i+3],16,-722521979);b=HH(b,c,d,a,x[i+6],23,76029189);
+   a=HH(a,b,c,d,x[i+9],4,-640364487);d=HH(d,a,b,c,x[i+12],11,-421815835);c=HH(c,d,a,b,x[i+15],16,530742520);b=HH(b,c,d,a,x[i+2],23,-995338651);
+   a=II(a,b,c,d,x[i],6,-198630844);d=II(d,a,b,c,x[i+7],10,1126891415);c=II(c,d,a,b,x[i+14],15,-1416354905);b=II(b,c,d,a,x[i+5],21,-57434055);
+   a=II(a,b,c,d,x[i+12],6,1700485571);d=II(d,a,b,c,x[i+3],10,-1894986606);c=II(c,d,a,b,x[i+10],15,-1051523);b=II(b,c,d,a,x[i+1],21,-2054922799);
+   a=II(a,b,c,d,x[i+8],6,1873313359);d=II(d,a,b,c,x[i+15],10,-30611744);c=II(c,d,a,b,x[i+6],15,-1560198380);b=II(b,c,d,a,x[i+13],21,1309151649);
+   a=II(a,b,c,d,x[i+4],6,-145523070);d=II(d,a,b,c,x[i+11],10,-1120210379);c=II(c,d,a,b,x[i+2],15,718787259);b=II(b,c,d,a,x[i+9],21,-343485551);
+   a=A(a,oa);b=A(b,ob);c=A(c,oc);d=A(d,od);}
+  return X([a,b,c,d]);
+}
+function card(k,v,cls,extra){
+  const d=document.createElement("div");d.className="card";
+  d.innerHTML='<div class="k">'+k+'</div><div class="v '+(cls||'')+'">'+v+'</div>'+(extra?'<pre>'+extra+'</pre>':'');
+  document.getElementById("out").appendChild(d);
+}
+async function run(){
+  document.getElementById("out").innerHTML="";
+  const ts=String(Math.floor(Date.now()/1000));
+  const tok=ts+","+await md5(ts.split("").reverse().join(""));
+  let jwt=null,country="?";
+  try{
+    const r=await fetch(H5+"/country-code",{headers:{"X-Client-Token":tok}});
+    const xu=r.headers.get("x-user");
+    const j=await r.json(); country=(j.data||{}).countryCode||"?";
+    if(xu) jwt=JSON.parse(xu).token;
+    card("MovieBox thinks you are in", country, country==="US"?"warn":"ok");
+    card("Anonymous JWT", jwt?"minted ("+jwt.length+" chars)":"FAILED", jwt?"ok":"bad");
+  }catch(e){ card("country-code","FAILED: "+e,"bad"); return; }
+  if(!jwt) return;
+  let any=false;
+  for(const [sid,name] of SIDS){
+    try{
+      const r=await fetch(H5+"/subject/play?subjectId="+sid,{headers:{"Authorization":"Bearer "+jwt,"X-Client-Token":tok}});
+      const j=await r.json(); const d=j.data||{};
+      const n=(d.streams||[]).length+(d.dash||[]).length+(d.hls||[]).length;
+      if(n>0) any=true;
+      card(name, n>0?(n+" streams, up to "+((d.playConfig||{}).maxResolution||"?")+"p"):"no streams (hasResource="+d.hasResource+", cap "+((d.playConfig||{}).maxResolution||"?")+"p)",
+           n>0?"ok":"bad", n>0?JSON.stringify((d.streams||d.dash||[]).slice(0,2)).slice(0,300):"");
+    }catch(e){ card(name,"error: "+e,"bad"); }
+  }
+  card("VERDICT", any?"MovieBox SERVES this network — we can go direct":"MovieBox refuses this network too", any?"ok":"bad");
+}
+</script></body></html>`;
 
 /** Viewers see a plain server number and the quality, never our upstream's name. */
 function publicName(i) { return "Server " + (i + 1); }
@@ -1328,6 +1452,30 @@ function hostScore(health, host) {
 }
 
 /**
+ * What a host has really *delivered*, in bands, from the same memory that already
+ * remembers whether it answers at all.
+ *
+ * hostScore is reliability and nothing else, so on 2026-08-23 the live memory ranked:
+ *   sbcdn.hakunaymatata.com   33 checks · 100% ok ·    322 KB/s  -> score 1.00
+ *   cinemaos-relay.2v3myow    43 checks · 100% ok ·    466 KB/s  -> score 1.00
+ *   macdn.hakunaymatata.com   19 checks ·  89% ok ·  55470 KB/s  -> score 0.89
+ * The two hosts that cannot carry a 1080p picture outranked the one that carries it 170
+ * times over, because they never fail to *answer*. The throughput was measured, written
+ * into the memory and then never read. It is read now.
+ *
+ * Unknown sits in the middle: a host nobody has measured is worth trying before one known
+ * to be slow and after one known to be fast. n >= 2 so one sample cannot promote or condemn.
+ */
+function hostSpeedBucket(health, host) {
+  const h = health[host];
+  if (!h || !h.kbps || h.n < 2) return 2;
+  if (h.kbps >= 3000) return 0;
+  if (h.kbps >= 800) return 1;
+  if (h.kbps >= 400) return 3;
+  return 4;
+}
+
+/**
  * Fold what just happened into the host memory, and persist it sparingly.
  *
  * This used to write on every single request. With five or six writes per tap the KV free
@@ -1499,12 +1647,17 @@ function scoreOf(s, cap, health) {
     tier === 1 ? blindOdds(s) : 0,
     proven && (s.depth === "segment" || s.depth === "media") ? 0 : 1,
     canDecode(s.codec, cap) ? 0 : 1,
-    familyRank(s),
+    // Throughput before family: a measurement of this exact stream beats a prior about
+    // its family. Measured on Interstellar 2026-08-23, a 100 KB/s HEVC DASH outranked a
+    // 1688 KB/s H264 HLS that played perfectly, purely because DASH outranks HLS.
+    // An unmeasured throughput is still not punished (comfortable() returns 0 for null).
     comfortable(s),
+    familyRank(s),
     heightBand(s),
     startupCost(s),
     speedBucket(s.kbps),
     s.suspect ? 1 : 0,
+    hostSpeedBucket(health, hostOf(s.url)),
     Math.round((1 - hostScore(health, hostOf(s.url))) * 10),
     Math.min(s.ttfbMs == null ? 9999 : s.ttfbMs, 9999),
   ];
@@ -1525,6 +1678,7 @@ function whyOf(s) {
   if (s.ok == null) return "not measured yet";
   const bits = [];
   bits.push(s.depth === "segment" || s.depth === "media" ? "real video bytes" : "answered");
+  if (s.originPreferred) bits.push("straight from the origin CDN");
   if (s.height) bits.push(s.height + "p");
   if (s.codec) bits.push(s.codec.toUpperCase());
   bits.push((s.type || "").toUpperCase());
@@ -1578,6 +1732,10 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q)
     return { ...s, ...verdict };
   };
 
+  // The route closest to the origin that this datacentre could not judge (429, a
+  // connection it cannot open, 403, a bot challenge). Not a failure - a vantage point.
+  let blindOrigin = null;
+
   for (const r of routes) {
     if (budget.left <= 0) return settle(last || { ok: null, reason: "no-budget", edgeBlind: true });
     // Three subrequests is what one route can cost (manifest, variant, segment). Stopping
@@ -1593,11 +1751,44 @@ async function measure(s, cap, timeoutMs, budget, deadline, known, maxRoutes, q)
     const res = await checkRoute(r, cap, Math.min(timeoutMs, left), q);
     if (res.ok) {
       const others = routes.filter((x) => x.url !== r.url).map((x) => x.url);
+      // The file plays. The remaining question is which way in to hand the phone, and the
+      // answer is not "whichever this datacentre managed", because a Cloudflare colo and a
+      // phone on a Bangladeshi mobile network are treated very differently by these CDNs.
+      //
+      // routesFor() puts the unwrapped origin first and the relays that wrap it after, so
+      // a blindOrigin here means the origin refused *us* while a middleman answered. That
+      // middleman is measurably the worse way in. Measured with ffmpeg on Avatar: The Way
+      // of Water, 2026-08-23, same file, same minute, four sources:
+      //
+      //   via cinemaos-relay   342 / 218 / 503 / 161 KB/s   realtime x2.2 x2.8 x3.2 x3.9
+      //   via the origin CDN  1155 / 641 /1230 / 404 KB/s   realtime x7.3 x8.2 x7.8 x9.7
+      //
+      // x2.2 is two seconds of film arriving per second of wall clock: one hiccup on a
+      // mobile network and it is under 1.0 and the picture stops. All four also went
+      // through the SAME relay host, so when that relay hits its workers.dev daily quota
+      // every server on the title dies at once, which is exactly the "sometimes it plays,
+      // sometimes it doesn't" the owner reported.
+      //
+      // So the phone is handed the origin, and the route we actually proved becomes the
+      // first mirror. Nothing is lost: the app races these on device before committing and
+      // walks the mirrors the moment one stalls.
+      if (blindOrigin && blindOrigin.url !== r.url) {
+        return {
+          ...s, ...res,
+          url: blindOrigin.url,
+          headers: blindOrigin.headers,
+          via: "origin",
+          originPreferred: true,
+          provenVia: r.via || "relay",
+          mirrors: [...new Set([r.url, ...others])].slice(0, 4),
+        };
+      }
       return {
         ...s, url: r.url, headers: r.headers, via: r.via,
         mirrors: [...new Set(others)].slice(0, 4), ...res,
       };
     }
+    if (!blindOrigin && isEdgeBlind(res.reason)) blindOrigin = r;
     keep(res);
   }
   return settle(last || { ok: false, reason: "unreachable" });
@@ -1957,6 +2148,8 @@ function candidateStream(g, collect, health, cap) {
     const guess = (x) => [
       declaredFamilyRank(x),
       x.suspect ? 1 : 0,
+      // What this host has actually delivered, before what it has merely answered.
+      hostSpeedBucket(health, hostOf(x.url)),
       Math.round((1 - hostScore(health, hostOf(x.url))) * 10),
       -QUALITY_RANK(x.quality),
     ];
@@ -2122,24 +2315,54 @@ async function routePlay(env, url, type, id, ctx) {
     // upgrades a 480p pick to 1080p.
     let release = null;
     const firstProof = new Promise((r) => { release = r; });
+
+    // A proof is not the same as an answer. `measure` proves real video bytes arrive, and
+    // a 96 KB/s host does exactly that: it decodes a frame, passes, then buffers for the
+    // whole film. Measured cold on 12 titles 2026-08-23 -- left is what the tap committed
+    // to, right is what the full pass found on the same title seconds later:
+    //   Oppenheimer 96 -> 16000 KB/s · Superman 108 -> 16000 · Dark Knight 496 -> 8000
+    // Six of twelve landed below the comfort floor while a server already in the same
+    // list was up to 166x faster, because the sweep stopped at the first proof of any
+    // kind and left the throughput term in scoreOf a field of one to sort.
+    //
+    // Picture size counts too: Game of Thrones S01E01 committed to a 360p HEVC DASH at
+    // 3556 KB/s while the full pass had 1080p at 1684. Fast is not the goal; fast enough,
+    // at the biggest picture, is.
+    const goodEnough = (r) =>
+      r.ok === true &&
+      (r.depth === "segment" || r.depth === "media") &&
+      canDecode(r.codec, cap) &&
+      comfortable(r) === 0 &&
+      familyRank(r) <= 3 &&
+      heightBand(r) <= 3;
+
+    // Bounded, so the tap can never get slower than before by more than this. The app
+    // resolves on the poster tap, so in normal use this is spent before Play is pressed.
+    const WEAK_GRACE_MS = 2200;
+    let goodProof = false;
+    let weakSince = 0;
+
     const runner = async () => {
       while (Date.now() < stop) {
+        if (goodProof) return;
+        if (quotaLeft(quota) < 6) return;
         const src = await stream.take(stop);
         if (!src) return;
         const r = await measure(src, cap, 6500, budget, stop, null, 2, quota);
         results.push(r);
         if (r.ok === true) {
-          if (!proven) {
-            proven = true;
-            // Nothing can beat a proven HEVC DASH server, so there is nothing to wait for:
-            // it is both the quickest family to first frame and the biggest picture in the
-            // survey. Anything else gets the grace period, because a 480p HLS proof is
-            // worth holding open a moment in case the 1080p DASH check lands right behind it.
-            setTimeout(release, familyRank(r) === 0 ? 250 : 1200);
+          if (goodEnough(r)) {
+            if (!goodProof) {
+              goodProof = true;
+              setTimeout(release, heightBand(r) <= 2 && familyRank(r) === 0 ? 250 : 900);
+            }
+            return;
           }
-          return;
+          // A proof that cannot hold the picture up is a floor, not an answer.
+          if (!proven) { proven = true; weakSince = Date.now(); setTimeout(release, WEAK_GRACE_MS); }
+          continue;
         }
-        if (proven) return;
+        if (proven && Date.now() - weakSince > WEAK_GRACE_MS) return;
       }
     };
     const sweeping = Promise.all([runner(), runner(), runner(), runner(), runner(), runner()]);
@@ -2239,7 +2462,13 @@ async function routePlay(env, url, type, id, ctx) {
   // can play those, and re-resolving from scratch on the next tap is pure waiting. It is
   // kept for a shorter while, because it is a weaker answer than a proven one.
   const worthKeeping = payload.working > 0 || payload.maybe > 0;
-  const keepFor = payload.working > 0 ? 600 : 180;
+  // Ten minutes was applied to any result with a playable server, whatever its speed.
+  // Measured 2026-08-23: Fight Club was served from the edge as one 480p source because a
+  // thin quick pass minutes earlier had been cached and every viewer in that datacentre
+  // inherited it. One person's bad luck must not be the next ten minutes of everyone's.
+  const bestProven = all.find((s) => s.ok === true);
+  const weakTop = !bestProven || comfortable(bestProven) !== 0;
+  const keepFor = payload.working > 0 ? (weakTop ? 120 : 600) : 180;
   if (worthKeeping && ctx) {
     const body = JSON.stringify(payload);
     const store = () => new Response(body, {
@@ -2708,6 +2937,9 @@ export default {
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx);
       if (p === "/v1/trailer") return routeTrailer(url);
+      if (p === "/mbtest") return new Response(MBTEST_HTML, {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);
     } catch (e) {
