@@ -824,7 +824,42 @@ async function run(){
            n>0?"ok":"bad", n>0?JSON.stringify((d.streams||d.dash||[]).slice(0,2)).slice(0,300):"");
     }catch(e){ card(name,"error: "+e,"bad"); }
   }
-  card("VERDICT", any?"MovieBox SERVES this network — we can go direct":"MovieBox refuses this network too", any?"ok":"bad");
+  card("web BFF verdict", any?"serves this network":"no streams (expected: the web tier has no stream endpoint at all)", any?"ok":"warn");
+
+  // The web BFF is a dead end for everybody: netfilm.world, MovieBox's own player, ships
+  // a 490 KB bundle whose only API paths are country-code, user/*, vip/* and pay/*. There
+  // is no stream endpoint on the web tier to find.
+  //
+  // The streams are on the MOBILE BFF, and from a datacentre that answers
+  //   403 {"reason":"FORBIDDEN","message":"Service not available in current region"}
+  // which is a REGION gate, reached before any signature is examined. The older note in
+  // this repo recorded 407 "Signature invalid" from the same path, so the two gates are
+  // separate and we have only ever seen the outer one. What the inner one says to a phone
+  // inside a region MovieBox actually serves has never been measured. It is measured here.
+  //   403 region        -> Bangladesh is refused as well
+  //   407 signature     -> the region gate is PASSED and only Argus remains
+  //   200 with streams  -> the origin is ours outright
+  card("— now the MOBILE API, where the real streams live —","",""); 
+  const MB=[["https://api.inmoviebox.com","api.inmoviebox.com"],["https://apii.inmoviebox.com","apii.inmoviebox.com"]];
+  let best="403";
+  for(const [host,label] of MB){
+    for(const [an,ah] of [["bearer",{"Authorization":"Bearer "+jwt}],["client-token",{"X-Client-Token":tok}]]){
+      try{
+        const r=await fetch(host+"/wefeed-mobile-bff/subject-api/play-info?subjectId=7148079028095045304&se=0&ep=0",{headers:ah});
+        const txt=await r.text();
+        let msg=txt.slice(0,150);
+        try{ const j=JSON.parse(txt); msg=(j.message||j.msg||JSON.stringify(j).slice(0,120)); }catch(e){}
+        const hasStream=/hakunay|\.mpd|\.m3u8|"url"/.test(txt);
+        const sig=/signature/i.test(txt)||r.status===407;
+        if(hasStream) best="200"; else if(sig&&best!=="200") best="407";
+        card(label+" ("+an+")", r.status+" — "+msg, hasStream?"ok":(sig?"warn":"bad"));
+      }catch(e){ card(label+" ("+an+")","blocked by the browser: "+e,"bad"); }
+    }
+  }
+  const verdict = best==="200" ? "STREAMS RETURNED — the origin is ours, no middleman needed"
+                : best==="407" ? "REGION GATE PASSED — only the Argus signature is left"
+                : "region-blocked here too";
+  card("MOBILE API VERDICT", verdict, best==="403"?"bad":"ok");
 }
 </script></body></html>`;
 
