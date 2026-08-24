@@ -82,7 +82,12 @@ fun InlinePlayer(
         ExoPlayer.Builder(context)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(30_000, 120_000, 1_500, 4_000)
+                    // The ceiling only. 120 s of 1080p held ahead is tens of megabytes of
+                    // memory and of someone's data, and a page like this is often left after
+                    // a minute. 60 s is still above ExoPlayer's own default of 50 s, so a
+                    // network dip is absorbed exactly as before, and the two numbers that
+                    // decide how fast playback STARTS are untouched.
+                    .setBufferDurationsMs(20_000, 60_000, 1_500, 4_000)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
             )

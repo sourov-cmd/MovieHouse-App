@@ -200,7 +200,13 @@ fun PlayerScreen(
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // FLAG_KEEP_SCREEN_ON is NOT set here any more. It used to be added the moment this
+        // screen opened and removed only when it closed, so a title that would not play left
+        // the display burning behind an error message for as long as the viewer left it
+        // there. Measured on the owner's handset on 2026-08-24, an evening when nothing
+        // played: 26% battery at 00:55, 12% at 01:22, 9% at 01:26, and App info attributing
+        // 80% of everything spent since the last full charge to this app. The flag is now
+        // held by the effect below, and only while there is really a picture to watch.
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -209,6 +215,19 @@ fun PlayerScreen(
             Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration)
             player.release()
         }
+    }
+
+    /**
+     * The display is kept awake for playback and for the wait immediately before it, and
+     * for nothing else. Paused, failed, or sitting on the server sheet, the phone is
+     * allowed to sleep exactly as it would in any other app.
+     */
+    DisposableEffect(playing, buffering, failed) {
+        val window = activity?.window
+        val keep = playing || (buffering && !failed)
+        if (keep) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { }
     }
 
     // Resolve. A measured list is used the moment it exists; otherwise the full measured
@@ -419,8 +438,19 @@ fun PlayerScreen(
                     }
                     pass < 1 && playable.isNotEmpty() -> {
                         // Second and final pass over the whole list, then we stop and say so.
+                        //
+                        // A pause before it, because the first pass has just contacted every
+                        // server on the sheet and failed at all of them. Going straight round
+                        // again turns a dead title into a loop of sockets and buffering with
+                        // the screen lit, which is the shape of the battery drain reported on
+                        // 2026-08-24. A second and a half costs the viewer nothing and gives a
+                        // rate-limited or briefly unhappy CDN time to answer differently.
                         pass += 1
-                        chosen = playable.first(); mirrorIndex = -1; attempt = 0; containerAttempt = 0
+                        status = "Trying every server once more"
+                        scope.launch {
+                            kotlinx.coroutines.delay(1500)
+                            chosen = playable.first(); mirrorIndex = -1; attempt = 0; containerAttempt = 0
+                        }
                     }
                     else -> {
                         failed = true

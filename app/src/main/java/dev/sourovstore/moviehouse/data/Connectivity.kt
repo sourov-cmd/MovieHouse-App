@@ -17,6 +17,12 @@ import androidx.compose.runtime.setValue
  */
 object Connectivity {
     var online by mutableStateOf(true); private set
+    /**
+     * True on mobile data or a metered hotspot. Nothing is blocked because of it; it only
+     * stops the things the viewer did not ask for, like a preview that starts by itself,
+     * from spending someone's data plan.
+     */
+    var metered by mutableStateOf(false); private set
     /** True once we have actually seen the connection drop, so the first launch is quiet. */
     var wasOffline by mutableStateOf(false); private set
 
@@ -26,10 +32,11 @@ object Connectivity {
         val manager = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         cm = manager
         online = check(manager)
+        metered = meteredNow(manager)
         if (!online) wasOffline = true
         runCatching {
             manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { online = true }
+                override fun onAvailable(network: Network) { online = true; metered = meteredNow(manager) }
                 override fun onLost(network: Network) {
                     online = check(manager)
                     if (!online) wasOffline = true
@@ -37,12 +44,18 @@ object Connectivity {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 }
             })
         }
     }
 
     fun acknowledgeReturn() { wasOffline = false }
+
+    private fun meteredNow(manager: ConnectivityManager): Boolean {
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
 
     private fun check(manager: ConnectivityManager): Boolean {
         val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
