@@ -98,6 +98,39 @@ Android TV and Chromecast clients.
 
 ---
 
+## The APK route: package names, and why the owner is sending it
+
+Package names, confirmed from the Play Store listings:
+
+| client | package |
+|---|---|
+| phone | **`com.bongo.bongobd`** (Bongo Solutions / BONGO HOLDINGS PTE. LTD., 10M+ installs) |
+| Android TV | `com.bongo.bongobdandroidtv` |
+
+Mirror download was attempted on 2026-08-24 and is **not** a reliable route from here:
+
+| mirror | from the sandbox |
+|---|---|
+| apkcombo.com / .app | 200, and it lists the current version **6.10.0**, but the download link is minted by JS and never appeared, even driving it in headless Chromium |
+| apkmirror.com | listing 200, but `/uploads/?appcategory=...` 403, and its newest build is **5.4.27 from May 2024**, over a year stale |
+| apkpure, apkpure.net, m.apkpure, apkfab, apk.support | **403** |
+
+So the owner extracts the current Play Store build with MT Manager and uploads it. That is
+strictly better than any mirror: it is the live version, and it is genuine rather than
+repackaged.
+
+**What is needed:** `base.apk`. If the install is a split bundle there will be several
+files, and the one that matters is the one containing `classes*.dex`; the `split_config.*`
+files are only resources and ABI libraries and are not needed.
+
+**Tooling available here:** `unzip`, `strings`, `xxd` and Python. No `java`, so no jadx or
+apktool, but the MovieBox work in `11-moviebox-origin-direct-progress.md` was carried on
+`strings` over `classes*.dex` and that is exactly what is needed to recover a hard-coded
+base URL. Grep the dex for `https://`, for `bongo-solutions`, and for the `/api/v1/` paths
+already known, and the host that appears beside them is the answer.
+
+---
+
 ## Hoichoi (hoichoi.tv) - not started
 
 Answers **200 from a Cloudflare Worker** while the sandbox gets a Cloudflare challenge, so
