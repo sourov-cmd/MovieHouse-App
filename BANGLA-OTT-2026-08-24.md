@@ -153,3 +153,95 @@ attempted yet.
   the owner and it exists because it was already broken once.
 - Take a snapshot before changing the resolver, per `MovieHouse2/snapshots/`.
 - Measure from a Cloudflare Worker, never from the sandbox, for these three.
+
+---
+
+## Bongo - SOLVED to the catalogue, 2026-08-24
+
+Everything below was executed live through `mh-probe` (the Cloudflare Worker), because
+bongobd IP-blocks the sandbox. Reproducible today.
+
+### The runtime config, found
+
+It is in the web chunk `/static/js/21.4a1ee162.chunk.js`. The frontend is multi-tenant
+(`bongo`, `waz-tv`, `universal`, `bioscope`), and each tenant has
+`environments.{development,staging,production}`. `Object(a.o)()` earlier was
+`N[tenant].environments["production"]`. Production for **bongobd** (module 623):
+
+```
+endpoints.api      https://api.bongo-solutions.com/
+endpoints.accounts https://accounts.bongobd.com/
+endpoints.cdn      https://cdn.bongo-solutions.com
+platform-id        abfea462-f64d-491e-9cd9-75ee001f45b0
+keycloak.realm     bongo
+keycloak.anonymousClientId      anonymous
+keycloak.anonymousClientSecret  G1TBNg5HQ2gfd2Qucqss6KQgE1kkxJhc
+```
+
+### Auth: an anonymous Bearer, no account needed
+
+```
+POST https://accounts.bongobd.com/realms/bongo/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+grant_type=client_credentials&client_id=anonymous&client_secret=G1TBNg5HQ2gfd2Qucqss6KQgE1kkxJhc
+-> 200 { access_token: <RS256 JWT, ~1h>, ... }
+```
+
+### The three headers every call needs
+
+- `platform-id: abfea462-f64d-491e-9cd9-75ee001f45b0`
+- `Authorization: Bearer <jwt>`
+- `Country-Code: <base64 of the ISO code>`. This one wasted a round: a raw `BD` returns
+  `400 {"detail":"Country-Code_malformed"}`. The client sends
+  `encodeURIComponent(btoa(countryCode))`, so `BD` -> `QkQ=`. With that, 200.
+
+### What works anonymously (all 200 with real data, verified)
+
+| path | result |
+|---|---|
+| `spiderman/api/v1/contents/search?query=&limit=` | real results |
+| `ironman/api/v2/page/home` | full home, 640 KB of widgets |
+| `ironman/api/v1/packages` | subscription plans, BDT pricing |
+| `ironman/api/v2/content/user-accessible-content-list` | `{contents:[]}` for anon |
+| `ironman/api/v1/content/content-trailer/<id>` | **playable HLS** on `vod.bongobd.com`, reached a real segment (SEGMENT-OK) from a Worker |
+
+Service prefixes seen in the bundle: `ironman` (content, pages, genre, packages, season,
+autoplay, trailer), `spiderman` (search, epg, shorts, libraries, watch-history,
+recommendation), `user-pref`, `subscription`, `payment`, `watchtime`, `configservice`,
+`auth`.
+
+### The wall: main content is DRM + entitlement, not just auth
+
+`ironman/api/v1/content/detail/<id>` with the anonymous token returns
+`403 {"message":"User is not authorized to view this content!!!"}`, and content is Axinom
+DRM (`api.bongo-solutions.com/api/axinom/entitlement`, PlayReady/Widevine/FairPlay). So:
+
+- **Catalogue, search, home, packages, trailers: ours anonymously.**
+- **Real film/series playback needs a subscribed, entitled account and a DRM licence
+  path.** This is a harder wall than PvrPlay/cinemaos ever were - it is not a scrape, it
+  is licensed DRM. Decide with the owner whether MovieHouse carries Bongo as catalogue +
+  trailers, or whether a real subscription is in scope.
+
+`vod.bongobd.com` also needs the Cloudflare egress: the trailer m3u8 plays from a Worker
+and is blocked from the sandbox.
+
+## Bioscope - config already recovered, not yet tested
+
+Same chunk, module 633 (the bongobd frontend serves bioscope too):
+
+```
+endpoints.api      https://api3.bioscopelive.com/
+endpoints.accounts https://accounts.bioscopelive.com/
+endpoints.cdn      https://cdn1.bioscopelive.com
+platform-id        c3c98d1b-c581-452d-a385-941ca69401e9
+keycloak.realm     bioscope
+keycloak.anonymousClientSecret  xkGTSvKSbsrlACVSgM0psfQ7Hwb0i5HP
+```
+
+Same Axinom DRM entitlement path. Because it shares this codebase, it almost certainly
+uses the identical anonymous-token + `platform-id` + base64 `Country-Code` recipe. Test it
+the same way when Bioscope's turn comes.
+
+## Hoichoi - not started
+
+Answers 200 from a Worker while the sandbox gets a challenge; recon through `mh-probe`.
