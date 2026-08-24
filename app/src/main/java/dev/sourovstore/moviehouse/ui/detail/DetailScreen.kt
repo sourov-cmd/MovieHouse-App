@@ -386,21 +386,60 @@ private fun TabBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
+/**
+ * Which season is being read, said out loud.
+ *
+ * It used to be the words "Season 1" with a small arrow after them, which is a control
+ * only somebody who already knows it is a control will press. A series with eight seasons
+ * therefore read as a series with one. It is a framed button now, the way Netflix draws
+ * it, carrying the season's own name and how many episodes are in it, and the list it
+ * opens marks where you are and counts every season it offers.
+ */
+@Composable
 private fun SeasonPicker(d: TitleDetail, season: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp)) {
+    val here = d.seasons.firstOrNull { it.number == season }
+    val label = here?.name?.ifBlank { null } ?: "Season $season"
+    val count = here?.episodes ?: 0
+    Box(Modifier.padding(start = 16.dp, top = 6.dp, bottom = 8.dp)) {
         Row(
-            Modifier.clickable { open = true },
+            Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Season $season", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(6.dp))
+            Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (count > 0) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (count == 1) "1 episode" else "$count episodes",
+                    color = MhTextSecondary, fontSize = 12.sp
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             Text("\u25BE", color = Color.White, fontSize = 13.sp)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(MhSurface)) {
             d.seasons.forEach { s ->
+                val on = s.number == season
                 DropdownMenuItem(
-                    text = { Text(s.name.ifBlank { "Season ${s.number}" }, color = Color.White, fontSize = 14.sp) },
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                s.name.ifBlank { "Season ${s.number}" },
+                                color = if (on) MhRed else Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                            )
+                            if (s.episodes > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                Text("${s.episodes}", color = MhTextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                    },
                     onClick = { onPick(s.number); open = false }
                 )
             }

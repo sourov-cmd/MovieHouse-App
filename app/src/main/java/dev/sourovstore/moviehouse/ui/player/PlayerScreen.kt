@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -142,6 +143,21 @@ fun PlayerScreen(
     var cueText by remember { mutableStateOf("") }
 
     var seasonNow by remember(type, id) { mutableStateOf(season) }
+    /**
+     * The seasons of this series, and never a shorter list than the series really has.
+     *
+     * They used to arrive only as an argument, filled in by whoever had a detail page
+     * loaded. Reach the player another way and the list was empty, so the same series
+     * showed a season strip on one route and none on another, and the button changed its
+     * own name between "Seasons" and "Episodes" depending on nothing the viewer did. The
+     * player now asks for them itself when it was handed nothing.
+     */
+    var seasonRefs by remember(type, id) { mutableStateOf(seasons) }
+    LaunchedEffect(type, id) {
+        if (type == "tv" && seasonRefs.isEmpty()) {
+            runCatching { Api.title(type, id) }.onSuccess { seasonRefs = it.seasons }
+        }
+    }
     var episodeList by remember(type, id) { mutableStateOf(episodes) }
 
     var playing by remember { mutableStateOf(true) }
@@ -831,8 +847,11 @@ fun PlayerScreen(
                         Text("-" + fmt((duration - position).coerceAtLeast(0)), color = MhTextSecondary, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
                         // Named in words, like the server, so nobody has to guess an icon.
-                        if (type == "tv" && (episodeList.isNotEmpty() || seasons.size > 1)) {
-                            Pill(if (seasons.size > 1) "Seasons" else "Episodes") { sheet = Sheet.EPISODES }
+                        // Always the same word for the same thing. The seasons live inside
+                        // this sheet, so the button is "Episodes" on every series, on every
+                        // route into the player.
+                        if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
+                            Pill("Episodes") { sheet = Sheet.EPISODES }
                         }
                         if (subs.isNotEmpty()) {
                             Pill(if (subIndex >= 0) "Subtitles · " + subs[subIndex].language.uppercase() else "Subtitles") {
@@ -904,22 +923,48 @@ fun PlayerScreen(
                         }
                     }
                     Sheet.EPISODES -> {
-                        SheetTitle(if (seasons.size > 1) "Seasons and episodes" else "Episodes")
-                        if (seasons.size > 1) {
-                            LazyColumn(Modifier.heightIn(max = 92.dp)) {
-                                items(seasons) { sn ->
-                                    SheetRow(sn.name.ifBlank { "Season ${sn.number}" }, sn.number == (seasonNow ?: season)) {
-                                        seasonNow = sn.number
-                                    }
+                        SheetTitle("Episodes")
+                        // The seasons were a two-and-a-half row window: heightIn(max = 92.dp)
+                        // over rows about 37 dp tall. It scrolled, but a series with eight or
+                        // thirty-eight seasons looked like a series with two, which is exactly
+                        // how it was reported. They are a row of chips now, the way Netflix
+                        // does it, so the whole run is visible at a glance and a sideways swipe
+                        // reaches the rest.
+                        if (seasonRefs.isNotEmpty()) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                            ) {
+                                items(seasonRefs) { sn ->
+                                    val on = sn.number == (seasonNow ?: season)
+                                    Text(
+                                        sn.name.ifBlank { "Season ${sn.number}" },
+                                        color = if (on) Color.White else MhTextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (on) MhRed else Color.White.copy(alpha = 0.10f))
+                                            .clickable { seasonNow = sn.number }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
                         }
-                        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                        if (episodeList.isEmpty()) {
+                            Text(
+                                "Loading episodes",
+                                color = MhTextSecondary, fontSize = 12.sp,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                        LazyColumn(Modifier.heightIn(max = 300.dp)) {
                             items(episodeList) { e ->
+                                val here = e.number == episode && (seasonNow ?: season) == season
                                 SheetRow(
-                                    "${e.number}. ${e.name}",
-                                    e.number == episode && (seasonNow ?: season) == season
+                                    "${e.number}. ${e.name}" + (if (here) "  ·  now playing" else ""),
+                                    here
                                 ) {
                                     sheet = Sheet.NONE
                                     handOver()
