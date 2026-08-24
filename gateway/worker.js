@@ -1386,6 +1386,44 @@ async function run(){
 </script></body></html>`;
 
 /** Viewers see a plain server number and the quality, never our upstream's name. */
+/** Deterministic pick so the same source always lands on the same relay, which keeps
+ *  the edge cache useful instead of scattering one file across four hosts. */
+function hashStr(x) {
+  let h = 0;
+  for (let i = 0; i < String(x).length; i++) h = (h * 31 + String(x).charCodeAt(i)) | 0;
+  return h;
+}
+
+/**
+ * Mint a URL our own relay will accept. Same recipe the relay verifies, so an unsigned
+ * URL can never turn it into an open proxy against our own account limits.
+ *
+ * This is added to `mirrors`, never to the route list. Two reasons. It cannot regress
+ * anything, because measure() and the route order are untouched. And it is honest about
+ * what the relay is worth: measured 2026-08-24 over six live sources, our relay reached a
+ * real segment 5 of 6 and the bare origin reached the same 5 of 6, and the count of
+ * sources where ours worked and the bare origin did not was zero. It could not be
+ * otherwise; our relay is a Cloudflare Worker calling the same origin from the same kind
+ * of place. So this is not coverage, it is ownership: a proxy we control for the cases
+ * that will need one, and one that can never answer 429 because someone else spent their
+ * quota. The app walks mirrors on failover, so it costs a request only when it is needed.
+ */
+async function ownRelayUrl(env, target, headers) {
+  const bases = String(env.RELAY_URLS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!bases.length || !env.RELAY_KEY) return null;
+  const base = bases[Math.abs(hashStr(target)) % bases.length].replace(/\/$/, "");
+  const hj = headers && Object.keys(headers).length ? JSON.stringify(headers) : "";
+  try {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.RELAY_KEY),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(target + "|" + hj));
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(sig)))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return base + "/?url=" + encodeURIComponent(target) +
+      (hj ? "&headers=" + encodeURIComponent(hj) : "") + "&s=" + b64;
+  } catch { return null; }
+}
+
 function publicName(i) { return "Server " + (i + 1); }
 
 function normalise(src, base) {
@@ -3147,6 +3185,17 @@ async function routePlay(env, url, type, id, ctx, country) {
   // dead: an unknown in the middle of the list is what used to stall failover.
   all.forEach((s) => { if (s.ok === undefined) s.ok = null; });
   all.sort((a, b) => cmpScore(scoreOf(a, cap, health), scoreOf(b, cap, health)));
+
+  // Give every source a route through a relay we own, as its last mirror. Nothing is
+  // removed and no ordering changes; the app only reaches it after everything else failed.
+  if (env.RELAY_URLS && env.RELAY_KEY) {
+    await Promise.all(all.map(async (x) => {
+      const r = await ownRelayUrl(env, x.url, x.headers);
+      if (!r) return;
+      x.mirrors = Array.isArray(x.mirrors) ? x.mirrors : [];
+      if (!x.mirrors.includes(r)) x.mirrors = [...x.mirrors, r].slice(0, 5);
+    }));
+  }
 
   all.forEach((s, i) => {
     s.provider = publicName(i);
