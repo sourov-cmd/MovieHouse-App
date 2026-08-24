@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +91,23 @@ fun HomeScreen(
                     val loaded = remember { mutableStateMapOf<String, Row>() }
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                         item {
-                            feed.hero.firstOrNull()?.let { HeroCard(it, topInset) { onOpen(it) } }
+                            // The gateway sends twelve of these, half of them made in the
+                            // viewer's own region, and the app was drawing the first one and
+                            // nothing else. Every viewer opened MovieHouse on the same face
+                            // for as long as that title stayed on top of TMDB's daily list.
+                            if (feed.hero.isNotEmpty()) {
+                                var heroAt by remember(feed.hero.size) { mutableIntStateOf(0) }
+                                LaunchedEffect(feed.hero.size) {
+                                    if (feed.hero.size > 1) {
+                                        while (true) {
+                                            delay(7000)
+                                            heroAt = (heroAt + 1) % feed.hero.size
+                                        }
+                                    }
+                                }
+                                val show = feed.hero[heroAt.coerceIn(0, feed.hero.lastIndex)]
+                                HeroCard(show, topInset) { onOpen(show) }
+                            }
                         }
                         items(feed.rows) { r -> Rail(r.title, r.items, r.numbered, onOpen) }
                         items(feed.more) { ref ->

@@ -78,6 +78,7 @@ object Settings {
     private const val K_GESTURES = "gestures_enabled"
     private const val K_COACH = "coach_done"
     private const val K_HISTORY = "keep_history"
+    private const val K_RECENTQ = "recent_searches_v1"
 
     private fun put(k: String, v: Boolean) { if (::sp.isInitialized) sp.edit().putBoolean(k, v).apply() }
     private fun put(k: String, v: String) { if (::sp.isInitialized) sp.edit().putString(k, v).apply() }
@@ -181,6 +182,29 @@ object Settings {
         if (::sp.isInitialized) sp.getLong(progressKey(type, id, season, episode), 0L) else 0L
 
     /** True when this item must be hidden or blurred for the current user. */
+    /**
+     * The last few things this person searched for, on their own device and nowhere else.
+     * Eight of them, newest first, and searching the same thing twice moves it up rather
+     * than adding it again.
+     */
+    private const val RECENT_MAX = 8
+
+    fun recentSearches(): List<String> =
+        if (!::sp.isInitialized) emptyList()
+        else (sp.getString(K_RECENTQ, "") ?: "").split("\n").filter { it.isNotBlank() }.take(RECENT_MAX)
+
+    fun rememberSearch(q: String) {
+        if (!::sp.isInitialized) return
+        val term = q.trim()
+        if (term.length < 2) return
+        val kept = recentSearches().filter { !it.equals(term, ignoreCase = true) }
+        sp.edit().putString(K_RECENTQ, (listOf(term) + kept).take(RECENT_MAX).joinToString("\n")).apply()
+    }
+
+    fun clearRecentSearches() {
+        if (::sp.isInitialized) sp.edit().remove(K_RECENTQ).apply()
+    }
+
     fun blocked(adult: Boolean) = familyMode && adult
 
     // The same list the gateway uses, so a title can never be adult on one side and not on

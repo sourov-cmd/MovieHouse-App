@@ -284,3 +284,19 @@ data class SubtitleTrack(
 
 @Serializable
 data class SubtitleList(val count: Int = 0, val subtitles: List<SubtitleTrack> = emptyList())
+
+/**
+ * What this app's own viewers are searching for, counted by the gateway.
+ *
+ * `enough` is false until there are real searches behind it. TMDB can say what the world
+ * watches; only we can say what our viewers typed, and putting TMDB's list under a heading
+ * that claims otherwise would be a lie the user can't check.
+ */
+@Serializable
+data class TopSearches(
+    val enough: Boolean = false,
+    val items: List<TopSearch> = emptyList(),
+)
+
+@Serializable
+data class TopSearch(val q: String = "", val n: Int = 0)

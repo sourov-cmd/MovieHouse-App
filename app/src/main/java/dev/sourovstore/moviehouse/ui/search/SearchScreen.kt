@@ -3,7 +3,10 @@ package dev.sourovstore.moviehouse.ui.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,8 +67,11 @@ fun SearchScreen(
     var corrected by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    var recents by remember { mutableStateOf(Settings.recentSearches()) }
+    var top by remember { mutableStateOf<TopSearches?>(null) }
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { runCatching { Api.searches() }.onSuccess { top = it } }
 
     LaunchedEffect(query) {
         val q = query.trim()
@@ -123,15 +129,58 @@ fun SearchScreen(
         }
 
         val showing = if (query.isBlank()) trending else results
-        val heading = if (query.isBlank()) "Top Searches" else null
+        val liveTop = top
+        // "Everyone is searching" is a claim about our own viewers, so it is only made when
+        // there are really enough of their searches behind it. Until then this says
+        // "Trending now" and shows TMDB's list, which is true and checkable.
+        val enough = liveTop != null && liveTop.enough && liveTop.items.isNotEmpty()
+        val chipTerms = if (enough) liveTop!!.items.map { it.q } else showing.take(8).map { it.title }
 
-        if (heading != null) {
+        if (query.isBlank()) {
+            if (recents.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Recent", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "Clear",
+                        color = MhTextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.clickable { Settings.clearRecentSearches(); recents = emptyList() }
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(recents) { term -> TermChip(term) { query = term } }
+                }
+            }
+            if (chipTerms.isNotEmpty()) {
+                Text(
+                    if (enough) "Everyone is searching" else "Trending now",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, top = 6.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(chipTerms) { term -> TermChip(term) { query = term } }
+                }
+            }
             Text(
-                heading,
+                "Top Searches",
                 color = Color.White,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 6.dp)
+                modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp)
             )
         }
 
@@ -160,7 +209,17 @@ fun SearchScreen(
         }
 
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(showing) { c -> ResultRow(c, query.trim()) { onOpen(c) } }
+            items(showing) { c ->
+                ResultRow(c, query.trim()) {
+                    // Remembered when a search actually leads somewhere, never on the way
+                    // there: half-typed words would otherwise fill the list.
+                    if (query.isNotBlank()) {
+                        Settings.rememberSearch(query.trim())
+                        recents = Settings.recentSearches()
+                    }
+                    onOpen(c)
+                }
+            }
             item { Spacer(Modifier.height(bottomInset + 96.dp)) }
         }
     }
@@ -216,4 +275,20 @@ private fun highlight(title: String, query: String): AnnotatedString {
         }
         append(title.substring(i + query.length))
     }
+}
+
+/** One tappable word. Chips read as something you press; a list of titles does not. */
+@Composable
+private fun TermChip(term: String, onPick: () -> Unit) {
+    Text(
+        term,
+        color = Color.White,
+        fontSize = 13.sp,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(FieldGrey)
+            .clickable { onPick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    )
 }

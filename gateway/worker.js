@@ -144,6 +144,30 @@ const provider = (type, id) => async (e, f, p, c) => {
  * ordinary voted shelf behind it. Deduplicated, in that order, and both move on their own
  * as TMDB's popularity moves.
  */
+/**
+ * The viewer's own country first, then the countries next to it.
+ *
+ * TMDB's regional data is thin for most of the world. Asking only for Bangladesh gave a
+ * "Just Released in Bangladesh" shelf of nine titles nobody has heard of: Summer's Sunsong,
+ * A Neglected Wife, neon-drive. They are real TMDB rows with a Bangladeshi release date and
+ * no audience. What a viewer in Dhaka actually wants to see released this month is largely
+ * what India released this month, so the shelf widens to the neighbours rather than staying
+ * technically correct and useless. The heading changes with it, so the shelf never claims to
+ * be local when it is regional.
+ */
+const regionChain = (c) => (c && c.code ? [c.code, ...(NEIGHBOURS[c.code] || [])] : []);
+
+const dedupeById = (lists) => {
+  const seen = new Set();
+  const out = [];
+  for (const l of lists) for (const x of l || []) {
+    if (!x || seen.has(x.id)) continue;
+    seen.add(x.id);
+    out.push(x);
+  }
+  return out;
+};
+
 const langRow = (code, type = "movie") => async (e, f, p, c) => {
   const dateKey = type === "tv" ? "first_air_date" : "primary_release_date";
   const [fresh, known] = await Promise.all([
@@ -182,10 +206,35 @@ const ROWS = {
   country_new: {
     title: (c) => c ? `Just Released in ${c.name}` : "Just Released",
     needsCountry: true,
-    get: async (e, f, p, c) => disc("movie", {
-      region: c.code, "primary_release_date.gte": daysAgo(60), "primary_release_date.lte": today(),
-      sort_by: "primary_release_date.desc", "vote_count.gte": 0,
-    })(e, f, p, c),
+    get: async (e, f, p, c) => {
+      // Ordered by popularity, not by date. Sorting the last sixty days by release date
+      // put whatever TMDB happened to log yesterday at the front, which is how a shelf of
+      // nine unknown films came to sit under a Bangladeshi heading.
+      const ask = (region) => disc("movie", {
+        region,
+        "primary_release_date.gte": daysAgo(75),
+        "primary_release_date.lte": today(),
+        "vote_count.gte": 0,
+        with_release_type: "2|3",
+        sort_by: "popularity.desc",
+      })(e, f, p, c);
+      const chain = regionChain(c);
+      const own = await ask(chain[0]).catch(() => []);
+      if (own.length >= 12) return { items: own, title: `Just Released in ${c.name}` };
+      const rest = [];
+      for (const r of chain.slice(1)) rest.push(await ask(r).catch(() => []));
+      const items = dedupeById([own, ...rest]);
+      if (items.length >= 6) {
+        return { items, title: chain.length > 1 ? "Just Released Near You" : `Just Released in ${c.name}` };
+      }
+      const wide = await disc("movie", {
+        "primary_release_date.gte": daysAgo(75),
+        "primary_release_date.lte": today(),
+        "vote_count.gte": 0,
+        with_release_type: "2|3",
+      })(e, f, p, c).catch(() => []);
+      return { items: dedupeById([items, wide]), title: "Just Released" };
+    },
   },
   hyped: {
     title: "Hyped Right Now",
@@ -199,9 +248,21 @@ const ROWS = {
   trending:   { title: "Trending Now", get: async (e, f, p) => f
     ? disc("movie", {})(e, f, p)
     : (await tmdb(e, "/trending/all/week", { page: p })).results },
-  new:        { title: "New Releases", get: async (e, f, p, c) => f
-    ? disc("movie", { "primary_release_date.gte": daysAgo(75), "primary_release_date.lte": today() })(e, f, p)
-    : (await tmdb(e, "/movie/now_playing", { region: (c && c.code) || "US", page: p })).results },
+  // now_playing for a country TMDB barely covers answers with six titles or none at all.
+  // The chain widens to the neighbours and then to the world, so the shelf is always full.
+  new: {
+    title: "New Releases",
+    get: async (e, f, p, c) => {
+      if (f) return disc("movie", { "primary_release_date.gte": daysAgo(75), "primary_release_date.lte": today() })(e, f, p);
+      const lists = [];
+      for (const r of [...regionChain(c), "US"]) {
+        const d = await tmdb(e, "/movie/now_playing", { region: r, page: p }, 3600).catch(() => null);
+        lists.push((d && d.results) || []);
+        if (dedupeById(lists).length >= 20) break;
+      }
+      return dedupeById(lists);
+    },
+  },
   // Coming Soon means not yet released. TMDB's /movie/upcoming leaks titles that are
   // already out, so this asks discover for future dates and then re-checks every row
   // against today before it is served. Nothing already released can slip through.
@@ -303,9 +364,14 @@ async function buildRow(env, id, family, page = 1, country = null) {
   const def = ROWS[id];
   if (!def) return null;
   if (def.needsCountry && !country) return null;
-  const raw = await def.get(env, family, page, country);
+  const got = await def.get(env, family, page, country);
+  // A row may answer with a list, or with { items, title } when what it found decides what
+  // it should honestly be called. "Just Released in Bangladesh" must not be the heading over
+  // films that were released in India.
+  const raw = Array.isArray(got) ? got : (got && got.items) || [];
   const items = dropAdult(cards(raw, 20), family);
-  const title = typeof def.title === "function" ? def.title(country) : def.title;
+  const title = (got && !Array.isArray(got) && got.title)
+    || (typeof def.title === "function" ? def.title(country) : def.title);
   return { id, title, numbered: !!def.numbered, items };
 }
 
@@ -507,12 +573,47 @@ async function withCerts(env, lists, country, ctx) {
 
 async function routeHome(env, url, country, ctx) {
   const family = familyOn(url);
-  const heroRaw = family
-    ? await tmdb(env, "/discover/movie", { sort_by: "popularity.desc", "vote_count.gte": 80, ...famParams(true, "movie") })
-    // Daily, not weekly. The weekly list barely moves, so the same faces greeted the same
-    // viewer for days on end. This is TMDB's own trending for today.
-    : await tmdb(env, "/trending/all/day");
-  const hero = dropAdult(cards(heroRaw.results, 10), family);
+  // The hero is half the world and half the neighbourhood.
+  //
+  // Global daily trending alone gave a viewer in Dhaka ten American titles, and the app was
+  // drawing only the first of them, so MovieHouse opened on the same face every time. Half
+  // of it now comes from what is made and watched in the viewer's own region, interleaved so
+  // neither side takes the top slot every day, and TMDB's daily trending keeps the whole
+  // thing moving on its own.
+  let heroPool;
+  if (family) {
+    const d = await tmdb(env, "/discover/movie", { sort_by: "popularity.desc", "vote_count.gte": 80, ...famParams(true, "movie") });
+    heroPool = (d && d.results) || [];
+  } else {
+    // Every country in the chain, not just the first. Bangladesh makes few films TMDB
+    // records, so a shelf built on BD alone is empty and the neighbour is the whole point.
+    const madeNear = async () => {
+      const lists = [];
+      for (const r of regionChain(country)) {
+        const d = await tmdb(env, "/discover/movie", {
+          with_origin_country: r,
+          sort_by: "popularity.desc",
+          "vote_count.gte": 0,
+          "primary_release_date.gte": daysAgo(400),
+          "primary_release_date.lte": today(),
+        }, 3600).catch(() => null);
+        lists.push((d && d.results) || []);
+        if (dedupeById(lists).length >= 8) break;
+      }
+      return dedupeById(lists);
+    };
+    const [world, near] = await Promise.all([
+      tmdb(env, "/trending/all/day").then((d) => (d && d.results) || []).catch(() => []),
+      madeNear(),
+    ]);
+    const woven = [];
+    for (let i = 0; i < Math.max(world.length, near.length); i++) {
+      if (world[i]) woven.push(world[i]);
+      if (near[i]) woven.push(near[i]);
+    }
+    heroPool = dedupeById([woven]);
+  }
+  const hero = dropAdult(cards(heroPool, 12), family);
   const eager = await Promise.all(
     HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family, 1, country).catch(() => null))
   );
@@ -589,6 +690,47 @@ async function familyFilter(env, list) {
   return checked.filter(Boolean);
 }
 
+/**
+ * What people are really searching for.
+ *
+ * MovieBox's "Everyone is searching" is its own users' searches, and no metadata provider
+ * can supply that: TMDB knows what the world watches, not what THIS app's viewers typed. So
+ * it is counted here, from real searches, and shown only once there are enough of them to
+ * mean anything. Until then the app is told `enough: false` and shows TMDB's trending under
+ * an honest heading instead of putting borrowed data under a claim about our own users.
+ *
+ * Only the words typed are stored, never who typed them.
+ */
+async function bumpSearch(env, q) {
+  if (!env.STORE) return;
+  const label = String(q || "").trim().replace(/\s+/g, " ").slice(0, 60);
+  const key = label.toLowerCase();
+  if (key.length < 2) return;
+  try {
+    await env.STORE.prepare(
+      `INSERT INTO searches (q, label, n, last) VALUES (?1, ?2, 1, ?3)
+       ON CONFLICT(q) DO UPDATE SET n = n + 1, last = excluded.last, label = excluded.label`)
+      .bind(key, label, Math.floor(Date.now() / 1000)).run();
+  } catch {}
+}
+
+async function routeSearches(env) {
+  const empty = { enough: false, items: [] };
+  if (!env.STORE) return json(empty, 200, { "cache-control": "public, max-age=300" });
+  const since = Math.floor(Date.now() / 1000) - 30 * 86400;
+  try {
+    const rs = await env.STORE.prepare(
+      `SELECT label, n FROM searches WHERE last > ?1 AND n >= 3 ORDER BY n DESC, last DESC LIMIT 12`)
+      .bind(since).all();
+    const items = ((rs && rs.results) || []).map((r) => ({ q: r.label, n: r.n }));
+    // Six distinct terms with three searches each is the floor for calling anything
+    // "everyone". Below it the app says "Trending now" and shows TMDB's list instead.
+    return json({ enough: items.length >= 6, items }, 200, { "cache-control": "public, max-age=300" });
+  } catch {
+    return json(empty, 200, { "cache-control": "public, max-age=60" });
+  }
+}
+
 async function routeSearch(env, url, country, ctx) {
   const q = url.searchParams.get("q");
   const family = familyOn(url);
@@ -620,6 +762,9 @@ async function routeSearch(env, url, country, ctx) {
     }
   }
   await withCerts(env, [results], country, ctx);
+  // Only a search that found something is counted. Half-typed words on the way to a real
+  // query would otherwise become the most popular searches in the app.
+  if (ctx && results.length > 0 && String(page) === "1") ctx.waitUntil(bumpSearch(env, q).catch(() => {}));
   return json({ query: q, corrected, page: d.page, totalPages: d.total_pages, results });
 }
 
@@ -3412,6 +3557,7 @@ export default {
       }
       if (p === "/v1/home") return routeHome(env, url, countryOf(request, url), ctx);
       if (p === "/v1/genres") return routeGenres(env);
+      if (p === "/v1/searches") return routeSearches(env);
       if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
       if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
       if (p === "/v1/health") return routeHealth();

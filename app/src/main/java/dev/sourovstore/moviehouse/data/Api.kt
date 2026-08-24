@@ -83,6 +83,8 @@ object Api {
     suspend fun search(q: String): SearchResponse =
         json.decodeFromString(get("/v1/search?q=" + enc(q) + fam()))
 
+    suspend fun searches(): TopSearches = json.decodeFromString(get("/v1/searches"))
+
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 
     suspend fun title(type: String, id: Int): TitleDetail =
