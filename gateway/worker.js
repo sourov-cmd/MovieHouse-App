@@ -690,18 +690,32 @@ async function routeArtwork(env, url) {
  */
 // Bump when the parser changes, or a fix stays invisible behind the 6 hour edge cache
 // for six hours. Learned the obvious way on 2026-08-24.
-const TB_CACHE_V = "4";
+const TB_CACHE_V = "6";
 const TB_BASES = ["https://www.1tamilblasters.sale", "https://www.1tamilblasters.pro", "https://1tamilblasters.pro"];
 const TB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
-async function tbFetch(path, q) {
+/**
+ * The source hiccups. Page 50 answered HTTP 504 after 30 s once on 2026-08-24 and then
+ * served 24 articles normally minutes later, and pages 5 through 40 were fine throughout.
+ * A single attempt turns that hiccup into an empty shelf in the app, so each base gets a
+ * second try and the deadline is generous enough for a slow deep page.
+ */
+async function tbFetch(path, q, deadline) {
+  const stop = deadline || Date.now() + 20000;
   for (const base of TB_BASES) {
+    if (quotaLeft(q) < 2) return null;
+    const left = stop - Date.now();
+    if (left < 1500) return null;
     try {
       const r = await qfetch(q, base + path, {
         headers: { "user-agent": TB_UA, accept: "text/html" },
-        redirect: "follow", signal: AbortSignal.timeout(12000),
+        redirect: "follow", signal: AbortSignal.timeout(Math.min(9000, left)),
       });
-      if (r.ok) return { text: await r.text(), url: r.url || base + path };
+      if (r.ok) {
+        const text = await r.text();
+        // A 200 with no articles is the same failure wearing a different status.
+        if (text.includes("<article")) return { text, url: r.url || base + path };
+      }
     } catch {}
   }
   return null;
@@ -813,12 +827,15 @@ async function routeTamil(env, url, ctx) {
   if (hit) return json({ ...(await hit.json()), cached: "edge" });
 
   const q = makeQuota(SUBREQUEST_CAP);
-  const res = await tbFetch(page === 1 ? "/" : `/page/${page}/`, q);
+  const res = await tbFetch(page === 1 ? "/" : `/page/${page}/`, q, Date.now() + 20000);
   if (!res) return json({ movies: [], page, pages: 0, total: 0, error: "upstream_unreachable" }, 502);
   const items = tbParseList(res.text);
   const pages = tbPageCount(res.text);
   await tbEnrich(env, items, q);
   const body = { movies: items, page, pages, total: pages * 24, source: "1tamilblasters" };
+  // An empty page is upstream having a bad minute, not a fact about the catalogue. Caching
+  // it for six hours would turn one 504 into six hours of an empty shelf.
+  if (!items.length) return json({ ...body, error: "upstream_empty" }, 503);
   const store = new Response(JSON.stringify(body), {
     headers: { "content-type": "application/json", "cache-control": "public, max-age=21600" },
   });
@@ -834,7 +851,7 @@ async function routeTamilDetail(env, slug, ctx) {
   if (hit) return json({ ...(await hit.json()), cached: "edge" });
 
   const q = makeQuota(SUBREQUEST_CAP);
-  const res = await tbFetch(`/${clean}/`, q);
+  const res = await tbFetch(`/${clean}/`, q, Date.now() + 20000);
   if (!res) return json({ found: false }, 404);
   const html = res.text;
   const t = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || "";
