@@ -279,8 +279,8 @@ private fun MetaRow(d: TitleDetail) {
             Text(it, color = MhTextSecondary, fontSize = 13.sp)
             Spacer(Modifier.width(9.dp))
         }
-        if (d.certification != null || d.adult) {
-            AgeBadge(d.certification, d.adult)
+        if (d.certification != null || d.adult || d.mature) {
+            AgeBadge(d.certification, d.adult, d.mature)
             Spacer(Modifier.width(9.dp))
         }
         val length = if (d.type == "tv") {

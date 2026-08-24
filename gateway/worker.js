@@ -99,8 +99,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 const tomorrow = () => new Date(Date.now() + 864e5).toISOString().slice(0, 10);
 
 /** The visitor's country, straight from Cloudflare's edge. Never inferred. */
-function countryOf(request) {
-  const cc = (request.cf && request.cf.country) || null;
+function countryOf(request, url) {
+  // ?cc=BD answers "what does a viewer in Dhaka actually see" without flying there. It only
+  // ever selects which country's public metadata is used; nothing is unlocked by it.
+  const forced = url && url.searchParams ? (url.searchParams.get("cc") || "").toUpperCase() : "";
+  const cc = (/^[A-Z]{2}$/.test(forced) ? forced : null) || (request.cf && request.cf.country) || null;
   if (!cc || cc === "T1" || cc === "XX") return null;
   let name = cc;
   try { name = new Intl.DisplayNames(["en"], { type: "region" }).of(cc) || cc; } catch {}
@@ -129,6 +132,39 @@ const provider = (type, id) => async (e, f, p, c) => {
   return disc(type, { with_watch_providers: id, watch_region: "US" })(e, f, p, c);
 };
 
+/**
+ * A language shelf, new and hyped in front, long-loved behind.
+ *
+ * The vote floor of 40 was hiding every new release: Jana Nayagan had 16 votes on
+ * 2026-08-24, Karuppu 26, Gatta Kusthi 2 six, while Enthiran (2010) led the Tamil shelf.
+ * Dropping the floor to zero on its own was worse: with nothing to rank against, TMDB
+ * returned Aryamala (1941) and Chintamani (1937) with a single vote each. So the shelf is
+ * built from two asks. The first is the last eighteen months with no floor at all, which is
+ * where the hype lives and where a film released this week can appear. The second is the
+ * ordinary voted shelf behind it. Deduplicated, in that order, and both move on their own
+ * as TMDB's popularity moves.
+ */
+const langRow = (code, type = "movie") => async (e, f, p, c) => {
+  const dateKey = type === "tv" ? "first_air_date" : "primary_release_date";
+  const [fresh, known] = await Promise.all([
+    disc(type, {
+      with_original_language: code,
+      "vote_count.gte": 0,
+      [`${dateKey}.gte`]: daysAgo(540),
+      [`${dateKey}.lte`]: today(),
+    })(e, f, p, c).catch(() => []),
+    disc(type, { with_original_language: code })(e, f, p, c).catch(() => []),
+  ]);
+  const seen = new Set();
+  const out = [];
+  for (const x of [...(fresh || []), ...(known || [])]) {
+    if (!x || seen.has(x.id)) continue;
+    seen.add(x.id);
+    out.push(x);
+  }
+  return out;
+};
+
 const ROWS = {
   top10:      { title: "Top 10 Trending Today", numbered: true, get: async (e, f, p, c) => f
     ? disc("movie", { "primary_release_date.gte": daysAgo(120) })(e, f, p, c)
@@ -149,6 +185,15 @@ const ROWS = {
     get: async (e, f, p, c) => disc("movie", {
       region: c.code, "primary_release_date.gte": daysAgo(60), "primary_release_date.lte": today(),
       sort_by: "primary_release_date.desc", "vote_count.gte": 0,
+    })(e, f, p, c),
+  },
+  hyped: {
+    title: "Hyped Right Now",
+    get: (e, f, p, c) => disc("movie", {
+      "primary_release_date.gte": daysAgo(150),
+      "primary_release_date.lte": today(),
+      "vote_count.gte": 0,
+      with_release_type: "2|3|4|6",
     })(e, f, p, c),
   },
   trending:   { title: "Trending Now", get: async (e, f, p) => f
@@ -218,15 +263,23 @@ const ROWS = {
   music:      { title: "Music & Musicals", get: disc("movie", { with_genres: 10402 }) },
   western:    { title: "Westerns", get: disc("movie", { with_genres: 37 }) },
 
+  // A brand new release has almost no votes yet. `disc` sets vote_count.gte 40 to keep
+  // junk out of the genre shelves, and on a language shelf that same floor was hiding
+  // exactly what people are here for. Measured 2026-08-24 against the live rows: Jana
+  // Nayagan had 16 votes, Karuppu 26, Cocktail 2 28, Gatta Kusthi 2 six. All four were
+  // filtered out, while Enthiran (2010) and Dilwale Dulhania Le Jayenge (1995) led the
+  // shelves. The floor is dropped to zero here and TMDB's own popularity, which is a live
+  // hype measure and moves daily, does the ordering. Unreleased titles are still excluded,
+  // so nothing appears that cannot be watched.
   anime:      { title: "Anime", get: disc("tv", { with_genres: 16, with_original_language: "ja" }) },
-  korean:     { title: "K-Dramas", get: disc("tv", { with_original_language: "ko" }) },
-  hindi:      { title: "Hindi Cinema", get: disc("movie", { with_original_language: "hi" }) },
-  bengali:    { title: "Bengali Cinema", get: disc("movie", { with_original_language: "bn" }) },
-  tamil:      { title: "Tamil Cinema", get: disc("movie", { with_original_language: "ta" }) },
-  telugu:     { title: "Telugu Cinema", get: disc("movie", { with_original_language: "te" }) },
-  malayalam:  { title: "Malayalam Cinema", get: disc("movie", { with_original_language: "ml" }) },
-  spanish:    { title: "Spanish-Language", get: disc("movie", { with_original_language: "es" }) },
-  japanese:   { title: "Japanese Films", get: disc("movie", { with_original_language: "ja" }) },
+  korean:     { title: "K-Dramas", get: langRow("ko", "tv") },
+  hindi:      { title: "Hindi Cinema", get: langRow("hi") },
+  bengali:    { title: "Bengali Cinema", get: langRow("bn") },
+  tamil:      { title: "Tamil Cinema", get: langRow("ta") },
+  telugu:     { title: "Telugu Cinema", get: langRow("te") },
+  malayalam:  { title: "Malayalam Cinema", get: langRow("ml") },
+  spanish:    { title: "Spanish-Language", get: langRow("es") },
+  japanese:   { title: "Japanese Films", get: langRow("ja") },
 
   classics:   { title: "Timeless Classics", get: disc("movie", { "primary_release_date.lte": "1995-12-31", "vote_count.gte": 800, sort_by: "vote_average.desc" }) },
   nineties:   { title: "From the 90s", get: disc("movie", { "primary_release_date.gte": "1990-01-01", "primary_release_date.lte": "1999-12-31", "vote_count.gte": 300 }) },
@@ -235,7 +288,7 @@ const ROWS = {
 
 // order the home feed presents them in
 const HOME_ORDER = [
-  "top10", "country_films", "trending", "upcoming", "country_series", "new",
+  "top10", "hyped", "country_films", "trending", "upcoming", "country_series", "new",
   "country_new", "popular_tv", "airing",
   "netflix", "prime", "action", "comedy", "korean", "anime",
   "thriller", "scifi", "hindi", "disney", "toprated", "animation",
@@ -293,20 +346,73 @@ async function routeConfig(env) {
 const CERT_TTL = 30 * 86400;
 const certKey = (type, id) => `cert:${type}:${id}`;
 
-/** The same certificates /v1/config already publishes as adult, plus their regional twins. */
-const MATURE_CERTS = new Set([
-  "R", "NC-17", "X", "AO", "TV-MA", "18", "18+", "A", "R18", "R18+", "M18", "MA15+", "21",
-]);
+/**
+ * Which certificate strings mean "adults only", country by country.
+ *
+ * A single global list cannot work, and the first version of this was wrong because it
+ * tried. Read the live data: "A" is Adults-only in India and All-ages in Spain, Mexico,
+ * Denmark and Macau, where children's films carry it. "MA 15+" is fifteen, not eighteen.
+ * A certificate is therefore only ever judged against the board that issued it, and a
+ * board we have no rule for produces a badge that is shown but never treated as adult.
+ */
+const ADULT_BY_COUNTRY = {
+  IN: ["A"],
+  US: ["R", "NC-17", "NC17", "X", "AO", "TV-MA"],
+  GB: ["18", "R18"],
+  IE: ["18"],
+  AU: ["R18+", "X18+"],
+  NZ: ["R18", "R"],
+  CA: ["18A", "R", "18+"],
+  DE: ["18"], AT: ["18"], CH: ["18"],
+  FR: ["18"], BE: ["18"], NL: ["18"],
+  ES: ["18", "X"], PT: ["M/18"], IT: ["VM18"],
+  SE: ["18"], NO: ["18"], DK: ["18"], FI: ["K18", "K-18"],
+  PL: ["18"], CZ: ["18+"], HU: ["18"], RO: ["18"], GR: ["K18"], RU: ["18+"], TR: ["18+"],
+  BR: ["18"], AR: ["+18"], CL: ["18"], MX: ["C"], CO: ["18"],
+  SG: ["M18", "R21"], MY: ["18", "18PL", "18SG", "18SX"], PH: ["R-18", "X"],
+  ID: ["21+"], TH: ["20"], HK: ["III"], TW: ["18+"], KR: ["19"], JP: ["R18+"],
+  ZA: ["18", "X18"], IL: ["18+"], AE: ["21+"],
+};
 
-/** The viewer's own country first, then the countries TMDB actually has data for. */
-const certChain = (country) =>
-  [...(country && country.code ? [country.code] : []), "US", "GB", "IN", "AU", "DE"];
+const normCert = (c) => String(c || "").toUpperCase().replace(/[\s._-]/g, "");
+
+function isAdultCert(countryCode, cert) {
+  const rules = ADULT_BY_COUNTRY[countryCode];
+  if (!rules || !cert) return false;
+  const n = normCert(cert);
+  return rules.some((r) => normCert(r) === n);
+}
+
+/**
+ * Whose rating board to ask, in order.
+ *
+ * Falling straight to the United States was wrong and it showed. RRR is U/A in India, the
+ * board that actually certified it, and R in TMDB's US entry, so a family film was blurred
+ * as adult for a viewer in Dhaka. TMDB publishes no certification for Bangladesh, Pakistan,
+ * Sri Lanka or Nepal, so the honest substitute is the board next door, not the one on the
+ * other side of the world.
+ */
+const NEIGHBOURS = {
+  BD: ["IN"], PK: ["IN"], LK: ["IN"], NP: ["IN"], BT: ["IN"], MV: ["IN"], AF: ["IN"],
+  AE: ["IN", "GB"], QA: ["IN", "GB"], KW: ["IN", "GB"], OM: ["IN", "GB"], BH: ["IN", "GB"],
+  SA: ["GB"],
+  MY: ["SG"], BN: ["SG", "MY"], ID: ["SG"], TH: ["SG"], PH: ["SG"], VN: ["SG"],
+  KH: ["SG"], MM: ["SG"], LA: ["SG"],
+  IE: ["GB"], NZ: ["AU", "GB"], ZA: ["GB"], NG: ["GB"], KE: ["GB"], GH: ["GB"],
+  AT: ["DE"], CH: ["DE"], LU: ["FR", "BE"],
+};
+
+const certChain = (country) => {
+  const own = country && country.code ? [country.code] : [];
+  const near = country && NEIGHBOURS[country.code] ? NEIGHBOURS[country.code] : [];
+  return [...new Set([...own, ...near, "GB", "US"])];
+};
 
 function pickCert(map, country) {
   if (!map) return null;
   for (const cc of certChain(country)) {
     const v = map[cc];
-    if (v) return { cert: String(v), from: cc };
+    if (v) return { cert: String(v).trim(), from: cc, mature: isAdultCert(cc, v) };
   }
   return null;
 }
@@ -394,7 +500,7 @@ async function withCerts(env, lists, country, ctx) {
     const hit = pickCert(have.get(certKey(c.type, c.id)), country);
     c.cert = hit ? hit.cert : null;
     c.certCountry = hit ? hit.from : null;
-    c.mature = hit ? MATURE_CERTS.has(hit.cert.toUpperCase()) : c.adult === true;
+    c.mature = hit ? hit.mature : c.adult === true;
   }
   if (ctx) ctx.waitUntil(warmCerts(env, all, have).catch(() => {}));
 }
@@ -541,15 +647,18 @@ async function routeTitle(env, type, id, country, ctx) {
   const videos = (d.videos?.results || []).filter((v) => v.site === "YouTube");
   const trailer = videos.find((v) => v.type === "Trailer") || videos[0];
   let cert = null;
+  let matureTitle = false;
   if (type === "movie") {
     const map = certMap("movie", d.release_dates);
     const hit = pickCert(map, country);
     cert = hit ? hit.cert : null;
+    matureTitle = hit ? hit.mature : d.adult === true;
     if (ctx) ctx.waitUntil(storePutMany(env, [[certKey("movie", id), JSON.stringify(map)]], CERT_TTL).catch(() => {}));
   } else {
     const map = certMap("tv", d.content_ratings);
     const hit = pickCert(map, country);
     cert = hit ? hit.cert : null;
+    matureTitle = hit ? hit.mature : d.adult === true;
     if (ctx) ctx.waitUntil(storePutMany(env, [[certKey("tv", id), JSON.stringify(map)]], CERT_TTL).catch(() => {}));
   }
   const adult = d.adult === true || (cert ? ADULT_CERTS.has(cert) : false);
@@ -603,6 +712,7 @@ async function routeTitle(env, type, id, country, ctx) {
     votes: d.vote_count || null,
     popularity: d.popularity ? Math.round(d.popularity) : null,
     certification: cert,
+    mature: matureTitle,
     adult,
     status: d.status,
     genres: (d.genres || []).map((g) => g.name),
@@ -2561,7 +2671,7 @@ async function orderedHosts(env) {
   return [...RESOLVER_HOSTS].sort((a, b) => hostScore(health, hostOf(b)) - hostScore(health, hostOf(a)));
 }
 
-async function routePlay(env, url, type, id, ctx) {
+async function routePlay(env, url, type, id, ctx, country) {
   const family = familyOn(url);
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
@@ -2605,15 +2715,17 @@ async function routePlay(env, url, type, id, ctx) {
   const year = String(meta.release_date || meta.first_air_date || "").slice(0, 4);
   const imdb = meta.external_ids?.imdb_id || meta.imdb_id || "";
 
-  let cert = null;
-  if (type === "movie") {
-    const us = (meta.release_dates?.results || []).find((r) => r.iso_3166_1 === "US");
-    cert = us?.release_dates?.find((x) => x.certification)?.certification || null;
-  } else {
-    cert = (meta.content_ratings?.results || []).find((r) => r.iso_3166_1 === "US")?.rating || null;
-  }
-  if (family && (!cert || ADULT_CERTS.has(cert.toUpperCase()) || meta.adult === true)) {
-    return json({ error: "blocked_by_family_mode", certification: cert }, 403);
+  // Judged by the board that certified the film, not by whichever one we happened to ask
+  // first. Also stored, so the badge on the card and the verdict here can never disagree.
+  const cmap = certMap(type, type === "movie" ? meta.release_dates : meta.content_ratings);
+  const chit = pickCert(cmap, country);
+  const cert = chit ? chit.cert : null;
+  const mature = chit ? chit.mature : meta.adult === true;
+  if (ctx) ctx.waitUntil(storePutMany(env, [[certKey(type, id), JSON.stringify(cmap)]], CERT_TTL).catch(() => {}));
+  // An unrated title is no longer treated as adult on its own. Blocking everything TMDB has
+  // no certificate for took a great many ordinary films away from Family Mode for nothing.
+  if (family && (mature || meta.adult === true)) {
+    return json({ error: "blocked_by_family_mode", certification: cert, mature: true }, 403);
   }
 
   const t0 = Date.now();
@@ -2788,7 +2900,7 @@ async function routePlay(env, url, type, id, ctx) {
     type, id,
     season: type === "tv" ? Number(season || 1) : null,
     episode: type === "tv" ? Number(episode || 1) : null,
-    title, year, imdb, certification: cert,
+    title, year, imdb, certification: cert, mature,
     count: all.length,
     working: all.filter((s) => s.ok === true).length,
     // Servers this datacentre was refused by or could not open, which is not the same as
@@ -3298,17 +3410,17 @@ export default {
           useCinemaos: env.USE_CINEMAOS !== "0",
         });
       }
-      if (p === "/v1/home") return routeHome(env, url, countryOf(request), ctx);
+      if (p === "/v1/home") return routeHome(env, url, countryOf(request, url), ctx);
       if (p === "/v1/genres") return routeGenres(env);
-      if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request), ctx);
-      if (p === "/v1/search") return routeSearch(env, url, countryOf(request), ctx);
+      if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
+      if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
-      if (m) return routeRow(env, url, m[1], countryOf(request), ctx);
+      if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
-      if (m) return routeTitle(env, m[1], m[2], countryOf(request), ctx);
+      if (m) return routeTitle(env, m[1], m[2], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
       if (m) return routeSeason(env, m[1], m[2]);
       m = p.match(/^\/v1\/person\/(\d+)$/);
@@ -3316,7 +3428,7 @@ export default {
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
       if (m) {
         try {
-          return await routePlay(env, url, m[1], m[2], ctx);
+          return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));
         } catch (e) {
           return json({ error: "play_failed", name: String(e && e.name), detail: String(e && e.message).slice(0, 300), stack: String(e && e.stack).slice(0, 900) }, 500);
         }

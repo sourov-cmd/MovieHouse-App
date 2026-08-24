@@ -130,6 +130,7 @@ data class TitleDetail(
     val votes: Int? = null,
     val popularity: Int? = null,
     val certification: String? = null,
+    val mature: Boolean = false,
     val adult: Boolean = false,
     val status: String? = null,
     val genres: List<String> = emptyList(),
@@ -239,6 +240,8 @@ data class PlayResponse(
     val title: String = "",
     val year: String? = null,
     val certification: String? = null,
+    /** Decided by the board that issued the certificate, never by matching text here. */
+    val mature: Boolean = false,
     val count: Int = 0,
     val working: Int = 0,
     /** Servers Cloudflare's datacentre was refused by or could not open, which is not the

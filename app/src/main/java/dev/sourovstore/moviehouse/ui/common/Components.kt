@@ -57,9 +57,12 @@ fun formatVotes(v: Int): String = when {
 }
 
 @Composable
-fun AgeBadge(cert: String?, adult: Boolean, modifier: Modifier = Modifier) {
-    val label = cert?.takeIf { it.isNotBlank() } ?: if (adult) "18+" else return
-    val isAdult = adult || Settings.isAdultCert(cert)
+fun AgeBadge(cert: String?, adult: Boolean, mature: Boolean = false, modifier: Modifier = Modifier) {
+    val label = cert?.takeIf { it.isNotBlank() } ?: if (adult || mature) "18+" else return
+    // Whether this is an adult certificate is decided by the gateway, against the board that
+    // issued it. Matching the text here was the bug: "A" is Adults-only in India and
+    // All-ages in Spain, Mexico and Denmark, so RRR, a U/A film, was drawn as 18+.
+    val isAdult = adult || mature
     Box(
         modifier
             .clip(RoundedCornerShape(2.dp))
@@ -116,7 +119,9 @@ fun PosterCard(
         } else if (card.mature || card.adult) {
             // Family Mode off: the title is still shown, but nobody has to find out what it
             // is by playing it in front of the family.
-            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { AgeBadge(card.cert, card.adult) }
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                AgeBadge(card.cert, card.adult, card.mature)
+            }
         }
         if (card.score != null && !blocked) {
             Box(
