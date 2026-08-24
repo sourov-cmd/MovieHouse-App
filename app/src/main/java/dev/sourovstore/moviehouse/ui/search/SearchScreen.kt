@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
