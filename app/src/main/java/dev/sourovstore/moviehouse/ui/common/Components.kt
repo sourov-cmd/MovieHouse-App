@@ -83,7 +83,11 @@ fun PosterCard(
     onOpen: (Card) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val blocked = Settings.blocked(card.adult)
+    // `adult` on its own is TMDB's pornography flag and is false for almost everything,
+    // which is why this blur and this badge have been sitting here doing nothing. `mature`
+    // is the real age certificate the gateway now resolves, so an R or a TV-MA is finally
+    // marked, and Family Mode finally hides it.
+    val blocked = Settings.blocked(card.mature || card.adult)
     Box(
         modifier
             .let { if (width != null) it.width(width) else it }
@@ -109,8 +113,10 @@ fun PosterCard(
                     Text("18+", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
-        } else if (card.adult) {
-            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { AgeBadge(null, true) }
+        } else if (card.mature || card.adult) {
+            // Family Mode off: the title is still shown, but nobody has to find out what it
+            // is by playing it in front of the family.
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { AgeBadge(card.cert, card.adult) }
         }
         if (card.score != null && !blocked) {
             Box(

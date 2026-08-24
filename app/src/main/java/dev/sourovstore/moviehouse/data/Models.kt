@@ -15,6 +15,14 @@ data class Card(
     val score: Double? = null,
     val votes: Int? = null,
     val adult: Boolean = false,
+    /**
+     * TMDB's own age certificate for this title, resolved by the gateway for the viewer's
+     * country. Null means TMDB publishes none, and null must never be drawn as a badge:
+     * an invented rating is worse than no rating.
+     */
+    val cert: String? = null,
+    /** True when that certificate is an adult one. `adult` alone only ever meant pornography. */
+    val mature: Boolean = false,
     val overview: String? = null,
 )
 

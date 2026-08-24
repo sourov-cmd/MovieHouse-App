@@ -183,6 +183,11 @@ object Settings {
     /** True when this item must be hidden or blurred for the current user. */
     fun blocked(adult: Boolean) = familyMode && adult
 
-    private val ADULT_CERTS = setOf("R", "NC-17", "X", "TV-MA", "18", "18+", "A", "R18+")
+    // The same list the gateway uses, so a title can never be adult on one side and not on
+    // the other. Regional forms included: R18 and M18 (Singapore), MA15+ and R18+
+    // (Australia), 21 (Malaysia), AO (US games-style rating some TMDB entries carry).
+    private val ADULT_CERTS = setOf(
+        "R", "NC-17", "X", "AO", "TV-MA", "18", "18+", "A", "R18", "R18+", "M18", "MA15+", "21",
+    )
     fun isAdultCert(cert: String?) = cert != null && ADULT_CERTS.contains(cert.uppercase())
 }

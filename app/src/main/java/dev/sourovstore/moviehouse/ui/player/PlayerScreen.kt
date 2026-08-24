@@ -262,6 +262,19 @@ fun PlayerScreen(
         if (chosen == null) {
             status = "Finding the best server"
             runCatching { Api.play(type, id, season, episode) }.onSuccess {
+                // The last gate before an adult title reaches the screen.
+                //
+                // Family Mode already keeps these out of the rows, and a blocked card
+                // cannot be tapped, but a title can still be arrived at from history, from
+                // a search made before the switch was turned on, or from a handoff. The
+                // certificate travels with the play answer, so it is checked here too, and
+                // this check is the one nothing can walk around.
+                if (Settings.familyMode && Settings.isAdultCert(it.certification)) {
+                    failed = true
+                    status = "This title is rated " + (it.certification ?: "adult") +
+                        ".\nFamily Mode is on, so it will not play."
+                    return@onSuccess
+                }
                 if (it.sources.isNotEmpty() && chosen == null) {
                     // The gateway has ordered these from Cloudflare's datacentre. The
                     // phone settles the top of that order for itself, because these CDNs

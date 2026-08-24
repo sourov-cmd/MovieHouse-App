@@ -403,7 +403,9 @@ async function routeHome(env, url, country, ctx) {
   const family = familyOn(url);
   const heroRaw = family
     ? await tmdb(env, "/discover/movie", { sort_by: "popularity.desc", "vote_count.gte": 80, ...famParams(true, "movie") })
-    : await tmdb(env, "/trending/all/week");
+    // Daily, not weekly. The weekly list barely moves, so the same faces greeted the same
+    // viewer for days on end. This is TMDB's own trending for today.
+    : await tmdb(env, "/trending/all/day");
   const hero = dropAdult(cards(heroRaw.results, 10), family);
   const eager = await Promise.all(
     HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family, 1, country).catch(() => null))

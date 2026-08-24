@@ -49,7 +49,10 @@ fun WelcomeScreen(
     onGetStarted: () -> Unit,
     onSignIn: () -> Unit,
 ) {
-    val pool = remember(posters) { posters.filter { it.poster != null } }
+    // Shuffled per launch. The pool itself already changes with the live trending feed, but
+    // always taking the first few off the top meant the same faces greeted the same viewer
+    // every time for as long as those titles stayed on top.
+    val pool = remember(posters) { posters.filter { it.poster != null }.shuffled() }
     val featured = remember(pool) { pool.take(SLIDES.size).ifEmpty { pool } }
     val pageCount = if (featured.isEmpty()) SLIDES.size else minOf(SLIDES.size, featured.size)
     val pager = rememberPagerState(pageCount = { maxOf(1, pageCount) })
