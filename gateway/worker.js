@@ -114,6 +114,21 @@ const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 1
  * intent plus a real certificate ceiling. Nothing is guessed: the ceiling is TMDB's own
  * US certification data.
  */
+/**
+ * "Streaming on Netflix" has to mean Netflix where the viewer actually is.
+ *
+ * These rows carried watch_region: "US" hardcoded, so a viewer in Dhaka was shown what is
+ * on Netflix in America. The region is the viewer's own country now. Not every catalogue
+ * is published for every country, so an empty answer falls back to the US list rather than
+ * leaving a blank shelf, and that costs a second call only when the first one is empty.
+ */
+const provider = (type, id) => async (e, f, p, c) => {
+  const mine = await disc(type, { with_watch_providers: id, watch_region: (c && c.code) || "US" })(e, f, p, c);
+  if (mine && mine.length) return mine;
+  if (!c || c.code === "US") return mine;
+  return disc(type, { with_watch_providers: id, watch_region: "US" })(e, f, p, c);
+};
+
 const ROWS = {
   top10:      { title: "Top 10 Trending Today", numbered: true, get: async (e, f, p, c) => f
     ? disc("movie", { "primary_release_date.gte": daysAgo(120) })(e, f, p, c)
@@ -139,9 +154,9 @@ const ROWS = {
   trending:   { title: "Trending Now", get: async (e, f, p) => f
     ? disc("movie", {})(e, f, p)
     : (await tmdb(e, "/trending/all/week", { page: p })).results },
-  new:        { title: "New Releases", get: async (e, f, p) => f
+  new:        { title: "New Releases", get: async (e, f, p, c) => f
     ? disc("movie", { "primary_release_date.gte": daysAgo(75), "primary_release_date.lte": today() })(e, f, p)
-    : (await tmdb(e, "/movie/now_playing", { region: "US", page: p })).results },
+    : (await tmdb(e, "/movie/now_playing", { region: (c && c.code) || "US", page: p })).results },
   // Coming Soon means not yet released. TMDB's /movie/upcoming leaks titles that are
   // already out, so this asks discover for future dates and then re-checks every row
   // against today before it is served. Nothing already released can slip through.
@@ -174,19 +189,23 @@ const ROWS = {
     ? disc("tv", { sort_by: "vote_average.desc", "vote_count.gte": 300 })(e, f, p)
     : (await tmdb(e, "/tv/top_rated", { page: p })).results },
 
-  netflix:    { title: "Streaming on Netflix", get: disc("tv", { with_watch_providers: 8, watch_region: "US" }) },
-  prime:      { title: "Streaming on Prime Video", get: disc("movie", { with_watch_providers: 9, watch_region: "US" }) },
-  disney:     { title: "Streaming on Disney+", get: disc("movie", { with_watch_providers: 337, watch_region: "US" }) },
-  appletv:    { title: "Streaming on Apple TV+", get: disc("tv", { with_watch_providers: 350, watch_region: "US" }) },
-  max:        { title: "Streaming on Max", get: disc("movie", { with_watch_providers: 1899, watch_region: "US" }) },
-  hulu:       { title: "Streaming on Hulu", get: disc("tv", { with_watch_providers: 15, watch_region: "US" }) },
+  netflix:    { title: "Streaming on Netflix", get: provider("tv", 8) },
+  prime:      { title: "Streaming on Prime Video", get: provider("movie", 9) },
+  disney:     { title: "Streaming on Disney+", get: provider("movie", 337) },
+  appletv:    { title: "Streaming on Apple TV+", get: provider("tv", 350) },
+  max:        { title: "Streaming on Max", get: provider("movie", 1899) },
+  hulu:       { title: "Streaming on Hulu", get: provider("tv", 15) },
 
-  action:     { title: "Action & Adventure", get: disc("movie", { with_genres: "28,12" }) },
+  // TMDB reads a comma in with_genres as AND and a pipe as OR. "28,12" asked for films
+  // that are Action AND Adventure at once, which is a much smaller and stranger shelf than
+  // the one this row is named after, and it is why titles here looked arbitrary. Same for
+  // Sci-Fi & Fantasy below.
+  action:     { title: "Action & Adventure", get: disc("movie", { with_genres: "28|12" }) },
   comedy:     { title: "Comedies", get: disc("movie", { with_genres: 35 }) },
   drama:      { title: "Dramas", get: disc("movie", { with_genres: 18 }) },
   thriller:   { title: "Thrillers", get: disc("movie", { with_genres: 53 }) },
   horror:     { title: "Horror", get: disc("movie", { with_genres: 27 }) },
-  scifi:      { title: "Sci-Fi & Fantasy", get: disc("movie", { with_genres: "878,14" }) },
+  scifi:      { title: "Sci-Fi & Fantasy", get: disc("movie", { with_genres: "878|14" }) },
   romance:    { title: "Romance", get: disc("movie", { with_genres: 10749 }) },
   crime:      { title: "Crime", get: disc("movie", { with_genres: 80 }) },
   mystery:    { title: "Mystery", get: disc("movie", { with_genres: 9648 }) },
@@ -255,7 +274,132 @@ async function routeConfig(env) {
   }, 200, { "cache-control": "public, max-age=300" });
 }
 
-async function routeHome(env, url, country) {
+// ---------- age certificates ----------
+//
+// A card used to carry only TMDB's `adult` boolean, and that flag means pornography, not
+// an 18 certificate. So an R film and a TV-MA series reached the home screen with nothing
+// on them to say so, which is exactly the wrong thing to hand somebody watching with their
+// family. What follows puts TMDB's own certificate on every card. Nothing is inferred and
+// nothing is guessed: it is either a certificate TMDB publishes for a country, or the card
+// carries no badge at all.
+//
+// The certificates come from two endpoints that only answer one title at a time
+// (/movie/{id}/release_dates and /tv/{id}/content_ratings), so a home screen of 160 cards
+// cannot fetch them inline. They are cached in the store for 30 days, read back for a whole
+// row in ONE query, filled a few at a time in waitUntil after the answer has already gone
+// out, and filled exactly for whatever title a detail page is opened on. Popular titles are
+// therefore covered within minutes of anyone browsing, and an unknown title simply shows
+// nothing until it is known.
+const CERT_TTL = 30 * 86400;
+const certKey = (type, id) => `cert:${type}:${id}`;
+
+/** The same certificates /v1/config already publishes as adult, plus their regional twins. */
+const MATURE_CERTS = new Set([
+  "R", "NC-17", "X", "AO", "TV-MA", "18", "18+", "A", "R18", "R18+", "M18", "MA15+", "21",
+]);
+
+/** The viewer's own country first, then the countries TMDB actually has data for. */
+const certChain = (country) =>
+  [...(country && country.code ? [country.code] : []), "US", "GB", "IN", "AU", "DE"];
+
+function pickCert(map, country) {
+  if (!map) return null;
+  for (const cc of certChain(country)) {
+    const v = map[cc];
+    if (v) return { cert: String(v), from: cc };
+  }
+  return null;
+}
+
+/** Every certificate TMDB publishes for this title, by country. */
+function certMap(type, d) {
+  const out = {};
+  if (type === "movie") {
+    for (const r of (d && d.results) || []) {
+      const hit = (r.release_dates || []).find((x) => x.certification);
+      if (hit && hit.certification) out[r.iso_3166_1] = hit.certification;
+    }
+  } else {
+    for (const r of (d && d.results) || []) if (r.rating) out[r.iso_3166_1] = r.rating;
+  }
+  return out;
+}
+
+/** One query for a whole screen's worth of cards. */
+async function readCerts(env, items) {
+  const out = new Map();
+  if (!env.STORE || !items || !items.length) return out;
+  const keys = [...new Set(items.map((x) => certKey(x.type, x.id)))].slice(0, 150);
+  if (!keys.length) return out;
+  try {
+    const marks = keys.map((_, i) => "?" + (i + 1)).join(",");
+    const rs = await env.STORE.prepare(
+      `SELECT k, v FROM ${STORE_TABLE} WHERE k IN (${marks})`).bind(...keys).all();
+    for (const row of (rs && rs.results) || []) {
+      try { out.set(row.k, JSON.parse(row.v)); } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+/** Many rows in one D1 round trip, because write budget is the scarce thing here. */
+async function storePutMany(env, entries, ttlSeconds) {
+  if (!env.STORE || !entries || !entries.length) return false;
+  const exp = ttlSeconds ? Math.floor(Date.now() / 1000) + ttlSeconds : null;
+  try {
+    const stmt = env.STORE.prepare(
+      `INSERT INTO ${STORE_TABLE} (k, v, exp) VALUES (?1, ?2, ?3)
+       ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp`);
+    await env.STORE.batch(entries.map(([k, v]) => stmt.bind(k, v, exp)));
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * A few of the unknown ones, after the answer has already been sent.
+ *
+ * An empty map is stored too, deliberately: a title TMDB has no certificate for must not be
+ * asked about again tomorrow.
+ */
+async function warmCerts(env, items, have) {
+  const seen = new Set();
+  const missing = [];
+  for (const c of items) {
+    const k = certKey(c.type, c.id);
+    if (have.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    missing.push(c);
+    if (missing.length >= 8) break;
+  }
+  if (!missing.length) return;
+  const rows = [];
+  for (const c of missing) {
+    try {
+      const d = c.type === "movie"
+        ? await tmdb(env, `/movie/${c.id}/release_dates`, {}, 86400)
+        : await tmdb(env, `/tv/${c.id}/content_ratings`, {}, 86400);
+      rows.push([certKey(c.type, c.id), JSON.stringify(certMap(c.type, d))]);
+    } catch {}
+  }
+  await storePutMany(env, rows, CERT_TTL);
+}
+
+/** Stamp `cert` and `mature` onto every card in these lists, then top the cache up. */
+async function withCerts(env, lists, country, ctx) {
+  const all = [];
+  for (const l of lists) for (const c of l || []) all.push(c);
+  if (!all.length) return;
+  const have = await readCerts(env, all);
+  for (const c of all) {
+    const hit = pickCert(have.get(certKey(c.type, c.id)), country);
+    c.cert = hit ? hit.cert : null;
+    c.certCountry = hit ? hit.from : null;
+    c.mature = hit ? MATURE_CERTS.has(hit.cert.toUpperCase()) : c.adult === true;
+  }
+  if (ctx) ctx.waitUntil(warmCerts(env, all, have).catch(() => {}));
+}
+
+async function routeHome(env, url, country, ctx) {
   const family = familyOn(url);
   const heroRaw = family
     ? await tmdb(env, "/discover/movie", { sort_by: "popularity.desc", "vote_count.gte": 80, ...famParams(true, "movie") })
@@ -265,6 +409,7 @@ async function routeHome(env, url, country) {
     HOME_ORDER.slice(0, EAGER).map((id) => buildRow(env, id, family, 1, country).catch(() => null))
   );
   const rows = eager.filter((r) => r && r.items.length);
+  await withCerts(env, [hero, ...rows.map((r) => r.items)], country, ctx);
   const more = HOME_ORDER.slice(EAGER)
     .filter((id) => !(ROWS[id].needsCountry && !country))
     .map((id) => ({
@@ -275,11 +420,12 @@ async function routeHome(env, url, country) {
   return json({ hero, rows, more, country }, 200, { "cache-control": "private, max-age=600" });
 }
 
-async function routeRow(env, url, id, country) {
+async function routeRow(env, url, id, country, ctx) {
   const family = familyOn(url);
   const page = Number(url.searchParams.get("page") || 1);
   const row = await buildRow(env, id, family, page, country);
   if (!row) return json({ error: "unknown_row", id }, 404);
+  await withCerts(env, [row.items], country, ctx);
   return json(row, 200, { "cache-control": "public, max-age=900" });
 }
 
@@ -291,7 +437,7 @@ async function routeGenres(env) {
   return json({ movie: m.genres, tv: t.genres }, 200, { "cache-control": "public, max-age=86400" });
 }
 
-async function routeBrowse(env, url) {
+async function routeBrowse(env, url, country, ctx) {
   const family = familyOn(url);
   const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
   const genre = url.searchParams.get("genre");
@@ -303,9 +449,10 @@ async function routeBrowse(env, url) {
     "vote_count.gte": sort.startsWith("vote_average") ? 200 : 30,
     page, ...famParams(family, type),
   }, 900);
+  const items = dropAdult(cards(d.results, 20), family);
+  await withCerts(env, [items], country, ctx);
   return json({
-    type, genre, lang, sort, page, totalPages: d.total_pages,
-    items: dropAdult(cards(d.results, 20), family),
+    type, genre, lang, sort, page, totalPages: d.total_pages, items,
   }, 200, { "cache-control": "public, max-age=900" });
 }
 
@@ -334,7 +481,7 @@ async function familyFilter(env, list) {
   return checked.filter(Boolean);
 }
 
-async function routeSearch(env, url) {
+async function routeSearch(env, url, country, ctx) {
   const q = url.searchParams.get("q");
   const family = familyOn(url);
   const page = url.searchParams.get("page") || 1;
@@ -364,6 +511,7 @@ async function routeSearch(env, url) {
       results = [...results, ...extra];
     }
   }
+  await withCerts(env, [results], country, ctx);
   return json({ query: q, corrected, page: d.page, totalPages: d.total_pages, results });
 }
 
@@ -382,7 +530,7 @@ function distance(a, b) {
   return prev[n];
 }
 
-async function routeTitle(env, type, id) {
+async function routeTitle(env, type, id, country, ctx) {
   const append = type === "tv"
     ? "credits,aggregate_credits,images,videos,external_ids,recommendations,similar,keywords,content_ratings,watch/providers"
     : "credits,images,videos,external_ids,recommendations,similar,keywords,release_dates,watch/providers";
@@ -392,10 +540,15 @@ async function routeTitle(env, type, id) {
   const trailer = videos.find((v) => v.type === "Trailer") || videos[0];
   let cert = null;
   if (type === "movie") {
-    const us = (d.release_dates?.results || []).find((r) => r.iso_3166_1 === "US");
-    cert = us?.release_dates?.find((x) => x.certification)?.certification || null;
+    const map = certMap("movie", d.release_dates);
+    const hit = pickCert(map, country);
+    cert = hit ? hit.cert : null;
+    if (ctx) ctx.waitUntil(storePutMany(env, [[certKey("movie", id), JSON.stringify(map)]], CERT_TTL).catch(() => {}));
   } else {
-    cert = (d.content_ratings?.results || []).find((r) => r.iso_3166_1 === "US")?.rating || null;
+    const map = certMap("tv", d.content_ratings);
+    const hit = pickCert(map, country);
+    cert = hit ? hit.cert : null;
+    if (ctx) ctx.waitUntil(storePutMany(env, [[certKey("tv", id), JSON.stringify(map)]], CERT_TTL).catch(() => {}));
   }
   const adult = d.adult === true || (cert ? ADULT_CERTS.has(cert) : false);
 
@@ -3143,17 +3296,17 @@ export default {
           useCinemaos: env.USE_CINEMAOS !== "0",
         });
       }
-      if (p === "/v1/home") return routeHome(env, url, countryOf(request));
+      if (p === "/v1/home") return routeHome(env, url, countryOf(request), ctx);
       if (p === "/v1/genres") return routeGenres(env);
-      if (p === "/v1/browse") return routeBrowse(env, url);
-      if (p === "/v1/search") return routeSearch(env, url);
+      if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request), ctx);
+      if (p === "/v1/search") return routeSearch(env, url, countryOf(request), ctx);
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
-      if (m) return routeRow(env, url, m[1], countryOf(request));
+      if (m) return routeRow(env, url, m[1], countryOf(request), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
-      if (m) return routeTitle(env, m[1], m[2]);
+      if (m) return routeTitle(env, m[1], m[2], countryOf(request), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
       if (m) return routeSeason(env, m[1], m[2]);
       m = p.match(/^\/v1\/person\/(\d+)$/);
