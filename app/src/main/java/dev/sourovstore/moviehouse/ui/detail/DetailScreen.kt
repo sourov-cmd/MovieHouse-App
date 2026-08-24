@@ -385,7 +385,6 @@ private fun TabBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-@Composable
 /**
  * Which season is being read, said out loud.
  *
