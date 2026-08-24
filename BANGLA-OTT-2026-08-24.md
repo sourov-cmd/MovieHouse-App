@@ -245,3 +245,50 @@ the same way when Bioscope's turn comes.
 ## Hoichoi - not started
 
 Answers 200 from a Worker while the sandbox gets a challenge; recon through `mh-probe`.
+
+---
+
+## Bongo + Bioscope FREE resolvers: shipped to the repo, 2026-08-24 (evening 2)
+
+The owner asked for full content from the source, free. Here is the honest, proven line,
+and what has been built to the maximum that line allows.
+
+### The APK settled the "can we mod it" question
+
+The owner's "Bongo MODING code" is an MT-Manager smali find/replace set that only no-ops
+ad methods (loadAd/showInterstitial/AdRequest/GMS). It removes ads; it does not touch DRM.
+The real APK (Bongo_6.10.0, com.bongo.bongobd, 6 dex) confirms why a mod cannot unlock
+premium: the app plays with ExoPlayer/Media3 + com.bongobd.bongoplayerlib using MediaDrm
+against the SAME Axinom Widevine/PlayReady servers (417982d3...axprod.net) as the web, and
+both the manifest and the drmToken come from the server. For paid titles the server itself
+withholds them (detail 403, entitlement 401 "user not eligible"). The gate is server-side;
+no client patch produces a key. Client modding = ads only.
+
+### What IS free, proven end to end
+
+| platform | free rule | free stream | plays? |
+|---|---|---|---|
+| Bongo | `subscription==false && payPerView==false` | plain HLS on vod.bongobd.com | SEGMENT-OK |
+| Bioscope | `content_access=="free"` | plain HLS on asset.bioscopelive.com | SEGMENT-OK |
+
+Bioscope's content API (`api-dynamic.bioscopelive.com`) needs no auth at all. Bongo needs
+the anonymous keycloak token + platform-id + base64 Country-Code (see the Bongo section).
+Both must run behind the Worker/bee egress (they block ordinary datacentre IPs).
+
+A side find worth keeping: Bioscope's own pages reference
+`video.chorkicdn.com/transcoded/<uuid>/playlist.m3u8`, a plain Chorki HLS that plays from
+a Worker even though chorki.com itself is geo-locked. That is the thread to pull for Chorki.
+
+### Delivered
+
+- `tools/bongo.py`, `tools/bioscope.py` - reference resolvers (free tier).
+- `gateway/resolvers/bongo-bioscope.js` - drop-in `bongoResolveFree` / `bioscopeResolveFree`
+  / `bioscopeSearchFree`, to be called from `gather()` beside cinemaos, feeding `onSource`,
+  gated behind config switches. Uses the gateway's own `qfetch`. Not wired/deployed yet -
+  wiring into worker.js gather() + a deploy is the last step, on the owner's go.
+
+### The honest boundary
+
+Free tier on Bongo and Bioscope: ours, from the source. Premium (Axinom/SonyLIV Widevine):
+not obtainable free from the source, because the license key is issued only against a paid
+entitlement - a cryptographic lock, not a scrape. No amount of client modding changes that.
