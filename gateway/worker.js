@@ -1086,6 +1086,97 @@ function proxyHostHeaders(host) {
   return {};
 }
 
+/**
+ * Deep peeling, used ONLY to ADD routes. `unwrap()` above is deliberately left alone,
+ * because normalise() builds `s.url` from it and `s.url` is the "direct" route. Changing
+ * that changes what every source IS, not just what else we could try.
+ *
+ * This was learned the hard way. On 2026-08-24 the deep peel was put inside unwrap(),
+ * deployed, and 25 of 28 titles fell to 8 within six minutes:
+ *   - mb2 went 403 everywhere, because rebuilding headers from the URL alone drops the
+ *     headers the scraper attached to the source object;
+ *   - va answered `segment-400` and `segment-414`, because for that family the wrapper is
+ *     doing real work one layer below the manifest, shortening segment URLs. The origin
+ *     serves the master playlist perfectly, which is exactly why a manifest-only check
+ *     said it was fine.
+ * Rolled back in six minutes. So: peel deeper, never promote.
+ */
+const WRAP_KEYS = ["url", "u", "src", "file", "link", "target", "uri"];
+// `embed` is deliberately absent. An ?embed=<page> value is a player PAGE, not a stream,
+// and cinemaos publishes an extractor for that shape. Peeling it turns a working route
+// into an HTML page. Measured on q4/hanerix.
+
+/** A wrapper carrying the origin in its PATH: https://relay/https://origin/... */
+function pathPrefixed(u) {
+  const i = u.indexOf("/http");
+  if (i < 0) return null;
+  const inner = u.slice(i + 1);
+  if (!/^https?:\/\/[^/\s]+/i.test(inner)) return null;
+  try { new URL(inner); } catch { return null; }
+  return inner;
+}
+
+/** A path segment that is base64 of an absolute URL: /hls/aHR0cDovL... */
+function base64InPath(u) {
+  let p; try { p = new URL(u); } catch { return null; }
+  for (const seg of p.pathname.split("/")) {
+    if (seg.length < 16 || !/^[A-Za-z0-9_\-+/=]+$/.test(seg)) continue;
+    if (!/^aHR0c/.test(seg)) continue; // base64 of "http"
+    try {
+      const d = atob(seg.replace(/-/g, "+").replace(/_/g, "/"));
+      if (/^https?:\/\//i.test(d)) { new URL(d); return d; }
+    } catch {}
+  }
+  return null;
+}
+
+function wrapTarget(u) {
+  let p; try { p = new URL(u); } catch { return null; }
+  for (const k of WRAP_KEYS) {
+    const v = p.searchParams.get(k);
+    if (v && /^https?:\/\//i.test(v)) { try { new URL(v); return v; } catch {} }
+  }
+  return null;
+}
+
+/**
+ * Peel as far as we can see, ignoring whether the target "looks like media".
+ *
+ * That guard in unwrap() is why 55% of the streams on the path that is supposed to owe
+ * nobody anything still ran through Workers we do not own: an origin shaped
+ * `https://host/<id>/pl/<gzip blob>` carries no extension and no /hls/ marker, so peeling
+ * stopped one layer short. Seven such origins were called directly on 2026-08-24 and all
+ * seven answered 200 with a real playlist and no headers at all.
+ */
+function unwrapDeep(raw, base) {
+  if (!raw) return null;
+  let url = cleanUrl(String(raw));
+  let headers = {};
+  const wrappers = [];
+  if (url.startsWith("/")) url = base + url;
+  if (!/^https?:/i.test(url)) return null;
+  for (let hop = 0; hop < 6; hop++) {
+    let u; try { u = new URL(url); } catch { break; }
+    if (/\/p\//.test(u.pathname)) {
+      const inner = cinemaosUnwrap(url);
+      if (inner && inner.url !== url) { wrappers.push(url); headers = { ...inner.headers, ...headers }; url = cleanUrl(inner.url); continue; }
+    }
+    const b64 = base64InPath(url);
+    if (b64 && b64 !== url) { wrappers.push(url); url = cleanUrl(b64); continue; }
+    const pp = pathPrefixed(url);
+    if (pp && pp !== url) { wrappers.push(url); url = cleanUrl(pp); continue; }
+    const isWrapper = PROXY_PATH_RE.test(u.pathname) || PROXY_PATH_RE.test(u.hostname) ||
+      u.hostname.endsWith(".workers.dev");
+    if (!isWrapper) break;
+    const target = wrapTarget(url);
+    if (!target) break;
+    wrappers.push(url);
+    headers = { ...headersFromQuery(u.searchParams), ...headers };
+    url = cleanUrl(target);
+  }
+  return { url, headers, wrappers };
+}
+
 function unwrap(raw, base) {
   if (!raw) return null;
   let url = cleanUrl(raw);
@@ -1385,6 +1476,23 @@ function routesFor(s, health) {
           proxyHostHeaders("nova.cinemaos.in"), "extract");
     }
   }
+  // The deepest origin behind this source, ADDED as extra routes, never promoted above
+  // `direct`. measure() takes the first two routes, so in practice this is the second
+  // chance a source gets when its wrapper is rate limited: measured 2026-08-24, two
+  // sources whose wrapper answered 429 had an origin behind it serving a 200 playlist.
+  //
+  // Headers: everything the source already carries, plus everything peeling revealed.
+  // Never less, and never invented. A guessed Referer is what 404s vidapi-sabrina, and
+  // dropping the CloudFront cookie is what 403s every mb2 source.
+  const deepOrigin = unwrapDeep(s.raw || s.url, "");
+  if (deepOrigin && deepOrigin.url && deepOrigin.url !== s.url && !EMBED_PAGE_RE.test(deepOrigin.url)) {
+    const originHeaders = { ...(s.headers || {}), ...(deepOrigin.headers || {}) };
+    // Bare is only worth a slot when there was nothing to carry. Against a signed origin
+    // it is a guaranteed 403 and it would spend the source's second and last attempt.
+    if (Object.keys(originHeaders).length) add(deepOrigin.url, originHeaders, "origin");
+    else add(deepOrigin.url, {}, "origin-bare");
+  }
+
   // A route on a host that has worked before is tried before one on a host that has not,
   // so the extra route a source carries costs a request only when it has to.
   if (health) {
@@ -1392,7 +1500,13 @@ function routesFor(s, health) {
       (suspectLink(a.url) ? 1 : 0) - (suspectLink(b.url) ? 1 : 0) ||
       hostScore(health, hostOf(b.url)) - hostScore(health, hostOf(a.url)));
   }
-  return out.slice(0, 6);
+  // `direct` is what this source has always been, so it keeps slot 1 no matter what the
+  // health table thinks; the origin takes slot 2, which is the slot measure() would
+  // otherwise spend on another wrapper of the same file. Everything else keeps the order
+  // the health sort gave it. Nothing is dropped: the list only got longer, 6 to 8.
+  const rank = (r) => (r.via === "direct" ? 0 : r.via === "origin" || r.via === "origin-bare" ? 1 : 2);
+  out.sort((a, b) => rank(a) - rank(b));
+  return out.slice(0, 8);
 }
 
 const QUALITY_RANK = (q) => {
