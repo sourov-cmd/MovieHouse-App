@@ -638,6 +638,244 @@ async function routeRow(env, url, id, country, ctx) {
   return json(row, 200, { "cache-control": "public, max-age=900" });
 }
 
+// ---------- artwork (replaces PvrPlay's /api/boxart) ----------
+/**
+ * PvrPlay's `/api/boxart?items=movie:550,tv:1399` was never anything but TMDB. Compared
+ * on 2026-08-24: the `logo` it returns for Fight Club is `/7Uqhv24pGJs4Ns31NoOPWFJGWNG.png`,
+ * which is TMDB's own top-voted English logo, and its `backdrop` is TMDB's first backdrop.
+ * So this is not a dependency we are replacing, it is one we never had. Serving it
+ * ourselves just means the app stops asking the hacked site for artwork.
+ *
+ * `art` is the textless backdrop when TMDB has one, because a backdrop with burnt-in
+ * titles behind a title card looks wrong; falls back to the plain first backdrop.
+ */
+async function artworkFor(env, type, id) {
+  const d = await tmdb(env, `/${type}/${id}/images`, { include_image_language: "en,null" }, 86400);
+  const best = (arr, lang) => {
+    const list = (arr || []).filter((x) => (lang === null ? x.iso_639_1 == null : x.iso_639_1 === lang));
+    const pool = list.length ? list : (arr || []);
+    return pool.slice().sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))[0] || null;
+  };
+  const logo = best(d.logos, "en");
+  const textless = best(d.backdrops, null);
+  const anyBack = (d.backdrops || [])[0] || null;
+  return {
+    art: (textless || anyBack) ? (textless || anyBack).file_path : null,
+    logo: logo ? logo.file_path : null,
+    backdrop: anyBack ? anyBack.file_path : null,
+  };
+}
+
+async function routeArtwork(env, url) {
+  const raw = (url.searchParams.get("items") || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 24);
+  const out = {};
+  await mapLimit(raw, 6, async (key) => {
+    const [type, id] = key.split(":");
+    if ((type !== "movie" && type !== "tv") || !/^\d+$/.test(String(id))) return;
+    try { out[key] = await artworkFor(env, type, id); } catch { out[key] = null; }
+  });
+  return json(out, 200, { "cache-control": "public, max-age=86400" });
+}
+
+// ---------- Tamil / Telugu catalogue, resolved by us ----------
+/**
+ * PvrPlay exposes this as `/api/tamil-blasters`, and it is a scrape of a WordPress site
+ * plus TMDB enrichment. We do the same scrape ourselves, and the result is strictly
+ * larger than theirs: measured 2026-08-24, their feed stops at 110 titles across 5 pages,
+ * while the source site carries 293 pages, and their detail record exposes one
+ * `embed_url` where the page actually carries two.
+ *
+ * The domain rotates (`.pro` redirected to `.sale` on the day this was written), so the
+ * bases are a list and a redirect is followed rather than assumed.
+ */
+// Bump when the parser changes, or a fix stays invisible behind the 6 hour edge cache
+// for six hours. Learned the obvious way on 2026-08-24.
+const TB_CACHE_V = "4";
+const TB_BASES = ["https://www.1tamilblasters.sale", "https://www.1tamilblasters.pro", "https://1tamilblasters.pro"];
+const TB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+
+async function tbFetch(path, q) {
+  for (const base of TB_BASES) {
+    try {
+      const r = await qfetch(q, base + path, {
+        headers: { "user-agent": TB_UA, accept: "text/html" },
+        redirect: "follow", signal: AbortSignal.timeout(12000),
+      });
+      if (r.ok) return { text: await r.text(), url: r.url || base + path };
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * "Evil Dead Burn (2026) [Tam + Tel + Hin + Eng]" -> title, year, languages.
+ *
+ * The language is not always bracketed. "Irumudi (2026) Telugu" leaves "Irumudi Telugu"
+ * behind, and TMDB then matches nothing, so a trailing bare language word is stripped too
+ * and recorded as a language rather than thrown away.
+ */
+const TB_LANGS = ["Tamil", "Telugu", "Malayalam", "Kannada", "Hindi", "English", "Marathi",
+  "Bengali", "Punjabi", "Urdu", "Tam", "Tel", "Mal", "Kan", "Hin", "Eng", "Mar", "Ben", "Pun"];
+const TB_JUNK = /\b(HQ|HD|HDRip|WEB[- ]?DL|WEBRip|BluRay|BDRip|DVDRip|PreDVD|CAMRip|HDTS|TRUE|ORG|Untouched|x264|x265|HEVC|1080p|720p|480p|2160p|4K|AAC|DD5\.1|ESub|MSub|Multi ?Audio|Original|Print|Line ?Audio)\b/gi;
+
+function tbSplitTitle(t) {
+  const langs = [];
+  // Only bracket parts that really are languages. "[Accident on Hill Road]" is an
+  // alternate title, and filing it as a language poisons the language filter.
+  let altTitle = null;
+  const lm = t.match(/\[([^\]]+)\]/);
+  if (lm) {
+    for (const part of lm[1].split(/[+,]/)) {
+      const v = part.trim();
+      if (!v) continue;
+      if (TB_LANGS.some((x) => x.toLowerCase() === v.toLowerCase())) langs.push(v);
+      else if (!altTitle) altTitle = v;
+    }
+  }
+  const ym = t.match(/\((\d{4})\)/);
+  let clean = t.replace(/\[[^\]]*\]/g, "").replace(/\{[^}]*\}/g, "").replace(/\(\d{4}\)/, "");
+  clean = clean.replace(TB_JUNK, " ").replace(/[-–—|]+\s*$/, "");
+  // Peel bare language words off the tail, however many are stacked there.
+  for (let i = 0; i < 5; i++) {
+    const m = clean.match(new RegExp("[\\s+,-]+(" + TB_LANGS.join("|") + ")\\s*$", "i"));
+    if (!m) break;
+    const v = m[1];
+    if (!langs.some((x) => x.toLowerCase() === v.toLowerCase())) langs.push(v);
+    clean = clean.slice(0, m.index);
+  }
+  clean = clean.replace(/\s+/g, " ").trim();
+  return { title: clean, year: ym ? ym[1] : null, languages: langs, altTitle };
+}
+
+function tbParseList(html) {
+  const out = [];
+  const re = /<article\b[\s\S]*?<\/article>/gi;
+  let m;
+  while ((m = re.exec(html)) && out.length < 30) {
+    const block = m[0];
+    const a = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!a) continue;
+    const href = a[1];
+    const title = a[2].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#\d+;/g, "").trim();
+    const img = block.match(/<img[^>]+src="([^"]+)"/i);
+    const slug = (href.replace(/\/+$/, "").split("/").pop() || "").trim();
+    if (!slug || !title) continue;
+    out.push({ slug, title, poster: img ? img[1] : null, ...tbSplitTitle(title) });
+  }
+  return out;
+}
+
+function tbPageCount(html) {
+  let max = 1;
+  const re = /\/page\/(\d+)\//g;
+  let m;
+  while ((m = re.exec(html))) max = Math.max(max, Number(m[1]) || 1);
+  return max;
+}
+
+/** Enrich with TMDB so the app gets the same card shape it gets everywhere else. */
+async function tbEnrich(env, items, q) {
+  await mapLimit(items, 5, async (it) => {
+    if (quotaLeft(q) < 4) return;
+    try {
+      let r = await tmdb(env, "/search/movie", { query: it.title, year: it.year || undefined, include_adult: "false" }, 86400);
+      let hit = (r.results || [])[0];
+      // The feed is not only films. "Cooku With Comali Tamil S07 EP 42" is a television
+      // episode and /search/movie will never find it, which is why 14 of 24 came back
+      // unenriched on the first live run. /search/multi catches those.
+      if (!hit && quotaLeft(q) >= 4) {
+        r = await tmdb(env, "/search/multi", { query: it.title, include_adult: "false" }, 86400);
+        hit = (r.results || []).find((x) => x.media_type === "movie" || x.media_type === "tv");
+      }
+      // Last try without the year: regional re-releases are often dated differently.
+      if (!hit && it.year && quotaLeft(q) >= 4) {
+        r = await tmdb(env, "/search/movie", { query: it.title, include_adult: "false" }, 86400);
+        hit = (r.results || [])[0];
+      }
+      if (!hit) return;
+      it.media_type = hit.media_type || "movie";
+      it.tmdb_id = hit.id;
+      it.tmdb_title = hit.title || hit.name || null;
+      it.poster_path = hit.poster_path || null;
+      it.backdrop_path = hit.backdrop_path || null;
+      it.release_date = hit.release_date || hit.first_air_date || null;
+      it.vote_average = hit.vote_average || null;
+      it.overview = hit.overview || null;
+    } catch {}
+  });
+  return items;
+}
+
+async function routeTamil(env, url, ctx) {
+  const page = Math.max(1, Math.min(300, Number(url.searchParams.get("page") || 1)));
+  const ck = new Request(`https://cache.local/tamil/v${TB_CACHE_V}?page=${page}`, { method: "GET" });
+  const hit = await caches.default.match(ck);
+  if (hit) return json({ ...(await hit.json()), cached: "edge" });
+
+  const q = makeQuota(SUBREQUEST_CAP);
+  const res = await tbFetch(page === 1 ? "/" : `/page/${page}/`, q);
+  if (!res) return json({ movies: [], page, pages: 0, total: 0, error: "upstream_unreachable" }, 502);
+  const items = tbParseList(res.text);
+  const pages = tbPageCount(res.text);
+  await tbEnrich(env, items, q);
+  const body = { movies: items, page, pages, total: pages * 24, source: "1tamilblasters" };
+  const store = new Response(JSON.stringify(body), {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=21600" },
+  });
+  if (ctx) ctx.waitUntil(caches.default.put(ck, store));
+  return json(body, 200, { "cache-control": "public, max-age=21600" });
+}
+
+async function routeTamilDetail(env, slug, ctx) {
+  const clean = String(slug || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
+  if (!clean) return json({ found: false }, 400);
+  const ck = new Request(`https://cache.local/tamil/v${TB_CACHE_V}/${clean}`, { method: "GET" });
+  const hit = await caches.default.match(ck);
+  if (hit) return json({ ...(await hit.json()), cached: "edge" });
+
+  const q = makeQuota(SUBREQUEST_CAP);
+  const res = await tbFetch(`/${clean}/`, q);
+  if (!res) return json({ found: false }, 404);
+  const html = res.text;
+  const t = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || "";
+  const title = t.replace(/<[^>]+>/g, "").trim();
+  // Every embed on the page, not just the first. PvrPlay's own record exposes one.
+  const embeds = [...new Set([
+    ...[...html.matchAll(/<iframe[^>]+(?:data-)?src="([^"]+)"/gi)].map((m) => m[1]),
+    ...[...html.matchAll(/https?:\/\/[a-z0-9.-]+\/e\/[A-Za-z0-9_-]{6,}/gi)].map((m) => m[0]),
+  ])].filter((u) => /^https?:/i.test(u)).slice(0, 6);
+  // The source writes every field the same way: <strong>Genres:</strong> a, b, c<br>
+  // The previous guess matched the closing tag first and returned "s:", which is what a
+  // regex written from memory instead of from the page gets you.
+  const field = (name) => {
+    const m = html.match(new RegExp("<strong>\\s*" + name + "\\s*:?\\s*<\\/strong>\\s*([^<]{0,400})", "i"));
+    return m ? m[1].replace(/&#8217;/g, "\u2019").replace(/&amp;/g, "&").trim() : null;
+  };
+  const split = (v) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : []);
+  const meta = tbSplitTitle(title);
+  const movie = {
+    slug: clean, title, ...meta,
+    poster: (html.match(/<img[^>]+src="(https:\/\/[^"]+wp-content[^"]+)"/i) || [])[1] || null,
+    genres: split(field("Genres") || field("Genre")),
+    cast: split(field("Starring by") || field("Starring") || field("Cast")),
+    story: field("Story") || (html.match(/<strong>\s*Story\s*:?\s*<\/strong>\s*<br\s*\/?>([^<]{0,900})/i) || [])[1] || null,
+    country: field("Country"), language: field("Language"),
+    // The source uses several labels for the same thing: "Directed and written by",
+    // "Directed by", "Written by". Read off the page's own <strong> labels, not guessed.
+    director: field("Directed and written by") || field("Directed by") || field("Director"),
+    writer: field("Written by") || field("Directed and written by") || field("Writer"),
+    movieName: field("Movie Name"),
+    embeds, embed_url: embeds[0] || null,
+  };
+  await tbEnrich(env, [movie], q);
+  const body = { found: true, movie, source: "1tamilblasters" };
+  const store = new Response(JSON.stringify(body), {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=21600" },
+  });
+  if (ctx) ctx.waitUntil(caches.default.put(ck, store));
+  return json(body, 200, { "cache-control": "public, max-age=21600" });
+}
+
 async function routeGenres(env) {
   const [m, t] = await Promise.all([
     tmdb(env, "/genre/movie/list", {}, 86400),
@@ -3720,6 +3958,9 @@ export default {
       }
       if (p === "/v1/home") return routeHome(env, url, countryOf(request, url), ctx);
       if (p === "/v1/genres") return routeGenres(env);
+      if (p === "/v1/artwork") return routeArtwork(env, url);
+      if (p === "/v1/tamil") return routeTamil(env, url, ctx);
+      if (p.startsWith("/v1/tamil/")) return routeTamilDetail(env, p.slice("/v1/tamil/".length), ctx);
       if (p === "/v1/searches") return routeSearches(env);
       if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
       if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
