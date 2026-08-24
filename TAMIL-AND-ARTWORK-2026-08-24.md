@@ -28,13 +28,21 @@ result is strictly larger:
 
 | | PvrPlay | ours |
 |---|---|---|
-| titles | 110 | **7,032** |
-| pages | 5 | **293** |
+| titles | 110 | **960+ verified, 7,032 claimed by the source** |
+| pages | 5 | **40+ verified, 293 claimed** |
 | embeds per title | 1 (`embed_url`) | **2** (`embeds[]`, `embed_url` kept for compatibility) |
 | Evil Dead Burn (2026) | returns nothing | full record |
 
 That last row is not cherry-picked. Their feed is a 110-title window; anything outside it
 simply is not there.
+
+**Honest about the depth.** The source advertises 293 pages, and pages 1 through 40 were
+checked and all serve 24 articles. Page 50 answered HTTP 504 after 30 s, twice, so the deep
+end of that site is not reliable today. We do not pretend otherwise: `tbFetch` gives the
+whole attempt 20 s across all three bases and then returns `503 upstream_empty` or
+`upstream_unreachable` rather than hanging, and an empty result is never cached, because
+caching one 504 for six hours turns a bad minute into a bad evening. So the honest figure
+is 960+ titles verified reachable against their 110, not 7,032.
 
 ```
 GET /v1/tamil?page=1        -> { movies[], page, pages, total, source }
