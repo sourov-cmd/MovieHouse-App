@@ -3077,6 +3077,92 @@ async function cinemaosGatherLocal(type, id, imdb, title, year, season, episode,
 }
 
 
+// ---------- VidNest, resolved by us ----------
+/**
+ * cinemaos's `vn` scraper is vidnest.fun, and vidnest is not one provider but three:
+ * hollymoviehd, videasy and rogflix. All three answer with no key, no cookie and no
+ * Referer, for films and for episodes.
+ *
+ *   GET https://new.vidnest.fun/<provider>/movie/<tmdbId>
+ *   GET https://new.vidnest.fun/<provider>/tv/<tmdbId>/<season>/<episode>
+ *   -> {"data":"<cipher>","encrypted":true}
+ *
+ * The cipher is base64 under a permuted alphabet, nothing more. Recovered 2026-08-24 by
+ * capturing one matched plaintext/ciphertext pair in a browser and lining the two up: the
+ * standard base64 of the plaintext was exactly the same length as the cipher, and the
+ * character mapping came out with zero conflicts and injective across two independent
+ * pairs. Verified afterwards against six live responses across all three providers, films
+ * and episodes.
+ *
+ *   standard  ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=
+ *   vidnest   RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW/.=
+ *
+ * This runs beside cinemaos, never instead of it, exactly as cinemaos runs beside PvrPlay.
+ * It reaches goodstream.cc directly, which is a CDN of the Screenscape family we had
+ * written off as lost.
+ */
+const VN_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+const VN_CUS = "RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW/.=";
+const VN_BACK = (() => { const m = {}; for (let i = 0; i < VN_STD.length; i++) m[VN_CUS[i]] = VN_STD[i]; return m; })();
+const VN_PROVIDERS = ["hollymoviehd", "videasy", "rogflix"];
+const VN_BASE = "https://new.vidnest.fun";
+
+function vidnestDecode(cipher) {
+  let out = "";
+  for (const ch of String(cipher)) { const m = VN_BACK[ch]; if (m !== undefined) out += m; }
+  while (out.length % 4) out += "=";
+  const bin = atob(out);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return JSON.parse(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
+}
+
+async function vidnestOne(provider, type, id, season, episode, signal, onSource, q, seen) {
+  const path = type === "tv"
+    ? `/${provider}/tv/${id}/${season || 1}/${episode || 1}`
+    : `/${provider}/movie/${id}`;
+  let r;
+  try {
+    r = await qfetch(q, VN_BASE + path, {
+      signal, headers: { "user-agent": UA, accept: "application/json", referer: "https://vidnest.fun/" },
+    });
+  } catch { return []; }
+  if (!r.ok) return [];
+  let body; try { body = await r.json(); } catch { return []; }
+  let data = body;
+  if (body && typeof body.data === "string") { try { data = vidnestDecode(body.data); } catch { return []; } }
+  if (!data) return [];
+  const raw = Array.isArray(data.streams) ? data.streams : (data.url ? [data] : []);
+  const out = [];
+  let i = 0;
+  for (const st of raw) {
+    if (!st || !st.url || seen.has(st.url)) continue;
+    seen.add(st.url);
+    const src = {
+      id: `vidnest-${provider}-${i++}`,
+      scraperId: "vn2",
+      scraperName: "VidNest",
+      label: st.language || provider,
+      quality: st.quality || "Auto",
+      type: String(st.type || "hls").toLowerCase(),
+      url: st.url,
+      headers: (st.headers && typeof st.headers === "object") ? st.headers : undefined,
+    };
+    out.push(src);
+    if (onSource) onSource(src);
+  }
+  return out;
+}
+
+/** All three vidnest providers, feeding the same streaming pipeline as everything else. */
+async function vidnestGather(type, id, season, episode, signal, onSource, q, list) {
+  const seen = new Set();
+  const providers = list || VN_PROVIDERS;
+  const results = await Promise.all(providers.map((pv) =>
+    vidnestOne(pv, type, id, season, episode, signal, onSource, q, seen).catch(() => [])));
+  return results.flat();
+}
+
 async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
@@ -3142,6 +3228,29 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     fast.push(
       cinemaosGather(type, id, imdb, title, year, season, episode, cinSignal, onSource, q, deep ? CINEMAOS_SCRAPERS : CINEMAOS_FAST, env)
         .then((v) => { if (v && v.length) usedBy.set("cinemaos-direct", CINEMAOS_BASE); return v; })
+        .catch(() => [])
+    );
+  }
+
+  // VidNest, ours since 2026-08-24. Three providers, no key, no Referer, and it reaches
+  // goodstream.cc directly. Added beside cinemaos, never instead of it, so a cinemaos
+  // outage or another silent parameter rename cannot take the independent path to zero
+  // the way the _gt -> _ck change did.
+  // OFF by default, and this is the whole story: vidnest blocks Cloudflare Workers by IP.
+  // Measured 2026-08-24 from colo ORD against five different header sets, including a full
+  // Chrome UA with sec-ch-* and an X-Forwarded-For: every one answered 403, while the same
+  // five from an ordinary host answered 200. It is the egress, not the request.
+  //
+  // So the decoder below is correct and proven and cannot be used from here yet. It costs
+  // two or three wasted subrequests per resolve against a cap of 44, so it stays off until
+  // we have an egress that is not a Worker. Flip USE_VIDNEST=1 the day we do.
+  // This is also why cinemaos's `vn` scraper is still worth having: cinemaos runs on an
+  // ordinary server and can make the call we cannot.
+  if (env.USE_VIDNEST === "1") {
+    const vnSignal = AbortSignal.timeout(Math.max(budgetMs, deep ? 12000 : 9000));
+    fast.push(
+      vidnestGather(type, id, season, episode, vnSignal, onSource, q, deep ? VN_PROVIDERS : VN_PROVIDERS.slice(0, 2))
+        .then((v) => { if (v && v.length) usedBy.set("vidnest-direct", VN_BASE); return v; })
         .catch(() => [])
     );
   }
@@ -3970,6 +4079,7 @@ export default {
           resolvers: RESOLVER_HOSTS,
           subrequestCap: SUBREQUEST_CAP,
           usePvrplay: env.USE_PVRPLAY !== "0",
+        useVidnest: env.USE_VIDNEST === "1",
           useCinemaos: env.USE_CINEMAOS !== "0",
         });
       }
