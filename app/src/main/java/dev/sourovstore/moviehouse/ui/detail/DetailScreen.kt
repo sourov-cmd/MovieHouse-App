@@ -52,6 +52,8 @@ fun DetailScreen(
     var error by remember(type, id) { mutableStateOf<String?>(null) }
     var season by remember(type, id) { mutableStateOf(1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
+    var episodesError by remember(type, id) { mutableStateOf<String?>(null) }
+    var retry by remember(type, id) { mutableStateOf(0) }
     var tab by remember(type, id) { mutableStateOf(0) }
     var inList by remember(type, id) { mutableStateOf(false) }
     // Coming back from the full screen player, the small player picks the film up where
@@ -59,20 +61,28 @@ fun DetailScreen(
     var inline by remember(type, id) { mutableStateOf(Handoff.matchesTitle(type, id)) }
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(type, id) {
-        runCatching { Api.title(type, id) }
+    LaunchedEffect(type, id, retry) {
+        error = null
+        catching("Api.title $type/$id") { Api.title(type, id) }
             .onSuccess {
                 detail = it
                 onDetailLoaded(it)
                 if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1
             }
-            .onFailure { error = it.message }
+            // `it.message` was whatever the exception happened to carry, which for a dropped
+            // connection is a hostname and a port number.
+            .onFailure { error = readable(it) }
     }
-    LaunchedEffect(detail?.id, season) {
+    LaunchedEffect(detail?.id, season, retry) {
         val d = detail ?: return@LaunchedEffect
         if (d.type != "tv") return@LaunchedEffect
         episodes = null
-        runCatching { Api.season(d.id, season) }.onSuccess { episodes = it; onEpisodesLoaded(it.episodes) }
+        episodesError = null
+        catching("Api.season ${d.id}/$season") { Api.season(d.id, season) }
+            .onSuccess { episodes = it; onEpisodesLoaded(it.episodes) }
+            // A season that will not load left the episode list spinning for good, on a tab
+            // whose whole purpose is to list episodes.
+            .onFailure { episodesError = readable(it) }
     }
 
     // Resolve in the background while the user is still reading, so Play is instant.
@@ -91,13 +101,18 @@ fun DetailScreen(
         if (PlayCache.get(d.type, d.id, sn, ep) != null) return@LaunchedEffect
         // Quick answer first so the artwork can start instantly, then the complete
         // measured list replaces it while the user is still reading the page.
-        runCatching { Api.play(d.type, d.id, sn, ep) }
+        // Nothing here is shown to the viewer: a prefetch that fails only costs the Play
+        // button its head start, and the tap resolves again for itself. It is logged
+        // because a title that is always slow to start is otherwise indistinguishable from
+        // one whose warm-up has been failing every time.
+        catching("Api.play prefetch") { Api.play(d.type, d.id, sn, ep) }
             .onSuccess { PlayCache.put(d.type, d.id, sn, ep, it) }
-        runCatching { Api.play(d.type, d.id, sn, ep, full = true) }
+        catching("Api.play prefetch full") { Api.play(d.type, d.id, sn, ep, full = true) }
             .onSuccess { full ->
                 if (full.sources.isEmpty()) return@onSuccess
                 PlayCache.put(d.type, d.id, sn, ep, full)
-                val raced = runCatching { SourceRace.order(full.sources) }.getOrNull() ?: return@onSuccess
+                val raced = catching("SourceRace.order") { SourceRace.order(full.sources) }
+                    .getOrNull() ?: return@onSuccess
                 PlayCache.put(d.type, d.id, sn, ep, full.copy(sources = raced))
             }
     }
@@ -106,7 +121,7 @@ fun DetailScreen(
     if (d == null) {
         Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
             if (error == null) CircularProgressIndicator(color = MhRed)
-            else Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
+            else ErrorRetry(error!!) { retry += 1 }
         }
         Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
         return
@@ -177,7 +192,15 @@ fun DetailScreen(
                 "EPISODES" -> {
                     item { SeasonPicker(d, season) { season = it } }
                     val eps = episodes?.episodes
-                    if (eps == null) {
+                    val epsError = episodesError
+                    if (eps == null && epsError != null) {
+                        item {
+                            ErrorRetry(
+                                epsError,
+                                modifier = Modifier.fillMaxWidth().padding(28.dp)
+                            ) { retry += 1 }
+                        }
+                    } else if (eps == null) {
                         item { Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) { CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)) } }
                     } else {
                         items(eps) { EpisodeRow(it) { onPlay(d, season, it.number) } }

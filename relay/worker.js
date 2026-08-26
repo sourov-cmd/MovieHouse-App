@@ -58,8 +58,19 @@ export default {
     try { targetUrl = new URL(target); } catch { return new Response("bad url", { status: 400, headers: CORS }); }
     if (!/^https?:$/.test(targetUrl.protocol)) return new Response("bad scheme", { status: 400, headers: CORS });
 
+    // The headers are signed, so malformed JSON here is our own bug rather than a caller
+    // playing games. Proceeding without them used to look like a working relay that just
+    // happened to get a 403 from the host: the Referer or Origin the source insists on
+    // was dropped on the floor without a word. It says so instead.
     let extra = {};
-    if (rawHeaders) { try { extra = JSON.parse(rawHeaders); } catch {} }
+    if (rawHeaders) {
+      try {
+        extra = JSON.parse(rawHeaders);
+      } catch (e) {
+        console.error("bad relay headers", String((e && e.message) || e));
+        return new Response("bad headers", { status: 400, headers: CORS });
+      }
+    }
     const up = new Headers();
     up.set("User-Agent", UA_DEFAULT);
     up.set("Accept", "*/*");
@@ -71,7 +82,9 @@ export default {
     try {
       res = await fetch(targetUrl.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET", headers: up, redirect: "follow" });
     } catch (e) {
-      return new Response("upstream error: " + String(e).slice(0, 120), { status: 502, headers: CORS });
+      // The caller learns the upstream did not answer; which host, and why, is ours.
+      console.error("upstream error", targetUrl.host, String((e && e.message) || e));
+      return new Response("upstream error", { status: 502, headers: CORS });
     }
 
     const out = new Headers(CORS);

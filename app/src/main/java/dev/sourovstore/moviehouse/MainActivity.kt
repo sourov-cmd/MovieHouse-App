@@ -28,6 +28,8 @@ import dev.sourovstore.moviehouse.data.Episode
 import dev.sourovstore.moviehouse.data.SeasonRef
 import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.catching
+import dev.sourovstore.moviehouse.data.readable
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
 import dev.sourovstore.moviehouse.ui.history.HistoryScreen
@@ -67,12 +69,20 @@ class MainActivity : ComponentActivity() {
                 val stack = remember { mutableStateListOf<Screen>(Screen.Intro) }
                 var tab by remember { mutableStateOf(Tab.HOME) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
+                var feedError by remember { mutableStateOf<String?>(null) }
                 var reload by remember { mutableStateOf(0) }
 
                 // Family Mode changes what the server is allowed to send, so the feed is refetched.
+                //
+                // A feed that cannot be fetched has to say so. It used to leave `feed` null,
+                // which is the same state as "still loading", so the home screen span its
+                // spinner for as long as the app was open and offered nothing to tap.
                 LaunchedEffect(reload, Settings.familyMode) {
                     feed = null
-                    runCatching { Api.home() }.onSuccess { feed = it }
+                    feedError = null
+                    catching("Api.home") { Api.home() }
+                        .onSuccess { feed = it }
+                        .onFailure { feedError = readable(it) }
                 }
 
                 // No connection means nothing can be streamed, so the app goes where the
@@ -114,9 +124,9 @@ class MainActivity : ComponentActivity() {
                     val ep = if (c.type == "tv") 1 else null
                     if (PlayCache.get(c.type, c.id, sn, ep) != null) return
                     scope.launch {
-                        runCatching { Api.play(c.type, c.id, sn, ep) }
+                        catching("Api.play warm") { Api.play(c.type, c.id, sn, ep) }
                             .onSuccess { PlayCache.put(c.type, c.id, sn, ep, it) }
-                        runCatching { Api.play(c.type, c.id, sn, ep, full = true) }
+                        catching("Api.play warm full") { Api.play(c.type, c.id, sn, ep, full = true) }
                             .onSuccess { if (it.sources.isNotEmpty()) PlayCache.put(c.type, c.id, sn, ep, it) }
                     }
                 }
@@ -135,6 +145,8 @@ class MainActivity : ComponentActivity() {
                         when (tab) {
                             Tab.HOME -> HomeScreen(
                                 feed = feed,
+                                error = feedError,
+                                onRetry = { reload += 1 },
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },

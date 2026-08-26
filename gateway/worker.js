@@ -2391,6 +2391,20 @@ async function storePut(env, key, value, ttlSeconds) {
   return false;
 }
 
+/**
+ * What went wrong with a storage backend, in the one form /v1/health needs.
+ *
+ * /v1/health is public, and the whole point of it is to make an exhausted quota visible,
+ * because reads keep working while writes stop and the ranking quietly stops learning.
+ * That needs quota told apart from everything else and nothing further: the driver's own
+ * message went out to anyone who asked, and it goes to the log instead.
+ */
+function storeFault(which, e) {
+  const msg = String((e && e.message) || e);
+  console.error("store health", which, msg);
+  return /quota|limit|exceed/i.test(msg) ? "error: quota" : "error";
+}
+
 /** Which backend actually answered, for /v1/health. Never throws. */
 async function storeStatus(env) {
   const out = { d1: "absent", kv: "absent" };
@@ -2403,7 +2417,7 @@ async function storeStatus(env) {
         `INSERT INTO ${STORE_TABLE} (k, v, exp) VALUES (?1, ?2, ?3)`)
         .bind(probe, "1", Math.floor(Date.now() / 1000) + 60).run();
       out.d1 = "write-ok";
-    } catch (e) { out.d1 = "error: " + String(e && e.message).slice(0, 80); }
+    } catch (e) { out.d1 = storeFault("d1", e); }
   }
   if (env.HEALTH) {
     try {
@@ -2411,7 +2425,7 @@ async function storeStatus(env) {
       out.kv = "read-ok";
       await env.HEALTH.put("__probe", "1", { expirationTtl: 60 });
       out.kv = "write-ok";
-    } catch (e) { out.kv = "error: " + String(e && e.message).slice(0, 80); }
+    } catch (e) { out.kv = storeFault("kv", e); }
   }
   return out;
 }
@@ -4107,7 +4121,13 @@ export default {
         try {
           return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));
         } catch (e) {
-          return json({ error: "play_failed", name: String(e && e.name), detail: String(e && e.message).slice(0, 300), stack: String(e && e.stack).slice(0, 900) }, 500);
+          // The client is told that the resolve failed and nothing more. It used to be
+          // handed the exception's name, message and 900 characters of stack trace, which
+          // is the gateway's own file and function names, on a public unauthenticated
+          // route. The detail goes to the Worker log, where it is of use to us and to
+          // nobody else.
+          console.error("play_failed", m[1], m[2], e && e.stack || String(e));
+          return json({ error: "play_failed" }, 500);
         }
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);

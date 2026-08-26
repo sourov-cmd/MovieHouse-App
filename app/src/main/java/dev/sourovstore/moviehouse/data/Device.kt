@@ -15,12 +15,14 @@ import android.media.MediaFormat
 object Device {
     private val codecs by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS) }
 
-    private fun canDecode(mime: String): Boolean = try {
-        val f = MediaFormat.createVideoFormat(mime, 1280, 720)
-        codecs.findDecoderForFormat(f) != null
-    } catch (_: Throwable) {
-        false
-    }
+    // "This phone cannot decode it" is the safe answer to any failure here, but it is also
+    // the answer that quietly costs the fastest servers their place, so the reason is
+    // logged rather than assumed to be an honest no.
+    private fun canDecode(mime: String): Boolean =
+        catching("codec probe " + mime) {
+            val f = MediaFormat.createVideoFormat(mime, 1280, 720)
+            codecs.findDecoderForFormat(f) != null
+        }.getOrDefault(false)
 
     val hevc: Boolean by lazy { canDecode(MediaFormat.MIMETYPE_VIDEO_HEVC) }
     val av1: Boolean by lazy { canDecode(MediaFormat.MIMETYPE_VIDEO_AV1) }

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +47,38 @@ fun ScoreBadge(score: Double?, votes: Int? = null, small: Boolean = false) {
         if (votes != null && votes > 0 && !small) {
             Spacer(Modifier.width(4.dp))
             Text(formatVotes(votes), color = MhTextSecondary, fontSize = 11.sp)
+        }
+    }
+}
+
+/**
+ * What a screen shows instead of a spinner that will never stop. A failed fetch used to
+ * be indistinguishable from a slow one, so a rail, a grid or the whole feed sat empty with
+ * no way to ask again; this says what went wrong in words a viewer can act on and offers
+ * the one useful action.
+ */
+@Composable
+fun ErrorRetry(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            message,
+            color = MhTextSecondary,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Try again",
+                color = Color.Black,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.White)
+                    .clickable { onRetry() }
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+            )
         }
     }
 }

@@ -104,16 +104,19 @@ fun InlinePlayer(
     LaunchedEffect(Unit) {
         if (chosen == null && sources.any { it.ok == true }) { chosen = bestOf(sources); status = "" }
         if (chosen == null) {
-            runCatching { Api.play(type, id, season, episode) }
+            // The quick pass failing is not fatal on its own — the full pass below is still
+            // to come and can find a server — so it does not stop the player here. It is no
+            // longer discarded in an empty handler either: it is the first half of the
+            // reason the viewer ends up on "No server has this yet".
+            catching("Api.play inline") { Api.play(type, id, season, episode) }
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
                         if (it.sources.any { s2 -> s2.ok == true }) { chosen = bestOf(it.sources); status = "" }
                     }
                 }
-                .onFailure { }
         }
-        runCatching { Api.play(type, id, season, episode, full = true) }
+        catching("Api.play inline full") { Api.play(type, id, season, episode, full = true) }
             .onSuccess { full ->
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
@@ -125,7 +128,7 @@ fun InlinePlayer(
                 }
                 if (chosen == null) { failed = true; status = "No server has this yet" }
             }
-            .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
+            .onFailure { if (chosen == null) { failed = true; status = readable(it) } }
     }
 
     LaunchedEffect(chosen?.url, attempt, containerAttempt) {

@@ -48,6 +48,8 @@ fun HomeScreen(
     onNotifications: () -> Unit,
     onProfile: () -> Unit,
     onScrolling: (Boolean) -> Unit,
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
     var mode by remember { mutableStateOf<Mode>(Mode.Rails) }
     var categoriesOpen by remember { mutableStateOf(false) }
@@ -55,7 +57,7 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val gridState = rememberLazyListState()
 
-    LaunchedEffect(Unit) { runCatching { Api.genres() }.onSuccess { genres = it } }
+    LaunchedEffect(Unit) { catching("Api.genres") { Api.genres() }.onSuccess { genres = it } }
 
     val active = if (mode is Mode.Rails) listState else gridState
 
@@ -85,7 +87,8 @@ fun HomeScreen(
             is Mode.Rails -> {
                 if (feed == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MhRed)
+                        if (error == null) CircularProgressIndicator(color = MhRed)
+                        else ErrorRetry(error, onRetry = onRetry)
                     }
                 } else {
                     val loaded = remember { mutableStateMapOf<String, Row>() }
@@ -113,7 +116,8 @@ fun HomeScreen(
                         items(feed.more) { ref ->
                             LaunchedEffect(ref.id, Settings.familyMode) {
                                 if (loaded[ref.id] == null) {
-                                    runCatching { Api.row(ref.id) }.onSuccess { loaded[ref.id] = it }
+                                    catching("Api.row " + ref.id) { Api.row(ref.id) }
+                                        .onSuccess { loaded[ref.id] = it }
                                 }
                             }
                             val row = loaded[ref.id]
@@ -363,15 +367,33 @@ private fun BrowseGrid(
     var page by remember(type, genreId) { mutableIntStateOf(1) }
     var totalPages by remember(type, genreId) { mutableIntStateOf(1) }
     var loading by remember(type, genreId) { mutableStateOf(false) }
+    var error by remember(type, genreId) { mutableStateOf<String?>(null) }
+    var retry by remember(type, genreId) { mutableIntStateOf(0) }
 
-    LaunchedEffect(type, genreId, page, Settings.familyMode) {
+    LaunchedEffect(type, genreId, page, retry, Settings.familyMode) {
         loading = true
-        runCatching { Api.browse(type, genreId, null, "popularity.desc", page) }
-            .onSuccess { r ->
-                items = if (page == 1) r.items else items + r.items
-                totalPages = r.totalPages
+        try {
+            catching("Api.browse $type/$genreId p$page") {
+                Api.browse(type, genreId, null, "popularity.desc", page)
             }
-        loading = false
+                .onSuccess { r ->
+                    error = null
+                    items = if (page == 1) r.items else items + r.items
+                    totalPages = r.totalPages
+                }
+                // A page that did not arrive stops the paging loop asking for it again and
+                // says so, rather than leaving an empty grid that looks like an empty genre.
+                .onFailure { error = readable(it) }
+        } finally {
+            loading = false
+        }
+    }
+
+    if (items.isEmpty() && error != null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ErrorRetry(error!!) { error = null; retry += 1 }
+        }
+        return
     }
 
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
@@ -386,7 +408,7 @@ private fun BrowseGrid(
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 3.dp)) }
             }
         }
-        if (page < totalPages) {
+        if (page < totalPages && error == null) {
             item {
                 LaunchedEffect(items.size) { if (!loading) page += 1 }
                 Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {

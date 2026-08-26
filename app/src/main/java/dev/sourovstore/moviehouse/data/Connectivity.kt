@@ -34,7 +34,12 @@ object Connectivity {
         online = check(manager)
         metered = meteredNow(manager)
         if (!online) wasOffline = true
-        runCatching {
+        // Registration failing costs the app every later change of network: `online` then
+        // never moves off whatever it was at launch, so the app either never notices the
+        // connection went away or never notices it came back. It is recovered from by
+        // trusting the one-shot check above rather than a stale callback, and it is now
+        // logged, because it used to be the sort of failure nothing anywhere recorded.
+        catching("registerDefaultNetworkCallback") {
             manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { online = true; metered = meteredNow(manager) }
                 override fun onLost(network: Network) {

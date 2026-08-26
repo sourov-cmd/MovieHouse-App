@@ -40,6 +40,9 @@ import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
+import dev.sourovstore.moviehouse.data.catching
+import dev.sourovstore.moviehouse.data.readable
+import dev.sourovstore.moviehouse.ui.common.ErrorRetry
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
@@ -71,20 +74,28 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     var recents by remember { mutableStateOf(Settings.recentSearches()) }
     var top by remember { mutableStateOf<TopSearches?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    LaunchedEffect(Unit) { runCatching { Api.searches() }.onSuccess { top = it } }
+    LaunchedEffect(Unit) { catching("search focus") { focus.requestFocus() } }
+    LaunchedEffect(Unit) { catching("Api.searches") { Api.searches() }.onSuccess { top = it } }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, retry) {
         val q = query.trim()
-        if (q.isEmpty()) { results = emptyList(); loading = false; return@LaunchedEffect }
+        if (q.isEmpty()) { results = emptyList(); error = null; loading = false; return@LaunchedEffect }
         loading = true
+        error = null
         delay(140)
-        runCatching { Api.search(q) }
+        catching("Api.search") { Api.search(q) }
+            // Only the answer to the query still in the box is applied; an older one in
+            // flight belongs to text the viewer has already replaced.
             .onSuccess {
                 if (query.trim() == q) { results = it.results; corrected = it.corrected; loading = false }
             }
-            .onFailure { loading = false }
+            // A search that failed is not a search with no results, and it used to be shown
+            // as "No results for ..." — telling the viewer the title does not exist when
+            // the truth is that we never asked anyone.
+            .onFailure { if (query.trim() == q) { error = readable(it); loading = false } }
     }
 
     val listState = rememberLazyListState()
@@ -136,7 +147,8 @@ fun SearchScreen(
         // there are really enough of their searches behind it. Until then this says
         // "Trending now" and shows TMDB's list, which is true and checkable.
         val enough = liveTop != null && liveTop.enough && liveTop.items.isNotEmpty()
-        val chipTerms = if (enough) liveTop!!.items.map { it.q } else showing.take(8).map { it.title }
+        val chipTerms = liveTop?.takeIf { enough }?.items?.map { it.q }
+            ?: showing.take(8).map { it.title }
 
         if (query.isBlank()) {
             if (recents.isNotEmpty()) {
@@ -201,7 +213,15 @@ fun SearchScreen(
             )
         }
 
-        if (!loading && query.isNotBlank() && results.isEmpty()) {
+        error?.takeIf { query.isNotBlank() && results.isEmpty() }?.let { e ->
+            ErrorRetry(
+                e,
+                modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
+                onRetry = { retry += 1 }
+            )
+        }
+
+        if (!loading && error == null && query.isNotBlank() && results.isEmpty()) {
             Text(
                 "No results for \"$query\"",
                 color = MhTextSecondary,

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.util.Log
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -155,7 +156,7 @@ fun PlayerScreen(
     var seasonRefs by remember(type, id) { mutableStateOf(seasons) }
     LaunchedEffect(type, id) {
         if (type == "tv" && seasonRefs.isEmpty()) {
-            runCatching { Api.title(type, id) }.onSuccess { seasonRefs = it.seasons }
+            catching("Api.title seasons") { Api.title(type, id) }.onSuccess { seasonRefs = it.seasons }
         }
     }
     var episodeList by remember(type, id) { mutableStateOf(episodes) }
@@ -261,7 +262,7 @@ fun PlayerScreen(
         }
         if (chosen == null) {
             status = "Finding the best server"
-            runCatching { Api.play(type, id, season, episode) }.onSuccess {
+            catching("Api.play") { Api.play(type, id, season, episode) }.onSuccess {
                 // The last gate before an adult title reaches the screen.
                 //
                 // Family Mode already keeps these out of the rows, and a blocked card
@@ -280,7 +281,10 @@ fun PlayerScreen(
                     // phone settles the top of that order for itself, because these CDNs
                     // treat a datacentre and a handset on a mobile network very
                     // differently, and because a signed URL can expire between the two.
-                    val ordered = runCatching { SourceRace.order(it.sources) }.getOrDefault(it.sources)
+                    // The gateway's own order is the fallback when the race itself breaks:
+                    // an unranked list still plays, so this failure must not reach the viewer.
+                    val ordered = catching("SourceRace.order") { SourceRace.order(it.sources) }
+                        .getOrDefault(it.sources)
                     sources = ordered
                     // The race has just told us which of these this phone can really open,
                     // so the first survivor is started even when the gateway proved none of
@@ -293,7 +297,7 @@ fun PlayerScreen(
                 }
             }
         }
-        runCatching { Api.play(type, id, season, episode, full = true) }
+        catching("Api.play full") { Api.play(type, id, season, episode, full = true) }
             .onSuccess { full ->
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
@@ -311,8 +315,8 @@ fun PlayerScreen(
                 }
                 if (chosen == null) { failed = true; status = "No server has this yet" }
             }
-            .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
-        runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { list ->
+            .onFailure { if (chosen == null) { failed = true; status = readable(it) } }
+        catching("Api.subtitles") { Api.subtitles(type, id, season, episode) }.onSuccess { list ->
             subs = list.subtitles
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded
@@ -321,7 +325,7 @@ fun PlayerScreen(
             // A default language is a request to have it ready, not a request to interrupt.
             // It is downloaded quietly and only shown once it is a real file on disk, so
             // the picture never waits for a caption host.
-            val found = runCatching {
+            val found = catching("SubtitleCache.bestFor") {
                 SubtitleCache.bestFor(context, list.subtitles, Settings.subtitleLanguage)
             }.getOrNull()
             if (found != null) {
@@ -329,6 +333,11 @@ fun PlayerScreen(
                 subIndex = found.first
             }
         }
+            // Captions are an extra, so this never touches the picture — but a viewer who
+            // asked for a language and got nothing was told nothing at all, and the
+            // subtitle sheet simply looked empty. It says so now, briefly, like the other
+            // caption notes.
+            .onFailure { if (Settings.subtitleLanguage != "Off") subNote = "Subtitles are unavailable" }
     }
 
     // Episodes for whichever season is showing, so the picker is real on every season.
@@ -336,7 +345,7 @@ fun PlayerScreen(
         if (type != "tv") return@LaunchedEffect
         val s = seasonNow ?: return@LaunchedEffect
         if (s == season && episodes.isNotEmpty()) { episodeList = episodes; return@LaunchedEffect }
-        runCatching { Api.season(id, s) }.onSuccess { episodeList = it.episodes }
+        catching("Api.season") { Api.season(id, s) }.onSuccess { episodeList = it.episodes }
     }
 
     // subIndex is deliberately NOT a key here.
@@ -511,12 +520,12 @@ fun PlayerScreen(
         val chosenSub = subs.getOrNull(subIndex) ?: return@LaunchedEffect
         if (subFiles.none { it.first == subIndex }) {
             subNote = "Fetching subtitles"
-            val uri = runCatching { SubtitleCache.ensure(context, chosenSub) }.getOrNull()
+            val uri = catching("SubtitleCache.ensure") { SubtitleCache.ensure(context, chosenSub) }.getOrNull()
             if (uri == null) {
                 // Six of twenty titles surveyed have a broken first English entry, and for
                 // three of them the very next one is a complete caption. So the next few
                 // of the same language are tried before anyone is told there are none.
-                val alt = runCatching {
+                val alt = catching("SubtitleCache.bestFor alt") {
                     SubtitleCache.bestFor(context, subs, chosenSub.language)
                 }.getOrNull()
                 if (alt == null) {
@@ -1116,7 +1125,13 @@ private fun systemBrightness(context: Context): Float {
             context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS
         )
         (v / 255f).coerceIn(0.01f, 1f)
-    } catch (_: Throwable) { 0.5f }
+    } catch (e: android.provider.Settings.SettingNotFoundException) {
+        // The one thing this can go wrong with is the setting not being there, which is
+        // half brightness and nothing else; catching Throwable here also caught the
+        // errors that are not about brightness at all.
+        Log.w(LOG_TAG, "SCREEN_BRIGHTNESS unavailable: " + describe(e))
+        0.5f
+    }
 }
 
 @Composable

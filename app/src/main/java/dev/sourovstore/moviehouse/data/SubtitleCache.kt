@@ -53,6 +53,10 @@ object SubtitleCache {
      *
      * Returns null when the caption genuinely cannot be had, and remembers that, so a
      * dead entry is never retried in a loop while someone is trying to watch something.
+     * "Genuinely" is the point: only an entry that answered and was not a caption is
+     * remembered as dead. A caption that failed on the network is left retryable, because
+     * blacklisting it for the life of the process meant one lost connection turned every
+     * caption for that title off until the app was restarted.
      */
     suspend fun ensure(context: Context, sub: SubtitleTrack): Uri? = withContext(Dispatchers.IO) {
         val k = key(sub)
@@ -71,17 +75,23 @@ object SubtitleCache {
         // code pages that Arabic, Bengali and Cyrillic captions still ship in. Then the
         // source itself, for the hosts that refuse a datacentre but not a phone.
         val candidates = listOfNotNull(sub.url.takeIf { it.isNotBlank() }, sub.src.takeIf { it.isNotBlank() })
+        // True only while every candidate has answered for itself: a caption is written off
+        // for what it contained, never for a network or a disk that let us down.
+        var answered = true
         for (u in candidates) {
-            val text = runCatching { fetchText(u) }.getOrNull() ?: continue
-            val vtt = toVtt(text) ?: continue
-            runCatching {
-                file.writeText(vtt)
-                val uri = Uri.fromFile(file)
-                ready[k] = uri
-                return@withContext uri
-            }
+            val fetched = catching("subtitle fetch") { fetchText(u) }
+            if (fetched.isFailure) { answered = false; continue }
+            val vtt = fetched.getOrNull()?.let { toVtt(it) } ?: continue
+            // A caption that arrives and then cannot be written to the cache directory is
+            // not a dead caption, and it used to be treated as one silently: the write sat
+            // inside a runCatching whose failure went nowhere.
+            val written = catching("subtitle write") { file.writeText(vtt); Uri.fromFile(file) }
+            val uri = written.getOrNull()
+            if (uri == null) { answered = false; continue }
+            ready[k] = uri
+            return@withContext uri
         }
-        failed.add(k)
+        if (answered) failed.add(k)
         null
     }
 

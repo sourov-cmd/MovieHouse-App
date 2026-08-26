@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -158,7 +160,17 @@ object SourceRace {
                 val ok = container != null
                 Probe(Verdict(s.url, ok, ms, if (ok) "media" else "not-media"), container)
             }
+        } catch (e: CancellationException) {
+            // A cancelled probe has found nothing, and calling that a dead source is a lie
+            // that outlives the race: the verdict was being written into the ranking for
+            // every loser the moment a winner appeared, and for every candidate still in
+            // flight when the viewer left the page. Cancellation is not a verdict.
+            throw e
         } catch (e: Throwable) {
+            // The socket is closed from invokeOnCompletion above, so a cancelled race
+            // arrives here as OkHttp's own "Canceled" IOException rather than as
+            // CancellationException. Either way there is no verdict to record.
+            currentCoroutineContext().ensureActive()
             Probe(Verdict(s.url, false, (System.currentTimeMillis() - t0).toInt(), e.javaClass.simpleName), null)
         }
     }

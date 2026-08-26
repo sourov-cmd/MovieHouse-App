@@ -52,17 +52,28 @@ object Api {
             try {
                 client.newCall(req).execute().use { res ->
                     if (res.isSuccessful) {
-                        return@withContext res.body?.string() ?: throw IllegalStateException("empty body")
+                        // An empty 200 decodes into a serialization error about the shape of
+                        // nothing, which is a confusing way to say the gateway sent no body.
+                        val body = res.body.string()
+                        if (body.isBlank()) throw ApiException(path, res.code, "empty body")
+                        return@withContext body
                     }
                     // 4xx is an answer. 5xx is the gateway being cut off mid-answer.
-                    if (res.code < 500) throw IllegalStateException("HTTP " + res.code)
-                    last = IllegalStateException("HTTP " + res.code)
+                    if (res.code < 500) throw ApiException(path, res.code, "HTTP " + res.code)
+                    last = ApiException(path, res.code, "HTTP " + res.code)
                 }
+            } catch (e: ApiException) {
+                // ApiException is an IOException, so the broad catch below would otherwise
+                // swallow the 4xx that was just decided not to be worth a retry.
+                throw e
             } catch (e: java.io.IOException) {
                 last = e
             }
         }
-        throw last ?: IllegalStateException("request failed")
+        // Which call failed, and why, travels with the failure. "HTTP 503" on its own says
+        // nothing about whether the home feed or one caption list is the thing that broke.
+        throw last?.let { if (it is ApiException) it else ApiException(path, null, describe(it), it) }
+            ?: ApiException(path, null, "request failed")
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -114,11 +125,12 @@ object Api {
      * What really happened on this phone. The gateway measures from Cloudflare's
      * datacentre, which is not the same client as a handset on a mobile network, so this
      * is the only way the ranking can learn which hosts real viewers can reach. Fire and
-     * forget: nothing waits on it and a failure is never surfaced.
+     * forget: nothing waits on it and no viewer is told about it. A report that never
+     * arrives is how the ranking goes stale, though, so a failure is still logged.
      */
     suspend fun report(url: String, ok: Boolean, firstFrameMs: Int?, reason: String?) {
         withContext(Dispatchers.IO) {
-            runCatching {
+            catching("Api.report") {
                 val body = buildString {
                     append("{\"url\":").append(quote(url))
                     append(",\"ok\":").append(ok)
@@ -137,3 +149,11 @@ object Api {
 
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
+
+/** A gateway call that did not answer, carrying which call it was and what came back. */
+class ApiException(
+    val path: String,
+    val code: Int?,
+    detail: String,
+    cause: Throwable? = null,
+) : java.io.IOException(path + ": " + detail, cause)
