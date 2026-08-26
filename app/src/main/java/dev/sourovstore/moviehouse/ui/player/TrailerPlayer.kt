@@ -83,7 +83,7 @@ fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier, poster: St
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.userAgentString =
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
-                webViewClient = WebViewClient()
+                webViewClient = TrailerWebViewClient()
                 addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface
                     fun onPlaying() { root.post { started = true } }
@@ -163,6 +163,28 @@ fun TrailerPlayer(youtubeUrl: String, onClose: () -> Unit, poster: String? = nul
                 .clickable { onClose() },
             contentAlignment = Alignment.Center
         ) { IconClose(18.dp, Color.White) }
+    }
+}
+
+/**
+ * The trailer view exposes a JavaScript interface, so it must never end up somewhere other
+ * than our own trailer page and YouTube's player. A tapped link or a redirect is refused
+ * here rather than followed.
+ */
+private class TrailerWebViewClient : WebViewClient() {
+    override fun shouldOverrideUrlLoading(
+        view: WebView, request: android.webkit.WebResourceRequest
+    ): Boolean = !allowed(request.url)
+
+    private fun allowed(uri: android.net.Uri): Boolean {
+        if (uri.scheme?.lowercase() != "https") return uri.toString() == "about:blank"
+        val host = uri.host?.lowercase() ?: return false
+        if (host == android.net.Uri.parse(BuildConfig.API_BASE).host?.lowercase()) return true
+        return ALLOWED_HOSTS.any { host == it || host.endsWith(".$it") }
+    }
+
+    private companion object {
+        val ALLOWED_HOSTS = listOf("youtube.com", "youtube-nocookie.com", "youtu.be", "ytimg.com", "ggpht.com")
     }
 }
 

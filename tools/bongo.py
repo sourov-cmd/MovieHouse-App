@@ -12,13 +12,14 @@ Egress: bongobd blocks datacentre/VPN IPs. api.bongo-solutions.com, accounts.bon
 and vod.bongobd.com all answer a Cloudflare Worker but 403/000 an ordinary host, so this
 must run behind the gateway/bee egress, exactly like the rest of the resolver stack.
 """
-import base64, json, time, urllib.parse, urllib.request
+import base64, json, os, time, urllib.parse, urllib.request
 
 ACCOUNTS = "https://accounts.bongobd.com"
 API      = "https://api.bongo-solutions.com"
 REALM    = "bongo"
 CLIENT_ID       = "anonymous"
-CLIENT_SECRET   = "G1TBNg5HQ2gfd2Qucqss6KQgE1kkxJhc"
+# A credential, so it is read from the environment and never committed.
+CLIENT_SECRET   = os.environ.get("BONGO_CLIENT_SECRET", "")
 PLATFORM_ID     = "abfea462-f64d-491e-9cd9-75ee001f45b0"
 UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
@@ -29,6 +30,8 @@ def country_code(iso="BD"):
     return base64.b64encode(iso.encode()).decode()
 
 def anon_token():
+    if not CLIENT_SECRET:
+        raise RuntimeError("BONGO_CLIENT_SECRET is not set")
     if _tok["v"] and time.time() < _tok["exp"] - 60:
         return _tok["v"]
     body = urllib.parse.urlencode({

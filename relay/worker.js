@@ -12,7 +12,7 @@
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,HEAD,OPTIONS",
-  "access-control-allow-headers": "*",
+  "access-control-allow-headers": "range,content-type",
   "access-control-expose-headers": "content-length,content-range,accept-ranges,content-type",
 };
 const UA_DEFAULT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
@@ -23,11 +23,51 @@ async function sign(key, msg) {
   return b64url(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)));
 }
 function timingSafeEqual(a, b) {
+  a = String(a == null ? "" : a);
+  b = String(b == null ? "" : b);
   if (a.length !== b.length) return false;
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
+// A signature only proves the gateway minted the URL; it does not prove the target is on
+// the public internet. Cloudflare Workers can reach private ranges through a tunnel, so
+// the relay refuses them outright, and it re-checks every hop of a redirect chain for the
+// same reason rather than letting fetch follow one blindly.
+function isPrivateHost(host) {
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") ||
+      h.endsWith(".local") || h.endsWith(".onion")) return true;
+  if (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return true;
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 0 || a === 10 || a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224;
+}
+
+// fetch with redirect:"manual", checking each Location before it is followed.
+async function fetchChecked(url, init) {
+  let current = url;
+  for (let hop = 0; hop < 5; hop++) {
+    const res = await fetch(current, { ...init, redirect: "manual" });
+    if (res.status < 300 || res.status >= 400) return res;
+    const loc = res.headers.get("location");
+    if (!loc) return res;
+    let next;
+    try { next = new URL(loc, current); } catch { return res; }
+    if (!/^https?:$/.test(next.protocol) || isPrivateHost(next.hostname)) {
+      return new Response("blocked redirect", { status: 502 });
+    }
+    current = next.toString();
+  }
+  return new Response("too many redirects", { status: 502 });
+}
+
 const isPlaylistBytes = (t) => t.startsWith("#EXTM3U");
 function guessType(p) {
   if (p.endsWith(".mpd")) return "application/dash+xml";
@@ -57,6 +97,7 @@ export default {
     let targetUrl;
     try { targetUrl = new URL(target); } catch { return new Response("bad url", { status: 400, headers: CORS }); }
     if (!/^https?:$/.test(targetUrl.protocol)) return new Response("bad scheme", { status: 400, headers: CORS });
+    if (isPrivateHost(targetUrl.hostname)) return new Response("bad host", { status: 403, headers: CORS });
 
     let extra = {};
     if (rawHeaders) { try { extra = JSON.parse(rawHeaders); } catch {} }
@@ -69,9 +110,10 @@ export default {
 
     let res;
     try {
-      res = await fetch(targetUrl.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET", headers: up, redirect: "follow" });
+      res = await fetchChecked(targetUrl.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET", headers: up });
     } catch (e) {
-      return new Response("upstream error: " + String(e).slice(0, 120), { status: 502, headers: CORS });
+      console.error("relay upstream error", e && e.stack);
+      return new Response("upstream error", { status: 502, headers: CORS });
     }
 
     const out = new Headers(CORS);

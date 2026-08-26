@@ -15,8 +15,39 @@ const FAMILY_MAX_TV = "TV-14";
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
-  "access-control-allow-headers": "content-type,authorization",
+  "access-control-allow-headers": "content-type",
 };
+
+/** Constant time compare, for anything a caller could otherwise guess a byte at a time. */
+function timingSafeEqual(a, b) {
+  const x = String(a == null ? "" : a);
+  const y = String(b == null ? "" : b);
+  if (x.length !== y.length) return false;
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return d === 0;
+}
+
+/**
+ * A host the gateway must never be talked into calling: loopback, link local, and the
+ * private ranges. Every endpoint that fetches a URL a client handed us goes through this,
+ * so it can never be used as a way in to something only reachable from the inside.
+ */
+function isPrivateHost(host) {
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") ||
+      h.endsWith(".local") || h.endsWith(".onion")) return true;
+  if (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return true;
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 0 || a === 10 || a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224;
+}
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), {
     status,
@@ -3702,8 +3733,16 @@ async function routeReport(env, request, ctx) {
   let body = null;
   try { body = await request.json(); } catch {}
   if (!body || !body.url) return json({ ok: false, error: "bad_request" }, 400);
+  // Anyone can post here, so what a report is allowed to be about is checked: a public
+  // http(s) host and nothing else. Otherwise the ranking store can be filled with hosts
+  // the gateway never served, and with names that are not hosts at all.
+  const host = hostOf(body.url);
+  if (!host || !/^https?:$/i.test(new URL(body.url).protocol) || isPrivateHost(host) ||
+      !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) {
+    return json({ ok: false, error: "bad_host" }, 400);
+  }
   const update = {
-    host: hostOf(body.url),
+    host,
     ok: body.ok === true,
     ttfbMs: Number(body.firstFrameMs || body.ttfbMs || 0) || null,
     kbps: Number(body.kbps || 0) || null,
@@ -3757,6 +3796,54 @@ function absoluteSubtitleSrc(u) {
   return s.startsWith("http") ? s : "https://dl.subdl.com" + s;
 }
 
+/**
+ * The caption hosts /v1/subtitle.vtt is allowed to fetch from when a request arrives
+ * without a signature this gateway minted. Bare domains; subdomains of them count.
+ */
+const SUBTITLE_HOSTS = ["subdl.com", "wyzie.ru", "opensubtitles.org", "opensubtitles.com"];
+
+function subtitleHostAllowed(target) {
+  let p;
+  try { p = new URL(target); } catch { return false; }
+  const h = p.hostname.toLowerCase();
+  return SUBTITLE_HOSTS.some((d) => h === d || h.endsWith("." + d));
+}
+
+/**
+ * Proof that a `src` came from our own /v1/subtitles answer.
+ *
+ * Signed rather than allowlisted so a caption host we have never seen still works the day
+ * a provider starts serving from it, while a src nobody was given cannot be invented.
+ */
+async function subtitleSig(env, src) {
+  const key = env.SUBTITLE_KEY || env.RELAY_KEY;
+  if (!key) return null;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("subtitle|" + src));
+  return btoa(String.fromCharCode(...new Uint8Array(mac)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "").slice(0, 32);
+}
+
+async function subtitleSrcAllowed(env, src, sig, target) {
+  let p;
+  try { p = new URL(target); } catch { return false; }
+  if (p.protocol !== "https:" && p.protocol !== "http:") return false;
+  if (isPrivateHost(p.hostname)) return false;
+  if (sig) {
+    const want = await subtitleSig(env, src);
+    if (want && timingSafeEqual(sig, want)) return true;
+  }
+  return subtitleHostAllowed(target);
+}
+
+/** The proxied caption URL handed to the app, signed when a key is configured. */
+async function subtitleProxyUrl(env, origin, rawSrc) {
+  const src = publicSubtitleSrc(rawSrc);
+  const sig = await subtitleSig(env, src);
+  return origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(src) + (sig ? "&sig=" + sig : "");
+}
+
 async function routeSubtitles(env, url, type, id) {
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
@@ -3786,7 +3873,7 @@ async function routeSubtitles(env, url, type, id) {
           language: s.lang || s.language || "Unknown",
           label: s.release_name || s.name || s.lang || "Subtitle",
           hearingImpaired: !!s.hi,
-          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(s.url)),
+          url: await subtitleProxyUrl(env, new URL(url.toString()).origin, s.url),
           // Where the file really lives. Cloudflare's datacentre is refused by some
           // caption hosts exactly as it is by some video CDNs: measured 2026-08-22,
           // dl.opensubtitles.org answers a phone 200 with a 44 KB SRT and answers this
@@ -3816,7 +3903,7 @@ async function routeSubtitles(env, url, type, id) {
           language: s.display || s.language || "Unknown",
           label: s.display || s.language || "Subtitle",
           hearingImpaired: !!s.isHearingImpaired,
-          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(s.url)),
+          url: await subtitleProxyUrl(env, new URL(url.toString()).origin, s.url),
           src: absoluteSubtitleSrc(publicSubtitleSrc(s.url)),
         });
       }
@@ -3893,6 +3980,13 @@ async function routeSubtitleFile(env, url, ctx) {
   if (!src) return new Response("missing src", { status: 400, headers: cors });
   const bare = publicSubtitleSrc(src);
   const target = bare.startsWith("http") ? bare : "https://dl.subdl.com" + bare;
+  // `src` arrives from the client, so without this the endpoint fetches anything the
+  // Worker can reach and hands the body back: an open proxy on our quota. A URL this
+  // gateway minted carries its own signature and is taken as it is; anything else has to
+  // be a caption host we actually serve from.
+  if (!(await subtitleSrcAllowed(env, src, url.searchParams.get("sig"), target))) {
+    return new Response("src not allowed", { status: 403, headers: cors });
+  }
 
   // A converted caption is the same for everybody and never changes, so it is worth
   // remembering: the app asks for it the instant the viewer turns subtitles on, and a
@@ -3912,7 +4006,7 @@ async function routeSubtitleFile(env, url, ctx) {
   const attempts = [target];
   if (src !== bare) {
     const withKey = src.startsWith("http") ? src : "https://dl.subdl.com" + src;
-    attempts.push(withKey);
+    if (hostOf(withKey) === hostOf(target)) attempts.push(withKey);
   }
 
   let r = null;
@@ -4055,7 +4149,8 @@ export default {
     try {
       if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 5, build: "play-engine-2026-08-22-quota" });
       if (p === "/v1/bee/probe" || p === "/v1/bee/cin") {
-        if (env.IS_BEE !== "1" || !env.BEE_KEY || request.headers.get("x-bee-key") !== env.BEE_KEY) {
+        if (env.IS_BEE !== "1" || !env.BEE_KEY ||
+            !timingSafeEqual(request.headers.get("x-bee-key"), env.BEE_KEY)) {
           return json({ error: "forbidden" }, 403);
         }
         if (request.method !== "POST") return json({ error: "post_only" }, 405);
@@ -4107,20 +4202,29 @@ export default {
         try {
           return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));
         } catch (e) {
-          return json({ error: "play_failed", name: String(e && e.name), detail: String(e && e.message).slice(0, 300), stack: String(e && e.stack).slice(0, 900) }, 500);
+          // The name is enough to tell a timeout from a cap; a message and a stack are
+          // our own internals and belong in `wrangler tail`, not in a public answer.
+          console.error("play_failed", e && e.stack);
+          return json({ error: "play_failed", name: String(e && e.name) }, 500);
         }
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx);
       if (p === "/v1/trailer") return routeTrailer(url);
-      if (p === "/mbtest") return new Response(MBTEST_HTML, {
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-      });
+      // A probe page for the owner, not part of the app. It stays behind a flag so the
+      // production gateway does not publish a diagnostics console to everybody.
+      if (p === "/mbtest") {
+        if (env.DEBUG_ENDPOINTS !== "1") return json({ error: "not_found" }, 404);
+        return new Response(MBTEST_HTML, {
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+        });
+      }
       if (p.startsWith("/v1/admin")) return json({ error: "not_found" }, 404);
       return json({ error: "not_found", path: p }, 404);
     } catch (e) {
-      return json({ error: "upstream_error", detail: String(e).slice(0, 200) }, 502);
+      console.error("upstream_error", e && e.stack);
+      return json({ error: "upstream_error" }, 502);
     }
   },
 };

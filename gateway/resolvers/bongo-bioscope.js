@@ -14,22 +14,26 @@
 // Wiring: call bongoGatherFree / bioscopeGatherFree from gather() beside cinemaos, feeding
 // onSource, exactly as vidnestGather does. Nothing is ever removed; these are added beside.
 
+// The client secret is a credential and lives in the Worker environment as
+// BONGO_CLIENT_SECRET, never in the repository. Without it the Bongo resolver simply
+// returns nothing, exactly as it does for paid content.
 const BONGO = {
   accounts: "https://accounts.bongobd.com",
   api: "https://api.bongo-solutions.com",
   realm: "bongo",
   clientId: "anonymous",
-  clientSecret: "G1TBNg5HQ2gfd2Qucqss6KQgE1kkxJhc",
   platformId: "abfea462-f64d-491e-9cd9-75ee001f45b0",
 };
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
 let _bongoTok = { v: null, exp: 0 };
-async function bongoToken(q) {
+async function bongoToken(q, env) {
+  const secret = env && env.BONGO_CLIENT_SECRET;
+  if (!secret) return null;
   if (_bongoTok.v && Date.now() < _bongoTok.exp - 60000) return _bongoTok.v;
   const body = new URLSearchParams({
     grant_type: "client_credentials",
-    client_id: BONGO.clientId, client_secret: BONGO.clientSecret,
+    client_id: BONGO.clientId, client_secret: secret,
   });
   const r = await qfetch(q, `${BONGO.accounts}/realms/${BONGO.realm}/protocol/openid-connect/token`, {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": UA }, body,
@@ -58,8 +62,9 @@ function collectStreams(o, out, requireNoDrm) {
   }
 }
 // Resolve one FREE Bongo content id -> [{url,type}] (empty for paid).
-async function bongoResolveFree(id, q, onSource, iso = "BD") {
-  const tok = await bongoToken(q);
+async function bongoResolveFree(id, q, onSource, env, iso = "BD") {
+  const tok = await bongoToken(q, env);
+  if (!tok) return [];
   let d;
   try {
     const r = await qfetch(q, `${BONGO.api}/ironman/api/v1/content/detail/${id}`, { headers: bongoHeaders(tok, iso) });
@@ -81,9 +86,13 @@ async function bongoResolveFree(id, q, onSource, iso = "BD") {
 const BIOSCOPE = { api: "https://api-dynamic.bioscopelive.com" };
 // Resolve one FREE Bioscope route_uri (e.g. "/movies/foo","/clips/bar") -> [{url,type}].
 async function bioscopeResolveFree(routeUri, q, onSource) {
+  // A route_uri is a path from Bioscope's own catalogue. Anything that could climb out of
+  // it or carry a query of its own is refused rather than pasted into a URL.
+  const path = String(routeUri || "").replace(/^\/+/, "");
+  if (!path || !/^[A-Za-z0-9/_-]+$/.test(path) || path.includes("..")) return [];
   let d;
   try {
-    const r = await qfetch(q, `${BIOSCOPE.api}/v1/${routeUri.replace(/^\/+/, "")}`, {
+    const r = await qfetch(q, `${BIOSCOPE.api}/v1/${path}`, {
       headers: { "user-agent": UA, "accept": "application/json" } });
     if (!r.ok) return [];
     d = await r.json();
