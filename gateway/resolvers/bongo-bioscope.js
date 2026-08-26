@@ -57,6 +57,26 @@ function collectStreams(o, out, requireNoDrm) {
     }
   }
 }
+
+/**
+ * Turn collected manifests into gateway sources, deduped, feeding onSource as they go.
+ * Both providers label their sources the same way, so the labelling lives here once.
+ */
+function emitSources(raw, name, onSource) {
+  const seen = new Set(), out = [];
+  for (const s of raw) {
+    if (seen.has(s.url)) continue;
+    seen.add(s.url);
+    const src = {
+      id: `${name.toLowerCase()}-free-${out.length}`,
+      scraperName: name, provider: name, label: name, quality: "Auto", ...s,
+    };
+    out.push(src);
+    if (onSource) onSource(src);
+  }
+  return out;
+}
+
 // Resolve one FREE Bongo content id -> [{url,type}] (empty for paid).
 async function bongoResolveFree(id, q, onSource, iso = "BD") {
   const tok = await bongoToken(q);
@@ -69,22 +89,18 @@ async function bongoResolveFree(id, q, onSource, iso = "BD") {
   const c = d.content || d.data || d;
   if (!(c.subscription === false && !c.payPerView)) return [];
   const raw = []; collectStreams(c, raw, false);
-  const seen = new Set(), out = [];
-  for (const s of raw) {
-    if (seen.has(s.url)) continue; seen.add(s.url);
-    const src = { id: `bongo-free-${out.length}`, scraperName: "Bongo", provider: "Bongo", label: "Bongo", quality: "Auto", ...s };
-    out.push(src); if (onSource) onSource(src);
-  }
-  return out;
+  return emitSources(raw, "Bongo", onSource);
 }
 
 const BIOSCOPE = { api: "https://api-dynamic.bioscopelive.com" };
+const bioscopeHeaders = () => ({ "user-agent": UA, "accept": "application/json" });
+
 // Resolve one FREE Bioscope route_uri (e.g. "/movies/foo","/clips/bar") -> [{url,type}].
 async function bioscopeResolveFree(routeUri, q, onSource) {
   let d;
   try {
     const r = await qfetch(q, `${BIOSCOPE.api}/v1/${routeUri.replace(/^\/+/, "")}`, {
-      headers: { "user-agent": UA, "accept": "application/json" } });
+      headers: bioscopeHeaders() });
     if (!r.ok) return [];
     d = await r.json();
   } catch { return []; }
@@ -92,18 +108,12 @@ async function bioscopeResolveFree(routeUri, q, onSource) {
   const m = body.match(/"content_access":"([a-z_]+)"/);
   if (m && m[1] !== "free") return [];       // subscription/purchase -> DRM, skip
   const raw = []; collectStreams(d, raw, true);
-  const seen = new Set(), out = [];
-  for (const s of raw) {
-    if (seen.has(s.url)) continue; seen.add(s.url);
-    const src = { id: `bioscope-free-${out.length}`, scraperName: "Bioscope", provider: "Bioscope", label: "Bioscope", quality: "Auto", ...s };
-    out.push(src); if (onSource) onSource(src);
-  }
-  return out;
+  return emitSources(raw, "Bioscope", onSource);
 }
 
 async function bioscopeSearchFree(query, q, limit = 25) {
   const r = await qfetch(q, `${BIOSCOPE.api}/v1/search?query=${encodeURIComponent(query)}&limit=${limit}`,
-    { headers: { "user-agent": UA, "accept": "application/json" } });
+    { headers: bioscopeHeaders() });
   const d = await r.json();
   const items = (((d.result || {}).data || {}).data) || [];
   return items.filter((it) => it.content_access === "free" && it.route_uri);

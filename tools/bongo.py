@@ -12,7 +12,9 @@ Egress: bongobd blocks datacentre/VPN IPs. api.bongo-solutions.com, accounts.bon
 and vod.bongobd.com all answer a Cloudflare Worker but 403/000 an ordinary host, so this
 must run behind the gateway/bee egress, exactly like the rest of the resolver stack.
 """
-import base64, json, time, urllib.parse, urllib.request
+import base64, json, re, time, urllib.error, urllib.parse, urllib.request
+
+from common import MOBILE_UA, collect_streams, get_json, query as _query
 
 ACCOUNTS = "https://accounts.bongobd.com"
 API      = "https://api.bongo-solutions.com"
@@ -20,7 +22,6 @@ REALM    = "bongo"
 CLIENT_ID       = "anonymous"
 CLIENT_SECRET   = "G1TBNg5HQ2gfd2Qucqss6KQgE1kkxJhc"
 PLATFORM_ID     = "abfea462-f64d-491e-9cd9-75ee001f45b0"
-UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
 _tok = {"v": None, "exp": 0}
 
@@ -37,7 +38,7 @@ def anon_token():
     }).encode()
     req = urllib.request.Request(
         f"{ACCOUNTS}/realms/{REALM}/protocol/openid-connect/token",
-        data=body, headers={"content-type": "application/x-www-form-urlencoded", "user-agent": UA})
+        data=body, headers={"content-type": "application/x-www-form-urlencoded", "user-agent": MOBILE_UA})
     d = json.load(urllib.request.urlopen(req, timeout=20))
     _tok["v"] = d["access_token"]
     _tok["exp"] = time.time() + int(d.get("expires_in", 3600))
@@ -50,15 +51,14 @@ def _headers(iso="BD"):
         "Authorization": "Bearer " + anon_token(),
         "origin": "https://www.bongobd.com",
         "referer": "https://www.bongobd.com/",
-        "user-agent": UA,
+        "user-agent": MOBILE_UA,
     }
 
 def _get(path, iso="BD"):
-    req = urllib.request.Request(API + path, headers=_headers(iso))
-    return json.load(urllib.request.urlopen(req, timeout=25))
+    return get_json(API + path, _headers(iso))
 
 def search(query, limit=20, iso="BD"):
-    q = urllib.parse.urlencode({"query": query, "limit": limit})
+    q = _query({"query": query, "limit": limit})
     return _get(f"/spiderman/api/v1/contents/search?{q}", iso).get("items", [])
 
 def is_free(item):
@@ -77,29 +77,13 @@ def resolve(bongo_id, iso="BD"):
     c = d.get("content") or d.get("data") or d
     if not (c.get("subscription") is False and not c.get("payPerView")):
         return {"found": False, "reason": "not_free"}
-    urls = []
-    def walk(o):
-        if isinstance(o, dict):
-            for k, v in o.items():
-                if k in ("manifestUrl", "hlsUrl", "videoUrl", "contentUrl", "url") and isinstance(v, str) and (".m3u8" in v or ".mpd" in v):
-                    urls.append(v)
-                else:
-                    walk(v)
-        elif isinstance(o, list):
-            for x in o: walk(x)
-    walk(c)
-    seen, out = set(), []
-    for u in urls:
-        if u in seen: continue
-        seen.add(u)
-        out.append({"url": u, "type": "dash" if ".mpd" in u else "hls"})
+    out = collect_streams(c)
     return {"found": bool(out), "drm": False, "sources": out}
 
 def trailer(bongo_id, iso="BD"):
     """content-trailer is free for every title (even paid ones)."""
     d = _get(f"/ironman/api/v1/content/content-trailer/{bongo_id}", iso)
     s = json.dumps(d)
-    import re
     m = re.findall(r'https?://[^"]+\.m3u8[^"]*', s)
     return [{"url": u, "type": "hls"} for u in dict.fromkeys(m)]
 

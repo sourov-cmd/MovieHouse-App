@@ -18,8 +18,7 @@ Worker. See EGRESS-2026-08-24.md. Run this from an egress that is not a Worker.
 """
 import re, json, requests
 
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+from common import DESKTOP_UA
 
 def unpack(payload: str) -> str:
     """
@@ -47,7 +46,7 @@ def unpack(payload: str) -> str:
     return p
 
 def resolve(embed_url: str, timeout: int = 25) -> dict:
-    html = requests.get(embed_url, headers={"user-agent": UA}, timeout=timeout).text
+    html = requests.get(embed_url, headers={"user-agent": DESKTOP_UA}, timeout=timeout).text
     body = unpack(html)
     if not body:
         return {"found": False}

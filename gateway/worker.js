@@ -179,14 +179,7 @@ const langRow = (code, type = "movie") => async (e, f, p, c) => {
     })(e, f, p, c).catch(() => []),
     disc(type, { with_original_language: code })(e, f, p, c).catch(() => []),
   ]);
-  const seen = new Set();
-  const out = [];
-  for (const x of [...(fresh || []), ...(known || [])]) {
-    if (!x || seen.has(x.id)) continue;
-    seen.add(x.id);
-    out.push(x);
-  }
-  return out;
+  return dedupeById([fresh, known]);
 };
 
 const ROWS = {
@@ -820,11 +813,34 @@ async function tbEnrich(env, items, q) {
   return items;
 }
 
+const TB_EDGE_MAX_AGE = 21600;
+
+const edgeKey = (key) => new Request(`https://cache.local/${key}`, { method: "GET" });
+
+/** The answer this edge already holds for `key`, or null. */
+async function edgeCached(key) {
+  const hit = await caches.default.match(edgeKey(key));
+  return hit ? json({ ...(await hit.json()), cached: "edge" }) : null;
+}
+
+/**
+ * Answer `body` and leave a copy at the edge for `maxAge` seconds. The store is a
+ * waitUntil, so the viewer never waits on the write.
+ */
+function edgeStore(ctx, key, body, maxAge) {
+  const cc = `public, max-age=${maxAge}`;
+  if (ctx) {
+    ctx.waitUntil(caches.default.put(edgeKey(key),
+      new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "cache-control": cc } })));
+  }
+  return json(body, 200, { "cache-control": cc });
+}
+
 async function routeTamil(env, url, ctx) {
   const page = Math.max(1, Math.min(300, Number(url.searchParams.get("page") || 1)));
-  const ck = new Request(`https://cache.local/tamil/v${TB_CACHE_V}?page=${page}`, { method: "GET" });
-  const hit = await caches.default.match(ck);
-  if (hit) return json({ ...(await hit.json()), cached: "edge" });
+  const key = `tamil/v${TB_CACHE_V}?page=${page}`;
+  const cached = await edgeCached(key);
+  if (cached) return cached;
 
   const q = makeQuota(SUBREQUEST_CAP);
   const res = await tbFetch(page === 1 ? "/" : `/page/${page}/`, q, Date.now() + 20000);
@@ -836,19 +852,15 @@ async function routeTamil(env, url, ctx) {
   // An empty page is upstream having a bad minute, not a fact about the catalogue. Caching
   // it for six hours would turn one 504 into six hours of an empty shelf.
   if (!items.length) return json({ ...body, error: "upstream_empty" }, 503);
-  const store = new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json", "cache-control": "public, max-age=21600" },
-  });
-  if (ctx) ctx.waitUntil(caches.default.put(ck, store));
-  return json(body, 200, { "cache-control": "public, max-age=21600" });
+  return edgeStore(ctx, key, body, TB_EDGE_MAX_AGE);
 }
 
 async function routeTamilDetail(env, slug, ctx) {
   const clean = String(slug || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
   if (!clean) return json({ found: false }, 400);
-  const ck = new Request(`https://cache.local/tamil/v${TB_CACHE_V}/${clean}`, { method: "GET" });
-  const hit = await caches.default.match(ck);
-  if (hit) return json({ ...(await hit.json()), cached: "edge" });
+  const key = `tamil/v${TB_CACHE_V}/${clean}`;
+  const cached = await edgeCached(key);
+  if (cached) return cached;
 
   const q = makeQuota(SUBREQUEST_CAP);
   const res = await tbFetch(`/${clean}/`, q, Date.now() + 20000);
@@ -886,11 +898,7 @@ async function routeTamilDetail(env, slug, ctx) {
   };
   await tbEnrich(env, [movie], q);
   const body = { found: true, movie, source: "1tamilblasters" };
-  const store = new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json", "cache-control": "public, max-age=21600" },
-  });
-  if (ctx) ctx.waitUntil(caches.default.put(ck, store));
-  return json(body, 200, { "cache-control": "public, max-age=21600" });
+  return edgeStore(ctx, key, body, TB_EDGE_MAX_AGE);
 }
 
 async function routeGenres(env) {
@@ -1649,6 +1657,16 @@ function hashStr(x) {
   return h;
 }
 
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** HMAC-SHA256 over UTF-8 bytes. The only signing primitive this worker has. */
+async function hmacSign(secret, msg) {
+  const k = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg));
+}
+
 /**
  * Mint a URL our own relay will accept. Same recipe the relay verifies, so an unsigned
  * URL can never turn it into an open proxy against our own account limits.
@@ -1669,11 +1687,7 @@ async function ownRelayUrl(env, target, headers) {
   const base = bases[Math.abs(hashStr(target)) % bases.length].replace(/\/$/, "");
   const hj = headers && Object.keys(headers).length ? JSON.stringify(headers) : "";
   try {
-    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.RELAY_KEY),
-      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(target + "|" + hj));
-    const b64 = btoa(String.fromCharCode(...new Uint8Array(sig)))
-      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const b64 = b64url(await hmacSign(env.RELAY_KEY, target + "|" + hj));
     return base + "/?url=" + encodeURIComponent(target) +
       (hj ? "&headers=" + encodeURIComponent(hj) : "") + "&s=" + b64;
   } catch { return null; }
@@ -2905,9 +2919,7 @@ const bytesToHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padSt
  *   as hex   e7df8f610e44cd7cda7b69bcca65ca426c725d45d18a07496cf8b73fe490c79a   <- what we sent
  */
 async function hmacHex(keyText, msg) {
-  const k = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(keyText), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return bytesToHex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)));
+  return bytesToHex(await hmacSign(keyText, msg));
 }
 
 /** The secret cinemaos checks: HMAC(K2, HMAC(K1, "tmdbId:..|imdbId:..|seasonId:..|episodeId:..")). */
@@ -3757,12 +3769,34 @@ function absoluteSubtitleSrc(u) {
   return s.startsWith("http") ? s : "https://dl.subdl.com" + s;
 }
 
+/**
+ * One entry in the subtitle list. Both providers describe the same file differently, so
+ * only the labels differ; where the app is sent and where the file really lives are the
+ * same rule for every provider and are written once, here.
+ */
+function subtitleEntry(origin, rawUrl, { language, label, hearingImpaired }) {
+  const src = publicSubtitleSrc(rawUrl);
+  return {
+    language: language || "Unknown",
+    label: label || "Subtitle",
+    hearingImpaired: !!hearingImpaired,
+    url: origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(src),
+    // Where the file really lives. Cloudflare's datacentre is refused by some caption
+    // hosts exactly as it is by some video CDNs: measured 2026-08-22, dl.opensubtitles.org
+    // answers a phone 200 with a 44 KB SRT and answers this Worker with nothing at all. So
+    // the phone is told where to go and can fetch and convert it itself when our proxy
+    // comes back empty handed.
+    src: absoluteSubtitleSrc(src),
+  };
+}
+
 async function routeSubtitles(env, url, type, id) {
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
   const langs = url.searchParams.get("langs") || "EN,BN,HI,TA,TE,AR,ES,FR";
   const out = [];
   const seen = new Set();
+  const origin = new URL(url.toString()).origin;
 
   for (const key of subdlKeys(env)) {
     try {
@@ -3782,18 +3816,11 @@ async function routeSubtitles(env, url, type, id) {
       for (const s of b.subtitles || []) {
         if (!s.url || seen.has(s.url)) continue;
         seen.add(s.url);
-        out.push({
-          language: s.lang || s.language || "Unknown",
-          label: s.release_name || s.name || s.lang || "Subtitle",
-          hearingImpaired: !!s.hi,
-          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(s.url)),
-          // Where the file really lives. Cloudflare's datacentre is refused by some
-          // caption hosts exactly as it is by some video CDNs: measured 2026-08-22,
-          // dl.opensubtitles.org answers a phone 200 with a 44 KB SRT and answers this
-          // Worker with nothing at all. So the phone is told where to go and can fetch
-          // and convert it itself when our proxy comes back empty handed.
-          src: absoluteSubtitleSrc(publicSubtitleSrc(s.url)),
-        });
+        out.push(subtitleEntry(origin, s.url, {
+          language: s.lang || s.language,
+          label: s.release_name || s.name || s.lang,
+          hearingImpaired: s.hi,
+        }));
       }
       if (out.length) break;
     } catch {}
@@ -3812,13 +3839,11 @@ async function routeSubtitles(env, url, type, id) {
       for (const s of Array.isArray(b) ? b : []) {
         if (!s.url || seen.has(s.url)) continue;
         seen.add(s.url);
-        out.push({
-          language: s.display || s.language || "Unknown",
-          label: s.display || s.language || "Subtitle",
-          hearingImpaired: !!s.isHearingImpaired,
-          url: new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(s.url)),
-          src: absoluteSubtitleSrc(publicSubtitleSrc(s.url)),
-        });
+        out.push(subtitleEntry(origin, s.url, {
+          language: s.display || s.language,
+          label: s.display || s.language,
+          hearingImpaired: s.isHearingImpaired,
+        }));
       }
     } catch {}
   }

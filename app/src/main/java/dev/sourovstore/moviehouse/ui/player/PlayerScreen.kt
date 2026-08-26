@@ -855,9 +855,9 @@ fun PlayerScreen(
                         interactionSource = remember { MutableInteractionSource() }
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(fmt(position), color = Color.White, fontSize = 11.sp)
+                        Text(clockTime(position), color = Color.White, fontSize = 11.sp)
                         Spacer(Modifier.width(10.dp))
-                        Text("-" + fmt((duration - position).coerceAtLeast(0)), color = MhTextSecondary, fontSize = 11.sp)
+                        Text("-" + clockTime((duration - position).coerceAtLeast(0)), color = MhTextSecondary, fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
                         // Named in words, like the server, so nobody has to guess an icon.
                         // Always the same word for the same thing. The seasons live inside
@@ -1245,11 +1245,4 @@ fun GaugeReadout(label: String, value: Float) {
             Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(MhRed))
         }
     }
-}
-
-private fun fmt(ms: Long): String {
-    if (ms <= 0) return "0:00"
-    val t = ms / 1000
-    val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
-    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }

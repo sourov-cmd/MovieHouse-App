@@ -12,17 +12,17 @@ url == null, so they are NOT resolvable free. This tool returns only the free on
 Egress: api-dynamic.bioscopelive.com answers a Cloudflare Worker; run behind the gateway
 egress like the rest of the stack.
 """
-import json, re, urllib.parse, urllib.request
+import json, re
+
+from common import MOBILE_UA, collect_streams, get_json, query as _query
 
 API = "https://api-dynamic.bioscopelive.com"
-UA  = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
 def _get(path):
-    req = urllib.request.Request(API + path, headers={"user-agent": UA, "accept": "application/json"})
-    return json.load(urllib.request.urlopen(req, timeout=25))
+    return get_json(API + path, {"user-agent": MOBILE_UA, "accept": "application/json"})
 
 def search(query, limit=25):
-    q = urllib.parse.urlencode({"query": query, "limit": limit})
+    q = _query({"query": query, "limit": limit})
     d = _get(f"/v1/search?{q}")
     try:
         return d["result"]["data"]["data"]
@@ -35,23 +35,6 @@ def detail(route_uri):
     ru = route_uri.strip("/")
     return _get("/v1/" + ru)
 
-def _streams_from(obj):
-    out = []
-    def walk(o):
-        if isinstance(o, dict):
-            u = o.get("url")
-            if isinstance(u, str) and (".m3u8" in u or ".mpd" in u) and not o.get("drm"):
-                out.append({"url": u, "type": "dash" if ".mpd" in u else "hls"})
-            for v in o.values(): walk(v)
-        elif isinstance(o, list):
-            for x in o: walk(x)
-    walk(obj)
-    seen, res = set(), []
-    for s in out:
-        if s["url"] in seen: continue
-        seen.add(s["url"]); res.append(s)
-    return res
-
 def resolve(route_uri):
     """Return {found, drm, sources[]} for a FREE Bioscope route_uri."""
     d = detail(route_uri)
@@ -61,7 +44,7 @@ def resolve(route_uri):
     if m: access = m.group(1)
     if access and access != "free":
         return {"found": False, "reason": access}
-    srcs = _streams_from(d)
+    srcs = collect_streams(d, keys=("url",), skip_drm=True)
     return {"found": bool(srcs), "drm": False, "access": access, "sources": srcs}
 
 if __name__ == "__main__":

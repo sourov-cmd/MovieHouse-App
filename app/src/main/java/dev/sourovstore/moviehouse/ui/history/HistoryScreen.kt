@@ -22,6 +22,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.HistoryEntry
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.common.coarseDuration
 import dev.sourovstore.moviehouse.ui.theme.*
 
 /**
@@ -89,7 +90,7 @@ fun HistoryScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                if (h.positionMs > 3000) "Resume at " + fmt(h.positionMs) else "Watched",
+                                if (h.positionMs > 3000) "Resume at " + coarseDuration(h.positionMs) else "Watched",
                                 color = if (h.positionMs > 3000) MhRed else MhTextDim,
                                 fontSize = 11.sp
                             )
@@ -100,10 +101,4 @@ fun HistoryScreen(
             }
         }
     }
-}
-
-private fun fmt(ms: Long): String {
-    val t = ms / 1000
-    val h = t / 3600; val m = (t % 3600) / 60
-    return if (h > 0) "${h}h ${m}m" else "${m}m"
 }

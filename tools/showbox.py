@@ -31,17 +31,12 @@ Reachability: every call above answers 200 from a Cloudflare Worker as well as f
 ordinary host, so unlike vidnest, vidfast, hanerix and MovieBox this family needs NO
 separate egress. See EGRESS-2026-08-24.md.
 """
-import re, json, requests
+import re, json
 
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+from common import requests_session
 
 def _s(cookies=None):
-    s = requests.Session()
-    s.headers.update({"user-agent": UA, "referer": "https://www.febbox.com/"})
-    if cookies:
-        s.cookies.update(cookies)
-    return s
+    return requests_session({"referer": "https://www.febbox.com/"}, cookies)
 
 def find_id(slug_or_keyword, s=None, timeout=25):
     """ShowBox detail id from a slug, or from a search phrase."""

@@ -234,7 +234,7 @@ fun InlinePlayer(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(fmtShort(position), color = Color.White, fontSize = 10.sp)
+                    Text(clockTime(position, withHours = false), color = Color.White, fontSize = 10.sp)
                     Spacer(Modifier.width(8.dp))
                     // Draggable, because scrubbing is the one control this small player
                     // genuinely needs.
@@ -281,9 +281,4 @@ private fun Round(expand: Boolean = false, onClick: () -> Unit) {
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) { if (expand) IconExpand(16.dp) else IconClose(14.dp, Color.White) }
-}
-
-private fun fmtShort(ms: Long): String {
-    val t = (ms / 1000).coerceAtLeast(0)
-    return String.format("%d:%02d", t / 60, t % 60)
 }
