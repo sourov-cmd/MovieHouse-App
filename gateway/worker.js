@@ -1907,11 +1907,13 @@ async function qfetch(q, url, init) {
   return fetch(url, init);
 }
 
-function playCacheKey(type, id, season, episode, family, full, noPvrplay) {
+function playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce) {
   // noPvrplay is part of the key. Without it a PvrPlay-free measurement is answered out of
   // the cache the ordinary path just filled, and the independence test proves nothing.
+  // febboxForce is part of the key for the same reason, in the other direction: a `?febbox=1`
+  // measurement must not be served from, or fill, the ordinary cache entry.
   return new Request(
-    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}`,
+    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}${febboxForce ? "/fb" : ""}`,
     { method: "GET" }
   );
 }
@@ -3163,7 +3165,197 @@ async function vidnestGather(type, id, season, episode, signal, onSource, q, lis
   return results.flat();
 }
 
-async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep) {
+// ---------- FebBox / ShowBox (the `s3` Screenscape family), ours directly ----------
+//
+// Added 2026-08-28, beside every existing resolver and never instead of one. This is the
+// highest quality path in the project: direct MKV/MP4 with HTTP Range, up to 2160p HDR/DV.
+// Proven live the same day: Fight Club 40.6 GB 2160p MKV (HTTP 206, EBML bytes 1a45dfa3),
+// Game of Thrones 53 episodes all 4K, Stranger Things S1-S5 (2025) 4K/HDR/DV.
+//
+// The chain, and it needs an account only at the last step:
+//   1. showbox search/detail  -> ShowBox numeric id
+//   2. showbox share_link      -> a febbox.com/share/<key>
+//   3. febbox file_share_list  -> file tree (ANONYMOUS). Series are season folders.
+//   4. febbox file_download    -> direct CDN url. NEEDS the `ui` cookie (env.FEBBOX_UI).
+//
+// Every call answers 200 from a Cloudflare Worker (unlike vidnest/vidfast/MovieBox which
+// IP-block Workers), so this family needs NO separate egress. See tools/showbox.py.
+//
+// Two things learned live and baked in below:
+//   - FebBox rate-limits: fire the folder walk too fast and a good title reads back empty.
+//     So the walk is depth-first, paced, and retried. Stranger Things read "0 files" under
+//     load and its full S1-S5 tree the moment it was probed alone.
+//   - Some ShowBox entries carry a dead share ({"code":-1,"link does not exist"}). We try
+//     the next search candidate before giving up; another resolver still covers the title.
+const SHOWBOX_BASE = "https://www.showbox.media";
+const FEBBOX_BASE = "https://www.febbox.com";
+const FEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+const FEB_VIDEO = /\.(mkv|mp4|avi|ts)$/i;
+const FEB_4K = /(2160p|\b4k\b|uhd)/i;
+const FEB_EP = /S(\d{1,2})E(\d{1,2})/i;
+
+function febSize(v) {
+  if (v == null) return 0;
+  if (typeof v === "number") return v;
+  const m = String(v).trim().match(/([\d.]+)\s*(KB|MB|GB|TB|B)?/i);
+  if (!m) return 0;
+  const mult = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 };
+  return Math.round(parseFloat(m[1]) * (mult[(m[2] || "B").toUpperCase()] || 1));
+}
+function febIsDir(f) {
+  return String(f.is_dir) === "1" || String(f.is_folder) === "1";
+}
+async function febJson(q, url, signal) {
+  try {
+    const r = await qfetch(q, url, {
+      signal,
+      headers: { "user-agent": FEB_UA, referer: FEBBOX_BASE + "/", accept: "application/json" },
+      cf: { cacheTtl: 0 },
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+async function febHtml(q, url, signal) {
+  try {
+    const r = await qfetch(q, url, { signal, headers: { "user-agent": FEB_UA } });
+    if (!r.ok) return "";
+    return await r.text();
+  } catch { return ""; }
+}
+
+/** ShowBox id + a LIVE febbox share key, trying search candidates until one resolves. */
+async function febboxShare(type, title, year, signal, q) {
+  if (!title) return null;
+  const kind = type === "tv" ? 2 : 1;
+  const path = type === "tv" ? "tv" : "movie";
+  const pre = type === "tv" ? "t-" : "m-";
+  const html = await febHtml(q, `${SHOWBOX_BASE}/search?keyword=${encodeURIComponent(title)}`, signal);
+  if (!html) return null;
+  const re = new RegExp(`/${path}/(${pre}[a-z0-9-]+)`, "g");
+  const slugs = [...new Set([...html.matchAll(re)].map((m) => m[1]))].slice(0, 4);
+  for (const slug of slugs) {
+    const page = await febHtml(q, `${SHOWBOX_BASE}/${path}/${slug}`, signal);
+    const idm = page.match(/\/detail\/(\d+)/);
+    if (!idm) continue;
+    const sid = idm[1];
+    const sl = await febJson(q, `${SHOWBOX_BASE}/index/share_link?id=${sid}&type=${kind}`, signal);
+    const link = (sl && sl.data && sl.data.link) || "";
+    if (!link) continue;
+    const key = link.replace(/\/+$/, "").split("/").pop();
+    // Confirm the share is alive before committing to it.
+    const chk = await febJson(q, `${FEBBOX_BASE}/file/file_share_list?share_key=${key}&pwd=`, signal);
+    if (chk && chk.code === 1) return { sid, key, slug };
+  }
+  return null;
+}
+
+/** Depth-first, paced file walk. Returns video files with parsed episode + 4K flags. */
+async function febboxWalk(key, parent, depth, acc, signal, q) {
+  if (depth > 3 || acc.length > 400) return acc;
+  const u = `${FEBBOX_BASE}/file/file_share_list?share_key=${key}` +
+    (parent ? `&parent_id=${parent}&fid=${parent}` : "") + "&pwd=";
+  let j = await febJson(q, u, signal);
+  // one retry on a rate-limited/empty read, paced
+  if (!j || j.code !== 1) { await sleep(400); j = await febJson(q, u, signal); }
+  const list = (j && j.data && j.data.file_list) || [];
+  for (const f of list) {
+    const nm = f.file_name || "";
+    if (febIsDir(f)) {
+      await sleep(250);
+      await febboxWalk(key, f.fid, depth + 1, acc, signal, q);
+    } else if (FEB_VIDEO.test(nm)) {
+      const em = nm.match(FEB_EP);
+      acc.push({
+        fid: f.fid, name: nm, size: febSize(f.file_size),
+        is4k: FEB_4K.test(nm),
+        season: em ? Number(em[1]) : 0, episode: em ? Number(em[2]) : 0,
+      });
+    }
+  }
+  return acc;
+}
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+/** Resolve the direct CDN url for one file. Needs the FebBox `ui` cookie. */
+async function febboxDownload(fid, key, ui, signal, q) {
+  try {
+    const r = await qfetch(q, `${FEBBOX_BASE}/file/file_download?fid=${fid}&share_key=${key}`, {
+      signal,
+      headers: { "user-agent": FEB_UA, referer: FEBBOX_BASE + "/", cookie: `ui=${ui}`, accept: "application/json" },
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    // Real febbox shape: { code:1, data:[ { download_url, quality_list:[{download_url}] } ] }.
+    // Fall back through every place the direct url can live so a schema tweak never blanks us.
+    if (!j) return null;
+    const pickUrl = (o) => {
+      if (!o) return null;
+      if (typeof o.download_url === "string" && /^https?:/.test(o.download_url)) return o.download_url;
+      const ql = Array.isArray(o.quality_list) ? o.quality_list : [];
+      for (const v of ql) {
+        if (v && typeof v.download_url === "string" && /^https?:/.test(v.download_url)) return v.download_url;
+      }
+      return null;
+    };
+    if (Array.isArray(j.data)) {
+      for (const it of j.data) { const u = pickUrl(it); if (u) return u; }
+      return null;
+    }
+    return pickUrl(j.data) || pickUrl(j) || null;
+  } catch { return null; }
+}
+
+/** Pick the files we want: for a movie the biggest few; for tv the requested episode. */
+function febboxPick(files, type, season, episode) {
+  const vids = files.filter((f) => f.size > 0);
+  if (type === "tv") {
+    const s = Number(season || 1), e = Number(episode || 1);
+    let ep = vids.filter((f) => f.season === s && f.episode === e);
+    if (!ep.length) return [];
+    // 4K first, then largest, cap the number of variants we resolve.
+    ep.sort((a, b) => (b.is4k - a.is4k) || (b.size - a.size));
+    return ep.slice(0, 3);
+  }
+  vids.sort((a, b) => (b.is4k - a.is4k) || (b.size - a.size));
+  return vids.slice(0, 3);
+}
+
+/**
+ * FebBox resolver. Feeds the same onSource pipeline as every other family. Emits sources
+ * in the exact shape normalise() already understands (type "mkv"/"mp4", direct url).
+ * Returns [] on any miss so a dead share or a rate-limit never throws into gather().
+ */
+async function febboxGather(env, type, id, season, episode, title, year, signal, onSource, q) {
+  const ui = env.FEBBOX_UI;
+  if (!ui) return [];
+  const share = await febboxShare(type, title, year, signal, q);
+  if (!share) return [];
+  const files = await febboxWalk(share.key, null, 0, [], signal, q);
+  const picks = febboxPick(files, type, season, episode);
+  const out = [];
+  let i = 0;
+  for (const f of picks) {
+    const url = await febboxDownload(f.fid, share.key, ui, signal, q);
+    if (!url || !/^https?:/.test(url)) continue;
+    const q4 = f.is4k ? "2160p" : (/1080p/i.test(f.name) ? "1080p" : (/720p/i.test(f.name) ? "720p" : "Auto"));
+    const src = {
+      id: `febbox-s3-${i++}`,
+      scraperId: "s3d",
+      scraperName: "FebBox",
+      label: f.is4k ? "FebBox 4K" : "FebBox",
+      quality: q4,
+      type: /\.mp4$/i.test(f.name) ? "mp4" : "mkv",
+      url,
+    };
+    out.push(src);
+    if (onSource) onSource(src);
+    await sleep(150);
+  }
+  return out;
+}
+
+async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep, febboxForce) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
   if (title) common.set("title", title);
@@ -3255,6 +3447,25 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     );
   }
 
+  // FebBox / ShowBox, ours directly since 2026-08-28. Highest quality family in the whole
+  // system: direct MKV/MP4 up to 2160p HDR with HTTP Range. Added beside everything above,
+  // never instead of it. OFF by default (env.USE_FEBBOX !== "1") so this deploy changes
+  // nothing until it has proven itself; `?febbox=1` (febboxForce) turns it on per request
+  // for measurement without a deploy, exactly as `nopvr=1` does for the other direction.
+  // It is a SLOW family: the ShowBox lookup plus the paced FebBox folder walk take several
+  // seconds, and FebBox rate-limits an impatient walk into a false empty, so it gets its
+  // own generous deadline and rides the slow bucket. It needs no egress of its own because
+  // every ShowBox/FebBox call answers 200 from a Worker.
+  const useFebbox = env.USE_FEBBOX === "1" || febboxForce;
+  if (useFebbox && env.FEBBOX_UI && title) {
+    const fbSignal = AbortSignal.timeout(Math.max(budgetMs, deep ? 20000 : 15000));
+    slow.push(
+      febboxGather(env, type, id, season, episode, title, year, fbSignal, onSource, q)
+        .then((v) => { if (v && v.length) usedBy.set("febbox-direct", FEBBOX_BASE); return v; })
+        .catch(() => [])
+    );
+  }
+
   const flat = (rs) => rs.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   const fastP = Promise.allSettled(fast).then(flat);
   const slowP = Promise.allSettled(slow).then(flat);
@@ -3341,13 +3552,16 @@ async function routePlay(env, url, type, id, ctx, country) {
   const gatherMs = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 14000 : 5000)));
 
   const noPvrplay = url.searchParams.get("nopvr") === "1";
+  // Per-request FebBox switch, so the new highest-quality family can be measured live
+  // before it is turned on for everyone. Mirrors `nopvr` and is part of the cache key.
+  const febboxForce = url.searchParams.get("febbox") === "1";
   // One quota for the whole invocation. Five are reserved up front for the things that
   // are not resolving: TMDB, the store read, the health read and the two writes behind
   // the answer. Everything else has to fit in what is left.
   const quota = makeQuota(SUBREQUEST_CAP);
   quotaTake(quota, 5);
-  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay);
-  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}`;
+  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce);
+  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
   const hit = await caches.default.match(ck);
   if (hit) {
     const body = await hit.json();
@@ -3393,7 +3607,7 @@ async function routePlay(env, url, type, id, ctx, country) {
   const health = await loadHealth(env);
   // gather() is async only because it reads the host memory first; the resolver fetches
   // it starts are deliberately not awaited, so this returns as soon as they are in flight.
-  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full);
+  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full, febboxForce);
   const hosts = g.hosts;
   const base = hosts[0] || "https://pvrplay.online";
   const usedBy = g.usedBy;
@@ -4074,13 +4288,15 @@ export default {
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
       if (p === "/v1/health") {
         return json({
-          build: "quota-2026-08-22",
+          build: "febbox-2026-08-28",
           store: await storeStatus(env),
           resolvers: RESOLVER_HOSTS,
           subrequestCap: SUBREQUEST_CAP,
           usePvrplay: env.USE_PVRPLAY !== "0",
         useVidnest: env.USE_VIDNEST === "1",
           useCinemaos: env.USE_CINEMAOS !== "0",
+          useFebbox: env.USE_FEBBOX === "1",
+          febboxKeyed: !!env.FEBBOX_UI,
         });
       }
       if (p === "/v1/home") return routeHome(env, url, countryOf(request, url), ctx);
