@@ -185,6 +185,15 @@ fun PlayerScreen(
 
     val player = remember {
         ExoPlayer.Builder(context)
+            .setRenderersFactory(
+                // 4K FebBox files are HEVC, often HDR10 or Dolby Vision. When a handset's
+                // hardware decoder refuses that exact profile it used to fail the whole
+                // source; decoder fallback lets Media3 drop to the next decoder (including
+                // software) instead of giving up, so a 4K title plays wherever it possibly
+                // can. Costs nothing for the 1080p/DASH sources, which never trigger it.
+                androidx.media3.exoplayer.DefaultRenderersFactory(context)
+                    .setEnableDecoderFallback(true)
+            )
             .setLoadControl(
                 // Start on very little so the first frame is not held back, then keep a
                 // deep buffer so the film does not stall later, and come back from a
@@ -567,11 +576,16 @@ fun PlayerScreen(
     // nothing restarts from the beginning.
     LaunchedEffect(chosen?.url) {
         var stalledFor = 0
+        // How long to let this exact source buffer before failing over. 1080p and below keep
+        // the original 9 s; a 4K source is given 25 s and a 4K REMUX 30 s, because a heavier
+        // stream legitimately takes longer to fill its buffer and dropping it early is what
+        // made hand-picked 4K "not play". The grace is read from the source, not hardcoded.
+        val grace = chosen?.stallGraceSec ?: 9
         while (true) {
             delay(1000)
             val stuck = buffering && player.playWhenReady && !failed
             stalledFor = if (stuck) stalledFor + 1 else 0
-            if (stalledFor < 9) continue
+            if (stalledFor < grace) continue
             stalledFor = 0
             val src = chosen ?: continue
             val at = player.currentPosition

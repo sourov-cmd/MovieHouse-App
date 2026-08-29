@@ -1703,6 +1703,11 @@ function normalise(src, base) {
     headers,
     mirrors: mirrors.slice(0, 4),
     latencyMs: src.latencyMs ?? null,
+    // Passed through only when a resolver set them (FebBox 4K/REMUX). Everything else omits
+    // them and the app treats their absence exactly as before, so no other source changes.
+    ...(src.uhd ? { uhd: true } : {}),
+    ...(src.remux ? { remux: true } : {}),
+    ...(src.bytes ? { bytes: src.bytes } : {}),
   };
 }
 
@@ -3193,6 +3198,17 @@ const FEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 const FEB_VIDEO = /\.(mkv|mp4|avi|ts)$/i;
 const FEB_4K = /(2160p|\b4k\b|uhd)/i;
 const FEB_EP = /S(\d{1,2})E(\d{1,2})/i;
+// A REMUX or otherwise unstreamable 4K master: near-disc bitrate (80-100+ Mbps) that a
+// phone on any ordinary connection cannot pull fast enough, so it buffers forever. Caught
+// two ways, either is enough: the name says REMUX/BluRay-master, or the file is enormous.
+// These still play (Wi-Fi, or a download) so they are never dropped, only ranked last and
+// labelled honestly. A normal encoded 4K (HEVC ~15-25 Mbps, well under ~25 GB for a film)
+// is left exactly as it was and keeps its place.
+const FEB_REMUX = /(remux|bluray.?master|\bbdmv\b|\bm2ts\b)/i;
+const FEB_REMUX_BYTES = 30 * 1e9; // ~30 GB: above this a 4K film is a disc rip, not a stream
+function febIsRemux(name, size) {
+  return FEB_REMUX.test(name || "") || (size || 0) >= FEB_REMUX_BYTES;
+}
 
 function febSize(v) {
   if (v == null) return 0;
@@ -3266,9 +3282,14 @@ async function febboxWalk(key, parent, depth, acc, signal, q) {
       await febboxWalk(key, f.fid, depth + 1, acc, signal, q);
     } else if (FEB_VIDEO.test(nm)) {
       const em = nm.match(FEB_EP);
+      const sz = febSize(f.file_size);
+      const is4k = FEB_4K.test(nm);
       acc.push({
-        fid: f.fid, name: nm, size: febSize(f.file_size),
-        is4k: FEB_4K.test(nm),
+        fid: f.fid, name: nm, size: sz,
+        is4k,
+        // Only a 4K file can be a "REMUX" worth ranking behind a streamable copy; a 1080p
+        // file is never big enough to matter here.
+        remux: is4k && febIsRemux(nm, sz),
         season: em ? Number(em[1]) : 0, episode: em ? Number(em[2]) : 0,
       });
     }
@@ -3306,18 +3327,31 @@ async function febboxDownload(fid, key, ui, signal, q) {
   } catch { return null; }
 }
 
-/** Pick the files we want: for a movie the biggest few; for tv the requested episode. */
+/**
+ * Pick the files we want: for a movie the biggest few; for tv the requested episode.
+ *
+ * Ranking, learned from what actually plays: a streamable 4K (encoded HEVC, ~15-25 Mbps)
+ * is the best of both worlds and goes first. A 4K REMUX comes next — it is still offered
+ * on every network, but ranked behind the copy that will start instantly, because on a
+ * phone it usually buffers. Then everything else, largest first. Nothing is dropped; the
+ * order just stops a 95 GB disc rip from being the one the player tries first.
+ */
+function feb4kRank(f) {
+  if (f.is4k && !f.remux) return 0; // streamable 4K: best
+  if (f.is4k && f.remux) return 1;  // 4K REMUX: offered, but not first
+  return 2;                          // 1080p and below
+}
 function febboxPick(files, type, season, episode) {
   const vids = files.filter((f) => f.size > 0);
   if (type === "tv") {
     const s = Number(season || 1), e = Number(episode || 1);
     let ep = vids.filter((f) => f.season === s && f.episode === e);
     if (!ep.length) return [];
-    // 4K first, then largest, cap the number of variants we resolve.
-    ep.sort((a, b) => (b.is4k - a.is4k) || (b.size - a.size));
+    // streamable 4K, then 4K REMUX, then the rest; largest first inside each band.
+    ep.sort((a, b) => (feb4kRank(a) - feb4kRank(b)) || (b.size - a.size));
     return ep.slice(0, 3);
   }
-  vids.sort((a, b) => (b.is4k - a.is4k) || (b.size - a.size));
+  vids.sort((a, b) => (feb4kRank(a) - feb4kRank(b)) || (b.size - a.size));
   return vids.slice(0, 3);
 }
 
@@ -3339,14 +3373,23 @@ async function febboxGather(env, type, id, season, episode, title, year, signal,
     const url = await febboxDownload(f.fid, share.key, ui, signal, q);
     if (!url || !/^https?:/.test(url)) continue;
     const q4 = f.is4k ? "2160p" : (/1080p/i.test(f.name) ? "1080p" : (/720p/i.test(f.name) ? "720p" : "Auto"));
+    // Honest label: a REMUX is still 4K and still offered on every network, it is just
+    // marked so the app can give it the longer buffer window it needs and the viewer knows
+    // why it takes a moment. Never "Wi-Fi only" — a fast mobile connection plays it fine.
+    const label = f.is4k ? (f.remux ? "FebBox 4K REMUX" : "FebBox 4K") : "FebBox";
     const src = {
       id: `febbox-s3-${i++}`,
       scraperId: "s3d",
       scraperName: "FebBox",
-      label: f.is4k ? "FebBox 4K" : "FebBox",
+      label,
       quality: q4,
       type: /\.mp4$/i.test(f.name) ? "mp4" : "mkv",
       url,
+      // Carried through to the app so the player can widen the stall window for 4K instead
+      // of dropping to 1080p after the ordinary 9 seconds. remux marks the heaviest ones.
+      uhd: f.is4k,
+      remux: !!f.remux,
+      bytes: f.size || 0,
     };
     out.push(src);
     if (onSource) onSource(src);

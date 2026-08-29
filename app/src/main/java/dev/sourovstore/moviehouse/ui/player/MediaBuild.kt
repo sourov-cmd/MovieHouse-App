@@ -29,7 +29,14 @@ internal fun declaredMime(type: String?, mime: String?): String? {
         "hls", "m3u8" -> MimeTypes.APPLICATION_M3U8
         "dash", "mpd" -> MimeTypes.APPLICATION_MPD
         "ss", "smoothstreaming" -> MimeTypes.APPLICATION_SS
-        "mp4", "mkv", "webm", "progressive", "file" -> MimeTypes.VIDEO_MP4
+        // MKV and WebM are Matroska, not MP4. Handing Media3 VIDEO_MP4 for a .mkv forces the
+        // Mp4Extractor, which cannot read a Matroska container, so a perfectly good 4K MKV
+        // (FebBox's whole 4K family is MKV) threw UnrecognizedInputFormat and "would not
+        // play" even when hand-picked. The correct mime routes it to the MatroskaExtractor,
+        // which reads HEVC/HDR/DV tracks. The container ladder still covers a mislabel.
+        "mkv", "matroska" -> MimeTypes.VIDEO_MATROSKA
+        "webm" -> MimeTypes.VIDEO_WEBM
+        "mp4", "m4v", "progressive", "file" -> MimeTypes.VIDEO_MP4
         else -> null
     }
 }
@@ -40,8 +47,14 @@ internal fun declaredMime(type: String?, mime: String?): String? {
  * prepare instead of costing the viewer the whole server.
  */
 internal fun containerLadder(type: String?, mime: String?): List<String?> =
-    (listOf(declaredMime(type, mime), MimeTypes.APPLICATION_M3U8, MimeTypes.APPLICATION_MPD, MimeTypes.VIDEO_MP4, null))
-        .distinct()
+    (listOf(
+        declaredMime(type, mime),
+        MimeTypes.APPLICATION_M3U8,
+        MimeTypes.APPLICATION_MPD,
+        MimeTypes.VIDEO_MATROSKA,
+        MimeTypes.VIDEO_MP4,
+        null,
+    )).distinct()
 
 /**
  * The CDNs behind these sources check Referer, Origin and signed Cookies. A browser can
