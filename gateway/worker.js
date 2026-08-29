@@ -4175,10 +4175,21 @@ async function routeSubtitleFile(env, url, ctx) {
   let r = null;
   for (const a of attempts) {
     try {
+      // No `cf: { cacheEverything }` here. dl.subdl.com sits behind Cloudflare too, and
+      // asking a Worker to cache-fetch another Cloudflare zone made every request come
+      // back HTTP 502 "unavailable upstream" — measured live 2026-08-29: the exact same
+      // .zip returned 200 + a valid 51 KB archive to an ordinary client on three tries in
+      // a row, and 502 through the Worker every time. A plain fetch, with a Referer the
+      // host expects, lets the Worker read it the way a browser does. The converted VTT is
+      // still cached by us at the caches.default layer above, so this costs nothing twice.
       const res = await fetch(a, {
         signal: AbortSignal.timeout(12000),
-        headers: { "user-agent": UA },
-        cf: { cacheTtl: 86400, cacheEverything: true },
+        headers: {
+          "user-agent": UA,
+          "referer": "https://subdl.com/",
+          "accept": "*/*",
+        },
+        redirect: "follow",
       });
       if (res.ok) { r = res; break; }
     } catch {}

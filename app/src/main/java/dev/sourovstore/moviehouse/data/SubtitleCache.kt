@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 
 /**
  * Captions, fetched and kept as local files, because a caption must never be able to hold
@@ -114,13 +115,47 @@ object SubtitleCache {
         val req = Request.Builder().url(url)
             .header("User-Agent", "MovieHouse-Android")
             .header("Accept", "*/*")
+            .header("Referer", "https://subdl.com/")
             .build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) return null
             val body = res.body?.bytes() ?: return null
             if (body.size < 64) return null
-            return decode(body)
+            // The gateway hands back a ready VTT, but the direct-source fallback (sub.src) is
+            // usually a .zip straight from dl.subdl.com — which the phone CAN reach (200 with a
+            // real archive) even when the Worker cannot (measured live 2026-08-29: the same zip
+            // was 502 through the gateway and 200 to an ordinary client three times running).
+            // So if what came back is a zip, unpack the first caption inside it here on the
+            // handset. This makes captions work from the source alone, gateway or no gateway.
+            val isZip = body.size > 4 &&
+                body[0] == 0x50.toByte() && body[1] == 0x4B.toByte() &&
+                (body[2] == 0x03.toByte() || body[2] == 0x05.toByte() || body[2] == 0x07.toByte())
+            val bytes = if (isZip) firstSubtitleFromZip(body) ?: return null else body
+            if (bytes.size < 64) return null
+            return decode(bytes)
         }
+    }
+
+    /** Pull the first .srt/.vtt/.sub entry out of a subtitle archive, in the Worker's place. */
+    private fun firstSubtitleFromZip(zipBytes: ByteArray): ByteArray? {
+        return runCatching {
+            ZipInputStream(zipBytes.inputStream()).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val name = entry.name.lowercase()
+                    // .srt/.vtt/.sub carry "-->" timing lines that toVtt() understands. .ass is
+                    // skipped: toVtt() cannot read it and would only waste this entry.
+                    if (!entry.isDirectory &&
+                        (name.endsWith(".srt") || name.endsWith(".vtt") || name.endsWith(".sub"))
+                    ) {
+                        return@runCatching zis.readBytes()
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+                null
+            }
+        }.getOrNull()
     }
 
     /**
