@@ -3595,9 +3595,14 @@ async function routePlay(env, url, type, id, ctx, country) {
   const gatherMs = Math.min(20000, Number(url.searchParams.get("wait") || (full ? 14000 : 5000)));
 
   const noPvrplay = url.searchParams.get("nopvr") === "1";
-  // Per-request FebBox switch, so the new highest-quality family can be measured live
-  // before it is turned on for everyone. Mirrors `nopvr` and is part of the cache key.
-  const febboxForce = url.searchParams.get("febbox") === "1";
+  // FebBox is the highest-quality family in the system (direct MKV/MP4 up to 2160p HDR
+  // REMUX) and it is the ONLY source of 4K for most titles. It has proven itself, so it
+  // is now ON by default for every request. The app never sends `?febbox=1`, so leaving
+  // it opt-in meant the app never saw a single 4K/REMUX source — the exact symptom the
+  // viewer reported ("4K was there yesterday, gone today": yesterday a manual febbox=1
+  // probe had warmed the cache; today the app's plain request rewarmed it without 4K).
+  // Still part of the cache key. `?febbox=0` forces it off for rollback/measurement.
+  const febboxForce = url.searchParams.get("febbox") !== "0";
   // One quota for the whole invocation. Five are reserved up front for the things that
   // are not resolving: TMDB, the store read, the health read and the two writes behind
   // the answer. Everything else has to fit in what is left.
