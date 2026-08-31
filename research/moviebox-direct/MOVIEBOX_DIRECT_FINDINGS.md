@@ -3,7 +3,7 @@
 > **উদ্দেশ্য:** MovieHouse কে সরাসরি MovieBox-এর মূল সোর্স ("original meter") থেকে
 > স্ট্রিম নিতে সক্ষম করা, PvrPlay/CinemaOS কে শুধু fallback হিসেবে রেখে।
 >
-> Last updated: 2026-08-31 · Status: **Auth + Play flow fully cracked; real stream VERIFIED (duration/audio/quality)**
+> Last updated: 2026-09-01 · Status: **Auth + Play flow fully cracked; 480p AND HD (720p/1080p hevc) streams VERIFIED (duration/audio/quality)**
 
 ---
 
@@ -203,6 +203,55 @@ BD residential proxy (Dhaka, GrameenPhone AS24389) দিয়ে প্রথ�
 **উপসংহার:** সম্পূর্ণ, চলমান, অডিও-সহ ৪৭-মিনিটের আসল কনটেন্ট। extraction ও flow
 ১০০% নিখুঁত; একমাত্র শর্ত — CDN fetch residential/edge IP থেকে হতে হবে।
 
+### 🎉 HD SOLVED — 720p / 1080p পাওয়া যায় (2026-09-01)
+
+ইউজারের অভিযোগ ছিল "মাত্র 480p কেনো"। DASH (hevc) স্ট্রিমটা নিয়ে গভীরে গেলাম।
+
+**মূল আবিষ্কার:** DASH-এর `signCookie` টা **`X-MB-Token` হেডার** হিসেবে পাঠাতে হবে,
+আর **পুরো string** (`Edge-Cache-Cookie=...` prefix সহ) পাঠাতে হবে। আগে ভুল ফর্মে
+পাঠিয়ে 403 পেতাম।
+
+DASH ম্যানিফেস্ট (BD residential proxy দিয়ে) হেডার-ফর্ম টেস্ট:
+
+| ফর্ম | পাঠানো হেডার | ফল |
+|------|-------------|-----|
+| A | `X-MB-Token: <পুরো signCookie incl. Edge-Cache-Cookie=>` | **200 · 37186 bytes (বৈধ MPD)** ✅ |
+| B | `X-MB-Token: <Edge-Cache-Cookie= ছাড়া মান>` | 403 |
+| C | `Cookie: <পুরো signCookie>` | 403 |
+| D | Cookie + X-MB-Token(val) | 403 |
+| E | কোনো auth নেই | 403 |
+
+→ **শুধু ফর্ম A কাজ করে।**
+
+MPD-তে থাকা representations (hevc/H.265):
+
+| REP | Resolution | Bandwidth | Codec |
+|-----|-----------|-----------|-------|
+| 0 | **1920×1080** | 1.6 Mbps | hev1.1.6.L120.90 |
+| 1 | **1280×720** | 800 kbps | hev1.1.6.L93.90 |
+| 2 | 850×480 | 350 kbps | hev1.1.6.L90.90 |
+| 3 | audio | 128 kbps | mp4a.40.2 (AAC) |
+
+সেগমেন্ট: init = `init-stream<RepID>.m4s`, chunk = `chunk-stream<RepID>-<Number%05d>.m4s`
+
+**ffprobe যাচাই (init+প্রথম chunk জোড়া দিয়ে, BD proxy + X-MB-Token):**
+
+| Stream | ffprobe | HTTP |
+|--------|---------|------|
+| **1080p** | hevc, **1920×1080**, yuv420p | 200 ✅ |
+| **720p** | hevc, **1280×720** | 200 ✅ |
+| audio | aac, 48kHz, stereo | 200 ✅ |
+
+**উপসংহার (HD):** JSON-এ `dash.vipLocked=true` ও `playConfig.maxResolution=480`
+থাকা সত্ত্বেও, **গেস্ট ইউজারই VIP ছাড়া Full HD 1080p (hevc) + 720p** DASH
+সেগমেন্ট টানতে পারে — সঠিক `X-MB-Token` হেডার ফর্ম দিলে CDN unlock করে দেয়।
+VIP গেটিং শুধু web UI-তে, CDN-এ নয়। শর্ত 480p-র মতোই: residential/edge IP
+(production-এ Cloudflare Worker হ্যান্ডল করবে)। PvrPlay/CinemaOS fallback থাকবেই।
+
+**Production টীকা:** DASH = hevc/H.265 fragmented mp4। ব্রাউজার/ডিভাইস
+compatibility-র জন্য gateway (ক) hevc-সক্ষম প্লেয়ারে DASH সরাসরি দেবে, অথবা
+(খ) universal fallback হিসেবে free 480p h264 MP4 দেবে, অথবা (গ) remux করবে।
+
 ---
 
 ## 5. Request Headers (browser যা পাঠায়, playwright capture)
@@ -252,6 +301,7 @@ MovieHouse TMDB id ব্যবহার করে; MovieBox subjectId আলা
 - [x] Play flow SOLVED (proxy path + se/ep + .pc-watch-btn) — DONE (§4.5)
 - [x] Real stream VERIFIED — duration 2833s / AAC 5.1 / 480p h264 (§4.5)
 - [x] CDN datacenter-block চিহ্নিত; residential/edge IP লাগে (§4.5)
+- [x] **HD SOLVED — 720p+1080p hevc DASH ffprobe-verified (X-MB-Token header form)**
 - [ ] worker.js এ `resolveMovieBox()` + guest JWT cache যোগ (proxy path + se/ep সহ)
 - [ ] stream URL gateway-proxy দিয়ে সার্ভ (residential/edge IP → 403 এড়ানো)
 - [ ] TMDB id → MovieBox subjectId ম্যাপিং (search-by-title+year)
