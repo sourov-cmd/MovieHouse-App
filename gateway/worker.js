@@ -4402,7 +4402,7 @@ export default {
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
       if (p === "/v1/health") {
         return json({
-          build: "febbox-2026-08-28",
+          build: "febbox-4k-devaudio-2026-08-29",
           store: await storeStatus(env),
           resolvers: RESOLVER_HOSTS,
           subrequestCap: SUBREQUEST_CAP,
