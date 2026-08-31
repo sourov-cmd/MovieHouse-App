@@ -227,3 +227,33 @@ curl -s "https://h5-api.aoneroom.com/wefeed-h5api-bff/country-code?host=movie-bo
 ```
 
 **শুরু করো §1-এর ⬜ তালিকা থেকে, উপরের priority order অনুযায়ী। শুভকামনা।**
+
+---
+## SESSION UPDATE (2026-08-31/09-01 re-verification) — READ THIS FIRST
+
+**Live-verified from sandbox (egress US CA, AS132203 Tencent). No assumptions — all proven by curl.**
+
+### STILL WORKS (unchanged):
+- X-Client-Token keyless gen: `"<unix_sec>,<md5(reverse(str(unix_sec)))>"` — confirmed in current signer bundle DkhcQqdF.js.
+- Guest JWT mint via `GET /wefeed-h5api-bff/country-code` with X-Client-Token → `x-user` header token, exp-iat = 90.0 days. CONFIRMED.
+- `/subject/search` (POST) — CONFIRMED. Returns `hasResource: true` for Beauty in Black.
+- SSR detail page `/movies/<detailPath>` returns 200 with `__NUXT_DATA__`, `hasResource: true`.
+
+### CHANGED / REGRESSED (the blocker):
+1. **detailPath format changed**: was `beauty-in-black-online`; now `beauty-in-black-E6NEe5Ha927` (random suffix `-XXXXXXXXXXX`). URL is `/movies/<detailPath>` (also `/detail/<detailPath>`). Old `-online` path now 302→/404. => Always re-fetch detailPath from /subject/search; never hardcode.
+2. **`/subject/play` returns `hasResource:false, streams:[], dash:[], hls:[]` for GUEST** even with correct current detailPath, se=1/ep=1 and se=3/ep=1, and even from BD residential IP (37.111.229.113, AS24389). Response: `{vipLocked:false, limited:false, limitedCode:"", freeNum:999, playConfig:{maxResolution:480}}`. So NOT vip-locked, NOT share-locked, NOT IP-gated — the guest JWT simply gets no stream URLs now.
+3. **SSR __NUXT_DATA__ only embeds the TRAILER** (`macdn.aoneroom.com/.../-sd.mp4`, 104s, 848x476, h264). Not full content. Full streams were only ever returned by the client-side `/subject/play` call — which now yields nothing for guests.
+
+### Current live API surface (from all 34 bundles, grep of `wefeed-h5api-bff/`):
+country-code, home, subject/search, subject/search-suggest, subject/everyone-search, subject/trending, subject/filter, subject/detail-rec, subject/play, ranking-list/content, platform/play-list, platform/play-list-month, staff/*, share, share-unlock, qrcode-unlock, ad/get-config, app/get-latest-app-pkgs, tab/*, upcoming-subject-list, blog-page-list.
+- NOTE: there is NO `/subject/detail` endpoint — detail comes from SSR only.
+- `share-unlock`/`qrcode-unlock` take `limitedCode` (from play `limitedCode`). Our play `limitedCode` was "" so unlock is not the gate here.
+
+### CONCLUSION (proven, not approximate):
+The guest web breakthrough that previously returned real DASH/MP4 streams NO LONGER returns streams. Auth + search + SSR all fine; only stream resolution is now empty for the anonymous guest JWT. MovieBox changed policy: full streams now appear to require either (a) an authenticated/logged-in user token, or (b) the mobile-app BFF (`api.inmoviebox.com/wefeed-mobile-bff`, Argus/libnms.so signed), or (c) the `streamSignType=0` native-bridge path (`window.hola_navigator||window.lookr_navigator`).
+
+### NEXT AI — do these in order (needs owner OK before burning VPS/proxy):
+1. **Mobile BFF path (most promising):** analyze the real APK at `/home/user/uploaded_files/moviebox-v-4.0.02.0819.03.apk`. It targets `api.inmoviebox.com/wefeed-mobile-bff`. Native signing in `libnms.so` (ByteDance Argus). Use the LA VPS (52.128.238.138:12517 root) with a rooted/KVM emulator + Frida to hook the signer, OR statically RE libnms.so. The mobile app likely still returns real streams as guest.
+2. **Login web path:** register a real account (Brevo SMTP available for email), capture the authenticated JWT, re-test `/subject/play` — check if login unlocks streams.
+3. **hola_navigator path:** trace `streamSignType=0` branch in B3KP6uvf.js — needs a native/extension bridge; low priority.
+Only wire resolveMovieBox() into gateway/worker.js AFTER one path returns real playable streams (ffprobe-verified). Keep PvrPlay/CinemaOS as fallback (owner's meter analogy: MovieBox = origin/primary).
