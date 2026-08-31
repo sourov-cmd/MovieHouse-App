@@ -1,7 +1,8 @@
 import subprocess, time, re
 BASE=open("/tmp/base.txt").read().strip()
 SC=open("/tmp/sc.txt").read().strip()
-PROXY="socks5h://user-spp7au5mv5-asn-24389:cp63V6czQkf4ezu_RG@gate.decodo.com:10001"
+import os
+PROXY=os.environ.get("BD_PROXY","")  # set via env, e.g. socks5h://USER:PASS@gate.decodo.com:PORT (creds in RESOURCES-SECRETS.md, local only)
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
 sign_t=int(re.search(r"t=(\d+)",SC).group(1)); now=int(time.time())
 print("SIGN_AGE_MIN:", round((now-sign_t)/60,1))
