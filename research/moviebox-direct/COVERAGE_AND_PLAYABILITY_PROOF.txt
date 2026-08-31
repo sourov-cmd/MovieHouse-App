@@ -1,0 +1,40 @@
+MovieBox Direct — Coverage & Playability Deep-Test (session-3, 2026-08-31)
+==========================================================================
+Method: /subject/search (curl, movie-box.co proxy) + browser /subject/play (playwright).
+
+--- A. MULTI-TITLE PLAY (browser flow, all HTTP 200 hasResource=true, free=true) ---
+Fight Club 1999   movie   res 360/480/720          DASH+MP4  h264+hevc  8348s (2h19m)
+Oppenheimer 2023  movie   res 480                  DASH+MP4  h264+hevc  10822s (3h)
+Breaking Bad      series  res 360/480/720/1080     DASH+MP4  h264+hevc  2578s (43m)
+Squid Game        series  res 360/480/1080         DASH+MP4  h264+hevc  3433s (57m)
+Beauty in Black   series  res 480/720/1080         DASH+MP4  h264+hevc  2833s (47m)
+The Godfather1972 movie   res 360 (free)           DASH+MP4  h264+hevc  10673s (2h58m)
+Attack on Titan   anime   real free url                                 3655s
+RRR (Telugu)      movie   res 360/480/720/1080     DASH+MP4  h264+hevc  11112s (3h5m)
+=> NOT just 1-2 titles. Variety of duration(43m-3h5m)/resolution(360-1080)/format(MP4+DASH)/
+   codec(h264+hevc)/language(eng/korean/japanese/telugu) ALL work.
+
+--- B. BYTE-LEVEL PLAYABILITY (fresh fetch, first 3MB via BD residential proxy) ---
+Godfather / Attack on Titan / RRR: all begin with valid MP4 header:
+   00 00 00 20 66 74 79 70 69 73 6f 6d ... isom iso2 avc1 mp41 ... moov ... mvhd
+=> genuine playable MP4 containers (not error pages, not trailers).
+Prior full ffprobe (STREAM_VERIFICATION_PROOF.txt): h264 850x480, AAC 48kHz 5.1, 2833s full episode;
+   HD DASH hevc 1920x1080 via X-MB-Token form A. Playability = PROVEN.
+
+--- C. COVERAGE TRUTH (15 hard titles searched; 12 found, 3 absent) ---
+FOUND (12): Attack on Titan, Naruto, The Godfather, Planet Earth, Frozen, 3 Idiots,
+            RRR, Money Heist, Demon Slayer, Your Name, Parasite, Avatar
+NOT FOUND (3):
+   Game of Thrones  -> 0 results any spelling (likely HBO licensing block)
+   The Conjuring    -> only sequels present, not the 2013 original
+   Casablanca 1942  -> absent (only unrelated 2026 Nigerian film same name)
+=> Coverage is LARGE but NOT 100%. Keep PvrPlay/CinemaOS fallback for the gaps.
+
+--- D. RATE-LIMIT BEHAVIOUR (root cause of earlier "regression") ---
+VERIFY_NOW.py run: 3/4 titles returned streams; 1 (Fight Club) empty THAT run.
+=> hasResource:false is transient throttle, NOT a real failure. Retry (browser) returns streams.
+   Earlier "streams NO LONGER work" conclusion (session-2, pure-curl) was WRONG.
+
+--- E. DYNAMIC / AUTO-UPDATE ---
+/subject/trending returned live feed incl. "The Wonderfools" (releaseDate 2026-05-15).
+=> New MovieBox content auto-appears via same live endpoints. No manual work.
