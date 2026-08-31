@@ -2,7 +2,7 @@
 """SSH orchestration helper for MovieBox verification on VPS."""
 import sys, paramiko, time
 
-HOST="52.128.238.138"; PORT=12517; USER="root"; PW="rdT0CkVyx6a7"
+HOST="52.128.238.138"; PORT=12517; USER="root"; PW="REDACTED"
 
 def run(cmd, timeout=180):
     cli=paramiko.SSHClient()

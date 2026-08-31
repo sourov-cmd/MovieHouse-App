@@ -1,7 +1,7 @@
 import asyncio, json, subprocess, os
 from playwright.async_api import async_playwright
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-BD_PROXY="socks5h://user-spcd5dc9k4-session-1-asn-24389:n_Dqrtx01l7VwBnpQ3@gate.decodo.com:10000"
+BD_PROXY="socks5h://user-spcd5dc9k4-session-1-asn-24389:REDACTED@gate.decodo.com:10000"
 
 # Test 3 different titles/types to prove byte-level playability across variety
 TITLES=[

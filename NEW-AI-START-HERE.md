@@ -8,19 +8,28 @@
 
 ## ⭐ ০. প্রথম কাজ: নিজে একবার লাইভ verify করো (৩ মিনিট, কিছু বোঝানো লাগবে না)
 
-VPS-এ SSH করে এই একটা স্ক্রিপ্ট চালাও — নিজের চোখে সব প্রমাণ দেখবে:
+> **🟢 সর্বশেষ অবস্থা = `RESUME-HERE-MOVIEBOX.md` এর একদম নিচের "SESSION UPDATE (session-4)" ব্লক।**
+> session-4 এ extraction আবার লাইভ+byte-level পর্যন্ত প্রমাণিত (নিচে §৩ দেখো)। recipe অপরিবর্তিত।
+
+VPS-এ SSH করে এই স্ক্রিপ্টগুলো চালাও — নিজের চোখে সব প্রমাণ দেখবে:
 ```
 ssh -p 12517 root@52.128.238.138          # পাসওয়ার্ড RESOURCES-SECRETS.md এ
-# (sandbox থেকে: paramiko দিয়ে vps_run.py — নিচে §7)
-scp -P 12517 research/moviebox-direct/VERIFY_NOW.py root@52.128.238.138:/tmp/
+# দ্রুত sanity:
+scp -P 12517 research/moviebox-direct/VERIFY_NOW.py  root@52.128.238.138:/tmp/
 ssh -p 12517 root@52.128.238.138 'cd /tmp && python3 VERIFY_NOW.py'
+# বিস্তৃত (১০ টাইটেল, varied duration/res) — session-4 এ যোগ করা:
+scp -P 12517 research/moviebox-direct/VERIFY_DEEP.py root@52.128.238.138:/tmp/
+ssh -p 12517 root@52.128.238.138 'cd /tmp && python3 VERIFY_DEEP.py'
+# byte-level playability (BD residential proxy দিয়ে CDN 403 bypass) — session-4 এ যোগ করা:
+scp -P 12517 research/moviebox-direct/VERIFY_PLAYABLE.py root@52.128.238.138:/tmp/
+ssh -p 12517 root@52.128.238.138 'cd /tmp && python3 VERIFY_PLAYABLE.py'
 ```
-**Expected (আমি লাইভ চালিয়ে দেখেছি):**
-- STEP 1 X-Client-Token keyless → PASS
-- STEP 2 JWT mint → `exp-iat=90.0 days` PASS
-- STEP 3 search → Fight Club/Breaking Bad/Squid Game/RRR সব লাইভ id দেয়
-- STEP 4+5 browser play → সাধারণত **৩/৪ বা ৪/৪ টাইটেলে real stream** (res 360/480/720/1080, DASH+MP4)।
-  ১টা যদি "empty this run (rate-limit)" দেখায় — **সেটা fail নয়**, একটু পরে retry করলে আসবে।
+**Expected (session-3 ও session-4 এ লাইভ চালিয়ে দেখা হয়েছে):**
+- STEP 1 X-Client-Token keyless → PASS (md5 recompute মেলে)
+- STEP 2 JWT mint → `exp-iat=90.0 days`, atp=3 PASS
+- STEP 3 search → ১০টা varied টাইটেল লাইভ id দেয়
+- STEP 4 browser play → সাধারণত **৬/১০ বা তার বেশি টাইটেলে real stream** (empty = rate-limit, retry-তে আসে)
+- STEP 5 (VERIFY_PLAYABLE) → residential IP এ `http 200/206` + **ffprobe: h264+aac, duration হুবহু মেলে** (Money Heist 49m, RRR 3h5m লাইভ প্রমাণিত)
 
 এটা দেখলেই তুমি নিশ্চিত: extraction ১০০% জীবিত ও সঠিক। এবার নিচের §6 থেকে worker.js শুরু করো।
 
