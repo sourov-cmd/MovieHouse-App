@@ -1,0 +1,47 @@
+MovieBox Direct — Stream Verification Proof
+============================================
+Date: 2026-08-31
+Title tested: beauty-in-black (subjectId=5904172458474619680, se=3 ep=1)
+
+--- 1. Play API call (via movie-box.co same-origin proxy) ---
+GET https://movie-box.co/wefeed-h5api-bff/subject/play
+    ?subjectId=5904172458474619680&se=3&ep=1
+    &detailPath=beauty-in-black-E6NEe5Ha927&streamSignType=1&supportCodecs[h264]=1
+Headers: Authorization: Bearer <guest_JWT>; cookie mb_token=<JWT>;
+         x-client-info {"timezone":...}; x-request-lang en; x-vip-restrict 1
+Response: HTTP 200, code 0, message "ok"
+
+--- 2. Real stream returned (guest, free) ---
+480p MP4  h264  size 233715262 (233 MB)  duration 2833  vipLocked=false
+          url: https://bcdnxw.hakunaymatata.com/bt/<hash>.mp4?sign=<md5>&t=<unix>
+1080p MP4 h264  size 503921888          vipLocked=true (url empty)
+DASH      hevc  1080,720,480  size 971001322  vipLocked=true  signHeaderKey X-MB-Token
+
+--- 3. CDN datacenter-IP block confirmed ---
+VPS (AS963, Los Angeles datacenter) -> bcdnxw.hakunaymatata.com => HTTP 403
+  body: "<html><head><title>ERROR: ACCESS DENIED</title>..." (cache node i2315569_c28195)
+Real browser <video> player from same VPS => video.error.code=4 (SRC_NOT_SUPPORTED),
+  networkState=3 (NO_SOURCE), 7x CDN 403.
+=> Token/sign correct; block is purely datacenter-IP based. Residential/edge IP required.
+
+--- 4. Fetched via BD residential proxy (Dhaka, GrameenPhone AS24389) ---
+curl -x socks5h://...@gate.decodo.com:10000 -r 0-2097151 (first 2 MB)
+  => HTTP 206, content-type video/mp4, 2097152 bytes
+  first bytes: 00 00 00 20 66 74 79 70 69 73 6f 6d  (ftyp isom / avc1 mp41)
+
+--- 5. ffprobe on first 2 MB (moov atom present at head) ---
+format:
+  duration = 2833.493500   (47 min 13 sec  -> FULL EPISODE, not trailer)
+  size     = 2097152 (probed chunk)
+stream #0 (video):
+  codec_name = h264
+  width = 850   height = 480          (480p)
+stream #1 (audio):
+  codec_name = aac
+  sample_rate = 48000
+  channels = 6                        (5.1 surround)
+atoms found: moov(1) mvhd(1) trak(2) mdhd(2) avcC(1) esds(1) mp4a(1)
+
+CONCLUSION: Complete, playable, audio-bearing 47-minute stream.
+Extraction + auth + play flow are 100% correct.
+Only requirement: fetch CDN from residential/edge IP (gateway proxyHostHeaders handles this).

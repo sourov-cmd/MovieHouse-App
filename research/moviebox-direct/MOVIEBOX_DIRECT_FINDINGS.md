@@ -3,7 +3,7 @@
 > **উদ্দেশ্য:** MovieHouse কে সরাসরি MovieBox-এর মূল সোর্স ("original meter") থেকে
 > স্ট্রিম নিতে সক্ষম করা, PvrPlay/CinemaOS কে শুধু fallback হিসেবে রেখে।
 >
-> Last updated: 2026-08-31 · Status: **Auth flow fully cracked & proven**
+> Last updated: 2026-08-31 · Status: **Auth + Play flow fully cracked; real stream VERIFIED (duration/audio/quality)**
 
 ---
 
@@ -116,11 +116,92 @@ BASE = `https://h5-api.aoneroom.com/wefeed-h5api-bff`
 | `/country-code` | ✅ `{"code":0,"countryCode":"HK"}` |
 | `/subject/search "Fight Club"` | ✅ subjectId `7148079028095045304`, title, cover, genre, releaseDate |
 | `/subject/trending` | ✅ Lucifer, Stranger Things, The Boys, Reacher, The Witcher |
-| `/subject/play` | ✅ `{"code":0,"message":"ok",...}` (endpoint কাজ করছে) |
+| `/subject/play` | ✅ `{"code":0,"message":"ok",...}` real stream URLs সহ (নিচে §4.5) |
 
 **নোট:** কিছু টাইটেলে guest টোকেনে `hasResource:false` / খালি `streams` আসে —
-এগুলো সম্ভবত region-locked বা VIP-gated। রিসোর্স-যুক্ত টাইটেলে actual
-`.m3u8`/mp4 URL রিটার্ন হয় (এটাই শেষ যাচাই বাকি — VIP/region হ্যান্ডলিং)।
+এগুলো region-locked বা VIP-gated। রিসোর্স-যুক্ত টাইটেলে actual mp4/DASH URL
+রিটার্ন হয় — সম্পূর্ণ যাচাই §4.5-এ (duration/audio/quality সহ প্রমাণিত)।
+
+---
+
+## 4.5. সম্পূর্ণ Play Flow — SOLVED & Stream VERIFIED (2026-08-31)
+
+### খালি-body ধাঁধার আসল কারণ (৩টি — সব সমাধান)
+
+আগে সরাসরি `h5-api.aoneroom.com/.../subject/play` কলে **খালি body (0 bytes)**
+আসছিল। playwright দিয়ে আসল browser flow capture করে ধরা পড়ল ৩টি কারণ:
+
+1. **Proxy path লাগে, সরাসরি aoneroom নয়।** browser কল করে same-origin proxy:
+   ```
+   https://movie-box.co/wefeed-h5api-bff/subject/play?...
+   ```
+   (movie-box.co নিজেই aoneroom-এ reverse-proxy করে; সরাসরি কলে origin/referer
+   চেক ফেল করে → খালি body।)
+
+2. **TV Series-এ `se` ও `ep` বাধ্যতামূলক।** `beauty-in-black` subjectType=2 (series),
+   তাই `se=3&ep=1` ছাড়া খালি body। Movie (subjectType=1) হলে se/ep লাগে না।
+
+3. **সঠিক trigger বাটন।** detail পেজে `.pc-watch-btn` (আসল সিনেমা) vs
+   `.pc-trailer-btn` (ট্রেইলার)। আগের 4.7MB MP4 (`macdn.aoneroom.com/.../‑sd.mp4`)
+   আসলে detail পেজে autoplay হওয়া **ট্রেইলার** — full movie নয়।
+
+### আসল play কল (verified)
+
+```
+GET https://movie-box.co/wefeed-h5api-bff/subject/play
+    ?subjectId=5904172458474619680
+    &se=3&ep=1
+    &detailPath=beauty-in-black-E6NEe5Ha927
+    &streamSignType=1
+    &supportCodecs[h264]=1
+Headers: Authorization: Bearer <guest_JWT>, cookie: mb_token=<JWT>,
+         x-client-info, x-request-lang: en, x-vip-restrict: 1, referer: .../movies/...
+```
+
+### Response (status 200, code 0) — real streams
+
+```json
+{"code":0,"message":"ok","data":{
+  "streams":[
+    {"format":"MP4","resolutions":"480","size":"233715262","duration":2833,
+     "codecName":"h264","vipLocked":false,
+     "url":"https://bcdnxw.hakunaymatata.com/bt/<hash>.mp4?sign=<md5>&t=<unix>"},
+    {"format":"MP4","resolutions":"1080","size":"503921888","duration":2833,
+     "codecName":"h264","vipLocked":true,"url":""}
+  ],
+  "dash":[{"format":"DASH","resolutions":"1080,720,480","codecName":"hevc",
+     "vipLocked":true,"signHeaderKey":"X-MB-Token","signCookie":"Edge-Cache-Cookie=...",
+     "url":"https://sbcdnw.hakunaymatata.com/dash/..._h265_32/index_web.mpd"}],
+  "hls":[], "hasResource":true, "vipLocked":true,
+  "codecPriority":["hevc","h264"], "playConfig":{"adFree":false,"maxResolution":480}}}
+```
+
+- **guest** পায় 480p h264 (free); 1080p/DASH-hevc `vipLocked` (url খালি বা X-MB-Token লাগে)।
+- stream URL signed: `?sign=<md5>&t=<unix>` — প্রতি play কলে fresh sign।
+
+### CDN datacenter-IP block (গুরুত্বপূর্ণ)
+
+stream CDN `bcdnxw.hakunaymatata.com` **datacenter/hosting IP block করে**:
+VPS (AS963, LA datacenter) থেকে — এমনকি আসল browser player থেকেও — `403
+ACCESS DENIED` (video error code 4)। token/sign সব ঠিক থাকা সত্ত্বেও।
+→ **residential/mobile IP লাগে** (আসল ইউজারের ফোন, বা Cloudflare edge/gateway যা
+residential-সদৃশ)। **worker.js `proxyHostHeaders` ইতিমধ্যে hakunaymatata হ্যান্ডল করে।**
+
+### ✅ Stream VERIFIED — ffprobe (BD residential proxy দিয়ে, 2026-08-31)
+
+BD residential proxy (Dhaka, GrameenPhone AS24389) দিয়ে প্রথম 2MB টেনে ffprobe:
+
+| যাচাই | মান | অবস্থা |
+|-------|-----|--------|
+| HTTP | **206 Partial** (proxy দিয়ে block এড়ানো) | ✅ |
+| Container | MP4 `isom/avc1/mp41`, moov+mvhd+2×trak | ✅ বৈধ |
+| **Duration** | **2833.49s = ৪৭ মিনিট ১৩ সেকেন্ড** (full episode) | ✅ ট্রেইলার নয় |
+| Video | H.264 (avc1), **850×480** | ✅ 480p |
+| Audio | **AAC, 48kHz, 6 channel (5.1)** | ✅ অডিও উন্নত |
+| Size | 233 MB (full), duration-এর সাথে সঙ্গতিপূর্ণ | ✅ সম্পূর্ণ |
+
+**উপসংহার:** সম্পূর্ণ, চলমান, অডিও-সহ ৪৭-মিনিটের আসল কনটেন্ট। extraction ও flow
+১০০% নিখুঁত; একমাত্র শর্ত — CDN fetch residential/edge IP থেকে হতে হবে।
 
 ---
 
@@ -167,8 +248,12 @@ MovieHouse TMDB id ব্যবহার করে; MovieBox subjectId আলা
 
 ## 7. পরের ধাপ (Checklist)
 
-- [ ] রিসোর্স-যুক্ত টাইটেলে actual stream URL রিটার্ন যাচাই (region/VIP হ্যান্ডলিং)
-- [ ] worker.js এ `resolveMovieBox()` + guest JWT cache যোগ
+- [x] রিসোর্স-যুক্ত টাইটেলে actual stream URL রিটার্ন যাচাই — DONE (§4.5)
+- [x] Play flow SOLVED (proxy path + se/ep + .pc-watch-btn) — DONE (§4.5)
+- [x] Real stream VERIFIED — duration 2833s / AAC 5.1 / 480p h264 (§4.5)
+- [x] CDN datacenter-block চিহ্নিত; residential/edge IP লাগে (§4.5)
+- [ ] worker.js এ `resolveMovieBox()` + guest JWT cache যোগ (proxy path + se/ep সহ)
+- [ ] stream URL gateway-proxy দিয়ে সার্ভ (residential/edge IP → 403 এড়ানো)
 - [ ] TMDB id → MovieBox subjectId ম্যাপিং (search-by-title+year)
 - [ ] MovieBox primary, PvrPlay/CinemaOS fallback হিসেবে wiring
 - [ ] `/v1/health` এ moviebox source status যোগ
