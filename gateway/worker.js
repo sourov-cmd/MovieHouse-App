@@ -1912,13 +1912,20 @@ async function qfetch(q, url, init) {
   return fetch(url, init);
 }
 
-function playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce) {
+function playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, hardAudio) {
   // noPvrplay is part of the key. Without it a PvrPlay-free measurement is answered out of
   // the cache the ordinary path just filled, and the independence test proves nothing.
   // febboxForce is part of the key for the same reason, in the other direction: a `?febbox=1`
   // measurement must not be served from, or fill, the ordinary cache entry.
+  //
+  // hardAudio is part of the key ONLY when it is false, i.e. this phone cannot decode the
+  // FebBox 4K audio and therefore gets a different source ORDER. Appending nothing in the
+  // default (true) case keeps every existing cache entry and every existing caller
+  // byte-identical — an ordinary phone and an older app share the exact key they always
+  // did — while a can't-decode phone gets its own entry instead of poisoning theirs.
+  const ha = hardAudio === false ? "/nha" : "";
   return new Request(
-    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}${febboxForce ? "/fb" : ""}`,
+    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}${febboxForce ? "/fb" : ""}${ha}`,
     { method: "GET" }
   );
 }
@@ -2843,6 +2850,14 @@ function capabilities(url) {
     hevc: g("hevc", true),      // the fleet decodes HEVC; a device says otherwise with hevc=0
     av1: g("av1", false),
     vp9: g("vp9", true),
+    // Whether this device can decode the FebBox 4K family's audio (E-AC3/DTS/TrueHD). The
+    // app measures it with MediaCodecList and sends hardaudio=0/1. Default true so an older
+    // app that never sends it behaves EXACTLY as before: the 4K is still offered first, the
+    // client's own decoder fallback + stall failover remain the safety net. When the app
+    // does say hardaudio=0, the gateway simply reorders so a copy this phone can actually
+    // play is offered ahead of the one it would only spin on. No source is ever removed and
+    // no bytes are ever altered.
+    hardAudio: g("hardaudio", true),
     maxHeight: Number(url.searchParams.get("maxh") || 0) || 0,
   };
 }
@@ -3356,28 +3371,36 @@ async function febboxDownload(fid, key, ui, signal, q) {
  * phone it usually buffers. Then everything else, largest first. Nothing is dropped; the
  * order just stops a 95 GB disc rip from being the one the player tries first.
  */
-function feb4kRank(f) {
+function feb4kRank(f, cap) {
   // Streamable 4K with phone-friendly audio is the best of both worlds and goes first.
   // The same 4K with hostile audio (E-AC3/DTS/...) is offered right after it, so a device
   // that can decode it still gets 4K, but a device that cannot falls through to a copy it
   // can actually play instead of spinning on a track it has no decoder for. A REMUX (huge
   // bitrate) stays behind both. Nothing here drops a source; it only orders them.
+  //
+  // Device-aware step: when the app has told us this exact handset has NO decoder for the
+  // hostile audio (cap.hardAudio === false, measured with MediaCodecList), a hostile-audio
+  // 4K would only ever spin on it, so it is ranked BELOW the plain 1080p copy that plays
+  // instantly. It is still in the list — a user can still pick it, and a cast/AV device may
+  // handle it — it is just no longer the first thing tried. When cap is absent or says the
+  // phone can decode it (the default), the original order is kept byte-for-byte.
+  const canHardAudio = !cap || cap.hardAudio !== false;
   if (f.is4k && !f.remux && !f.audioHostile) return 0; // streamable 4K, playable audio: best
-  if (f.is4k && !f.remux && f.audioHostile) return 1;  // streamable 4K, hard audio: offered next
-  if (f.is4k && f.remux) return 2;                     // 4K REMUX: offered, but not first
+  if (f.is4k && !f.remux && f.audioHostile) return canHardAudio ? 1 : 4; // hostile 4K: next, or last if undecodable here
+  if (f.is4k && f.remux) return canHardAudio ? 2 : 5;  // 4K REMUX: after 4K, or last if its audio is undecodable here
   return 3;                                             // 1080p and below
 }
-function febboxPick(files, type, season, episode) {
+function febboxPick(files, type, season, episode, cap) {
   const vids = files.filter((f) => f.size > 0);
   if (type === "tv") {
     const s = Number(season || 1), e = Number(episode || 1);
     let ep = vids.filter((f) => f.season === s && f.episode === e);
     if (!ep.length) return [];
     // streamable 4K, then 4K REMUX, then the rest; largest first inside each band.
-    ep.sort((a, b) => (feb4kRank(a) - feb4kRank(b)) || (b.size - a.size));
+    ep.sort((a, b) => (feb4kRank(a, cap) - feb4kRank(b, cap)) || (b.size - a.size));
     return ep.slice(0, 3);
   }
-  vids.sort((a, b) => (feb4kRank(a) - feb4kRank(b)) || (b.size - a.size));
+  vids.sort((a, b) => (feb4kRank(a, cap) - feb4kRank(b, cap)) || (b.size - a.size));
   return vids.slice(0, 3);
 }
 
@@ -3386,13 +3409,13 @@ function febboxPick(files, type, season, episode) {
  * in the exact shape normalise() already understands (type "mkv"/"mp4", direct url).
  * Returns [] on any miss so a dead share or a rate-limit never throws into gather().
  */
-async function febboxGather(env, type, id, season, episode, title, year, signal, onSource, q) {
+async function febboxGather(env, type, id, season, episode, title, year, signal, onSource, q, cap) {
   const ui = env.FEBBOX_UI;
   if (!ui) return [];
   const share = await febboxShare(type, title, year, signal, q);
   if (!share) return [];
   const files = await febboxWalk(share.key, null, 0, [], signal, q);
-  const picks = febboxPick(files, type, season, episode);
+  const picks = febboxPick(files, type, season, episode, cap);
   const out = [];
   let i = 0;
   for (const f of picks) {
@@ -3430,7 +3453,7 @@ async function febboxGather(env, type, id, season, episode, title, year, signal,
   return out;
 }
 
-async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep, febboxForce) {
+async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep, febboxForce, cap) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
   if (title) common.set("title", title);
@@ -3535,7 +3558,7 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
   if (useFebbox && env.FEBBOX_UI && title) {
     const fbSignal = AbortSignal.timeout(Math.max(budgetMs, deep ? 20000 : 15000));
     slow.push(
-      febboxGather(env, type, id, season, episode, title, year, fbSignal, onSource, q)
+      febboxGather(env, type, id, season, episode, title, year, fbSignal, onSource, q, cap)
         .then((v) => { if (v && v.length) usedBy.set("febbox-direct", FEBBOX_BASE); return v; })
         .catch(() => [])
     );
@@ -3640,7 +3663,7 @@ async function routePlay(env, url, type, id, ctx, country) {
   // the answer. Everything else has to fit in what is left.
   const quota = makeQuota(SUBREQUEST_CAP);
   quotaTake(quota, 5);
-  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce);
+  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, cap.hardAudio);
   const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
   const hit = await caches.default.match(ck);
   if (hit) {
@@ -3687,7 +3710,7 @@ async function routePlay(env, url, type, id, ctx, country) {
   const health = await loadHealth(env);
   // gather() is async only because it reads the host memory first; the resolver fetches
   // it starts are deliberately not awaited, so this returns as soon as they are in flight.
-  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full, febboxForce);
+  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full, febboxForce, cap);
   const hosts = g.hosts;
   const base = hosts[0] || "https://pvrplay.online";
   const usedBy = g.usedBy;
