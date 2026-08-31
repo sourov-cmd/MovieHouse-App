@@ -18,12 +18,39 @@ android {
         buildConfigField("String", "API_BASE", "\"https://api.sourovstore.dev\"")
     }
 
+    // Release signing.
+    //
+    // CI decodes the keystore from the SIGNING_KEYSTORE_BASE64 secret into
+    // app/release.keystore and passes the passwords through the environment
+    // (see .github/workflows/android.yml). When the keystore is absent — a plain
+    // local clone with no secrets — the release build simply falls back to the
+    // debug signature so `assembleRelease` never breaks.
+    val releaseStoreFile = rootProject.file("app/release.keystore")
+    val hasReleaseKeystore = releaseStoreFile.exists() &&
+        !System.getenv("KEYSTORE_PASSWORD").isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS") ?: "moviehouse"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug { isMinifyEnabled = false }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
