@@ -80,6 +80,16 @@ fun InlinePlayer(
 
     val player = remember {
         ExoPlayer.Builder(context)
+            .setRenderersFactory(
+                // Match the full player: a 4K FebBox file is HEVC (often HDR10/Dolby Vision)
+                // with E-AC3/DTS audio, and when a handset lacks the exact hardware decoder
+                // the inline player used to sit in STATE_BUFFERING forever ("loads but never
+                // plays"). Decoder fallback lets Media3 walk to the next decoder, including a
+                // software one where the device ships it, instead of giving up. It costs the
+                // 1080p/DASH sources nothing because they never trigger a fallback.
+                androidx.media3.exoplayer.DefaultRenderersFactory(context)
+                    .setEnableDecoderFallback(true)
+            )
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     // The ceiling only. 120 s of 1080p held ahead is tens of megabytes of
@@ -176,6 +186,33 @@ fun InlinePlayer(
     LaunchedEffect(Unit) {
         while (true) { position = player.currentPosition; delay(800) }
     }
+
+    // Fail over on a silent stall, not only on a thrown error. A 4K FebBox file whose audio
+    // the device cannot decode (E-AC3/DTS) never raises onPlayerError: it simply sits in
+    // STATE_BUFFERING with playWhenReady true and no error at all, which is exactly the
+    // "4K loads but never plays" the full player already guards against but the inline one
+    // did not. Give the source its own grace window (short for hostile-audio 4K, long for a
+    // REMUX), then advance to the next playable source carrying the position across. This
+    // touches nothing that is already playing: a source that reaches STATE_READY resets the
+    // counter and is left completely alone.
+    LaunchedEffect(chosen?.url) {
+        var stalledFor = 0
+        val grace = chosen?.stallGraceSec ?: 9
+        while (true) {
+            delay(1000)
+            val stuck = !ready && playing && !failed && chosen != null
+            stalledFor = if (stuck) stalledFor + 1 else 0
+            if (stalledFor < grace) continue
+            stalledFor = 0
+            val playable = sources.filter { it.ok != false }
+            val at = playable.indexOfFirst { it.url == chosen?.url }
+            if (at >= 0 && at + 1 < playable.size) {
+                seekTarget = player.currentPosition
+                chosen = playable[at + 1]; attempt = 0; containerAttempt = 0
+            }
+        }
+    }
+
     LaunchedEffect(controls, playing) { if (controls && playing) { delay(3000); controls = false } }
 
     Box(

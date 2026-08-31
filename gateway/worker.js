@@ -3210,6 +3210,22 @@ function febIsRemux(name, size) {
   return FEB_REMUX.test(name || "") || (size || 0) >= FEB_REMUX_BYTES;
 }
 
+// Audio a typical Android handset cannot decode in hardware, proven live with ffprobe on
+// three 4K FebBox files: Dune Part Two and Deadpool & Wolverine both carried E-AC3 (the
+// "DDP"/"DD+"/Atmos tag), Oppenheimer's REMUX carried DTS. When the phone has no decoder
+// for the audio track the video prepares but the player sits in STATE_BUFFERING forever -
+// exactly the "4K only loads, never plays" report. The container name states the codec
+// reliably, so a 4K file whose audio is hostile is ranked a step behind an otherwise equal
+// 4K whose audio is phone-friendly (AAC/AC3). It is NEVER dropped: on a device that can
+// decode it, or after failover, it still plays. AAC and plain AC3 (Dolby Digital) are
+// broadly supported and are treated as friendly.
+const FEB_HARD_AUDIO = /(dts|truehd|\btrue.?hd\b|atmos|ddp|dd\+|e-?ac-?3|eac3|flac|\bpcm\b|dts-?hd|dts-?x)/i;
+function febAudioHostile(name) {
+  const n = name || "";
+  // A plain "DD5.1"/"AC3"/"AAC" tag is friendly; only the codecs above are hostile.
+  return FEB_HARD_AUDIO.test(n);
+}
+
 function febSize(v) {
   if (v == null) return 0;
   if (typeof v === "number") return v;
@@ -3290,6 +3306,10 @@ async function febboxWalk(key, parent, depth, acc, signal, q) {
         // Only a 4K file can be a "REMUX" worth ranking behind a streamable copy; a 1080p
         // file is never big enough to matter here.
         remux: is4k && febIsRemux(nm, sz),
+        // Whether the audio track is one a typical phone cannot decode (E-AC3/DTS/TrueHD/
+        // Atmos/FLAC/PCM). Used only to order equal-quality 4K so a phone-playable copy is
+        // tried first; the hostile one is still offered, never dropped.
+        audioHostile: febAudioHostile(nm),
         season: em ? Number(em[1]) : 0, episode: em ? Number(em[2]) : 0,
       });
     }
@@ -3337,9 +3357,15 @@ async function febboxDownload(fid, key, ui, signal, q) {
  * order just stops a 95 GB disc rip from being the one the player tries first.
  */
 function feb4kRank(f) {
-  if (f.is4k && !f.remux) return 0; // streamable 4K: best
-  if (f.is4k && f.remux) return 1;  // 4K REMUX: offered, but not first
-  return 2;                          // 1080p and below
+  // Streamable 4K with phone-friendly audio is the best of both worlds and goes first.
+  // The same 4K with hostile audio (E-AC3/DTS/...) is offered right after it, so a device
+  // that can decode it still gets 4K, but a device that cannot falls through to a copy it
+  // can actually play instead of spinning on a track it has no decoder for. A REMUX (huge
+  // bitrate) stays behind both. Nothing here drops a source; it only orders them.
+  if (f.is4k && !f.remux && !f.audioHostile) return 0; // streamable 4K, playable audio: best
+  if (f.is4k && !f.remux && f.audioHostile) return 1;  // streamable 4K, hard audio: offered next
+  if (f.is4k && f.remux) return 2;                     // 4K REMUX: offered, but not first
+  return 3;                                             // 1080p and below
 }
 function febboxPick(files, type, season, episode) {
   const vids = files.filter((f) => f.size > 0);
@@ -3376,7 +3402,9 @@ async function febboxGather(env, type, id, season, episode, title, year, signal,
     // Honest label: a REMUX is still 4K and still offered on every network, it is just
     // marked so the app can give it the longer buffer window it needs and the viewer knows
     // why it takes a moment. Never "Wi-Fi only" — a fast mobile connection plays it fine.
-    const label = f.is4k ? (f.remux ? "FebBox 4K REMUX" : "FebBox 4K") : "FebBox";
+    const label = f.is4k
+      ? (f.remux ? "FebBox 4K REMUX" : (f.audioHostile ? "FebBox 4K HD-Audio" : "FebBox 4K"))
+      : "FebBox";
     const src = {
       id: `febbox-s3-${i++}`,
       scraperId: "s3d",
@@ -3389,6 +3417,10 @@ async function febboxGather(env, type, id, season, episode, title, year, signal,
       // of dropping to 1080p after the ordinary 9 seconds. remux marks the heaviest ones.
       uhd: f.is4k,
       remux: !!f.remux,
+      // Signals audio a handset may lack a decoder for (E-AC3/DTS/TrueHD/Atmos). The app
+      // uses it to prefer decoder fallback and to explain a stall honestly rather than
+      // spinning silently. It never removes the source.
+      hardAudio: !!f.audioHostile,
       bytes: f.size || 0,
     };
     out.push(src);

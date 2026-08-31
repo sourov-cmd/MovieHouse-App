@@ -226,6 +226,11 @@ data class PlaySource(
     /** A 4K REMUX/disc master (80-100+ Mbps). Still offered on every network, but it needs
      *  the most patience of all, so the player waits longest before moving on. */
     val remux: Boolean = false,
+    /** Set by the gateway when the audio track is one many handsets cannot decode in
+     *  hardware (E-AC3/DTS/TrueHD/Atmos/FLAC/PCM), proven live with ffprobe on the FebBox
+     *  4K family. The player enables decoder fallback for it and, if no decoder exists at
+     *  all, fails over quickly to a playable copy instead of buffering forever. */
+    val hardAudio: Boolean = false,
     /** File size in bytes when the gateway knew it (FebBox). 0 when unknown. */
     val bytes: Long = 0,
 ) {
@@ -243,9 +248,13 @@ data class PlaySource(
     val is4k: Boolean get() = uhd || remux || quality.contains("2160") || quality.contains("4K", true)
 
     /** Seconds of continuous buffering to tolerate before failing over. Ordinary sources
-     *  keep the original 9 s exactly; only 4K widens, most of all for a REMUX. */
+     *  keep the original 9 s exactly; only 4K widens, most of all for a REMUX. A 4K whose
+     *  audio the device may not decode is capped shorter: if it is going to stall on a
+     *  missing decoder it will do so immediately, so waiting the full 25 s only makes the
+     *  viewer stare at a spinner before failover reaches a copy that plays. */
     val stallGraceSec: Int get() = when {
         remux -> 30
+        is4k && hardAudio -> 14
         is4k -> 25
         else -> 9
     }
