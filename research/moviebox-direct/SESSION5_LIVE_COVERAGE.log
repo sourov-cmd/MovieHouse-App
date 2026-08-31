@@ -1,0 +1,15 @@
+COVERAGE SAMPLE: 13 titles from 599 live-feed titles
+
+[type1] No Place to Be Single [English]: OK | dur=6216s | MP4[3]=['360p/h264', '480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc179)'] | HLS=0 | maxRes=480
+[type1] Facing El Chapo [English]: OK | dur=5557s | MP4[3]=['360p/h264', '480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc179)'] | HLS=0 | maxRes=480
+[type1] The Canterville Ghost: hasResource=FALSE (rate-limit; retry later)
+[type1] THE BRIDE SWITCH: OK | dur=9585s | MP4[2]=['360p/h264', '480p/h264'] | DASH[1]=['480/hevc(sc178)'] | HLS=0 | maxRes=480
+[type1] Colours of Fire: OK | dur=7247s | MP4[3]=['360p/h264', '480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc181)'] | HLS=0 | maxRes=480
+[type2] Sofia the First: Royal Magic: OK | dur=1443s | MP4[3]=['360p/h264', '480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc179)'] | HLS=0 | maxRes=480
+[type2] One Piece [netflix]: OK | dur=4019s | MP4[3]=['360p/h264', '480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc181)'] | HLS=0 | maxRes=480
+[type2] Fly High Butterfly: OK | dur=4327s | MP4[2]=['360p/h264', '480p/h264'] | DASH[1]=['480/hevc(sc179)'] | HLS=0 | maxRes=480
+[type2] Wylde Pak: OK | dur=1357s | MP4[2]=['480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc181)'] | HLS=0 | maxRes=480
+[type2] Invincible: OK | dur=3157s | MP4[3]=['360p/h264', '480p/h264', '1080p/h264'] | DASH[1]=['1080,720,480/hevc(sc181)'] | HLS=0 | maxRes=480
+[type2] Dazzling: OK | dur=2770s | MP4[2]=['360p/h264', '480p/h264'] | DASH[1]=['480/hevc(sc179)'] | HLS=0 | maxRes=480
+[type9] Girl vs girl wrestling match | USA didn': OK | dur=124s | MP4[2]=['360p/h264', '480p/h264'] | DASH[0]=[] | HLS=0 | maxRes=480
+[type9] WWE Summer Slam August 2| Live Replay: OK | dur=10428s | MP4[1]=['720p/h264'] | DASH[1]=['720,480/hevc(sc178)'] | HLS=0 | maxRes=480
