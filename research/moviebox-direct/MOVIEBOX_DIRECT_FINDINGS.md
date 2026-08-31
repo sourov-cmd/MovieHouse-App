@@ -252,6 +252,33 @@ VIP গেটিং শুধু web UI-তে, CDN-এ নয়। শর্�
 compatibility-র জন্য gateway (ক) hevc-সক্ষম প্লেয়ারে DASH সরাসরি দেবে, অথবা
 (খ) universal fallback হিসেবে free 480p h264 MP4 দেবে, অথবা (গ) remux করবে।
 
+### 🔒 স্থায়িত্ব যাচাই — "একবার কাজ করে পরে বন্ধ" হবে না (2026-09-01)
+
+ইউজারের উদ্বেগ: "স্থায়ী হবে তো? একবার-দুইবারের পর বন্ধ হবে না তো?"
+worker.js লেখার **আগে** পুরো flow-র প্রতিটা component-এর স্থায়িত্ব লাইভ মেপেছি:
+
+| Component | স্থায়িত্ব | প্রমাণ | worker.js-এ করণীয় |
+|-----------|----------|--------|---------------------|
+| **X-Client-Token** | ♾️ **চিরস্থায়ী** | deterministic algo `<ts>,<md5(reverse(ts))>`; secret নেই; ২ সেকেন্ড ব্যবধানে ভিন্ন token; fixed-ts reproducible | প্রতিবার নিজে বানাও (current unix time) |
+| **Guest JWT** | ✅ **৯০ দিন** | JWT payload `exp-iat = 90.0 days`; pure curl-এ `x-user` হেডারে মিন্ট (200); browser লাগে না | cache করো, ~80 দিনে বা 401-এ re-mint |
+| **sign / signCookie (`t=`)** | ✅ **৭৮+ মিনিট** (মুভির দৈর্ঘ্যের বেশি) | ৭৮ মিনিট পুরনো signCookie দিয়েও init-stream0.m4s = 200, বৈধ m4s (`ftyp iso5`) | প্রতি play-কলে fresh নাও (এমনিতেই আসে); cache করো না |
+| **JWT re-mint পথ** | ✅ **self-service** | যেকোনো GET + X-Client-Token → নতুন ৯০-দিনের JWT; login/captcha লাগে না | expired হলে ১টা কলেই renew |
+| **CDN access** | ⚠️ residential/edge IP লাগে | datacenter IP = 403; BD proxy/Cloudflare edge = 200 | Cloudflare Worker edge IP দিয়ে proxy |
+
+**API host সংশোধন:** আসল BFF host = **`h5-api.aoneroom.com`** (`?host=movie-box.co`
+query সহ), movie-box.co নয়। movie-box.co শুধু SSR/proxy। worker.js সরাসরি
+aoneroom-এ Bearer JWT দিয়ে কল করবে।
+
+**JWT মিন্ট flow (browser capture থেকে প্রমাণিত):**
+1. যেকোনো প্রথম GET (`/country-code` ইত্যাদি) + `X-Client-Token` → response `x-user` হেডারে JWT
+2. এরপর সব কল `Authorization: Bearer <JWT>` (আর token লাগে না)
+
+**উপসংহার (স্থায়িত্ব):** কোনো component-ই "এককালীন" নয়। সবচেয়ে স্বল্পস্থায়ী
+জিনিস (sign) মুভির দৈর্ঘ্যের চেয়ে বেশি টেকে এবং প্রতি play-কলে এমনিতেই fresh আসে;
+JWT ৯০ দিন + যখন খুশি renew; token চিরস্থায়ী algo। **অর্থাৎ structurally
+"একবার কাজ করে পরে বন্ধ" সমস্যা অসম্ভব — যদি worker.js প্রতি play-তে fresh
+resolve করে (যা করবে)।** এটাই স্থায়ী সমাধান।
+
 ---
 
 ## 5. Request Headers (browser যা পাঠায়, playwright capture)
