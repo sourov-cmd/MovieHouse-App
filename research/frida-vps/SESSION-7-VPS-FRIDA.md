@@ -175,3 +175,51 @@ launching, frida-server+ptrace ready, SDK/AVD/objection/jadx/gadget all present,
 hook.js/g.js written). The HMAC signing key is NOT yet extracted. Defeating
 Ijiami-packer + ByteDance-Argus frida-detection is a real multi-step effort;
 lever 1 (frida-detection evasion) is the most promising next move.
+
+## Update 4 — ROOT CAUSE of the crash found (was NEVER frida)
+
+The self-exit was a red herring caused first by a stuck persistent debug-app wait
+(am set-debug-app -w from an earlier probe — cleared via
+`settings delete global debug_app`, needed a container restart). After clearing
+it the app FATAL-crashes at launch every time with:
+
+    java.lang.UnsatisfiedLinkError: No implementation found for
+    java.lang.ClassLoader s.h.e.l.l.N.al(...)  (Java_s_h_e_l_l_N_al)
+
+`s.h.e.l.l.N` is the Ijiami unpack stub; `al()` is its native entry in
+libexecmain.so. It is missing because:
+
+- The APK's lib/ dirs contain ONLY arm64-v8a + armeabi-v7a (no x86/x86_64).
+- The Ijiami per-abi stubs live in assets/ijm_lib/<abi>/{libexec.so,libexecmain.so}.
+- CRUCIAL: assets/ijm_lib/**x86_64**/ EXISTS and is a full, NOT-stripped
+  ELF 64-bit x86-64 pair (libexecmain.so 232288 b, libexec.so 840368 b).
+  assets/ijm_lib/x86/ also present (32-bit).
+- On the x86_64 process the loader looks for the stub in the app lib dir, finds no
+  x86_64 there, and the arm64 stub can't provide the x86_64 JNI symbol -> crash.
+  (It only ran earlier because the very first redroid boot happened to bridge it;
+  that path is not reliable.)
+
+## THE FIX (clean, native, no translation needed)
+
+Repack the APK with the x86_64 packer stubs promoted into lib/x86_64/:
+
+1. cd, unzip mb.apk; mkdir lib/x86_64
+2. cp assets/ijm_lib/x86_64/libexec.so    lib/x86_64/
+   cp assets/ijm_lib/x86_64/libexecmain.so lib/x86_64/
+   (also copy any other assets/ijm_lib/x86_64/*.so if present)
+3. Because content libs (libnms.so etc.) are arm64-only, keep arm64 libs too so
+   translation still serves those; the STUB just needs a native x86_64 entry so
+   s.h.e.l.l.N.al resolves. If the stub then dlopens arm64 content libs, ndk
+   translation handles them.
+4. zip -r, zipalign -p 4, apksigner sign with a debug key, install.
+5. Now the app runs NATIVELY as x86_64 -> stable -> attach frida / dexdump / hook
+   GatewaySignKey for the HMAC key.
+
+Alternative if the repacked stub still misbehaves: install on an ARM64 redroid
+(redroid/redroid:11.0.0_arm64) so the arm64 stub is native — but that needs an
+arm64 host; our VPS is x86_64, so the repack above is the right move here.
+
+## Resume state (all on VPS 43.225.196.214)
+Fresh redroid container `mb` on /root/redroid-data2, booted, translation present.
+MovieBox installs (crashes at launch until repacked). All tools present.
+NEXT ACTION: do the lib/x86_64 repack in Update 4, then attach.
