@@ -223,3 +223,45 @@ arm64 host; our VPS is x86_64, so the repack above is the right move here.
 Fresh redroid container `mb` on /root/redroid-data2, booted, translation present.
 MovieBox installs (crashes at launch until repacked). All tools present.
 NEXT ACTION: do the lib/x86_64 repack in Update 4, then attach.
+
+## Update 5 — repack SUCCEEDED past the link error; now hit SIGKILL integrity check
+
+Fixed the launch crash chain:
+- resources.arsc must be STORED (Android 11+); my first repack deflated it ->
+  install DELETE_FAILED/format error. Rebuilt: zip everything deflated, then
+  `zip -0` resources.arsc back in, keep AndroidManifest.xml IN the archive,
+  zipalign -p 4, apksigner with a debug key -> installs "Success".
+- Promoted assets/ijm_lib/x86_64/{libexec,libexecmain}.so into lib/x86_64/.
+  RESULT: the `s.h.e.l.l.N.al` UnsatisfiedLinkError is GONE — the x86_64 stub now
+  loads and the ClassLoaderContext line appears.
+
+New wall (further in than ever): the process dies by **signal 9 (SIGKILL)**
+immediately after "ClassLoaderContext is a special shared library", in a tight
+respawn loop. No Java exception, no s.h.e.l.l error. This is the packer's native
+INTEGRITY / anti-tamper self-kill — almost certainly because we re-signed the APK
+(signature-hash check) and/or Ijiami detects the modified zip. It is NOT emulator
+detection (it got past stub init) and NOT frida (none running).
+
+## Next levers (ordered) for the integrity self-kill
+
+1. Keep the ORIGINAL signature: instead of repacking+resigning, run the app
+   UNMODIFIED and provide x86_64 via a different mechanism:
+   - Install original arm64 APK, but drop the x86_64 stub into the app's native
+     lib dir post-install (adb push into /data/app/.../lib/x86_64 with correct
+     perms/selinux context) so the zip/signature is untouched.
+   - OR run on an ARM image so no x86_64 stub is needed and signature stays intact.
+2. Bypass the integrity check with frida BEFORE it fires: hook the SIGKILL path —
+   intercept `kill`/`tgkill`/`syscall(__NR_tgkill)` and `pthread_kill` in libc, and
+   the check in libexecmain, via an early gadget baked as a native lib load. Since
+   the app is now x86_64-native, a standard x86_64 frida-gadget applies cleanly.
+3. Since the app is finally x86_64-native, frida-server attach no longer needs the
+   arm-translation timing hack — if we defeat the self-kill, attach + dexdump +
+   GatewaySignKey hook should work directly.
+
+The signature-preserving path (lever 1: push x86_64 stub post-install into the
+original app) is the cleanest — it removes the integrity trigger entirely.
+
+## Resume state
+VPS: fresh redroid `mb` on /root/redroid-data3, booted. Original apk /root/mb/mb.apk
+installs+runs-stub-loops; repacked /root/mb-x64.apk installs but SIGKILLs.
+Debug keystore /root/debug.ks. All tooling present.
