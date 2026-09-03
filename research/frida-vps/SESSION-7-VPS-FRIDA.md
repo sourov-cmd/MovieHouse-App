@@ -305,3 +305,36 @@ and the whole mobile-BFF catalogue opens.
 VPS redroid `mb` (/root/redroid-data3) up. /root/mb/mb.apk (orig),
 /root/mb-x64.apk (repacked, SIGKILLs), /root/rp (repack workdir), /root/debug.ks.
 Full toolchain installed. All findings above.
+
+## Update 7 — frida spawn blocked by redroid "jailed" state
+
+After the x86_64 repack (app native), tried frida SPAWN mode (-f) to install
+kill/tgkill/abort/exit hooks before the packer's integrity SIGKILL fires. Blocked:
+`Failed to spawn: need Gadget to attach on jailed Android; default location
+/root/.cache/frida/gadget-android-arm64.so`. Even with frida-server-x86_64 pushed
+and launched via `docker exec -d mb` (uid 0), frida still reports the device as
+"jailed" (non-root) for spawn. redroid does not expose the su/root path frida-server
+needs for spawn-gate, and cannot write /proc/sys/kernel/yama/ptrace_scope from adb
+shell (only from docker exec). So spawn-gating on this redroid is not available.
+
+Confirms the earlier conclusion: the clean extraction host is ARM64 (original
+unmodified APK, native stub, no repack -> no integrity trip, and a properly rooted
+frida-server for spawn). Alternatively use frida-gadget baked into the repacked apk
+(load-time, no server, no spawn needed) and hook the integrity self-kill from
+inside — that sidesteps the "jailed" spawn limitation entirely and is the best
+next move ON this x86_64 VPS.
+
+## STRATEGIC (answered to user): what the key buys and VPS dependency
+- Extracting: the x-tr-signature HMAC secret (base64 string). The signing ALGO is
+  already fully recovered from bytecode; only this key is missing.
+- Once dumped: drop it into the recovered algo in the on-device signer OR the CF
+  gateway -> sign /wefeed-mobile-bff/ requests -> full mobile catalogue + HD +
+  short videos (the titles the smaller web BFF lacks).
+- VPS dependency: NONE for operation. VPS/emulator is a one-time EXTRACTION lab
+  only. The key is a static constant; after dumping once, the app signs on-device
+  and streams over the phone's own BD residential IP (mobile BFF returned 441
+  "miss token", not 403 -> geo is not the blocker, signature is). No VPS in the
+  running product.
+- Risk: the algo carries a keyVersion field, so MovieBox CAN rotate the key
+  server-side; if they ever do, re-extract. In practice these keys rarely rotate
+  (would break shipped app versions), but it is a real, honest caveat.
