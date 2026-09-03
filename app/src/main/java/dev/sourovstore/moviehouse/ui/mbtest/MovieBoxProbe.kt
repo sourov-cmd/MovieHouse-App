@@ -1,0 +1,217 @@
+package dev.sourovstore.moviehouse.ui.mbtest
+
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/**
+ * MovieBox direct-origin probe.
+ *
+ * Proves, from the handset's own residential IP, the recipe verified on 2026-09-03:
+ *   1. X-Client-Token is keyless: "<unix_sec>,<md5(reverse(unix_sec))>"
+ *   2. Guest JWT arrives in set-cookie on /country-code (90 days, atp=3)
+ *   3. /subject/search needs the Bearer JWT
+ *   4. /subject/play needs BOTH:
+ *        - referer = the FULL detail-page URL (not just https://movie-box.co/)
+ *        - se>=1 & ep>=1 for series (se=0 returns hasResource:false)
+ *        - supportCodecs[h265]=1 to receive the DASH entry
+ *   5. HD DASH is unlocked by sending the whole signCookie as header X-MB-Token
+ */
+object MovieBoxProbe {
+
+    private const val BASE = "https://movie-box.co/wefeed-h5api-bff"
+    private const val UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+
+    data class Line(val text: String, val kind: Kind)
+    enum class Kind { OK, BAD, WARN, INFO }
+
+    data class Result(
+        val log: List<Line>,
+        val dashUrl: String? = null,
+        val signCookie: String? = null,
+        val mp4Url: String? = null,
+        val success: Boolean = false
+    )
+
+    private val jar = object : CookieJar {
+        private val store = mutableMapOf<String, List<Cookie>>()
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            store[url.host] = cookies
+        }
+        override fun loadForRequest(url: HttpUrl): List<Cookie> =
+            store[url.host] ?: emptyList()
+    }
+
+    private val client = OkHttpClient.Builder()
+        .cookieJar(jar)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    private fun md5(s: String): String =
+        MessageDigest.getInstance("MD5").digest(s.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun xToken(): String {
+        val ts = System.currentTimeMillis() / 1000
+        return "$ts,${md5(ts.toString().reversed())}"
+    }
+
+    /** Runs the full chain. Blocking — call from a background dispatcher. */
+    fun run(query: String): Result {
+        val log = mutableListOf<Line>()
+        fun ok(s: String) = log.add(Line(s, Kind.OK))
+        fun bad(s: String) = log.add(Line(s, Kind.BAD))
+        fun warn(s: String) = log.add(Line(s, Kind.WARN))
+        fun info(s: String) = log.add(Line(s, Kind.INFO))
+
+        val tok = xToken()
+        info("STEP 1 · X-Client-Token তৈরি (keyless)")
+        ok("token: ${tok.take(18)}…")
+
+        // ---- STEP 2: guest JWT -------------------------------------------
+        info("STEP 2 · Guest JWT mint")
+        var jwt: String? = null
+        try {
+            val req = Request.Builder()
+                .url("$BASE/country-code?host=movie-box.co")
+                .header("User-Agent", UA)
+                .header("Referer", "https://movie-box.co/")
+                .header("X-Client-Token", tok)
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                ok("HTTP ${r.code} · ${body.take(70)}")
+                val setCookies = r.headers.values("set-cookie")
+                jwt = setCookies.firstNotNullOfOrNull { c ->
+                    Regex("token=([A-Za-z0-9_.\\-]+)").find(c)?.groupValues?.get(1)
+                }
+                if (jwt != null) {
+                    ok("JWT পাওয়া গেছে · length=${jwt!!.length}")
+                    runCatching {
+                        val payload = jwt!!.split(".")[1]
+                        val pad = payload.padEnd((payload.length + 3) / 4 * 4, '=')
+                        val json = JSONObject(
+                            String(android.util.Base64.decode(pad, android.util.Base64.URL_SAFE))
+                        )
+                        val days = (json.optLong("exp") - json.optLong("iat")) / 86400.0
+                        ok("JWT মেয়াদ: %.1f দিন · atp=${json.opt("atp")}".format(days))
+                    }
+                } else bad("set-cookie-তে JWT নেই")
+            }
+        } catch (e: Exception) {
+            bad("STEP 2 ব্যর্থ: ${e.message?.take(90)}")
+            return Result(log)
+        }
+        val token = jwt ?: return Result(log)
+
+        // ---- STEP 3: search ----------------------------------------------
+        info("STEP 3 · Search \"$query\" (Bearer JWT সহ)")
+        var subjectId = ""; var detailPath = ""; var subjectType = 1; var title = query
+        try {
+            val payload = JSONObject()
+                .put("keyword", query).put("page", 1)
+                .put("perPage", 5).put("subjectType", 0).toString()
+            val req = Request.Builder()
+                .url("$BASE/subject/search")
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .header("User-Agent", UA)
+                .header("Referer", "https://movie-box.co/")
+                .header("Authorization", "Bearer $token")
+                .header("X-Client-Token", tok)
+                .header("x-request-lang", "en")
+                .build()
+            client.newCall(req).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                val items = JSONObject(body).optJSONObject("data")?.optJSONArray("items")
+                ok("HTTP ${r.code} · ফলাফল=${items?.length() ?: 0}")
+                if (items == null || items.length() == 0) {
+                    bad("সার্চ খালি: ${body.take(120)}"); return Result(log)
+                }
+                val first = items.getJSONObject(0)
+                subjectId = first.optString("subjectId")
+                detailPath = first.optString("detailPath")
+                subjectType = first.optInt("subjectType", 1)
+                title = first.optString("title", query)
+                for (i in 0 until minOf(3, items.length())) {
+                    val it = items.getJSONObject(i)
+                    ok("· ${it.optString("title")} (${it.optString("releaseDate").take(4)}) type=${it.optInt("subjectType")}")
+                }
+            }
+        } catch (e: Exception) {
+            bad("STEP 3 ব্যর্থ: ${e.message?.take(90)}"); return Result(log)
+        }
+
+        // ---- STEP 4: play -------------------------------------------------
+        val isSeries = subjectType == 2
+        val se = if (isSeries) 1 else 0
+        val ep = if (isSeries) 1 else 0
+        info("STEP 4 · Play — $title")
+        warn(if (isSeries) "সিরিজ → se=1&ep=1" else "মুভি → se=0&ep=0")
+
+        var dashUrl: String? = null; var sign: String? = null; var mp4: String? = null
+        try {
+            val qs = "subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath" +
+                     "&streamSignType=1&supportCodecs%5Bh264%5D=1&supportCodecs%5Bh265%5D=1"
+            val referer = "https://movie-box.co/movies/$detailPath?id=$subjectId" +
+                          "&type=/movie/detail&detailSe=&detailEp=&lang=en"
+            val req = Request.Builder()
+                .url("$BASE/subject/play?$qs")
+                .header("User-Agent", UA)
+                .header("Accept", "application/json")
+                .header("Accept-Language", "en-US")
+                .header("Authorization", "Bearer $token")
+                .header("Referer", referer)            // ← the key that was missing
+                .header("x-client-info", "{\"timezone\":\"Asia/Dhaka\"}")
+                .header("x-no-high-risk-restrict", "0")
+                .header("x-request-lang", "en")
+                .header("x-vip-restrict", "1")
+                .build()
+            client.newCall(req).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                val data = JSONObject(body).optJSONObject("data")
+                if (data == null) { bad("HTTP ${r.code} · ${body.take(140)}"); return Result(log) }
+                val streams = data.optJSONArray("streams")
+                val dash = data.optJSONArray("dash")
+                val has = data.optBoolean("hasResource")
+                if (has) ok("HTTP ${r.code} · hasResource=true") else warn("HTTP ${r.code} · hasResource=false")
+                info("MP4=${streams?.length() ?: 0} · DASH=${dash?.length() ?: 0}")
+
+                for (i in 0 until (streams?.length() ?: 0)) {
+                    val s = streams!!.getJSONObject(i)
+                    val url = s.optString("url")
+                    val mb = s.optLong("size") / 1048576
+                    val lockTag = if (s.optBoolean("vipLocked")) "VIP" else "ফ্রি"
+                    val mark = if (url.isNotBlank()) "🎥" else "🔒"
+                    log.add(Line("$mark MP4 ${s.optString("resolutions")}p ${s.optString("codecName")} · $lockTag · ${mb}MB",
+                        if (url.isNotBlank()) Kind.OK else Kind.WARN))
+                    if (url.isNotBlank() && mp4 == null) mp4 = url
+                }
+                for (i in 0 until (dash?.length() ?: 0)) {
+                    val d = dash!!.getJSONObject(i)
+                    val mb = d.optString("size").toLongOrNull()?.div(1048576) ?: 0
+                    ok("📦 DASH ${d.optString("resolutions")} · ${d.optString("codecName")} · ${mb}MB · sign=${if (d.optString("signCookie").isNotBlank()) "আছে" else "নেই"}")
+                    if (dashUrl == null) {
+                        dashUrl = d.optString("url")
+                        sign = d.optString("signCookie")
+                    }
+                }
+                if (has && (dashUrl != null || mp4 != null)) {
+                    ok("✅ STREAM পাওয়া গেছে — নিচে প্লেয়ার")
+                } else {
+                    warn("কোনো প্লেযোগ্য stream নেই: ${body.take(160)}")
+                }
+            }
+        } catch (e: Exception) {
+            bad("STEP 4 ব্যর্থ: ${e.message?.take(90)}"); return Result(log)
+        }
+
+        return Result(log, dashUrl, sign, mp4, dashUrl != null || mp4 != null)
+    }
+}
