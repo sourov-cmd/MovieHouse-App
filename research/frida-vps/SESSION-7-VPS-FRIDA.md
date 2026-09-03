@@ -265,3 +265,43 @@ original app) is the cleanest — it removes the integrity trigger entirely.
 VPS: fresh redroid `mb` on /root/redroid-data3, booted. Original apk /root/mb/mb.apk
 installs+runs-stub-loops; repacked /root/mb-x64.apk installs but SIGKILLs.
 Debug keystore /root/debug.ks. All tooling present.
+
+## Update 6 — signature-preserving inject: stub not linked by post-copy; two-fold block
+
+Tried: install ORIGINAL signed apk, then copy the x86_64 libexec/libexecmain into
+/data/app/.../lib/x86_64 (chmod 755). RESULT: worse than the repack — now BOTH
+`s.h.e.l.l.N.al` UnsatisfiedLinkError AND signal 9 appear together. So merely
+copying the .so into lib/x86_64 does not make the loader resolve it: Android
+registers an app's native-lib search path at INSTALL time from the APK's own lib/
+entries; a file dropped in afterward is not on that path for System.loadLibrary,
+and redroid's ndk-translation only bridges libs it mapped at install.
+
+## Net conclusion after a full night (honest)
+
+Two independent walls, and beating one exposes the other:
+- REPACK to add x86_64 stub -> loader resolves the stub (link error gone) but the
+  packer's native INTEGRITY check SIGKILLs on the changed signature.
+- KEEP signature + post-copy stub -> integrity intact but loader won't link the
+  stub (not on install-time path) -> link error + SIGKILL.
+
+The clean win needs the x86_64 stub present AT INSTALL TIME inside a zip the packer
+still trusts. Options for next session, ordered:
+1. ARM64 redroid host is the real unlock — original unmodified APK, arm64 stub is
+   native, no repack, no integrity trip, translation not needed. Our VPS is
+   x86_64; check if redroid arm64 image runs via qemu-user on it, or rent a
+   short arm64 box just for the dump (key is static once dumped).
+2. Defeat the integrity check on the repacked x86_64 apk with an early frida
+   gadget (now that the app is x86_64-native, gadget injection is straightforward):
+   hook kill/tgkill/pthread_kill + the libexecmain integrity routine so the
+   self-kill never fires, then dexdump.
+3. Patch the packer's signature check in libexecmain.so statically (it's x86_64,
+   not stripped) — find the strcmp/hash compare and NOP it, repack.
+
+Recommended: lever 1 (arm64) first — cheapest and avoids fighting the integrity
+check at all. The HMAC key, once dumped ANYWHERE, drops into the gateway recipe
+and the whole mobile-BFF catalogue opens.
+
+## Resume state
+VPS redroid `mb` (/root/redroid-data3) up. /root/mb/mb.apk (orig),
+/root/mb-x64.apk (repacked, SIGKILLs), /root/rp (repack workdir), /root/debug.ks.
+Full toolchain installed. All findings above.
