@@ -131,3 +131,47 @@ run the arm libs:
 /root/hook.js (key dumper), /root/bypass.js (native anti-debug)
 /root/obj-venv (objection), /root/jadx, /root/android-sdk (emulator+AVD 'mb')
 docker container `mb` (redroid) still up; frida-server in /data/local/tmp
+
+## Update 3 — got the app RUNNING and attach mechanics SOLVED; hit frida-detection
+
+Real progress this pass (all on redroid, x86_64 process under ndk-translation):
+- APK verified CORRECT & CURRENT: com.community.mbox.in, label MovieBox,
+  versionName 4.0.02.0903.02, md5 94829808942a55e233bc612273f4dc8d — identical
+  across the user's copy, the VPS copy, and a fresh CDN pull. Not the wrong app.
+- The app STARTS and stays alive ~6-10s when launched via
+  `am start -n .../com.transsion.subroom.activity.SplashActivity` (monkey launch
+  died instantly; am start is the right launcher).
+- Attach permissions SOLVED: ptrace_scope=0, frida-server re-run as ROOT (uid 0).
+  Confirmed app runs as a single process (no multiprocess split).
+
+## The remaining wall, now precisely identified
+
+The app self-exits in ~2-4s and frida cannot attach inside that window:
+`Failed to attach: unable to find process with pid <P>` every time. The kill is
+FAST and consistent only when frida-server is running. Strong hypothesis: the
+Argus/Ijiami self-check scans for frida — the default frida-server port 27042
+and/or the "frida-server" process name — and triggers the fast self-exit.
+Evidence: earlier launches with no active frida-server lived 10s+; every launch
+with root frida-server present dies in <4s.
+
+## Concrete next levers (in priority order)
+
+1. EVADE frida detection, not attach faster:
+   - rename the server binary (not "frida-server") and run on a non-standard port;
+   - strip the "frida"/"gum-js-loop"/"gmain" thread-name giveaways (use frida
+     "gadget" script-runner or patch the server), then attach.
+2. GADGET-ONLY (no server, no port to scan): the earlier gadget preload didn't log
+   because wrap.sh isn't honored by this redroid build. Instead inject the gadget
+   by adding it to the app's extracted lib dir (extractNativeLibs=true) and forcing
+   a load via a patched `libexec` companion, OR via `zygote` LD_PRELOAD through
+   `setprop wrap.<pkg>` on a redroid image that honors it.
+3. Hook the detection itself inside libexecmain.so (TracerPid read, /proc scan,
+   port 27042 connect) with an early gadget so the self-exit never fires, THEN
+   frida-dexdump the unpacked dex for the HMAC key.
+
+## Honest status
+Environment fully built and RESUMABLE on the VPS (redroid up, app installed &
+launching, frida-server+ptrace ready, SDK/AVD/objection/jadx/gadget all present,
+hook.js/g.js written). The HMAC signing key is NOT yet extracted. Defeating
+Ijiami-packer + ByteDance-Argus frida-detection is a real multi-step effort;
+lever 1 (frida-detection evasion) is the most promising next move.
