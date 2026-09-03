@@ -298,6 +298,42 @@ fun PlayerScreen(
                     val pick = bestOf(ordered)
                         ?: ordered.firstOrNull { s -> s.ok != false }
                         ?: ordered.firstOrNull { s -> s.usable }
+
+                    // MovieBox, resolved here rather than by the gateway.
+                    //
+                    // Not a preference. Measured 2026-09-03: the MovieBox API answers a
+                    // Cloudflare Worker 429 RESOURCE_EXHAUSTED on every route, from every
+                    // colo, with or without a valid JWT, while movie-box.co's own homepage
+                    // answers 200 from the same invocation. The bees and relays are Workers
+                    // too, so they inherit the block. This handset is not blocked, so it
+                    // makes the three calls itself while the gateway keeps the recipe
+                    // (/v1/mb-recipe) and can switch the path off without an app release.
+                    //
+                    // Added BESIDE the gateway's list, never instead of it: the coverage
+                    // check found titles MovieBox does not carry at all, so the other
+                    // families are what keeps those playable. It runs after the answer
+                    // above, so it can never delay the first frame — anything the gateway
+                    // already found is already playing by now.
+                    runCatching {
+                        MovieBoxClient.resolve(
+                            type = type,
+                            title = titleHint.ifBlank { it.title },
+                            year = it.year,
+                            season = season,
+                            episode = episode,
+                            startIndex = sources.size + 1,
+                        )
+                    }.onSuccess { mb ->
+                        if (mb.isNotEmpty()) {
+                            val merged = sources + mb.filter { m -> sources.none { s -> s.url == m.url } }
+                            sources = runCatching { SourceRace.order(merged) }.getOrDefault(merged)
+                            // Only start one if nothing is playing, so a working stream is
+                            // never interrupted by a later arrival.
+                            if (chosen == null) {
+                                chosen = bestOf(sources) ?: sources.firstOrNull { s -> s.usable }
+                            }
+                        }
+                    }
                     if (pick != null) { chosen = pick; status = "" }
                 }
             }

@@ -376,7 +376,86 @@ async function buildRow(env, id, family, page = 1, country = null) {
 }
 
 // ---------- routes ----------
-async function routeConfig(env) {
+async /**
+ * The MovieBox recipe, served to the handset instead of executed here.
+ *
+ * This exists because of a measured dead end: the MovieBox API answers this
+ * gateway 429 RESOURCE_EXHAUSTED on every route, from every colo, with or
+ * without a valid JWT, while movie-box.co's own homepage and favicon answer 200
+ * from the same invocation. Bees and relays are Workers too, so they inherit it.
+ * A handset on an ordinary mobile network is not blocked at all: the user played
+ * 44:57 of Lucifer S6E1 1080p from AS23688 Link3 on 2026-09-03.
+ *
+ * So the phone makes the three calls and this stays the brain. Keeping the
+ * recipe HERE is the whole point: when MovieBox changes something — and it does,
+ * the free MP4 path started answering 426 between 2026-08-31 and 2026-09-03 —
+ * it is fixed with a Worker deploy, exactly like every other resolver, instead
+ * of an app release that half the installed base would never take.
+ *
+ * `enabled: false` turns the client path off from here as well, so a MovieBox
+ * outage never needs an app update either.
+ */
+function routeMbRecipe(env) {
+  return json({
+    // Bumped whenever the shape below changes, so an old app can refuse a recipe
+    // it does not understand rather than build a broken request from it.
+    version: 3,
+    enabled: env.MB_CLIENT !== "0",
+    base: "https://movie-box.co/wefeed-h5api-bff",
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+      "(KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+    // Keyless: "<unix_seconds>,<md5(reversed unix_seconds)>". No key ships in the app.
+    clientToken: { style: "ts-md5-reversed" },
+    auth: {
+      path: "/country-code?host=movie-box.co",
+      // The JWT arrives in set-cookie and is anonymous, 90 days, atp=3.
+      cookieName: "token",
+      referer: "https://movie-box.co/",
+    },
+    search: {
+      path: "/subject/search",
+      method: "POST",
+      body: { keyword: "{query}", page: 1, perPage: 20, subjectType: 0 },
+      // Rows are grouped by subjectId: one subjectId is one language edition, and
+      // its seasons arrive as separate rows each carrying a `season` integer. The
+      // season is READ from that field, never parsed out of the title.
+      group: { by: "subjectId", seasonField: "season", langFrom: "titleBracket" },
+      // Year separates same-name films, but a series must not be gated on it:
+      // MovieBox reports a show by its newest season's year, TMDB by its first.
+      yearAppliesTo: "movie",
+    },
+    play: {
+      path: "/subject/play",
+      query: {
+        streamSignType: 1,
+        "supportCodecs[h264]": 1,
+        "supportCodecs[h265]": 1,
+      },
+      // Must be the FULL detail-page URL. With only the site root the API answers
+      // 200 with hasResource:false and no streams at all.
+      refererTemplate:
+        "https://movie-box.co/movies/{detailPath}?id={subjectId}" +
+        "&type=/movie/detail&detailSe=&detailEp=&lang=en",
+      // Movies take se=0&ep=0; a series needs se>=1&ep>=1 or it returns empty.
+      seriesNeedsSeasonEpisode: true,
+      headers: { "x-request-lang": "en", "x-vip-restrict": "1" },
+    },
+    // The whole signCookie as X-MB-Token is what unlocks the HD representations,
+    // even where the DASH entry reports vipLocked. Verified byte-level with
+    // ffprobe: hevc 2592x1080, hevc 1728x720, aac 48kHz.
+    hd: { header: "X-MB-Token", from: "signCookie" },
+    // MP4 rows with no url are VIP-locked and must be dropped, not shown. The
+    // free MP4 path began answering HTTP 426 on 2026-09-03, so DASH leads.
+    prefer: ["dash", "mp4"],
+    maxVariants: Number(env.MB_MAX_VARIANTS || 3),
+    // Sources built from this recipe are labelled like every other family, so a
+    // viewer never sees a provider name.
+    labelStyle: "language-and-subtitle-count",
+  });
+}
+
+function routeConfig(env) {
   return json({
     minAppVersion: 1,
     forceUpdate: false,
@@ -4675,6 +4754,8 @@ export default {
         return json(out);
       }
       if (p === "/v1/config") return routeConfig(env);
+      // Served so the recipe stays deployable without an app release.
+      if (p === "/v1/mb-recipe") return routeMbRecipe(env);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
       if (p === "/v1/health") {
