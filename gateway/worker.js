@@ -1065,6 +1065,51 @@ async function routeSearches(env) {
   }
 }
 
+/**
+ * MovieBox as a spell-checker, nothing more.
+ *
+ * TMDB's search is exact where MovieBox's is fuzzy: "texi driver" returns nothing
+ * from TMDB and 8 correct rows from MovieBox. So when TMDB has nothing at all, we
+ * ask MovieBox only what the viewer probably MEANT, then look that corrected
+ * phrase up in TMDB and return ordinary TMDB cards.
+ *
+ * Deliberately narrow: it returns a plain string, never a source, an id or a
+ * title we display directly, so nothing about MovieBox reaches the viewer and a
+ * MovieBox outage costs a spelling rescue rather than the search itself.
+ *
+ * NOTE: this runs on the gateway, where the MovieBox API answers 429 to every
+ * Worker. It is written to fail silently for exactly that reason, and it starts
+ * paying off the moment there is any egress that is not a Worker. The handset
+ * path does not need it, because the phone already sends the raw query straight
+ * to MovieBox's own fuzzy index.
+ */
+async function mbSpellGuess(query, signal) {
+  const ts = Math.floor(Date.now() / 1000);
+  const tok = ts + "," + mbMd5(String(ts).split("").reverse().join(""));
+  const auth = await fetch(MB_BASE + "/country-code?host=movie-box.co", {
+    headers: { "User-Agent": MB_UA, "Referer": "https://movie-box.co/", "X-Client-Token": tok },
+    signal,
+  });
+  const jwt = /token=([A-Za-z0-9_.\-]+)/.exec(auth.headers.get("set-cookie") || "")?.[1];
+  if (!jwt) return null;
+  const r = await fetch(MB_BASE + "/subject/search", {
+    method: "POST",
+    headers: {
+      "User-Agent": MB_UA, "Referer": "https://movie-box.co/", "Content-Type": "application/json",
+      "Authorization": "Bearer " + jwt, "X-Client-Token": tok, "x-request-lang": "en",
+    },
+    body: JSON.stringify({ keyword: query, page: 1, perPage: 10, subjectType: 0 }),
+    signal,
+  });
+  const j = await r.json().catch(() => ({}));
+  const rows = (j?.data?.items || []).filter((x) => x.subjectType === 1 || x.subjectType === 2);
+  if (!rows.length) return null;
+  // Strip the season and language decorations MovieBox adds, so what goes to TMDB
+  // is a clean title: "Taxi Driver S1-S3" and "Taxi Driver [English]" -> "Taxi Driver".
+  return String(rows[0].title || "")
+    .replace(/\s*S\d+(\s*-\s*S?\d+)?\s*$/, "").replace(/\s*\[[^\]]+\]/g, "").trim() || null;
+}
+
 async function routeSearch(env, url, country, ctx) {
   const q = url.searchParams.get("q");
   const family = familyOn(url);
@@ -1093,6 +1138,25 @@ async function routeSearch(env, url, country, ctx) {
       if (family) extra = await familyFilter(env, extra);
       if (results.length === 0 && extra.length) corrected = scored[0].c.title;
       results = [...results, ...extra];
+    }
+  }
+  // Last resort when TMDB still has nothing: ask MovieBox what the viewer meant.
+  //
+  // The existing probe above trims the END of the query, so it only rescues a typo
+  // in the last characters. The one that sent this viewer away — "texi driver" —
+  // has its typo at the FRONT, so the probe "texi driv" fails exactly as the full
+  // query did, while MovieBox answered the same misspelling with 8 correct rows.
+  // MovieBox runs a fuzzy index and TMDB does not, so it is used purely as a
+  // SPELL-CHECKER here: we take the title it recognised, look THAT up in TMDB, and
+  // return ordinary TMDB cards. No MovieBox content, id or name reaches the viewer,
+  // and if MovieBox is unreachable this simply does nothing.
+  if (!results.length && q.trim().length >= 4) {
+    const guess = await mbSpellGuess(q.trim(), AbortSignal.timeout(6000)).catch(() => null);
+    if (guess && distance(q.trim().toLowerCase(), guess.toLowerCase()) <= Math.max(3, Math.floor(q.trim().length * 0.4))) {
+      const re = await tmdb(env, "/search/multi", { query: guess, include_adult: "false" }, 300);
+      let pool = dropAdult((re.results || []).filter((x) => x.media_type !== "person").map(card).filter(Boolean), family);
+      if (family) pool = await familyFilter(env, pool);
+      if (pool.length) { results = pool; corrected = guess; }
     }
   }
   await withCerts(env, [results], country, ctx);

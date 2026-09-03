@@ -91,6 +91,23 @@ object MovieBoxClient {
         }.getOrNull()
     }
 
+    /**
+     * The JWT, kept for the 90 days MovieBox issues it for.
+     *
+     * This is the bug the second search hit: MovieBox only sends set-cookie when
+     * the caller has no token yet. OkHttp's jar sent the token back on the next
+     * search, MovieBox correctly returned 200 with NO set-cookie, and the old code
+     * — which read the JWT only out of set-cookie — found none and gave up, so the
+     * viewer saw a working first search and an empty second one until they killed
+     * the app. Verified against the live API on 2026-09-03: 1st mint set-cookie
+     * YES, 2nd mint with the cookie present set-cookie NO.
+     *
+     * So the token is held here and only minted when we genuinely have none.
+     */
+    @Volatile private var jwtCache: String? = null
+    @Volatile private var jwtAt = 0L
+    private const val JWT_TTL = 24L * 60 * 60 * 1000    // re-mint daily, well inside 90d
+
     private fun md5(s: String): String =
         MessageDigest.getInstance("MD5").digest(s.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -164,16 +181,27 @@ object MovieBoxClient {
         runCatching {
             val tok = clientToken()
 
-            // 1. anonymous guest JWT, 90 days, straight into the cookie jar
-            val jwt = client.newCall(
-                Request.Builder().url(r.base + r.authPath)
-                    .header("User-Agent", r.ua).header("Referer", r.authReferer)
-                    .header("X-Client-Token", tok).header("Accept", "application/json").build()
-            ).execute().use { res ->
-                res.headers.values("set-cookie").firstNotNullOfOrNull { c ->
-                    Regex("${r.cookieName}=([A-Za-z0-9_.\\-]+)").find(c)?.groupValues?.get(1)
+            // 1. anonymous guest JWT, reused while it is still good
+            val now = System.currentTimeMillis()
+            var jwt = jwtCache?.takeIf { now - jwtAt < JWT_TTL }
+            if (jwt == null) {
+                jwt = client.newCall(
+                    Request.Builder().url(r.base + r.authPath)
+                        .header("User-Agent", r.ua).header("Referer", r.authReferer)
+                        .header("X-Client-Token", tok).header("Accept", "application/json").build()
+                ).execute().use { res ->
+                    res.headers.values("set-cookie").firstNotNullOfOrNull { c ->
+                        Regex("${r.cookieName}=([A-Za-z0-9_.\\-]+)").find(c)?.groupValues?.get(1)
+                    }
+                    // No set-cookie means MovieBox considers us already carrying one,
+                    // so take it back out of the jar rather than treating it as failure.
+                        ?: jar.loadForRequest(
+                            HttpUrl.Builder().scheme("https").host("movie-box.co").build()
+                        ).firstOrNull { it.name == r.cookieName }?.value
                 }
-            } ?: return@runCatching
+                if (jwt != null) { jwtCache = jwt; jwtAt = now }
+            }
+            if (jwt == null) return@runCatching
 
             // 2. search
             val body = JSONObject().put("keyword", title).put("page", 1)
