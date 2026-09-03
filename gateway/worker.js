@@ -1912,7 +1912,7 @@ async function qfetch(q, url, init) {
   return fetch(url, init);
 }
 
-function playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, hardAudio) {
+function playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, hardAudio, movieboxForce) {
   // noPvrplay is part of the key. Without it a PvrPlay-free measurement is answered out of
   // the cache the ordinary path just filled, and the independence test proves nothing.
   // febboxForce is part of the key for the same reason, in the other direction: a `?febbox=1`
@@ -1925,7 +1925,7 @@ function playCacheKey(type, id, season, episode, family, full, noPvrplay, febbox
   // did — while a can't-decode phone gets its own entry instead of poisoning theirs.
   const ha = hardAudio === false ? "/nha" : "";
   return new Request(
-    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}${febboxForce ? "/fb" : ""}${ha}`,
+    `https://api.sourovstore.dev/__cache/play5/${type}/${id}/${season || 0}/${episode || 0}/${family ? 1 : 0}/${full ? 1 : 0}/${noPvrplay ? "nopvr" : "all"}${febboxForce ? "/fb" : ""}${movieboxForce ? "/mb" : ""}${ha}`,
     { method: "GET" }
   );
 }
@@ -2148,6 +2148,258 @@ async function checkRoute(route, cap, timeoutMs, q, env) {
   } catch {
     return checkRouteLocal(route, cap, timeoutMs, q);
   }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * MovieBox web BFF, ours directly since 2026-09-03.
+ *
+ * PROVEN ON A HANDSET, NOT ASSUMED. The user ran a test build from a Bangladeshi
+ * residential IP (AS23688 Link3) and played 44:57 of Lucifer S6E1: guest JWT
+ * minted, search answered, /subject/play returned hasResource:true, and the DASH
+ * manifest played in Media3.
+ *
+ * Why this is wired the way it is:
+ *
+ *   The MovieBox API answers a Cloudflare Worker 429 RESOURCE_EXHAUSTED on every
+ *   route and every header set. Measured 2026-09-03 from colo SJC: the HOMEPAGE
+ *   and /favicon.ico answered 200 from the same invocation, so the domain is
+ *   reachable and it is the API quota that is exhausted for this egress, and
+ *   api.inmoviebox.com states it outright with 403 "Service not available in
+ *   current region". resolveOverride to the .ng and aoneroom origins, a cache
+ *   bypass, a mobile UA and a full sec-ch-* header set were all tried: 429 each.
+ *
+ *   That is EXACTLY the edge-blind case this gateway already models. Of the 240
+ *   sources surveyed on 2026-08-22, 26 aoneroom DASH links the edge recorded as
+ *   429 served real video from an ordinary network. So MovieBox sources are
+ *   emitted with ok:null and edgeBlind:true: they stay in the sheet, stay in the
+ *   race, and the handset settles it — which is the one vantage point already
+ *   proven to work for this origin.
+ *
+ * Nothing here is hardcoded per title. Language editions, season lists, subtitle
+ * languages and resolutions all come from what MovieBox returns for that title,
+ * so a new dub or a new resolution appears on its own.
+ */
+const MB_BASE = "https://movie-box.co/wefeed-h5api-bff";
+const MB_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+
+/** Keyless: the token is the timestamp and the md5 of its own reversed digits. */
+async function mbClientToken() {
+  const ts = Math.floor(Date.now() / 1000);
+  const rev = String(ts).split("").reverse().join("");
+  const buf = await crypto.subtle.digest("MD5", new TextEncoder().encode(rev))
+    .catch(() => null);
+  if (buf) {
+    const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return ts + "," + hex;
+  }
+  return ts + "," + mbMd5(String(rev));
+}
+
+/** Workers have no MD5 in SubtleCrypto, so carry a small one. */
+function mbMd5(str) {
+  function rl(n, c) { return (n << c) | (n >>> (32 - c)); }
+  function cmn(q, a, b, x, s, t) { return ((rl(((a + q) + (x + t)) | 0, s) + b) | 0); }
+  function ff(a,b,c,d,x,s,t){return cmn((b&c)|(~b&d),a,b,x,s,t);}
+  function gg(a,b,c,d,x,s,t){return cmn((b&d)|(c&~d),a,b,x,s,t);}
+  function hh(a,b,c,d,x,s,t){return cmn(b^c^d,a,b,x,s,t);}
+  function ii(a,b,c,d,x,s,t){return cmn(c^(b|~d),a,b,x,s,t);}
+  const bytes = new TextEncoder().encode(str);
+  const n = ((bytes.length + 8) >> 6) + 1, words = new Array(n * 16).fill(0);
+  for (let i = 0; i < bytes.length; i++) words[i >> 2] |= bytes[i] << ((i % 4) * 8);
+  words[bytes.length >> 2] |= 0x80 << ((bytes.length % 4) * 8);
+  words[n * 16 - 2] = bytes.length * 8;
+  let a = 1732584193, b = -271733879, c = -1732584194, d = 271733878;
+  for (let i = 0; i < words.length; i += 16) {
+    const [oa, ob, oc, od] = [a, b, c, d], x = words.slice(i, i + 16);
+    a=ff(a,b,c,d,x[0],7,-680876936);   d=ff(d,a,b,c,x[1],12,-389564586);
+    c=ff(c,d,a,b,x[2],17,606105819);   b=ff(b,c,d,a,x[3],22,-1044525330);
+    a=ff(a,b,c,d,x[4],7,-176418897);   d=ff(d,a,b,c,x[5],12,1200080426);
+    c=ff(c,d,a,b,x[6],17,-1473231341); b=ff(b,c,d,a,x[7],22,-45705983);
+    a=ff(a,b,c,d,x[8],7,1770035416);   d=ff(d,a,b,c,x[9],12,-1958414417);
+    c=ff(c,d,a,b,x[10],17,-42063);     b=ff(b,c,d,a,x[11],22,-1990404162);
+    a=ff(a,b,c,d,x[12],7,1804603682);  d=ff(d,a,b,c,x[13],12,-40341101);
+    c=ff(c,d,a,b,x[14],17,-1502002290);b=ff(b,c,d,a,x[15],22,1236535329);
+    a=gg(a,b,c,d,x[1],5,-165796510);   d=gg(d,a,b,c,x[6],9,-1069501632);
+    c=gg(c,d,a,b,x[11],14,643717713);  b=gg(b,c,d,a,x[0],20,-373897302);
+    a=gg(a,b,c,d,x[5],5,-701558691);   d=gg(d,a,b,c,x[10],9,38016083);
+    c=gg(c,d,a,b,x[15],14,-660478335); b=gg(b,c,d,a,x[4],20,-405537848);
+    a=gg(a,b,c,d,x[9],5,568446438);    d=gg(d,a,b,c,x[14],9,-1019803690);
+    c=gg(c,d,a,b,x[3],14,-187363961);  b=gg(b,c,d,a,x[8],20,1163531501);
+    a=gg(a,b,c,d,x[13],5,-1444681467); d=gg(d,a,b,c,x[2],9,-51403784);
+    c=gg(c,d,a,b,x[7],14,1735328473);  b=gg(b,c,d,a,x[12],20,-1926607734);
+    a=hh(a,b,c,d,x[5],4,-378558);      d=hh(d,a,b,c,x[8],11,-2022574463);
+    c=hh(c,d,a,b,x[11],16,1839030562); b=hh(b,c,d,a,x[14],23,-35309556);
+    a=hh(a,b,c,d,x[1],4,-1530992060);  d=hh(d,a,b,c,x[4],11,1272893353);
+    c=hh(c,d,a,b,x[7],16,-155497632);  b=hh(b,c,d,a,x[10],23,-1094730640);
+    a=hh(a,b,c,d,x[13],4,681279174);   d=hh(d,a,b,c,x[0],11,-358537222);
+    c=hh(c,d,a,b,x[3],16,-722521979);  b=hh(b,c,d,a,x[6],23,76029189);
+    a=hh(a,b,c,d,x[9],4,-640364487);   d=hh(d,a,b,c,x[12],11,-421815835);
+    c=hh(c,d,a,b,x[15],16,530742520);  b=hh(b,c,d,a,x[2],23,-995338651);
+    a=ii(a,b,c,d,x[0],6,-198630844);   d=ii(d,a,b,c,x[7],10,1126891415);
+    c=ii(c,d,a,b,x[14],15,-1416354905);b=ii(b,c,d,a,x[5],21,-57434055);
+    a=ii(a,b,c,d,x[12],6,1700485571);  d=ii(d,a,b,c,x[3],10,-1894986606);
+    c=ii(c,d,a,b,x[10],15,-1051523);   b=ii(b,c,d,a,x[1],21,-2054922799);
+    a=ii(a,b,c,d,x[8],6,1873313359);   d=ii(d,a,b,c,x[15],10,-30611744);
+    c=ii(c,d,a,b,x[6],15,-1560198380); b=ii(b,c,d,a,x[13],21,1309151649);
+    a=ii(a,b,c,d,x[4],6,-145523070);   d=ii(d,a,b,c,x[11],10,-1120210379);
+    c=ii(c,d,a,b,x[2],15,718787259);   b=ii(b,c,d,a,x[9],21,-343485551);
+    a=(a+oa)|0; b=(b+ob)|0; c=(c+oc)|0; d=(d+od)|0;
+  }
+  return [a,b,c,d].map((v) => {
+    let o = ""; for (let i = 0; i < 4; i++) o += ((v >> (i*8)) & 255).toString(16).padStart(2,"0");
+    return o;
+  }).join("");
+}
+
+/** The guest JWT arrives in set-cookie and is good for 90 days (atp=3). */
+async function mbJwt(q, signal) {
+  const tok = await mbClientToken();
+  const r = await qfetch(q, MB_BASE + "/country-code?host=movie-box.co", {
+    headers: { "User-Agent": MB_UA, "Referer": "https://movie-box.co/", "X-Client-Token": tok },
+    signal,
+  });
+  const sc = r.headers.get("set-cookie") || "";
+  const m = /token=([A-Za-z0-9_.\-]+)/.exec(sc);
+  return { jwt: m ? m[1] : null, tok, status: r.status };
+}
+
+const mbNorm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const mbClean = (t) =>
+  String(t || "").replace(/\s*S\d+(\s*-\s*S?\d+)?\s*$/, "").replace(/\s*\[[^\]]+\]/g, "").trim();
+const mbLangTag = (t) => { const m = /\[([^\]]+)\]/.exec(String(t || "")); return m ? m[1].trim() : null; };
+
+/**
+ * One subjectId is one language edition; its seasons arrive as separate search
+ * rows sharing that subjectId, each with its own `season` integer. The season is
+ * therefore READ, never parsed out of the title.
+ *
+ * Year only discriminates MOVIES: MovieBox reports a series by its newest
+ * season's year (Squid Game -> 2025) while TMDB reports the first air year
+ * (2021), so gating a series on year discards every correct match.
+ */
+function mbGroupVariants(items, wantTitle, wantYear, wantType) {
+  const wn = mbNorm(wantTitle), groups = new Map();
+  for (const it of items || []) {
+    const st = it.subjectType;
+    if (st !== 1 && st !== 2) continue;               // 6 = OST/music, never video
+    if (wantType === "tv" && st !== 2) continue;
+    if (wantType === "movie" && st !== 1) continue;
+    const cn = mbNorm(mbClean(it.title));
+    // "RRR 2" and "Squid Game: The Challenge" merely contain the query.
+    if (cn !== wn && !(cn.includes(wn) && cn.length - wn.length <= 2)) continue;
+    let g = groups.get(it.subjectId);
+    if (!g) {
+      g = {
+        subjectId: it.subjectId, detailPath: it.detailPath, title: mbClean(it.title),
+        lang: mbLangTag(it.title), subjectType: st, country: it.countryName,
+        year: String(it.releaseDate || "").slice(0, 4),
+        subtitles: String(it.subtitles || "").split(",").filter(Boolean),
+        seasons: new Set(),
+      };
+      groups.set(it.subjectId, g);
+    }
+    if (it.season) g.seasons.add(it.season);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    g.seasons = [...g.seasons].sort((a, b) => a - b);
+    if (wantYear && g.subjectType === 1 && /^\d{4}$/.test(g.year) &&
+        Math.abs(Number(g.year) - Number(wantYear)) > 1) g.yearMismatch = true;
+    out.push(g);
+  }
+  out.sort((a, b) =>
+    (a.yearMismatch ? 1 : 0) - (b.yearMismatch ? 1 : 0) ||
+    (mbNorm(a.title) !== wn ? 1 : 0) - (mbNorm(b.title) !== wn ? 1 : 0) ||
+    b.subtitles.length - a.subtitles.length ||
+    b.seasons.length - a.seasons.length);
+  return out;
+}
+
+async function movieboxGather(type, id, title, year, season, episode, signal, onSource, q, env) {
+  const out = [];
+  if (!title) return out;
+  try {
+    const { jwt, tok } = await mbJwt(q, signal);
+    if (!jwt) return out;
+
+    const sr = await qfetch(q, MB_BASE + "/subject/search", {
+      method: "POST",
+      headers: {
+        "User-Agent": MB_UA, "Referer": "https://movie-box.co/",
+        "Content-Type": "application/json", "Authorization": "Bearer " + jwt,
+        "X-Client-Token": tok, "x-request-lang": "en",
+      },
+      body: JSON.stringify({ keyword: title, page: 1, perPage: 20, subjectType: 0 }),
+      signal,
+    });
+    const sj = await sr.json().catch(() => ({}));
+    const variants = mbGroupVariants(sj?.data?.items, title, year, type)
+      .filter((v) => !v.yearMismatch)
+      .slice(0, Number(env?.MB_MAX_VARIANTS || 3));
+
+    for (const v of variants) {
+      let se = 0, ep = 0;
+      if (v.subjectType === 2) {
+        se = season || (v.seasons[0] || 1);
+        ep = episode || 1;
+        if (v.seasons.length && !v.seasons.includes(se)) continue;
+      }
+      const qs = `subjectId=${v.subjectId}&se=${se}&ep=${ep}&detailPath=${v.detailPath}` +
+                 `&streamSignType=1&supportCodecs%5Bh264%5D=1&supportCodecs%5Bh265%5D=1`;
+      // The referer must be the FULL detail-page URL. With only the site root the
+      // API answers 200 with hasResource:false and no streams at all.
+      const referer = `https://movie-box.co/movies/${v.detailPath}?id=${v.subjectId}` +
+                      `&type=/movie/detail&detailSe=&detailEp=&lang=en`;
+      const pr = await qfetch(q, MB_BASE + "/subject/play?" + qs, {
+        headers: {
+          "User-Agent": MB_UA, "Accept": "application/json", "Authorization": "Bearer " + jwt,
+          "Referer": referer, "x-request-lang": "en", "x-vip-restrict": "1",
+        },
+        signal,
+      });
+      const pj = await pr.json().catch(() => ({}));
+      const data = pj?.data;
+      if (!data || !data.hasResource) continue;
+
+      // A country is not a language, so an untagged edition is simply "Original".
+      const lang = v.lang || "Original";
+      const subs = v.subtitles.length;
+      const emit = (src) => { out.push(src); if (onSource) onSource(src); };
+
+      for (const d of data.dash || []) {
+        if (!d.url) continue;
+        const h = String(d.resolutions || "").split(",")[0];
+        emit({
+          id: `moviebox:${v.subjectId}:${se}:${ep}:dash:${h}`,
+          provider: "moviebox", label: lang + (subs ? ` · ${subs} subtitle languages` : ""),
+          quality: h + "p", type: "dash", url: d.url,
+          // The whole signCookie in X-MB-Token is what unlocks the HD
+          // representations; without it the manifest is VIP-locked.
+          headers: { "X-MB-Token": d.signCookie || "", "Referer": referer, "User-Agent": MB_UA },
+          codec: d.codecName || "hevc", height: Number(h) || null,
+          // Never judged from here: this egress is 429 for the whole API.
+          ok: null, edgeBlind: true, reason: "rate-limited",
+          why: lang + (subs ? ` · ${subs} subtitle languages` : ""),
+        });
+      }
+      for (const st2 of data.streams || []) {
+        if (!st2.url) continue;                       // VIP rows carry no url
+        const h = String(st2.resolutions || "");
+        emit({
+          id: `moviebox:${v.subjectId}:${se}:${ep}:mp4:${h}`,
+          provider: "moviebox", label: lang + (subs ? ` · ${subs} subtitle languages` : ""),
+          quality: h + "p", type: "mp4", url: st2.url,
+          headers: { "Referer": referer, "User-Agent": MB_UA },
+          codec: st2.codecName || "h264", height: Number(h) || null,
+          ok: null, edgeBlind: true, reason: "rate-limited",
+          why: lang + (subs ? ` · ${subs} subtitle languages` : ""),
+        });
+      }
+    }
+  } catch {}
+  return out;
 }
 
 async function cinemaosGather(type, id, imdb, title, year, season, episode, signal, onSource, q, list, env) {
@@ -3453,7 +3705,7 @@ async function febboxGather(env, type, id, season, episode, title, year, signal,
   return out;
 }
 
-async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep, febboxForce, cap) {
+async function gather(env, type, id, season, episode, imdb, title, year, budgetMs, noPvrplay, q, deep, febboxForce, cap, movieboxForce) {
   const common = new URLSearchParams({ type, tmdb_id: String(id) });
   if (imdb) common.set("imdb_id", imdb);
   if (title) common.set("title", title);
@@ -3541,6 +3793,28 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
     fast.push(
       vidnestGather(type, id, season, episode, vnSignal, onSource, q, deep ? VN_PROVIDERS : VN_PROVIDERS.slice(0, 2))
         .then((v) => { if (v && v.length) usedBy.set("vidnest-direct", VN_BASE); return v; })
+        .catch(() => [])
+    );
+  }
+
+  // MovieBox web BFF, ours directly. Added BESIDE cinemaos and PvrPlay, never
+  // instead of them: the coverage survey found titles MovieBox does not carry at
+  // all (Interstellar, Game of Thrones), so removing the other families would
+  // lose content, not gain independence.
+  //
+  // OFF by default (env.USE_MOVIEBOX !== "1") so this deploy changes nothing for
+  // viewers until it has proven itself, and `?moviebox=1` turns it on per request
+  // for measurement without a deploy — the same switch pattern as `?febbox=1`.
+  //
+  // Every source it emits is edgeBlind: this egress cannot judge them (429 for
+  // the whole API from a Worker) but a handset can, and one has, so they stay in
+  // the race instead of being buried as failures.
+  const useMoviebox = env.USE_MOVIEBOX === "1" || movieboxForce;
+  if (useMoviebox && title) {
+    const mbSignal = AbortSignal.timeout(Math.max(budgetMs, deep ? 15000 : 11000));
+    fast.push(
+      movieboxGather(type, id, title, year, season, episode, mbSignal, onSource, q, env)
+        .then((v) => { if (v && v.length) usedBy.set("moviebox-direct", MB_BASE); return v; })
         .catch(() => [])
     );
   }
@@ -3658,13 +3932,16 @@ async function routePlay(env, url, type, id, ctx, country) {
   // probe had warmed the cache; today the app's plain request rewarmed it without 4K).
   // Still part of the cache key. `?febbox=0` forces it off for rollback/measurement.
   const febboxForce = url.searchParams.get("febbox") !== "0";
+  // `?moviebox=1` turns the MovieBox family on for one request, so it can be measured
+  // against the live gateway without a deploy and without changing what viewers get.
+  const movieboxForce = url.searchParams.get("moviebox") === "1";
   // One quota for the whole invocation. Five are reserved up front for the things that
   // are not resolving: TMDB, the store read, the health read and the two writes behind
   // the answer. Everything else has to fit in what is left.
   const quota = makeQuota(SUBREQUEST_CAP);
   quotaTake(quota, 5);
-  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, cap.hardAudio);
-  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
+  const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, cap.hardAudio, movieboxForce);
+  const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}${movieboxForce ? ":mb" : ""}`;
   const hit = await caches.default.match(ck);
   if (hit) {
     const body = await hit.json();
@@ -3710,7 +3987,7 @@ async function routePlay(env, url, type, id, ctx, country) {
   const health = await loadHealth(env);
   // gather() is async only because it reads the host memory first; the resolver fetches
   // it starts are deliberately not awaited, so this returns as soon as they are in flight.
-  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full, febboxForce, cap);
+  const g = await gather(env, type, id, season, episode, imdb, title, year, gatherMs, noPvrplay, quota, full, febboxForce, cap, movieboxForce);
   const hosts = g.hosts;
   const base = hosts[0] || "https://pvrplay.online";
   const usedBy = g.usedBy;
@@ -4410,6 +4687,7 @@ export default {
         useVidnest: env.USE_VIDNEST === "1",
           useCinemaos: env.USE_CINEMAOS !== "0",
           useFebbox: env.USE_FEBBOX === "1",
+          useMoviebox: env.USE_MOVIEBOX === "1",
           febboxKeyed: !!env.FEBBOX_UI,
         });
       }
