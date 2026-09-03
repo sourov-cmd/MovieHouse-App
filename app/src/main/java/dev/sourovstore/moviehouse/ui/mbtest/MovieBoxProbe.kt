@@ -90,6 +90,94 @@ object MovieBoxProbe {
         return 1
     }
 
+
+    /**
+     * Does the MOBILE catalogue open from a Bangladeshi phone?
+     *
+     * The web BFF that MovieHouse reads is a SMALLER catalogue than the MovieBox
+     * app's. Measured here: the web BFF answers "bandar" with "Dunston Checks In"
+     * and "game of thrones" with "Vikings" — it simply does not carry them, and it
+     * exposes no short videos (subjectType only ever 1 or 2).
+     *
+     * The app's own door is /wefeed-mobile-bff/subject-api/search, confirmed by it
+     * answering 403 where every wrong path answers 404. From the sandbox (US) and
+     * from the user's Los Angeles server it is 403 "Service not available in
+     * current region" on all six hosts, while the WEB door from that same server
+     * is 200 — so the block is aimed at the mobile door, not at the machine.
+     *
+     * That leaves exactly two possibilities, and they have opposite price tags:
+     *   200 here -> the block is GEOGRAPHIC. A Hong Kong or Singapore server fixes
+     *               it and no residential proxy is needed.
+     *   403 here -> the block is not about geography; the app is signing its
+     *               requests (libnms.so / ByteDance Argus), and moving the server
+     *               buys nothing.
+     *
+     * A phone on a Bangladeshi residential IP is the only thing that can tell those
+     * apart, which is why this runs on the handset instead of on a server.
+     */
+    fun probeMobileBff(): Result {
+        val log = mutableListOf<Line>()
+        fun ok(s: String) = log.add(Line(s, Kind.OK))
+        fun bad(s: String) = log.add(Line(s, Kind.BAD))
+        fun info(s: String) = log.add(Line(s, Kind.INFO))
+        fun warn(s: String) = log.add(Line(s, Kind.WARN))
+
+        info("মোবাইল BFF টেস্ট · আপনার ফোন থেকে সরাসরি")
+        info("সার্ভার (US) থেকে সব হোস্টে 403 এসেছে")
+
+        val hosts = listOf(
+            "api4sg.aoneroom.com", "api4.aoneroom.com", "api3.aoneroom.com",
+            "api6.aoneroom.com", "api7.aoneroom.com", "api.inmoviebox.com"
+        )
+        val tok = xToken()
+        var got200 = false
+
+        for (h in hosts) {
+            try {
+                val payload = JSONObject()
+                    .put("keyword", "bandar").put("page", 1)
+                    .put("perPage", 10).put("subjectType", 0).toString()
+                val req = Request.Builder()
+                    .url("https://$h/wefeed-mobile-bff/subject-api/search")
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .header("User-Agent", "com.community.oneroom/70600 (Linux; Android 13)")
+                    .header("X-Client-Token", tok)
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { r ->
+                    val body = r.body?.string().orEmpty()
+                    when {
+                        r.code == 200 -> {
+                            got200 = true
+                            val items = JSONObject(body).optJSONObject("data")?.optJSONArray("items")
+                            ok("$h → 200 ✅ ফলাফল=${items?.length() ?: 0}")
+                            for (i in 0 until minOf(6, items?.length() ?: 0)) {
+                                val it = items!!.getJSONObject(i)
+                                ok("   · ${it.optString("title")} (type=${it.optInt("subjectType")})")
+                            }
+                        }
+                        r.code == 403 -> bad("$h → 403 · ${body.take(60)}")
+                        else -> warn("$h → ${r.code} · ${body.take(60)}")
+                    }
+                }
+            } catch (e: Exception) {
+                warn("$h → ${e.message?.take(60)}")
+            }
+        }
+
+        log.add(Line("────────── রায় ──────────", Kind.INFO))
+        if (got200) {
+            ok("ব্লকটা শুধু দেশ-ভিত্তিক।")
+            ok("Hong Kong / Singapore সার্ভার নিলেই কাজ হবে।")
+            ok("residential proxy লাগবে না।")
+        } else {
+            bad("ফোন থেকেও 403 — মানে দেশ নয়, অ্যাপের গোপন সিগনেচার লাগে।")
+            bad("সার্ভার পাল্টে লাভ নেই — Hong Kong নিলেও একই 403 আসবে।")
+            info("এতে আপনার টাকা বাঁচল। পরের ধাপ: libnms.so ভাঙা।")
+        }
+        return Result(log)
+    }
+
     /** Runs the full chain. Blocking — call from a background dispatcher. */
     fun run(query: String): Result {
         val log = mutableListOf<Line>()

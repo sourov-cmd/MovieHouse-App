@@ -85,6 +85,28 @@ fun MovieBoxTestScreen() {
             ) { Text(if (running) "…" else "টেস্ট", fontWeight = FontWeight.Bold) }
         }
 
+        Spacer(Modifier.height(10.dp))
+        // Settles the Hong-Kong-or-proxy question from a Bangladeshi residential IP,
+        // which is the only vantage point that can tell a geographic block apart
+        // from a request-signing one.
+        Button(
+            onClick = {
+                running = true; result = null
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { MovieBoxProbe.probeMobileBff() }
+                    result = r; running = false
+                }
+            },
+            enabled = !running,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20))
+        ) {
+            Text(
+                if (running) "…" else "মোবাইল BFF টেস্ট (bandar / GoT পাওয়া যায় কি?)",
+                fontWeight = FontWeight.Bold
+            )
+        }
+
         Spacer(Modifier.height(12.dp))
         if (running) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = RED)
