@@ -54,12 +54,23 @@ object MovieBoxClient {
         .retryOnConnectionFailure(true)
         .build()
 
+    /**
+     * Every language edition, not the first few.
+     *
+     * This was capped at 3 and it silently lost content: MovieBox carries 7
+     * editions of "Animal" (Hindi, Telugu, Tamil and more), so a viewer looking
+     * for their own language simply never saw it. The cap now exists only to stop
+     * a runaway search, not to choose for the viewer, and the gateway can raise or
+     * lower it (MB_MAX_VARIANTS) without an app release.
+     */
+    private const val DEFAULT_MAX_VARIANTS = 12
+
     private data class Recipe(val json: JSONObject) {
         val version get() = json.optInt("version")
         val enabled get() = json.optBoolean("enabled", true)
         val base get() = json.optString("base")
         val ua get() = json.optString("userAgent")
-        val maxVariants get() = json.optInt("maxVariants", 3)
+        val maxVariants get() = json.optInt("maxVariants", DEFAULT_MAX_VARIANTS)
         val authPath get() = json.optJSONObject("auth")?.optString("path").orEmpty()
         val authReferer get() = json.optJSONObject("auth")?.optString("referer").orEmpty()
         val cookieName get() = json.optJSONObject("auth")?.optString("cookieName") ?: "token"

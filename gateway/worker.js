@@ -448,7 +448,10 @@ function routeMbRecipe(env) {
     // MP4 rows with no url are VIP-locked and must be dropped, not shown. The
     // free MP4 path began answering HTTP 426 on 2026-09-03, so DASH leads.
     prefer: ["dash", "mp4"],
-    maxVariants: Number(env.MB_MAX_VARIANTS || 3),
+    // Every language edition, not the first few. At 3 this silently lost
+    // content: MovieBox carries 7 editions of "Animal", so a viewer looking for
+    // Telugu or Tamil never saw it. The cap only stops a runaway search now.
+    maxVariants: Number(env.MB_MAX_VARIANTS || 12),
     // Sources built from this recipe are labelled like every other family, so a
     // viewer never sees a provider name.
     labelStyle: "language-and-subtitle-count",
@@ -2480,7 +2483,7 @@ async function movieboxGather(type, id, title, year, season, episode, signal, on
     const sj = await sr.json().catch(() => ({}));
     const variants = mbGroupVariants(sj?.data?.items, title, year, type)
       .filter((v) => !v.yearMismatch)
-      .slice(0, Number(env?.MB_MAX_VARIANTS || 3));
+      .slice(0, Number(env?.MB_MAX_VARIANTS || 12));
 
     for (const v of variants) {
       let se = 0, ep = 0;

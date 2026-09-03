@@ -38,6 +38,18 @@ object MovieBoxProbe {
         val success: Boolean = false
     )
 
+    /**
+     * The JWT, held across probes.
+     *
+     * MovieBox sends set-cookie ONLY when the caller has no token yet. The jar
+     * returns it on the next probe, MovieBox answers 200 with no set-cookie, and
+     * reading the JWT out of set-cookie alone then found nothing — which is why a
+     * second search in the same session reported "কোনো stream আসেনি" until the app
+     * was killed. Verified against the live API: 1st mint set-cookie YES, 2nd mint
+     * with the cookie present set-cookie NO.
+     */
+    @Volatile private var sessionJwt: String? = null
+
     private val jar = object : CookieJar {
         private val store = mutableMapOf<String, List<Cookie>>()
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -108,7 +120,16 @@ object MovieBoxProbe {
                 jwt = setCookies.firstNotNullOfOrNull { c ->
                     Regex("token=([A-Za-z0-9_.\\-]+)").find(c)?.groupValues?.get(1)
                 }
+                // No set-cookie means MovieBox thinks we already hold one, so take it
+                // from the session or the jar instead of calling this a failure.
+                if (jwt == null) {
+                    jwt = sessionJwt ?: jar.loadForRequest(
+                        HttpUrl.Builder().scheme("https").host("movie-box.co").build()
+                    ).firstOrNull { it.name == "token" }?.value
+                    if (jwt != null) ok("JWT পুনর্ব্যবহার · আগের সেশন থেকে")
+                }
                 if (jwt != null) {
+                    sessionJwt = jwt
                     ok("JWT পাওয়া গেছে · length=${jwt!!.length}")
                     runCatching {
                         val payload = jwt!!.split(".")[1]
