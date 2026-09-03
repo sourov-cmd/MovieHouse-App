@@ -50,3 +50,43 @@ InvocationTargetException". Ijiami anti-debug kills a Frida SPAWN.
 
 frida-dexdump on an ATTACHED process is likely the fastest win: it dumps the
 unpacked dex, and the key-building code becomes readable Java.
+
+## Update — instrumentation attempts against Ijiami (all measured)
+
+APK: com.community.mbox.in versionName 4.0.02.0903.02, versionCode 50020128,
+launcher com.transsion.subroom.activity.SplashActivity.
+
+Tried, in order, all FAILED at the packer:
+1. frida SPAWN + native anti-debug bypass (ptrace/abort/exit/kill neutralised
+   in bypass.js) -> "Failed to spawn: InvocationTargetException". Ijiami blocks
+   at zygote specialize, before the JS runs.
+2. frida ATTACH after normal launch -> process dies within ~10s (self-exit on
+   emulator/root detection), gone before attach.
+3. am set-debug-app -w (JDWP wait) -> process never parks in redroid; nothing to
+   attach to.
+4. objection patchapk (gadget injection), --skip-resources+--ignore-nativelibs
+   AND full-resource decode -> "Unable to find smali to patch!" because the real
+   SplashActivity smali is NOT in the plaintext dex; Ijiami ships a stub loader
+   and the true classes are encrypted in assets/ijm_lib + libexec*.so, unpacked
+   only at runtime. So there is no launcher smali to wrap with System.loadLibrary.
+
+## The correct next attack (for a fresh, careful session — NOT rushed)
+
+The packer must be defeated at the NATIVE unpack boundary, not in Java:
+1. Hook the Ijiami stub's own loader: Interceptor on android_dlopen_ext, wait for
+   libexecmain.so, then on its JNI_OnLoad let it unpack, and dump the real dex
+   from memory with **frida-dexdump** (attach mode, right after unpack, before the
+   detection thread fires — race but winnable with a spawn+early-suspend gadget
+   baked into the native lib list rather than smali).
+2. OR defeat detection first: hook the emulator/root/ptrace checks INSIDE
+   libexecmain.so (string refs: /proc/self/status TracerPid, ro.kernel.qemu,
+   /dev/socket/qemud, su, magisk) so the app stops self-exiting, THEN attach.
+3. OR run in a Google-API x86 AVD via /dev/kvm (we have it) instead of redroid —
+   a real AOSP emulator trips fewer Ijiami device heuristics than redroid.
+4. Frida-gadget via **native lib injection** (add gadget to lib/x86_64 + a
+   companion in the packer's own load list) sidesteps the missing-smali problem.
+
+Environment is LEFT READY on the VPS: docker container `mb` up, redroid booted,
+MovieBox installed, frida-server present, jadx/apktool/objection/aapt installed,
+APK at /root/mb/mb.apk and /root/work/mb.apk. Resume from step 3 (clean AVD) —
+most likely to beat the device heuristics.
