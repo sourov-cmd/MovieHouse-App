@@ -90,3 +90,44 @@ Environment is LEFT READY on the VPS: docker container `mb` up, redroid booted,
 MovieBox installed, frida-server present, jadx/apktool/objection/aapt installed,
 APK at /root/mb/mb.apk and /root/work/mb.apk. Resume from step 3 (clean AVD) —
 most likely to beat the device heuristics.
+
+## Update 2 — clean AOSP AVD tried; the real blocker is ABI, not just anti-tamper
+
+Stood up a full Google-APIs AVD on the VPS via /dev/kvm (SDK cmdline-tools 12,
+emulator, system-images;android-30;google_apis;x86_64, platform-tools). Booted
+headless with -writable-system -no-snapshot, adb root OK, MovieBox installed OK.
+
+BUT the app never launches on it: `am start-activity -W` -> Status: timeout,
+nothing in logcat beyond the Monkey line. Cause found:
+- APK ships ONLY arm64-v8a + armeabi-v7a native libs (no x86_64).
+- The stock google_apis x86_64 image has NO arm translation (that is a
+  google_apis_playstore / specific ndk-translation feature), so libnms.so etc.
+  never load and SplashActivity hangs.
+- redroid DID have libndk_translation.so, so there at least the app STARTED
+  (then self-exited on detection). So redroid is actually closer than a stock AVD.
+
+## Corrected plan (the winning combination, for next session)
+
+Best path = redroid (has arm translation, app runs) + defeat detection at the
+NATIVE layer, since Java inject is impossible (packed) and a stock AVD can't even
+run the arm libs:
+
+1. On redroid, spawn via a **frida-gadget added to the native lib list** (not
+   smali): drop gadget.so into the app's lib dir + a `libgadget.config.so` and
+   load it through the packer's own libexec load, OR use `LD_PRELOAD` via a
+   wrapper on the app process. Gadget loads before Ijiami's detection thread.
+2. Inside the gadget, hook (in libexecmain.so / libc): open/read of
+   /proc/self/status (TracerPid), /proc/net/tcp (frida port 27042), access("su"),
+   properties ro.kernel.qemu / ro.hardware=goldfish|ranchu, and getppid — return
+   clean values so the anti-emulator/anti-debug self-exit never triggers.
+3. Once it stays alive, run frida-dexdump to pull the unpacked dex, then read the
+   content-API signer + GatewaySignKey to get the HMAC key.
+4. Alternative if translation is the pain: pull an **arm64 redroid** image
+   (redroid/redroid:11.0.0_arm64) — but that needs an arm64 host; our VPS is
+   x86_64, so stay on x86_64 redroid + translation.
+
+## Assets on the VPS (all present, resume-ready)
+/root/mb/mb.apk + /root/work/mb.apk (v4.0.02.0903.02)
+/root/hook.js (key dumper), /root/bypass.js (native anti-debug)
+/root/obj-venv (objection), /root/jadx, /root/android-sdk (emulator+AVD 'mb')
+docker container `mb` (redroid) still up; frida-server in /data/local/tmp
