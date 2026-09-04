@@ -32,6 +32,10 @@ data class Row(
     val title: String,
     val numbered: Boolean = false,
     val items: List<Card> = emptyList(),
+    val page: Int = 1,
+    /** True while the gateway believes swiping further would turn up more of this row. */
+    val hasMore: Boolean = false,
+    val nextPage: Int? = null,
 )
 
 @Serializable

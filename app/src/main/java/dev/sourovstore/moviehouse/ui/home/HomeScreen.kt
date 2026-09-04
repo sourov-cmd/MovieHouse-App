@@ -16,6 +16,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,7 +110,7 @@ fun HomeScreen(
                                 HeroCard(show, topInset) { onOpen(show) }
                             }
                         }
-                        items(feed.rows) { r -> Rail(r.title, r.items, r.numbered, onOpen) }
+                        items(feed.rows) { r -> PagedRail(r, onOpen) }
                         items(feed.more) { ref ->
                             LaunchedEffect(ref.id, Settings.familyMode) {
                                 if (loaded[ref.id] == null) {
@@ -117,7 +118,7 @@ fun HomeScreen(
                                 }
                             }
                             val row = loaded[ref.id]
-                            if (row == null) RailPlaceholder(ref.title) else Rail(row.title, row.items, row.numbered, onOpen)
+                            if (row == null) RailPlaceholder(ref.title) else PagedRail(row, onOpen)
                         }
                         item { Spacer(Modifier.height(bottomInset + 96.dp)) }
                     }
@@ -332,6 +333,72 @@ private fun Rail(title: String, items: List<Card>, numbered: Boolean, onOpen: (C
                     }
                 } else {
                     PosterCard(c, 106.dp, onOpen)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A shelf that keeps going, the way Netflix does. The gateway ships twenty items and a
+ * page-two signal; a shelf capped there forever was a UI choice, not a data limit -- every
+ * genre TMDB tracks runs into the hundreds of pages. This asks for the next twenty once the
+ * finger is a few posters from the end, appends them, and asks again, until the gateway
+ * says a page came back short (`hasMore=false`) or there is nothing left to try.
+ */
+@Composable
+private fun PagedRail(row: Row, onOpen: (Card) -> Unit) {
+    if (row.items.isEmpty()) return
+    var pages by remember(row.id) { mutableStateOf(listOf(row.items)) }
+    var next by remember(row.id) { mutableStateOf(row.nextPage) }
+    var loading by remember(row.id) { mutableStateOf(false) }
+    val all = remember(pages) { pages.flatten() }
+    val state = rememberLazyListState()
+
+    LaunchedEffect(row.id, state) {
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { lastVisible ->
+                val n = next
+                if (!loading && n != null && lastVisible >= all.size - 6) {
+                    loading = true
+                    runCatching { Api.row(row.id, n) }
+                        .onSuccess { more ->
+                            if (more.items.isNotEmpty()) pages = pages + listOf(more.items)
+                            next = more.nextPage.takeIf { more.hasMore }
+                        }
+                    loading = false
+                }
+            }
+    }
+
+    Column(Modifier.padding(top = 18.dp)) {
+        Text(
+            row.title,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
+        )
+        LazyRow(
+            state = state,
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (row.numbered) 0.dp else 8.dp)
+        ) {
+            itemsIndexed(all) { index, c ->
+                if (row.numbered) {
+                    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(end = 6.dp)) {
+                        Text("${index + 1}", color = Color(0xFF2A2A2A), fontSize = 70.sp, fontWeight = FontWeight.Black)
+                        PosterCard(c, 90.dp, onOpen)
+                    }
+                } else {
+                    PosterCard(c, 106.dp, onOpen)
+                }
+            }
+            if (loading) {
+                item {
+                    Box(Modifier.width(106.dp).aspectRatio(2f / 3f), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MhRed, modifier = Modifier.padding(20.dp))
+                    }
                 }
             }
         }
