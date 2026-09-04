@@ -97,7 +97,15 @@ fun DetailScreen(
             .onSuccess { full ->
                 if (full.sources.isEmpty()) return@onSuccess
                 PlayCache.put(d.type, d.id, sn, ep, full)
-                val raced = runCatching { SourceRace.order(full.sources) }.getOrNull() ?: return@onSuccess
+                // MovieBox is resolved on the handset (the gateway is Cloudflare-blocked
+                // by MovieBox itself, measured 2026-09-03) and merged in as extra servers,
+                // never in place of what the gateway already found. Nothing here decides
+                // for the viewer: SourceRace still races every candidate afterwards.
+                val mb = runCatching {
+                    MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = full.sources.size + 1)
+                }.getOrNull().orEmpty()
+                val merged = if (mb.isEmpty()) full.sources else full.sources + mb
+                val raced = runCatching { SourceRace.order(merged) }.getOrNull() ?: return@onSuccess
                 PlayCache.put(d.type, d.id, sn, ep, full.copy(sources = raced))
             }
     }
@@ -115,6 +123,10 @@ fun DetailScreen(
     val isTv = d.type == "tv"
     val tabs = if (isTv) listOf("EPISODES", "TRAILERS & MORE", "MORE LIKE THIS")
     else listOf("TRAILERS & MORE", "MORE LIKE THIS")
+    // recommendations is TMDB's behaviour-based list; similar is genre/keyword and
+    // regularly surfaces titles with nothing in common (measured 2026-09-04: Fight
+    // Club's `similar` opened with four unrelated dramas). recommendations goes first
+    // and similar only tops up the row when recommendations runs short.
     val more = (d.recommendations + d.similar).distinctBy { it.id }
 
     Box(Modifier.fillMaxSize().background(MhBlack)) {

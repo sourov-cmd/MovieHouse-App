@@ -1,0 +1,293 @@
+package dev.sourovstore.moviehouse.data
+
+import dev.sourovstore.moviehouse.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/**
+ * MovieBox, resolved on the handset.
+ *
+ * This is the one source the gateway cannot fetch for us. Measured 2026-09-03:
+ * the MovieBox API answers a Cloudflare Worker 429 RESOURCE_EXHAUSTED on every
+ * route, from every colo, with or without a valid JWT, while movie-box.co's own
+ * homepage answers 200 from the same invocation — and api.inmoviebox.com says it
+ * outright, 403 "Service not available in current region". The bees and relays
+ * are Workers too, so they inherit the block. A handset on an ordinary mobile
+ * network is not blocked: 44:57 of Lucifer S6E1 played at 1080p from AS23688
+ * Link3 the same day.
+ *
+ * The RECIPE still lives on the gateway (`/v1/mb-recipe`) and is fetched at run
+ * time, never compiled in. That is deliberate: MovieBox changes things — the
+ * free MP4 path started answering HTTP 426 within three days — and when it does,
+ * the fix is a Worker deploy like every other resolver, not an app release that
+ * half the installed base would never take. The gateway can also switch this
+ * whole path off (`enabled: false`) without an update.
+ *
+ * Nothing per-title is hardcoded. Language editions come from grouping search
+ * rows by subjectId, seasons from the `season` field each row carries, subtitle
+ * lists and resolutions from the same response — so a new dub or a new
+ * resolution appears by itself.
+ */
+object MovieBoxClient {
+
+    /** Cookies must persist across the three calls: the JWT arrives in set-cookie. */
+    private val jar = object : CookieJar {
+        private val store = mutableMapOf<String, List<Cookie>>()
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) { store[url.host] = cookies }
+        override fun loadForRequest(url: HttpUrl): List<Cookie> = store[url.host] ?: emptyList()
+    }
+
+    private val client = OkHttpClient.Builder()
+        .cookieJar(jar)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    /**
+     * Every language edition, not the first few.
+     *
+     * This was capped at 3 and it silently lost content: MovieBox carries 7
+     * editions of "Animal" (Hindi, Telugu, Tamil and more), so a viewer looking
+     * for their own language simply never saw it. The cap now exists only to stop
+     * a runaway search, not to choose for the viewer, and the gateway can raise or
+     * lower it (MB_MAX_VARIANTS) without an app release.
+     */
+    private const val DEFAULT_MAX_VARIANTS = 12
+
+    private data class Recipe(val json: JSONObject) {
+        val version get() = json.optInt("version")
+        val enabled get() = json.optBoolean("enabled", true)
+        val base get() = json.optString("base")
+        val ua get() = json.optString("userAgent")
+        val maxVariants get() = json.optInt("maxVariants", DEFAULT_MAX_VARIANTS)
+        val authPath get() = json.optJSONObject("auth")?.optString("path").orEmpty()
+        val authReferer get() = json.optJSONObject("auth")?.optString("referer").orEmpty()
+        val cookieName get() = json.optJSONObject("auth")?.optString("cookieName") ?: "token"
+        val searchPath get() = json.optJSONObject("search")?.optString("path").orEmpty()
+        val playPath get() = json.optJSONObject("play")?.optString("path").orEmpty()
+        val refererTemplate get() = json.optJSONObject("play")?.optString("refererTemplate").orEmpty()
+        val hdHeader get() = json.optJSONObject("hd")?.optString("header") ?: "X-MB-Token"
+    }
+
+    @Volatile private var cached: Recipe? = null
+    @Volatile private var cachedAt = 0L
+    private const val RECIPE_TTL = 6 * 60 * 60 * 1000L
+
+    private fun recipe(): Recipe? {
+        val now = System.currentTimeMillis()
+        cached?.let { if (now - cachedAt < RECIPE_TTL) return it }
+        return runCatching {
+            val req = Request.Builder()
+                .url(BuildConfig.API_BASE + "/v1/mb-recipe")
+                .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
+                .build()
+            client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return@runCatching null
+                val j = JSONObject(r.body?.string().orEmpty())
+                // A recipe from the future is refused rather than half-understood.
+                if (j.optInt("version") > 3) return@runCatching null
+                Recipe(j).also { cached = it; cachedAt = now }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * The JWT, kept for the 90 days MovieBox issues it for.
+     *
+     * This is the bug the second search hit: MovieBox only sends set-cookie when
+     * the caller has no token yet. OkHttp's jar sent the token back on the next
+     * search, MovieBox correctly returned 200 with NO set-cookie, and the old code
+     * — which read the JWT only out of set-cookie — found none and gave up, so the
+     * viewer saw a working first search and an empty second one until they killed
+     * the app. Verified against the live API on 2026-09-03: 1st mint set-cookie
+     * YES, 2nd mint with the cookie present set-cookie NO.
+     *
+     * So the token is held here and only minted when we genuinely have none.
+     */
+    @Volatile private var jwtCache: String? = null
+    @Volatile private var jwtAt = 0L
+    private const val JWT_TTL = 24L * 60 * 60 * 1000    // re-mint daily, well inside 90d
+
+    private fun md5(s: String): String =
+        MessageDigest.getInstance("MD5").digest(s.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    /** Keyless by design: nothing secret ships in the app. */
+    private fun clientToken(): String {
+        val ts = System.currentTimeMillis() / 1000
+        return "$ts,${md5(ts.toString().reversed())}"
+    }
+
+    private fun norm(s: String?) = (s ?: "").lowercase().replace(Regex("[^a-z0-9]"), "")
+    private fun cleanTitle(t: String?) =
+        (t ?: "").replace(Regex("\\s*S\\d+(\\s*-\\s*S?\\d+)?\\s*$"), "")
+            .replace(Regex("\\s*\\[[^\\]]+\\]"), "").trim()
+    private fun langTag(t: String?) =
+        Regex("\\[([^\\]]+)\\]").find(t ?: "")?.groupValues?.get(1)?.trim()
+
+    private class Variant(
+        val subjectId: String, val detailPath: String, val title: String,
+        val lang: String?, val subjectType: Int, val year: String,
+        val subtitles: List<String>, val seasons: MutableSet<Int> = mutableSetOf(),
+    )
+
+    /**
+     * One subjectId is one language edition. Year separates same-name films but
+     * must not gate a series: MovieBox reports a show by its newest season's year
+     * (Squid Game -> 2025) where TMDB reports the first air year (2021), so gating
+     * on it discarded every correct series match.
+     */
+    private fun variants(items: org.json.JSONArray?, want: String, year: String?, kind: String): List<Variant> {
+        val wn = norm(want)
+        val map = LinkedHashMap<String, Variant>()
+        for (i in 0 until (items?.length() ?: 0)) {
+            val it = items!!.getJSONObject(i)
+            val st = it.optInt("subjectType")
+            if (st != 1 && st != 2) continue                    // 6 = OST, never video
+            if (kind == "tv" && st != 2) continue
+            if (kind == "movie" && st != 1) continue
+            val cn = norm(cleanTitle(it.optString("title")))
+            // "RRR 2" and "Squid Game: The Challenge" merely contain the query.
+            if (cn != wn && !(cn.contains(wn) && cn.length - wn.length <= 2)) continue
+            val sid = it.optString("subjectId")
+            val v = map.getOrPut(sid) {
+                Variant(sid, it.optString("detailPath"), cleanTitle(it.optString("title")),
+                    langTag(it.optString("title")), st, it.optString("releaseDate").take(4),
+                    it.optString("subtitles").split(",").filter { s -> s.isNotBlank() })
+            }
+            it.optInt("season").let { s -> if (s > 0) v.seasons.add(s) }
+        }
+        return map.values
+            .filter { v ->
+                !(year != null && v.subjectType == 1 && v.year.length == 4 &&
+                  kotlin.math.abs((v.year.toIntOrNull() ?: 0) - (year.toIntOrNull() ?: 0)) > 1)
+            }
+            .sortedWith(compareBy({ norm(it.title) != wn }, { -it.subtitles.size }, { -it.seasons.size }))
+    }
+
+    /**
+     * Resolves on the handset and returns sources in the gateway's own shape, so
+     * they merge into the existing server sheet and the player treats them like
+     * anything else. `verified` stays false: nothing has been measured yet.
+     */
+    suspend fun resolve(
+        type: String, title: String, year: String?, season: Int?, episode: Int?,
+        startIndex: Int,
+    ): List<PlaySource> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<PlaySource>()
+        val r = recipe() ?: return@withContext out
+        if (!r.enabled || r.base.isBlank() || title.isBlank()) return@withContext out
+
+        runCatching {
+            val tok = clientToken()
+
+            // 1. anonymous guest JWT, reused while it is still good
+            val now = System.currentTimeMillis()
+            var jwt = jwtCache?.takeIf { now - jwtAt < JWT_TTL }
+            if (jwt == null) {
+                jwt = client.newCall(
+                    Request.Builder().url(r.base + r.authPath)
+                        .header("User-Agent", r.ua).header("Referer", r.authReferer)
+                        .header("X-Client-Token", tok).header("Accept", "application/json").build()
+                ).execute().use { res ->
+                    res.headers.values("set-cookie").firstNotNullOfOrNull { c ->
+                        Regex("${r.cookieName}=([A-Za-z0-9_.\\-]+)").find(c)?.groupValues?.get(1)
+                    }
+                    // No set-cookie means MovieBox considers us already carrying one,
+                    // so take it back out of the jar rather than treating it as failure.
+                        ?: jar.loadForRequest(
+                            HttpUrl.Builder().scheme("https").host("movie-box.co").build()
+                        ).firstOrNull { it.name == r.cookieName }?.value
+                }
+                if (jwt != null) { jwtCache = jwt; jwtAt = now }
+            }
+            if (jwt == null) return@runCatching
+
+            // 2. search
+            val body = JSONObject().put("keyword", title).put("page", 1)
+                .put("perPage", 20).put("subjectType", 0).toString()
+            val items = client.newCall(
+                Request.Builder().url(r.base + r.searchPath)
+                    .post(body.toRequestBody("application/json".toMediaType()))
+                    .header("User-Agent", r.ua).header("Referer", r.authReferer)
+                    .header("Authorization", "Bearer $jwt").header("X-Client-Token", tok)
+                    .header("x-request-lang", "en").build()
+            ).execute().use { res ->
+                JSONObject(res.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("items")
+            }
+
+            var n = startIndex
+            for (v in variants(items, title, year, type).take(r.maxVariants)) {
+                val isSeries = v.subjectType == 2
+                val se = if (isSeries) (season ?: v.seasons.minOrNull() ?: 1) else 0
+                val ep = if (isSeries) (episode ?: 1) else 0
+                if (isSeries && v.seasons.isNotEmpty() && se !in v.seasons) continue
+
+                // The referer must be the full detail-page URL; the site root alone
+                // returns 200 with hasResource:false and no streams.
+                val referer = r.refererTemplate
+                    .replace("{detailPath}", v.detailPath).replace("{subjectId}", v.subjectId)
+                val qs = "subjectId=${v.subjectId}&se=$se&ep=$ep&detailPath=${v.detailPath}" +
+                         "&streamSignType=1&supportCodecs%5Bh264%5D=1&supportCodecs%5Bh265%5D=1"
+
+                val data = client.newCall(
+                    Request.Builder().url(r.base + r.playPath + "?" + qs)
+                        .header("User-Agent", r.ua).header("Accept", "application/json")
+                        .header("Authorization", "Bearer $jwt").header("Referer", referer)
+                        .header("x-request-lang", "en").header("x-vip-restrict", "1").build()
+                ).execute().use { res ->
+                    JSONObject(res.body?.string().orEmpty()).optJSONObject("data")
+                } ?: continue
+                if (!data.optBoolean("hasResource")) continue
+
+                // A country name is not a language, so an untagged edition is "Original".
+                val lang = v.lang ?: "Original"
+                val subs = v.subtitles.size
+                val why = lang + if (subs > 0) " · $subs subtitle languages" else ""
+
+                val dash = data.optJSONArray("dash")
+                for (i in 0 until (dash?.length() ?: 0)) {
+                    val d = dash!!.getJSONObject(i)
+                    val url = d.optString("url"); if (url.isBlank()) continue
+                    val h = d.optString("resolutions").split(",").firstOrNull().orEmpty()
+                    out.add(PlaySource(
+                        id = "moviebox:${v.subjectId}:$se:$ep:dash:$h",
+                        provider = "Server ${n++}", label = why, quality = h + "p",
+                        type = "dash", url = url,
+                        // The whole signCookie unlocks the HD representations.
+                        headers = mapOf(r.hdHeader to d.optString("signCookie"),
+                                        "Referer" to referer, "User-Agent" to r.ua),
+                        codec = d.optString("codecName").ifBlank { "hevc" },
+                        height = h.toIntOrNull(), why = why,
+                    ))
+                }
+                val mp4 = data.optJSONArray("streams")
+                for (i in 0 until (mp4?.length() ?: 0)) {
+                    val st = mp4!!.getJSONObject(i)
+                    val url = st.optString("url"); if (url.isBlank()) continue   // VIP row
+                    val h = st.optString("resolutions")
+                    out.add(PlaySource(
+                        id = "moviebox:${v.subjectId}:$se:$ep:mp4:$h",
+                        provider = "Server ${n++}", label = why, quality = h + "p",
+                        type = "mp4", url = url,
+                        headers = mapOf("Referer" to referer, "User-Agent" to r.ua),
+                        codec = st.optString("codecName").ifBlank { "h264" },
+                        height = h.toIntOrNull(), why = why,
+                    ))
+                }
+            }
+        }
+        out
+    }
+}
