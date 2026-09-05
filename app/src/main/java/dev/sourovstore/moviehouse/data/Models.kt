@@ -32,6 +32,9 @@ data class Card(
     val source: String? = null,
     val mbId: String? = null,
     val mbPath: String? = null,
+    /** Genre and country MovieBox publishes for its own catalogue rows. */
+    val mbGenres: List<String> = emptyList(),
+    val mbCountry: String? = null,
 )
 
 /** True when this card exists only in MovieBox's library, so TMDB routes do not apply. */

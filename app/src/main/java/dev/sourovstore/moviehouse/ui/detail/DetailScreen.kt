@@ -79,6 +79,8 @@ fun DetailScreen(
                 score = mbCard.score,
                 poster = mbCard.poster,
                 backdrop = mbCard.backdrop,
+                genres = mbCard.mbGenres,
+                countries = listOfNotNull(mbCard.mbCountry),
             )
             detail = synthetic
             onDetailLoaded(synthetic)

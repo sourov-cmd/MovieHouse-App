@@ -118,6 +118,8 @@ fun SearchScreen(
                                 source = "moviebox",
                                 mbId = h.subjectId,
                                 mbPath = h.detailPath,
+                                mbGenres = h.genres,
+                                mbCountry = h.country,
                             )
                         }
                     if (extra.isNotEmpty()) results = results + extra

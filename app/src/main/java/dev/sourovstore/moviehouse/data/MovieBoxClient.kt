@@ -345,6 +345,9 @@ object MovieBoxClient {
                             type = if (st == 2) "tv" else "movie",
                             rating = o.optString("imdbRatingValue").toDoubleOrNull(),
                             overview = o.optString("description").ifBlank { null },
+                            genres = o.optString("genre").split(",")
+                                .map { g -> g.trim() }.filter { g -> g.isNotEmpty() },
+                            country = o.optString("countryName").ifBlank { null },
                         )
                     )
                 }
@@ -362,6 +365,9 @@ object MovieBoxClient {
         val type: String,
         val rating: Double?,
         val overview: String?,
+        /** MovieBox does publish these on a search hit, so the page need not go bare. */
+        val genres: List<String> = emptyList(),
+        val country: String? = null,
     )
 
     /** Guest JWT, minted once a day and shared by resolve() and catalogueSearch(). */
