@@ -133,9 +133,9 @@ fun InlinePlayer(
                         chosen = best; attempt = 0; containerAttempt = 0; status = ""
                     }
                 }
-                if (chosen == null) { failed = true; status = "No server has this yet" }
+                if (chosen == null && MbRegistry.get(id) == null) { failed = true; status = "No server has this yet" }
             }
-            .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
+            .onFailure { if (chosen == null && MbRegistry.get(id) == null) { failed = true; status = "Could not reach MovieHouse" } }
         // A MovieBox-only title is unknown to the gateway by definition, so the call
         // above answers 404 and nothing above this line can ever find it a server. Its
         // real subject is registered when the card is opened, so resolve that directly
@@ -161,6 +161,9 @@ fun InlinePlayer(
                         attempt = 0; containerAttempt = 0
                     }
                 }
+                // MovieBox was this title's only chance. Report it only now that its
+                // turn is over, so a title that does play never flashes an error first.
+                if (chosen == null) { failed = true; status = "Could not reach MovieHouse" }
             }
         }
     }
