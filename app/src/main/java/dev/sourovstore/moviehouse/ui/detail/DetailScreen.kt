@@ -70,6 +70,11 @@ fun DetailScreen(
         // A MovieBox-only title has no TMDB record, so asking /v1/title for it would
         // 404. Everything the page needs already came back with the search result.
         if (mbCard != null) {
+            // Register before anything can navigate away, so the players can find this
+            // subject from the placeholder id alone.
+            MbRegistry.put(
+                id, mbCard.mbId.orEmpty(), mbCard.mbPath.orEmpty(), mbCard.title, mbCard.year,
+            )
             val synthetic = TitleDetail(
                 id = id,
                 type = mbCard.type,
@@ -98,6 +103,19 @@ fun DetailScreen(
         val d = detail ?: return@LaunchedEffect
         if (d.type != "tv") return@LaunchedEffect
         episodes = null
+        // A MovieBox-only series has no TMDB id, so its placeholder would send the
+        // gateway a negative id and take a 404 back. Asking at all leaves the list
+        // spinning for ever, so stand in a single episode for the season we are on
+        // and let MovieBox resolve the actual stream for it.
+        if (mbCard != null) {
+            val stand = SeasonDetail(
+                season = season,
+                episodes = listOf(Episode(number = 1, name = "Episode 1")),
+            )
+            episodes = stand
+            onEpisodesLoaded(stand.episodes)
+            return@LaunchedEffect
+        }
         runCatching { Api.season(d.id, season) }.onSuccess { episodes = it; onEpisodesLoaded(it.episodes) }
     }
 
@@ -119,7 +137,15 @@ fun DetailScreen(
         // is the only source of servers. Resolve by title and race what comes back.
         if (mbCard != null) {
             val mbOnly = runCatching {
-                MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = 1)
+                // This card came out of MovieBox's own catalogue, so it already knows
+                // which subject it is. Passing that through plays exactly this row
+                // rather than asking MovieBox to find it again by name, which fails
+                // for a series whose card title carries its season and for titles
+                // MovieBox's search will not return even when asked for them.
+                MovieBoxClient.resolve(
+                    d.type, d.title, d.year, sn, ep, startIndex = 1,
+                    knownSubjectId = mbCard.mbId, knownDetailPath = mbCard.mbPath,
+                )
             }.getOrNull().orEmpty()
             if (mbOnly.isNotEmpty()) {
                 val raced = runCatching { SourceRace.order(mbOnly) }.getOrNull() ?: mbOnly

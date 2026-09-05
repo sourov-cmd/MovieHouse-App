@@ -321,6 +321,33 @@ fun PlayerScreen(
                 if (chosen == null) { failed = true; status = "No server has this yet" }
             }
             .onFailure { if (chosen == null) { failed = true; status = "Could not reach MovieHouse" } }
+        // A MovieBox-only title is unknown to the gateway by definition, so the call
+        // above answers 404 and nothing above this line can ever find it a server. Its
+        // real subject is registered when the card is opened, so resolve that directly
+        // and let the ordinary picking and racing run over the result.
+        if (chosen == null) {
+            val mb = MbRegistry.get(id)
+            if (mb != null) {
+                val found = runCatching {
+                    MovieBoxClient.resolve(
+                        type, mb.title, mb.year, season, episode, startIndex = 1,
+                        knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
+                    )
+                }.getOrNull().orEmpty()
+                if (found.isNotEmpty()) {
+                    val ordered = runCatching { SourceRace.order(found) }.getOrNull() ?: found
+                    PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
+                    sources = ordered
+                    val pick = bestOf(ordered)
+                        ?: ordered.firstOrNull { s -> s.ok != false }
+                        ?: ordered.firstOrNull { s -> s.usable }
+                    if (pick != null) {
+                        chosen = pick; failed = false; status = ""
+                        attempt = 0; containerAttempt = 0
+                    }
+                }
+            }
+        }
         runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { list ->
             subs = list.subtitles
             // Captions are never switched on behind the viewer's back. They used to be,

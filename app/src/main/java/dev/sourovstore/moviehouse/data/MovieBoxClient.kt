@@ -149,7 +149,11 @@ object MovieBoxClient {
      * on it discarded every correct series match.
      */
     private fun variants(items: org.json.JSONArray?, want: String, year: String?, kind: String): List<Variant> {
-        val wn = norm(want)
+        // The caller hands us the card title verbatim, which may still carry the
+        // season and language tags ("Mirzapur [Hindi] S1"). Candidates are compared
+        // after cleanTitle strips exactly those, so the query has to be stripped too
+        // or the two sides can never be equal and the title yields zero sources.
+        val wn = norm(cleanTitle(want))
         val map = LinkedHashMap<String, Variant>()
         for (i in 0 until (items?.length() ?: 0)) {
             val it = items!!.getJSONObject(i)
@@ -184,10 +188,24 @@ object MovieBoxClient {
     suspend fun resolve(
         type: String, title: String, year: String?, season: Int?, episode: Int?,
         startIndex: Int,
+        /**
+         * Identity MovieBox already gave us for this exact row. Catalogue search
+         * returns subjectId and detailPath per hit, so when the viewer opens a card
+         * that came from MovieBox we can play precisely that subject instead of
+         * guessing it back from its title. Re-searching by title is unreliable in
+         * both directions: MovieBox's own search does not always return the very
+         * title it just gave us, and when it does the match may be a different
+         * edition. Null for TMDB-originated titles, which have no MovieBox identity
+         * and must still be found by name.
+         */
+        knownSubjectId: String? = null,
+        knownDetailPath: String? = null,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val out = mutableListOf<PlaySource>()
         val r = recipe() ?: return@withContext out
-        if (!r.enabled || r.base.isBlank() || title.isBlank()) return@withContext out
+        if (!r.enabled || r.base.isBlank()) return@withContext out
+        val haveIdentity = !knownSubjectId.isNullOrBlank() && !knownDetailPath.isNullOrBlank()
+        if (title.isBlank() && !haveIdentity) return@withContext out
 
         runCatching {
             val tok = clientToken()
@@ -227,8 +245,24 @@ object MovieBoxClient {
                 JSONObject(res.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("items")
             }
 
+            // A card that came from MovieBox carries its own subject, so play that
+            // one directly and let the title search serve only as the fallback for
+            // TMDB titles. `season` is honoured as given: a series row needs a real
+            // season and episode, since se=0 answers hasResource:false.
+            val exact = if (haveIdentity) listOf(
+                Variant(
+                    knownSubjectId!!, knownDetailPath!!, cleanTitle(title), langTag(title),
+                    if (type == "tv") 2 else 1, year.orEmpty(), emptyList(),
+                ).also { v ->
+                    // Season comes from the caller, else from the card's own "S2" tag.
+                    val s = season ?: Regex("\\bS(\\d+)\\b", RegexOption.IGNORE_CASE)
+                        .find(title)?.groupValues?.get(1)?.toIntOrNull()
+                    if (s != null && s > 0) v.seasons.add(s)
+                }
+            ) else emptyList()
+
             var n = startIndex
-            for (v in variants(items, title, year, type).take(r.maxVariants)) {
+            for (v in (exact + variants(items, title, year, type)).take(r.maxVariants)) {
                 val isSeries = v.subjectType == 2
                 val se = if (isSeries) (season ?: v.seasons.minOrNull() ?: 1) else 0
                 val ep = if (isSeries) (episode ?: 1) else 0

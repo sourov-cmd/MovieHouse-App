@@ -60,3 +60,27 @@ object Handoff {
 
     fun clear() { key = null; sources = emptyList(); chosenUrl = null; positionMs = 0L }
 }
+
+/**
+ * Where a MovieBox-only title keeps its own identity.
+ *
+ * A row that exists solely in MovieBox's catalogue has no TMDB id, so it travels
+ * through the app under a negative placeholder. The gateway answers 404 for that
+ * placeholder, which is correct — it has never heard of the title — but the players
+ * only receive the id, not the card, so without somewhere to look the placeholder up
+ * they would ask the gateway, take the 404, and report that no server has the film.
+ * Registering the subject here when the card is opened lets any surface resolve the
+ * real MovieBox subject from the id alone.
+ */
+object MbRegistry {
+    data class Entry(val subjectId: String, val detailPath: String, val title: String, val year: String?)
+
+    private val map = HashMap<Int, Entry>()
+
+    fun put(id: Int, subjectId: String, detailPath: String, title: String, year: String?) {
+        if (subjectId.isBlank() || detailPath.isBlank()) return
+        map[id] = Entry(subjectId, detailPath, title, year)
+    }
+
+    fun get(id: Int): Entry? = map[id]
+}
