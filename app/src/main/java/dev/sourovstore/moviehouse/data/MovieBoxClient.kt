@@ -290,4 +290,100 @@ object MovieBoxClient {
         }
         out
     }
+
+    // ---------- catalogue search ----------
+    /**
+     * MovieBox as a CATALOGUE source, not just a stream provider.
+     *
+     * TMDB does not list everything MovieBox carries, so titles that live only in
+     * MovieBox's library were unreachable from our search however the viewer spelled
+     * them. The gateway cannot ask on our behalf: MovieBox answers Cloudflare's
+     * datacentre IPs with 429 on the JWT mint itself (measured 2026-09-05, twice, from
+     * the deployed worker), which is the same edge block that already forced playback
+     * resolution onto the handset. So the phone asks directly, exactly as it does for
+     * play, and the two answer sets are merged in the UI.
+     *
+     * Returns [] on any failure — a search must still show its TMDB results when
+     * MovieBox is unreachable, offline or rate limited.
+     */
+    suspend fun catalogueSearch(query: String, perPage: Int = 20): List<MbHit> =
+        withContext(Dispatchers.IO) {
+            val out = mutableListOf<MbHit>()
+            val r = recipe() ?: return@withContext out
+            if (!r.enabled || r.base.isBlank() || query.isBlank()) return@withContext out
+
+            runCatching {
+                val jwt = guestJwt(r) ?: return@runCatching
+                val tok = clientToken()
+                val body = JSONObject().put("keyword", query).put("page", 1)
+                    .put("perPage", perPage).put("subjectType", 0).toString()
+                val items = client.newCall(
+                    Request.Builder().url(r.base + r.searchPath)
+                        .post(body.toRequestBody("application/json".toMediaType()))
+                        .header("User-Agent", r.ua).header("Referer", r.authReferer)
+                        .header("Authorization", "Bearer $jwt").header("X-Client-Token", tok)
+                        .header("x-request-lang", "en").build()
+                ).execute().use { res ->
+                    JSONObject(res.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("items")
+                }
+                for (i in 0 until (items?.length() ?: 0)) {
+                    val o = items!!.optJSONObject(i) ?: continue
+                    // subjectType 6 is OST/music: never a playable video.
+                    val st = o.optInt("subjectType", 1)
+                    if (st == 6) continue
+                    val cover = o.optJSONObject("cover")?.optString("url").orEmpty()
+                    if (cover.isBlank()) continue
+                    val title = o.optString("title")
+                    if (title.isBlank()) continue
+                    out.add(
+                        MbHit(
+                            subjectId = o.optString("subjectId"),
+                            detailPath = o.optString("detailPath"),
+                            title = title,
+                            year = o.optString("releaseDate").take(4).ifBlank { null },
+                            poster = cover,
+                            type = if (st == 2) "tv" else "movie",
+                            rating = o.optString("imdbRatingValue").toDoubleOrNull(),
+                            overview = o.optString("description").ifBlank { null },
+                        )
+                    )
+                }
+            }
+            out
+        }
+
+    /** One catalogue row from MovieBox's own library. */
+    data class MbHit(
+        val subjectId: String,
+        val detailPath: String,
+        val title: String,
+        val year: String?,
+        val poster: String,
+        val type: String,
+        val rating: Double?,
+        val overview: String?,
+    )
+
+    /** Guest JWT, minted once a day and shared by resolve() and catalogueSearch(). */
+    private fun guestJwt(r: Recipe): String? {
+        val now = System.currentTimeMillis()
+        jwtCache?.takeIf { now - jwtAt < JWT_TTL }?.let { return it }
+        val tok = clientToken()
+        val jwt = runCatching {
+            client.newCall(
+                Request.Builder().url(r.base + r.authPath)
+                    .header("User-Agent", r.ua).header("Referer", r.authReferer)
+                    .header("X-Client-Token", tok).header("Accept", "application/json").build()
+            ).execute().use { res ->
+                res.headers.values("set-cookie").firstNotNullOfOrNull { c ->
+                    Regex("${r.cookieName}=([A-Za-z0-9_.\\-]+)").find(c)?.groupValues?.get(1)
+                } ?: jar.loadForRequest(
+                    HttpUrl.Builder().scheme("https").host("movie-box.co").build()
+                ).firstOrNull { it.name == r.cookieName }?.value
+            }
+        }.getOrNull()
+        if (jwt != null) { jwtCache = jwt; jwtAt = now }
+        return jwt
+    }
+
 }

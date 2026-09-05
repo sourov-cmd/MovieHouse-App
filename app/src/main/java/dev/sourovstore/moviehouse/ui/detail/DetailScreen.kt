@@ -41,6 +41,13 @@ fun DetailScreen(
     id: Int,
     topInset: Dp,
     bottomInset: Dp,
+    /**
+     * Set only when the viewer opened a card that exists in MovieBox's catalogue and not
+     * in TMDB's. There is no /v1/title for such a title, so the page is built from what
+     * the search result already carried and playback resolves by title, exactly as the
+     * MovieBox merge below does for TMDB titles.
+     */
+    mbCard: Card? = null,
     onBack: () -> Unit,
     onOpen: (Card) -> Unit,
     onPlay: (TitleDetail, Int?, Int?) -> Unit,
@@ -60,6 +67,23 @@ fun DetailScreen(
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(type, id) {
+        // A MovieBox-only title has no TMDB record, so asking /v1/title for it would
+        // 404. Everything the page needs already came back with the search result.
+        if (mbCard != null) {
+            val synthetic = TitleDetail(
+                id = id,
+                type = mbCard.type,
+                title = mbCard.title,
+                year = mbCard.year,
+                overview = mbCard.overview,
+                score = mbCard.score,
+                poster = mbCard.poster,
+                backdrop = mbCard.backdrop,
+            )
+            detail = synthetic
+            onDetailLoaded(synthetic)
+            return@LaunchedEffect
+        }
         runCatching { Api.title(type, id) }
             .onSuccess {
                 detail = it
@@ -89,6 +113,18 @@ fun DetailScreen(
         val ep = if (d.type == "tv") 1 else null
         val sn = if (d.type == "tv") season else null
         if (PlayCache.get(d.type, d.id, sn, ep) != null) return@LaunchedEffect
+        // MovieBox-only: the gateway has nothing to offer for this title, so the handset
+        // is the only source of servers. Resolve by title and race what comes back.
+        if (mbCard != null) {
+            val mbOnly = runCatching {
+                MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = 1)
+            }.getOrNull().orEmpty()
+            if (mbOnly.isNotEmpty()) {
+                val raced = runCatching { SourceRace.order(mbOnly) }.getOrNull() ?: mbOnly
+                PlayCache.put(d.type, d.id, sn, ep, PlayResponse(sources = raced))
+            }
+            return@LaunchedEffect
+        }
         // Quick answer first so the artwork can start instantly, then the complete
         // measured list replaces it while the user is still reading the page.
         runCatching { Api.play(d.type, d.id, sn, ep) }

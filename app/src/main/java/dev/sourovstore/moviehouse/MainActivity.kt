@@ -28,6 +28,7 @@ import dev.sourovstore.moviehouse.data.Episode
 import dev.sourovstore.moviehouse.data.SeasonRef
 import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
 import dev.sourovstore.moviehouse.ui.history.HistoryScreen
@@ -51,7 +52,9 @@ private sealed interface Screen {
     data object Notifications : Screen
     data object SettingsPage : Screen
     data object History : Screen
-    data class Detail(val type: String, val id: Int) : Screen
+    /** [mbCard] is set only for a title that exists in MovieBox's catalogue and not
+     *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
+    data class Detail(val type: String, val id: Int, val mbCard: Card? = null) : Screen
     data class Play(val type: String, val id: Int, val season: Int?, val episode: Int?, val title: String) : Screen
 }
 
@@ -110,6 +113,9 @@ class MainActivity : ComponentActivity() {
                 // Resolving starts on the tap itself, so the servers are being measured
                 // while the detail page is still painting.
                 fun warm(c: Card) {
+                    // A MovieBox-only card has no TMDB id, so /v1/play has nothing to
+                    // look up: its servers are resolved on the handset by title instead.
+                    if (c.isMovieBox) return
                     val sn = if (c.type == "tv") 1 else null
                     val ep = if (c.type == "tv") 1 else null
                     if (PlayCache.get(c.type, c.id, sn, ep) != null) return
@@ -137,7 +143,7 @@ class MainActivity : ComponentActivity() {
                                 feed = feed,
                                 topInset = topInset,
                                 bottomInset = bottomInset,
-                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },
+                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                                 onSearch = { tab = Tab.SEARCH },
                                 onNotifications = { push(Screen.Notifications) },
                                 onProfile = { tab = Tab.PROFILE },
@@ -149,7 +155,7 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onBack = { tab = Tab.HOME },
-                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },
+                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                                 onScrolling = { scrolling = it }
                             )
                             Tab.DOWNLOADS -> DownloadsScreen(topInset, bottomInset)
@@ -177,7 +183,7 @@ class MainActivity : ComponentActivity() {
                         newReleases = feed?.rows?.firstOrNull { it.id == "new" }?.items
                             ?: feed?.rows?.firstOrNull { it.id == "airing" }?.items ?: emptyList(),
                         onBack = { pop() },
-                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) }
+                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) }
                     )
 
                     Screen.SettingsPage -> SettingsScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
@@ -195,10 +201,11 @@ class MainActivity : ComponentActivity() {
                     is Screen.Detail -> DetailScreen(
                         type = cur.type,
                         id = cur.id,
+                        mbCard = cur.mbCard,
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { pop() },
-                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id)) },
+                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                         onPlay = { d, s2, e ->
                             lastPoster = d.poster
                             push(Screen.Play(d.type, d.id, s2, e, d.title))

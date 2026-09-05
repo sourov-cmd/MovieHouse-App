@@ -24,7 +24,18 @@ data class Card(
     /** True when that certificate is an adult one. `adult` alone only ever meant pornography. */
     val mature: Boolean = false,
     val overview: String? = null,
+    /**
+     * Set only on cards that came from MovieBox's own catalogue rather than TMDB.
+     * TMDB has no entry for these, so `id` is a local placeholder and must never be
+     * sent to /v1/title — [mbId] and [mbPath] are what identify the title upstream.
+     */
+    val source: String? = null,
+    val mbId: String? = null,
+    val mbPath: String? = null,
 )
+
+/** True when this card exists only in MovieBox's library, so TMDB routes do not apply. */
+val Card.isMovieBox: Boolean get() = source == "moviebox" && !mbId.isNullOrBlank()
 
 @Serializable
 data class Row(

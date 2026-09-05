@@ -40,6 +40,7 @@ import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
+import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
@@ -85,6 +86,43 @@ fun SearchScreen(
                 if (query.trim() == q) { results = it.results; corrected = it.corrected; loading = false }
             }
             .onFailure { loading = false }
+
+        // MovieBox carries titles TMDB has never heard of, and the gateway cannot ask for
+        // them: MovieBox answers Cloudflare's IPs with 429 on the JWT mint. So the handset
+        // asks directly — the same route playback already takes — and anything TMDB missed
+        // is appended below the TMDB matches. Failure is silent by design: the TMDB
+        // results are already on screen and must stay there.
+        if (query.trim() == q) {
+            runCatching { MovieBoxClient.catalogueSearch(q) }
+                .onSuccess { hits ->
+                    if (query.trim() != q || hits.isEmpty()) return@onSuccess
+                    val norm = { s: String -> s.lowercase().filter { it.isLetterOrDigit() } }
+                    val have = results.map { norm(it.title) }.toSet()
+                    // Local placeholder ids: negative so they can never collide with a
+                    // TMDB id, and never sent to /v1/title.
+                    var seed = -1_000_000
+                    val extra = hits
+                        .filter { norm(it.title) !in have }
+                        .distinctBy { norm(it.title) + "|" + (it.year ?: "") }
+                        .map { h ->
+                            Card(
+                                id = seed--,
+                                type = h.type,
+                                title = h.title,
+                                year = h.year,
+                                poster = h.poster,
+                                posterHi = h.poster,
+                                backdrop = h.poster,
+                                score = h.rating?.takeIf { it > 0 },
+                                overview = h.overview,
+                                source = "moviebox",
+                                mbId = h.subjectId,
+                                mbPath = h.detailPath,
+                            )
+                        }
+                    if (extra.isNotEmpty()) results = results + extra
+                }
+        }
     }
 
     val listState = rememberLazyListState()
