@@ -268,13 +268,13 @@ fun PlayerScreen(
             chosen = bestOf(sources) ?: sources.firstOrNull { it.usable }
             status = ""
         }
-        if (chosen == null) {
-            status = "Finding the best server"
-            // A MovieBox-only title is unknown to the gateway by definition, so both calls
+        // A MovieBox-only title is unknown to the gateway by definition, so both calls
         // below can only 404. They used to run anyway, and their two round trips were
         // pure dead time before MovieBox was even asked. Skip straight to MovieBox.
         val mbOnly = MbRegistry.get(id) != null
-        if (!mbOnly) runCatching { Api.play(type, id, season, episode) }.onSuccess {
+        if (chosen == null && !mbOnly) {
+            status = "Finding the best server"
+            runCatching { Api.play(type, id, season, episode) }.onSuccess {
                 // The last gate before an adult title reaches the screen.
                 //
                 // Family Mode already keeps these out of the rows, and a blocked card
