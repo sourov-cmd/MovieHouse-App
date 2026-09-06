@@ -112,8 +112,12 @@ fun InlinePlayer(
     }
 
     LaunchedEffect(Unit) {
+        // A MovieBox-only title is unknown to the gateway by definition, so the calls
+        // below can only 404. They used to run anyway, and their round trips were pure
+        // dead time before MovieBox was even asked. Skip straight to MovieBox.
+        val mbOnly = MbRegistry.get(id) != null
         if (chosen == null && sources.any { it.ok == true }) { chosen = bestOf(sources); status = "" }
-        if (chosen == null) {
+        if (chosen == null && !mbOnly) {
             runCatching { Api.play(type, id, season, episode) }
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
@@ -123,7 +127,7 @@ fun InlinePlayer(
                 }
                 .onFailure { }
         }
-        runCatching { Api.play(type, id, season, episode, full = true) }
+        if (!mbOnly) runCatching { Api.play(type, id, season, episode, full = true) }
             .onSuccess { full ->
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
@@ -133,9 +137,9 @@ fun InlinePlayer(
                         chosen = best; attempt = 0; containerAttempt = 0; status = ""
                     }
                 }
-                if (chosen == null && MbRegistry.get(id) == null) { failed = true; status = "No server has this yet" }
+                if (chosen == null && !mbOnly) { failed = true; status = "No server has this yet" }
             }
-            .onFailure { if (chosen == null && MbRegistry.get(id) == null) { failed = true; status = "Could not reach MovieHouse" } }
+            .onFailure { if (chosen == null && !mbOnly) { failed = true; status = "Could not reach MovieHouse" } }
         // A MovieBox-only title is unknown to the gateway by definition, so the call
         // above answers 404 and nothing above this line can ever find it a server. Its
         // real subject is registered when the card is opened, so resolve that directly
