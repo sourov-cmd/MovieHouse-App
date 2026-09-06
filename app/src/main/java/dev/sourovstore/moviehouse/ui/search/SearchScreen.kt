@@ -41,6 +41,7 @@ import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.search.relevance
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
@@ -83,7 +84,10 @@ fun SearchScreen(
         delay(140)
         runCatching { Api.search(q) }
             .onSuccess {
-                if (query.trim() == q) { results = it.results; corrected = it.corrected; loading = false }
+                if (query.trim() == q) {
+                    results = it.results.sortedBy { c -> relevance(c.title, q) }
+                    corrected = it.corrected; loading = false
+                }
             }
             .onFailure { loading = false }
 
@@ -122,7 +126,9 @@ fun SearchScreen(
                                 mbCountry = h.country,
                             )
                         }
-                    if (extra.isNotEmpty()) results = results + extra
+                    if (extra.isNotEmpty()) {
+                        results = (results + extra).sortedBy { c -> relevance(c.title, q) }
+                    }
                 }
         }
     }
