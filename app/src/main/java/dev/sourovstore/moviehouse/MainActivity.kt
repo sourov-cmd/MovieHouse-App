@@ -8,18 +8,33 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import dev.sourovstore.moviehouse.account.Account
+import dev.sourovstore.moviehouse.account.AuthScreen
+import dev.sourovstore.moviehouse.admin.AdminScreen
+import dev.sourovstore.moviehouse.security.Guard
+import dev.sourovstore.moviehouse.update.UpdateScreen
+import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
@@ -41,6 +56,7 @@ import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
 import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
@@ -48,6 +64,10 @@ import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
 private sealed interface Screen {
     data object Intro : Screen
     data object Welcome : Screen
+    /** অ্যাকাউন্ট বাধ্যতামূলক — এই পর্দা পার না হয়ে ভেতরে ঢোকা যায় না */
+    data object Auth : Screen
+    /** শুধু অ্যাডমিনদের চোখে পড়ে, সার্ভারই ঠিক করে কে অ্যাডমিন */
+    data object Admin : Screen
     data object Shell : Screen
     data object Notifications : Screen
     data object SettingsPage : Screen
@@ -63,11 +83,28 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         Settings.init(applicationContext)
+        Account.init(applicationContext)
         Connectivity.init(applicationContext)
         enableEdgeToEdge()
         setContent {
             MovieHouseTheme {
-                val stack = remember { mutableStateListOf<Screen>(Screen.Intro) }
+                // আগেই সাইন-ইন করা থাকলে ইন্ট্রো/ওয়েলকাম আর দেখানো হয় না
+                val stack = remember {
+                    mutableStateListOf<Screen>(if (Account.signedIn) Screen.Shell else Screen.Intro)
+                }
+                // অ্যাপ চালু হওয়ার তিনটি পাহারা: (১) ফোনটা কি বিশ্বস্ত,
+                // (২) সেশন এখনো বৈধ কি না, (৩) এই ভার্সন এখনো চলে কি না।
+                val guard = remember { Guard.check(applicationContext, BuildConfig.CERT_SHA256.ifBlank { null }) }
+                var startupDone by remember { mutableStateOf(false) }
+                var forceUpdate by remember { mutableStateOf(false) }
+                var updateSkipped by remember { mutableStateOf(false) }
+
+                LaunchedEffect(Unit) {
+                    Account.refresh()
+                    Updater.check()
+                    forceUpdate = Updater.mustUpdate(Account.minAppVersion)
+                    startupDone = true
+                }
                 var tab by remember { mutableStateOf(Tab.HOME) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
                 var reload by remember { mutableStateOf(0) }
@@ -128,14 +165,38 @@ class MainActivity : ComponentActivity() {
                 }
                 var lastPoster by remember { mutableStateOf<String?>(null) }
 
+                // ১) বদলে ফেলা APK, root করা ফোন বা hooking টুল — এখানেই থামা
+                if (guard.hostile) {
+                    Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
+                        Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("MovieHouse can't run here", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            Text(guard.reason, color = MhTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+                        }
+                    }
+                    return@MovieHouseTheme
+                }
+
+                // ২) বাধ্যতামূলক আপডেট — পুরনো ভার্সন এখানেই আটকে যায়, ব্রাউজার ছাড়াই
+                val optionalUpdate = Updater.updateAvailable() && Updater.latest?.mandatory == true && !updateSkipped
+                if (startupDone && (forceUpdate || optionalUpdate)) {
+                    UpdateScreen(topInset = topInset, mandatory = forceUpdate, onSkip = { updateSkipped = true })
+                    return@MovieHouseTheme
+                }
+
                 when (val cur = stack.last()) {
                     Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
 
                     Screen.Welcome -> WelcomeScreen(
                         posters = allCards,
-                        onGetStarted = { replace(Screen.Shell) },
-                        onSignIn = { replace(Screen.Shell) }
+                        // অ্যাকাউন্ট ছাড়া ভেতরে ঢোকা যায় না — দুই বোতামই একই পথে যায়
+                        onGetStarted = { replace(if (Account.signedIn) Screen.Shell else Screen.Auth) },
+                        onSignIn = { replace(if (Account.signedIn) Screen.Shell else Screen.Auth) }
                     )
+
+                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.Shell) }
+
+                    Screen.Admin -> AdminScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
                     Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBlack)) {
                         when (tab) {
@@ -164,7 +225,8 @@ class MainActivity : ComponentActivity() {
                                 bottomInset = bottomInset,
                                 onSettings = { push(Screen.SettingsPage) },
                                 onNotifications = { push(Screen.Notifications) },
-                                onHistory = { push(Screen.History) }
+                                onHistory = { push(Screen.History) },
+                                onAdmin = { push(Screen.Admin) }
                             )
                         }
                         Box(Modifier.align(Alignment.BottomCenter)) {

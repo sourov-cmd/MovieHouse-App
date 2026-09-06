@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBell
 import dev.sourovstore.moviehouse.ui.common.IconChevron
@@ -28,10 +30,20 @@ import dev.sourovstore.moviehouse.ui.common.IconProfile
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
 import dev.sourovstore.moviehouse.ui.theme.MhGreen
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.launch
 
 @Composable
-fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotifications: () -> Unit, onHistory: () -> Unit = {}) {
+fun ProfileScreen(
+    topInset: Dp,
+    bottomInset: Dp,
+    onSettings: () -> Unit,
+    onNotifications: () -> Unit,
+    onHistory: () -> Unit = {},
+    onAdmin: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
             Row(
@@ -44,8 +56,14 @@ fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotif
                 ) { IconProfile(30.dp, Color.White, filled = true) }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("Guest", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Sign in to sync your list", color = MhTextSecondary, fontSize = 12.sp)
+                    Text(
+                        Account.email ?: "Your account",
+                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        (Account.entitlement?.plan ?: "free").replaceFirstChar { it.uppercase() } + " plan",
+                        color = MhTextSecondary, fontSize = 12.sp,
+                    )
                 }
             }
         }
@@ -54,6 +72,9 @@ fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotif
         item { Line("Downloads", {}) { IconDownloads(20.dp, Color.White) } }
         item { Line("My List", {}) { IconPlus(20.dp, Color.White) } }
         item { Line("App Settings", onSettings) { IconGear(20.dp, Color.White) } }
+        // অ্যাডমিন সারিটা শুধু তখনই বসে যখন সার্ভার বলে এই অ্যাকাউন্ট অ্যাডমিন।
+        // অন্য কারো ফোনে এই অপশনটার অস্তিত্বই নেই।
+        item { if (Account.isAdmin) Line("Admin", onAdmin) { IconLock(20.dp, MhRed) } }
         item {
             if (Settings.familyMode) {
                 Row(
@@ -65,6 +86,20 @@ fun ProfileScreen(topInset: Dp, bottomInset: Dp, onSettings: () -> Unit, onNotif
                     Text("Family Mode is on", color = MhGreen, fontSize = 12.sp)
                 }
             }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().clickable { scope.launch { Account.signOut() } }
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { Text("Sign out", color = MhTextSecondary, fontSize = 14.sp) }
+        }
+        item {
+            Text(
+                "Signed in as ${Account.email ?: "—"}",
+                color = MhTextDim, fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
         item { Spacer(Modifier.height(bottomInset + 100.dp)) }
     }

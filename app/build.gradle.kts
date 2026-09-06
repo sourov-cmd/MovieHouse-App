@@ -13,9 +13,12 @@ android {
         applicationId = "dev.sourovstore.moviehouse"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // versionCode CI থেকে আসতে পারে (MH_VERSION_CODE), নইলে এখানকার মানটাই।
+        // ফোর্স আপডেটের পুরো ব্যবস্থাটা এই সংখ্যার উপরেই দাঁড়িয়ে আছে।
+        versionCode = (System.getenv("MH_VERSION_CODE") ?: "2").toInt()
+        versionName = System.getenv("MH_VERSION_NAME") ?: "1.0.0"
         buildConfigField("String", "API_BASE", "\"https://api.sourovstore.dev\"")
+        buildConfigField("String", "ACCOUNT_BASE", "\"https://account.sourovstore.dev\"")
     }
 
     // Release signing.
@@ -41,8 +44,15 @@ android {
     }
 
     buildTypes {
-        debug { isMinifyEnabled = false }
+        debug {
+            isMinifyEnabled = false
+            // ডিবাগ বিল্ডে সিগনেচার চেক বন্ধ (খালি মান = চেক নেই)
+            buildConfigField("String", "CERT_SHA256", "\"\"")
+        }
         release {
+            // রিলিজ APK-র সাইনিং সার্টিফিকেটের SHA-256। কেউ APK বদলে নিজের
+            // চাবিতে সাইন করলে এই মান আর মিলবে না, অ্যাপ চলতেই দেবে না।
+            buildConfigField("String", "CERT_SHA256", "\"05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

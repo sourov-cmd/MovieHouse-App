@@ -1,0 +1,560 @@
+/**
+ * MovieHouse — /v1/auth/* (Phase 4: accounts, Turnstile, branded email OTP)
+ * =============================================================================
+ * ⛔ OWNER RULES HONOURED
+ *   - সম্পূর্ণ self-contained module. worker.js-এর একটা লাইনও বদলাতে হয় না।
+ *   - OFF-by-default: env.USE_AUTH === "1" না হলে সব রুট 404 দেয়, ঠিক আগের মতো।
+ *   - কোনো বিদ্যমান রুট, resolver বা সোর্স ছোঁয়া হয় না।
+ *
+ * WIRING (worker.js-এ ঠিক ২ লাইন, route dispatcher-এ `/v1/admin` চেকের ঠিক আগে):
+ *
+ *     import { authRoute } from "./auth.js";                    // ফাইলের উপরে
+ *     ...
+ *     if (p.startsWith("/v1/auth")) return authRoute(request, env, ctx, p);
+ *
+ *   (single-file worker হলে import বাদ দিয়ে এই ফাইলের বডি worker.js-এর নিচে
+ *    পেস্ট করলেই চলবে — কোনো নাম worker.js-এর বিদ্যমান নামের সাথে সংঘর্ষ করে না,
+ *    সব helper-এ `mhAuth`/`ah` প্রিফিক্স আছে।)
+ *
+ * প্রয়োজনীয় binding/secret (wrangler secret put ...):
+ *   USE_AUTH          "1" দিলে চালু, না দিলে পুরো ফিচার অদৃশ্য
+ *   AUTH_SALT         random 32+ chars — OTP ও session token hash-এর salt
+ *   BREVO_API_KEY     Brevo v3 API key (transactional email)
+ *   MAIL_FROM         যেমন  no-reply@sourovstore.dev
+ *   MAIL_FROM_NAME    যেমন  MovieHouse
+ *   TURNSTILE_SECRET  (ঐচ্ছিক) দিলে request-code-এ Turnstile যাচাই বাধ্যতামূলক
+ *   STORE             বিদ্যমান D1 binding (moviehouse-store) — migration 0001 লাগবে
+ *
+ * সব রুট JSON, সব সময় { ok: true|false, ... }
+ *   POST /v1/auth/request-code   { email, turnstileToken? }
+ *   POST /v1/auth/verify         { email, code, device:{id,name,platform,appVersion} }
+ *   GET  /v1/auth/me             Authorization: Bearer <token>
+ *   POST /v1/auth/logout         Authorization: Bearer <token>
+ *   GET  /v1/auth/devices        Authorization: Bearer <token>
+ *   POST /v1/auth/devices/revoke { deviceId }
+ */
+
+import { MH_BRAND } from "./brand-assets.js";
+import { mhSecret } from "./secrets.js";
+import { mhConfig, mhCfgOn, mhCfgNum } from "./config.js";
+
+const AH_CODE_TTL_MS    = 10 * 60 * 1000;        // OTP ১০ মিনিট
+const AH_SESSION_TTL_MS  = 90 * 24 * 60 * 60 * 1000; // সেশন ৯০ দিন
+const AH_MAX_ATTEMPTS   = 5;                     // এক কোডে ৫ বার ভুল = বাতিল
+const AH_RESEND_MS      = 60 * 1000;             // একই ইমেইলে ৬০s-এ একবার
+const AH_HOURLY_LIMIT   = 5;                     // এক ইমেইলে ঘণ্টায় ৫ কোড
+const AH_IP_HOURLY      = 15;                    // এক IP থেকে ঘণ্টায় ১৫ কোড
+const AH_IP_DAILY_EMAILS = 8;                    // এক IP থেকে দিনে ৮টা আলাদা ইমেইল
+
+/* বাতিল/টেম্প মেইল ডোমেইন — abuse ঠেকাতে (প্রয়োজনে বাড়ানো যায়) */
+const AH_BLOCKED_DOMAINS = new Set([
+  "mailinator.com","10minutemail.com","guerrillamail.com","guerrillamail.info","sharklasers.com",
+  "yopmail.com","temp-mail.org","tempmail.com","tempmailo.com","throwawaymail.com","getnada.com",
+  "trashmail.com","dispostable.com","fakeinbox.com","maildrop.cc","mailnesia.com","mohmal.com",
+  "emailondeck.com","spamgourmet.com","mytemp.email","moakt.com","tmpmail.org","luxusmail.org",
+  "inboxkitten.com","burnermail.io","anonaddy.me","33mail.com","harakirimail.com","emltmp.com",
+  "vomoto.com","mailcatch.com","tempr.email","discard.email","spam4.me","grr.la","mailsac.com",
+]);
+
+/* ------------------------------------------------------------------ utils */
+const ahJson = (o, s = 200) =>
+  new Response(JSON.stringify(o), {
+    status: s,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "access-control-allow-origin": "*",
+    },
+  });
+
+const ahNow = () => Date.now();
+const ahUuid = () => crypto.randomUUID();
+
+async function ahSha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** timing-safe-ish compare (দুটোই hex hash, সমান দৈর্ঘ্য) */
+function ahEq(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+const ahEmailOk = (e) =>
+  typeof e === "string" && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+
+/** lowercase + gmail-এর dot/+alias খুলে ফেলা → একই ব্যক্তি অসংখ্য অ্যাকাউন্ট বানাতে পারে না */
+function ahNormEmail(e) {
+  const raw = String(e || "").trim().toLowerCase();
+  const at = raw.lastIndexOf("@");
+  if (at < 1) return raw;
+  let user = raw.slice(0, at);
+  const domain = raw.slice(at + 1);
+  const plus = user.indexOf("+");
+  if (plus > 0) user = user.slice(0, plus);
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    user = user.replace(/\./g, "");
+    return user + "@gmail.com";
+  }
+  return user + "@" + domain;
+}
+
+const ahIsAdminEmail = (env, email) =>
+  String(env.ADMIN_EMAILS || "")
+    .split(/[,\s]+/)
+    .map((e) => ahNormEmail(e))
+    .filter(Boolean)
+    .includes(ahNormEmail(email));
+
+const ahDomainBlocked = (email) => AH_BLOCKED_DOMAINS.has(String(email).split("@")[1] || "");
+
+/** ৬ অঙ্কের কোড, Math.random নয় — crypto */
+function ahMakeCode() {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return String(a[0] % 1000000).padStart(6, "0");
+}
+
+function ahMakeToken() {
+  const a = new Uint8Array(32);
+  crypto.getRandomValues(a);
+  return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function ahBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return {};
+  }
+}
+
+/* -------------------------------------------------------------- turnstile */
+async function ahTurnstileOk(env, token, ip) {
+  const secret = await mhSecret(env, "TURNSTILE_SECRET");
+  if (!secret) return true; // secret না থাকলে চেক বন্ধ
+  if (!token) return false;
+  const form = new FormData();
+  form.append("secret", secret);
+  form.append("response", token);
+  if (ip) form.append("remoteip", ip);
+  try {
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: form,
+    });
+    const j = await r.json();
+    return j.success === true;
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ brevo */
+function ahMailHtml(code, brand, logoUrl, supportEmail, kind = "login") {
+  const R = MH_BRAND.red, S = MH_BRAND.surface;
+  const isAdmin = kind === "admin";
+  const heading = isAdmin ? "Admin sign-in code" : "Your sign-in code";
+  const intro = isAdmin
+    ? `Enter this code to open the ${brand} admin panel. It stays valid for`
+    : `Enter this code in the ${brand} app to sign in. It stays valid for`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>${brand} — sign-in code</title></head>
+<body style="margin:0;padding:0;background:#000;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${code} is your ${brand} sign-in code. It expires in 10 minutes.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#000;padding:32px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif">
+ <tr><td align="center">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:460px">
+
+   <!-- logo -->
+   <tr><td align="center" style="padding-bottom:22px">
+     <img src="${logoUrl}" width="56" height="56" alt="${brand}"
+          style="display:block;border:0;border-radius:14px;background:#000">
+   </td></tr>
+
+   <!-- card -->
+   <tr><td style="background:${S};border:1px solid #262626;border-radius:18px;padding:34px 30px">
+     <div style="color:#fff;font-size:21px;font-weight:700;letter-spacing:-.3px;margin:0 0 10px">
+       ${heading}
+     </div>
+     <div style="color:#9a9a9a;font-size:14px;line-height:23px;margin:0 0 26px">
+       ${intro} <span style="color:#fff">10 minutes</span>.
+     </div>
+
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr><td align="center" style="background:#000;border:1px solid #2f2f2f;border-radius:14px;padding:22px 10px">
+        <div style="color:#fff;font-size:36px;font-weight:800;letter-spacing:12px;font-family:'SF Mono',Menlo,Consolas,monospace;text-indent:12px">${code}</div>
+      </td></tr>
+     </table>
+
+     <div style="height:1px;background:#262626;margin:26px 0"></div>
+
+     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+       <td valign="top" style="width:4px;background:${R};border-radius:2px"></td>
+       <td style="padding-left:12px;color:#8a8a8a;font-size:12.5px;line-height:21px">
+         Never share this code. The ${brand} team will never ask you for it.
+         If you did not request it, simply ignore this email — your account is safe.
+       </td>
+      </tr>
+     </table>
+   </td></tr>
+
+   <!-- footer -->
+   <tr><td align="center" style="padding:22px 8px 0">
+     <div style="color:#5a5a5a;font-size:11.5px;line-height:19px">
+       This is an automated message — no need to reply.<br>
+       Need help? <a href="mailto:${supportEmail}" style="color:${R};text-decoration:none">${supportEmail}</a>
+     </div>
+     <div style="color:#3d3d3d;font-size:11px;padding-top:12px">© ${new Date().getUTCFullYear()} ${brand}</div>
+   </td></tr>
+
+  </table>
+ </td></tr>
+</table>
+</body></html>`;
+}
+
+export async function ahSendCode(env, email, code, kind = "login") {
+  const apiKey = await mhSecret(env, "BREVO_API_KEY");
+  if (!apiKey || !env.MAIL_FROM) return { ok: false, why: "mail_not_configured" };
+  const brand = env.MAIL_FROM_NAME || MH_BRAND.name;
+  const base = (env.PUBLIC_BASE || "https://account.sourovstore.dev").replace(/\/$/, "");
+  const logoUrl = `${base}/assets/logo.png`;      // worker নিজেই সার্ভ করে
+  const support = env.SUPPORT_EMAIL || env.MAIL_FROM;
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": apiKey, "content-type": "application/json" },
+    body: JSON.stringify({
+      sender: { name: brand, email: env.MAIL_FROM },
+      to: [{ email }],
+      subject:
+        kind === "admin"
+          ? `${code} is your ${brand} admin sign-in code`
+          : `${code} is your ${brand} sign-in code`,
+      htmlContent: ahMailHtml(code, brand, logoUrl, support, kind),
+      textContent:
+        `${brand}\n\nYour sign-in code: ${code}\n` +
+        `The code expires in 10 minutes. Never share it with anyone.\n\n` +
+        `If you did not request it, ignore this email.\nHelp: ${support}`,
+      tags: [kind === "admin" ? "admin-otp" : "login-otp"],
+    }),
+  });
+  if (!r.ok) return { ok: false, why: `brevo_${r.status}`, detail: (await r.text()).slice(0, 200) };
+  return { ok: true };
+}
+
+/* ------------------------------------------------------------------- data */
+async function ahUserByEmail(env, email) {
+  return env.STORE.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+}
+
+async function ahEntitlement(env, userId) {
+  const e = await env.STORE.prepare("SELECT * FROM v_entitlement WHERE user_id = ?")
+    .bind(userId)
+    .first();
+  return (
+    e || {
+      user_id: userId,
+      plan: "free",
+      max_devices: 1,
+      download_quality: "480p",
+      stream_quality: "max",
+      ads: 1,
+      background: 0,
+      pip: 0,
+      max_downloads: 5,
+      plan_expires: null,
+    }
+  );
+}
+
+async function ahSession(env, request) {
+  const h = request.headers.get("authorization") || "";
+  const m = h.match(/^Bearer\s+([a-f0-9]{64})$/i);
+  if (!m) return null;
+  const th = await ahSha256(m[1] + (env.AUTH_SALT || ""));
+  const s = await env.STORE.prepare(
+    "SELECT * FROM sessions WHERE token_hash = ? AND revoked = 0 AND expires > ?"
+  )
+    .bind(th, ahNow())
+    .first();
+  if (!s) return null;
+  return s;
+}
+
+/* ----------------------------------------------------------------- routes */
+async function ahRequestCode(request, env) {
+  const b = await ahBody(request);
+  const email = ahNormEmail(b.email);
+  if (!ahEmailOk(email)) return ahJson({ ok: false, error: "bad_email" }, 400);
+  if (ahDomainBlocked(email)) return ahJson({ ok: false, error: "disposable_email" }, 400);
+
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const cfg = await mhConfig(env);
+
+  /* অ্যাডমিন প্যানেলের সুইচ — রিডিপ্লয় ছাড়াই বন্ধ/চালু */
+  if (mhCfgOn(cfg, "maintenance") && !ahIsAdminEmail(env, email))
+    return ahJson({ ok: false, error: "maintenance", message: cfg.notice || null }, 503);
+  if (mhCfgOn(cfg, "require_turnstile") && !b.turnstileToken)
+    return ahJson({ ok: false, error: "turnstile_required" }, 403);
+  if (!(await ahTurnstileOk(env, b.turnstileToken, ip)))
+    return ahJson({ ok: false, error: "turnstile_failed" }, 403);
+  if (!mhCfgOn(cfg, "signups_open") && !(await ahUserByEmail(env, email)))
+    return ahJson({ ok: false, error: "signups_closed", message: cfg.notice || null }, 403);
+
+  const now = ahNow();
+  const recent = await env.STORE.prepare(
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+  )
+    .bind(email, now - 60 * 60 * 1000)
+    .first();
+  if (recent && recent.last && now - recent.last < AH_RESEND_MS)
+    return ahJson(
+      { ok: false, error: "too_soon", retryAfterMs: AH_RESEND_MS - (now - recent.last) },
+      429
+    );
+  if (recent && recent.n >= AH_HOURLY_LIMIT)
+    return ahJson({ ok: false, error: "rate_limited" }, 429);
+
+  /* IP-ভিত্তিক abuse গার্ড — এক লাইন থেকে গণহারে অ্যাকাউন্ট বানানো ঠেকায় */
+  if (ip) {
+    const ipHour = await env.STORE.prepare(
+      "SELECT COUNT(*) AS n FROM auth_codes WHERE ip = ? AND created > ?"
+    )
+      .bind(ip, now - 60 * 60 * 1000)
+      .first();
+    if (ipHour && ipHour.n >= AH_IP_HOURLY)
+      return ahJson({ ok: false, error: "rate_limited_ip" }, 429);
+    const ipDay = await env.STORE.prepare(
+      "SELECT COUNT(DISTINCT email) AS n FROM auth_codes WHERE ip = ? AND created > ?"
+    )
+      .bind(ip, now - 24 * 60 * 60 * 1000)
+      .first();
+    if (ipDay && ipDay.n >= AH_IP_DAILY_EMAILS && !(await ahUserByEmail(env, email)))
+      return ahJson({ ok: false, error: "signup_limit_ip" }, 429);
+  }
+
+  const code = ahMakeCode();
+  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
+  await env.STORE.prepare(
+    "INSERT INTO auth_codes (id,email,code_hash,purpose,ip,created,expires) VALUES (?,?,?,?,?,?,?)"
+  )
+    .bind(ahUuid(), email, hash, "login", ip, now, now + AH_CODE_TTL_MS)
+    .run();
+
+  const sent = await ahSendCode(env, email, code);
+  if (!sent.ok) return ahJson({ ok: false, error: "mail_failed", detail: sent.why }, 502);
+  return ahJson({ ok: true, expiresInMs: AH_CODE_TTL_MS });
+}
+
+async function ahVerify(request, env) {
+  const b = await ahBody(request);
+  const email = ahNormEmail(b.email);
+  const code = String(b.code || "").trim();
+  if (!ahEmailOk(email) || !/^\d{6}$/.test(code))
+    return ahJson({ ok: false, error: "bad_input" }, 400);
+
+  const now = ahNow();
+  const row = await env.STORE.prepare(
+    "SELECT * FROM auth_codes WHERE email = ? AND used = 0 AND expires > ? ORDER BY created DESC LIMIT 1"
+  )
+    .bind(email, now)
+    .first();
+  if (!row) return ahJson({ ok: false, error: "code_expired" }, 400);
+  if (row.attempts >= AH_MAX_ATTEMPTS) return ahJson({ ok: false, error: "too_many_attempts" }, 429);
+
+  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
+  if (!ahEq(hash, row.code_hash)) {
+    await env.STORE.prepare("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?")
+      .bind(row.id)
+      .run();
+    return ahJson({ ok: false, error: "wrong_code", left: AH_MAX_ATTEMPTS - row.attempts - 1 }, 400);
+  }
+  await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+
+  let user = await ahUserByEmail(env, email);
+  const isNew = !user;
+  if (!user) {
+    const id = ahUuid();
+    await env.STORE.prepare(
+      "INSERT INTO users (id,email,email_verified,auth_provider,country,created,last_seen) VALUES (?,?,1,'email',?,?,?)"
+    )
+      .bind(id, email, request.headers.get("cf-ipcountry") || null, now, now)
+      .run();
+    user = await ahUserByEmail(env, email);
+  } else {
+    await env.STORE.prepare("UPDATE users SET last_seen = ?, email_verified = 1 WHERE id = ?")
+      .bind(now, user.id)
+      .run();
+  }
+  if (user.status === "banned") return ahJson({ ok: false, error: "banned" }, 403);
+
+  /* device registration + plan-এর device limit */
+  const dev = b.device || {};
+  const deviceId = String(dev.id || "").slice(0, 64) || ahUuid();
+  const ent = await ahEntitlement(env, user.id);
+  const existing = await env.STORE.prepare(
+    "SELECT id FROM devices WHERE user_id = ? AND revoked = 0"
+  )
+    .bind(user.id)
+    .all();
+  const known = (existing.results || []).some((d) => d.id === deviceId);
+  if (!known && (existing.results || []).length >= ent.max_devices)
+    return ahJson(
+      {
+        ok: false,
+        error: "device_limit",
+        plan: ent.plan,
+        maxDevices: ent.max_devices,
+        devices: (existing.results || []).map((d) => d.id),
+      },
+      409
+    );
+
+  await env.STORE.prepare(
+    `INSERT INTO devices (id,user_id,name,platform,app_version,first_seen,last_seen,revoked)
+     VALUES (?,?,?,?,?,?,?,0)
+     ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, name=excluded.name,
+       app_version=excluded.app_version, last_seen=excluded.last_seen, revoked=0`
+  )
+    .bind(
+      deviceId,
+      user.id,
+      String(dev.name || "").slice(0, 80) || null,
+      String(dev.platform || "android").slice(0, 20),
+      Number(dev.appVersion) || null,
+      now,
+      now
+    )
+    .run();
+
+  const token = ahMakeToken();
+  await env.STORE.prepare(
+    "INSERT INTO sessions (token_hash,user_id,device_id,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+  )
+    .bind(await ahSha256(token + (env.AUTH_SALT || "")), user.id, deviceId, now, now, now + AH_SESSION_TTL_MS)
+    .run();
+
+  return ahJson({
+    ok: true,
+    token,
+    expiresAt: now + AH_SESSION_TTL_MS,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      familyMode: !!user.family_mode,
+      admin: ahIsAdminEmail(env, user.email),   // true হলেই অ্যাপে অ্যাডমিন এন্ট্রি দেখাবে
+    },
+    entitlement: ent,
+    deviceId,
+    isNew,          // true হলে অ্যাপ "স্বাগতম" স্ক্রিন দেখাবে (sign-up), নাহলে sign-in
+  });
+}
+
+async function ahMe(request, env) {
+  const s = await ahSession(env, request);
+  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  const now = ahNow();
+  await env.STORE.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?")
+    .bind(now, s.token_hash)
+    .run();
+  const user = await env.STORE.prepare("SELECT * FROM users WHERE id = ?").bind(s.user_id).first();
+  if (!user || user.status !== "active") return ahJson({ ok: false, error: "unauthorized" }, 401);
+  const cfg = await mhConfig(env);
+  return ahJson({
+    ok: true,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      familyMode: !!user.family_mode,
+      admin: ahIsAdminEmail(env, user.email),
+    },
+    entitlement: await ahEntitlement(env, user.id),
+    deviceId: s.device_id,
+    notice: cfg.notice || null,
+    minAppVersion: mhCfgNum(cfg, "min_app_version"),
+  });
+}
+
+async function ahLogout(request, env) {
+  const s = await ahSession(env, request);
+  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE token_hash = ?")
+    .bind(s.token_hash)
+    .run();
+  return ahJson({ ok: true });
+}
+
+async function ahDevices(request, env) {
+  const s = await ahSession(env, request);
+  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  const r = await env.STORE.prepare(
+    "SELECT id,name,platform,app_version,first_seen,last_seen FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY last_seen DESC"
+  )
+    .bind(s.user_id)
+    .all();
+  const ent = await ahEntitlement(env, s.user_id);
+  return ahJson({ ok: true, devices: r.results || [], maxDevices: ent.max_devices, current: s.device_id });
+}
+
+async function ahRevokeDevice(request, env) {
+  const s = await ahSession(env, request);
+  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  const b = await ahBody(request);
+  const id = String(b.deviceId || "");
+  if (!id) return ahJson({ ok: false, error: "bad_input" }, 400);
+  await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
+    .bind(id, s.user_id)
+    .run();
+  await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ? AND user_id = ?")
+    .bind(id, s.user_id)
+    .run();
+  return ahJson({ ok: true });
+}
+
+/* --------------------------------------------------------------- dispatch */
+export async function authRoute(request, env, ctx, p) {
+  // OFF-by-default — ফ্ল্যাগ না থাকলে আগের মতোই 404, অ্যাপে কোনো পরিবর্তন নেই
+  if (env.USE_AUTH !== "1") return ahJson({ error: "not_found" }, 404);
+  if (!env.STORE) return ahJson({ ok: false, error: "store_unavailable" }, 503);
+
+  if (request.method === "OPTIONS")
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "authorization,content-type",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+      },
+    });
+
+  const POST = request.method === "POST";
+  const GET = request.method === "GET";
+
+  if (p === "/v1/auth/request-code" && POST) return ahRequestCode(request, env);
+  if (p === "/v1/auth/verify" && POST) return ahVerify(request, env);
+  if (p === "/v1/auth/me" && GET) return ahMe(request, env);
+  if (p === "/v1/auth/logout" && POST) return ahLogout(request, env);
+  if (p === "/v1/auth/devices" && GET) return ahDevices(request, env);
+  if (p === "/v1/auth/devices/revoke" && POST) return ahRevokeDevice(request, env);
+
+  return ahJson({ error: "not_found" }, 404);
+}
+
+export {
+  ahSendCode as mhSendLoginCode,
+  ahSha256 as mhSha256,
+  ahNormEmail as mhNormEmail,
+  ahIsAdminEmail as mhIsAdminEmail,
+};
+
+export default { authRoute };

@@ -1,0 +1,179 @@
+/**
+ * Local tests for gateway/admin.js — D1 via node:sqlite, Brevo stubbed.
+ * Run:  node --experimental-sqlite admin.test.mjs
+ */
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { adminRoute } from "./admin.js";
+import { authRoute } from "./auth.js";
+
+const db = new DatabaseSync(":memory:");
+db.exec(readFileSync(new URL("../migrations/0001_accounts_entitlement.sql", import.meta.url), "utf8"));
+const STORE = {
+  prepare(sql) {
+    let args = [];
+    const api = {
+      bind(...a) { args = a; return api; },
+      first() { return db.prepare(sql).get(...args) ?? null; },
+      all() { return { results: db.prepare(sql).all(...args) }; },
+      run() { return db.prepare(sql).run(...args); },
+    };
+    return api;
+  },
+};
+
+let lastMail = null;
+globalThis.fetch = async (url, init) => {
+  const u = String(url);
+  if (u.includes("api.brevo.com/v3/smtp/email")) {
+    lastMail = JSON.parse(init.body);
+    return new Response("{}", { status: 201 });
+  }
+  if (u.includes("api.brevo.com/v3/account")) return new Response("{}", { status: 200 });
+  throw new Error("unexpected fetch " + u);
+};
+
+const env = {
+  STORE,
+  AUTH_SALT: "salt-for-tests-0123456789",
+  USE_ADMIN: "1",
+  USE_AUTH: "1",
+  BREVO_API_KEY: "xkeysib-test",
+  MAIL_FROM: "no-reply@sourovstore.dev",
+  MAIL_FROM_NAME: "MovieHouse",
+  ADMIN_EMAILS: "thesourovbd@gmail.com, sales@sourovstore.tech, support@sourovstore.dev",
+};
+
+const req = (path, { method = "GET", body, token, ip = "1.2.3.4" } = {}) =>
+  new Request("https://account.sourovstore.dev" + path, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      "cf-connecting-ip": ip,
+      ...(token ? { authorization: "Bearer " + token } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+const admin = (path, opts) => adminRoute(req(path, opts), env, {}, new URL("https://x" + path).pathname);
+const auth = (path, opts) => authRoute(req(path, opts), env, {}, new URL("https://x" + path).pathname);
+
+let pass = 0, fail = 0;
+const check = (n, c, extra = "") => { c ? pass++ : fail++; console.log(`${c ? "✅" : "❌"} ${n}${extra ? "  — " + extra : ""}`); };
+const lastCode = (email) =>
+  db.prepare("SELECT * FROM auth_codes WHERE email=? ORDER BY created DESC LIMIT 1").get(email);
+
+/* ------------------------------------------------------------ off switch */
+check("USE_ADMIN ছাড়া 404", (await adminRoute(req("/v1/admin/overview"), { ...env, USE_ADMIN: "0" }, {}, "/v1/admin/overview")).status === 404);
+
+/* ------------------------------------------------------------ login flow */
+check("টোকেন ছাড়া overview 401", (await admin("/v1/admin/overview")).status === 401);
+
+const outsider = await admin("/v1/admin/login/request", { method: "POST", body: { email: "hacker@evil.com" } });
+check("বাইরের ইমেইলেও উত্তর একই (ok)", outsider.status === 200 && (await outsider.json()).ok === true);
+check("বাইরের ইমেইলে কোনো কোড তৈরি হয়নি", !lastCode("hacker@evil.com"));
+check("বাইরের ইমেইলে কোনো মেইল যায়নি", lastMail === null);
+
+const r1 = await admin("/v1/admin/login/request", { method: "POST", body: { email: "TheSourovBD@gmail.com" } });
+check("অ্যাডমিন ইমেইলে কোড যায়", r1.status === 200);
+check("মেইলের বিষয় ইংরেজি ও admin", !!lastMail && /admin sign-in code/i.test(lastMail.subject), lastMail?.subject);
+check("মেইলে বাংলা অক্ষর নেই", !!lastMail && !/[\u0980-\u09FF]/.test(lastMail.htmlContent + lastMail.subject + lastMail.textContent));
+
+const row = lastCode("thesourovbd@gmail.com");
+check("কোড purpose='admin'", row?.purpose === "admin");
+
+const wrong = await admin("/v1/admin/login/verify", { method: "POST", body: { email: "thesourovbd@gmail.com", code: "000000" } });
+check("ভুল কোডে 400", wrong.status === 400);
+
+/* সঠিক কোড বের করতে হ্যাশ মিলিয়ে ব্রুট-ফোর্স নয় — টেস্টে সরাসরি হ্যাশ বসাই */
+const crypto_ = globalThis.crypto;
+const sha = async (t) => {
+  const b = await crypto_.subtle.digest("SHA-256", new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+};
+db.prepare("UPDATE auth_codes SET code_hash=?, attempts=0 WHERE id=?").run(await sha("424242" + env.AUTH_SALT), row.id);
+
+const okRes = await admin("/v1/admin/login/verify", { method: "POST", body: { email: "thesourovbd@gmail.com", code: "424242" } });
+const okJson = await okRes.json();
+check("সঠিক কোডে টোকেন", okRes.status === 200 && /^[a-f0-9]{64}$/.test(okJson.token || ""));
+const TOK = okJson.token;
+
+check("অ্যাপ-সেশন টোকেন দিয়ে অ্যাডমিন API খোলে না", (await admin("/v1/admin/overview", { token: "a".repeat(64) })).status === 401);
+
+/* --------------------------------------------------------------- reading */
+const ov = await (await admin("/v1/admin/overview", { token: TOK })).json();
+check("overview কাজ করে", ov.ok === true && typeof ov.stats.users === "number");
+check("overview-এ কনফিগ আসে", ov.config && ov.config.maintenance === "0");
+
+/* একটা সাধারণ ইউজার বানাই (আসল auth ফ্লো দিয়ে) */
+await auth("/v1/auth/request-code", { method: "POST", body: { email: "viewer@example.com" }, ip: "9.9.9.9" });
+const vRow = lastCode("viewer@example.com");
+db.prepare("UPDATE auth_codes SET code_hash=? WHERE id=?").run(await sha("111111" + env.AUTH_SALT), vRow.id);
+const vJson = await (await auth("/v1/auth/verify", {
+  method: "POST",
+  body: { email: "viewer@example.com", code: "111111", device: { id: "dev-1", name: "Redmi", appVersion: 1 } },
+  ip: "9.9.9.9",
+})).json();
+check("সাধারণ ইউজার লগইন হয়", vJson.ok === true, vJson.error || "");
+check("সাধারণ ইউজারের admin=false", vJson.user.admin === false);
+
+const users = await (await admin("/v1/admin/users?q=viewer", { token: TOK })).json();
+check("ইউজার সার্চ কাজ করে", users.ok && users.users.length === 1);
+const UID = users.users[0].id;
+
+const det = await (await admin("/v1/admin/users/" + UID, { token: TOK })).json();
+check("ইউজার ডিটেইলে ডিভাইস দেখায়", det.ok && det.devices.length === 1 && det.activeSessions === 1);
+
+/* --------------------------------------------------------------- actions */
+await admin("/v1/admin/users/" + UID + "/action", { method: "POST", token: TOK, body: { action: "ban" } });
+check("ব্যান কাজ করে", db.prepare("SELECT status FROM users WHERE id=?").get(UID).status === "banned");
+check("ব্যান করলে সেশনও বাতিল", db.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id=? AND revoked=0").get(UID).n === 0);
+check("ব্যান হলে /me 401", (await auth("/v1/auth/me", { token: vJson.token })).status === 401);
+
+await admin("/v1/admin/users/" + UID + "/action", { method: "POST", token: TOK, body: { action: "unban" } });
+check("আনব্যান কাজ করে", db.prepare("SELECT status FROM users WHERE id=?").get(UID).status === "active");
+
+await admin("/v1/admin/users/" + UID + "/action", { method: "POST", token: TOK, body: { action: "plan", plan: "premium", days: 30 } });
+check("ম্যানুয়াল প্ল্যান বসে", db.prepare("SELECT plan,status FROM subscriptions WHERE user_id=?").get(UID)?.plan === "premium");
+check("অজানা প্ল্যান রিজেক্ট", (await admin("/v1/admin/users/" + UID + "/action", { method: "POST", token: TOK, body: { action: "plan", plan: "gold" } })).status === 400);
+
+/* অ্যাডমিন অ্যাকাউন্ট সুরক্ষিত */
+db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created) VALUES ('admin-u','thesourovbd@gmail.com',1,'email',?)").run(Date.now());
+check("অ্যাডমিন অ্যাকাউন্ট ব্যান করা যায় না",
+  (await admin("/v1/admin/users/admin-u/action", { method: "POST", token: TOK, body: { action: "ban" } })).status === 403);
+
+/* ---------------------------------------------------------------- config */
+const cfg = await (await admin("/v1/admin/config", { method: "POST", token: TOK, body: { maintenance: "1", notice: "Back at 2 AM" } })).json();
+check("কনফিগ সেভ হয়", cfg.ok && cfg.config.maintenance === "1");
+check("অজানা কী রিজেক্ট", (await admin("/v1/admin/config", { method: "POST", token: TOK, body: { hack: "1" } })).status === 400);
+
+const maint = await auth("/v1/auth/request-code", { method: "POST", body: { email: "viewer@example.com" } });
+check("maintenance-এ সাধারণ লগইন বন্ধ (503)", maint.status === 503);
+// অন্য একটা অ্যাডমিন ঠিকানা — একই ইমেইলে ৬০s কুলডাউন যাতে ফলাফল ঘোলা না করে
+const maintAdmin = await auth("/v1/auth/request-code", { method: "POST", body: { email: "support@sourovstore.dev" } });
+check("maintenance-এও অ্যাডমিন ঢুকতে পারে", maintAdmin.status === 200, String(maintAdmin.status));
+await admin("/v1/admin/config", { method: "POST", token: TOK, body: { maintenance: "0", signups_open: "0" } });
+const newbie = await auth("/v1/auth/request-code", { method: "POST", body: { email: "brand-new@example.com" } });
+check("signups বন্ধ থাকলে নতুন ইমেইল 403", newbie.status === 403);
+await admin("/v1/admin/config", { method: "POST", token: TOK, body: { signups_open: "1" } });
+
+/* ----------------------------------------------------------- audit/logout */
+const audit = await (await admin("/v1/admin/audit", { token: TOK })).json();
+check("অডিট লগে কাজগুলো আছে", audit.ok && audit.audit.some((a) => a.action === "user_ban") && audit.audit.some((a) => a.action === "config"));
+check("অডিটে অ্যাডমিনের ইমেইল আছে", audit.audit.some((a) => a.email === "thesourovbd@gmail.com"));
+
+const sec = await (await admin("/v1/admin/security", { token: TOK })).json();
+check("সিকিউরিটি ভিউ কাজ করে", sec.ok && Array.isArray(sec.recent));
+
+check("ADMIN_EMAILS থেকে বাদ দিলে সেশন অচল",
+  (await adminRoute(req("/v1/admin/overview", { token: TOK }), { ...env, ADMIN_EMAILS: "other@x.com" }, {}, "/v1/admin/overview")).status === 401);
+
+await admin("/v1/admin/logout", { method: "POST", token: TOK });
+check("লগআউটের পর টোকেন অচল", (await admin("/v1/admin/overview", { token: TOK })).status === 401);
+
+/* ----------------------------------------------------- no website anymore */
+const ui = await admin("/admin");
+check("ব্রাউজারের জন্য কোনো প্যানেল নেই (404)", ui.status === 404);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
