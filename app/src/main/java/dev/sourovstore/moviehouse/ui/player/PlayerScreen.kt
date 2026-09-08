@@ -1373,41 +1373,115 @@ internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** One page of the coach: the gesture that is demonstrated, and what to call it. */
+internal data class CoachTip(
+    val gesture: CoachGesture,
+    val title: String,
+    val body: String,
+    val badge: String,
+)
+
+/** The five tips, in the order they are shown. Badges read out of the live settings. */
+internal fun coachTips(skipSeconds: Int, holdSpeed: String): List<CoachTip> = listOf(
+    CoachTip(
+        CoachGesture.DOUBLE_TAP, "Double tap to skip",
+        "Tap twice on the right edge to jump forward, on the left edge to jump back. How far is up to you in Settings.",
+        "+$skipSeconds s",
+    ),
+    CoachTip(
+        CoachGesture.HOLD, "Hold for speed",
+        "Press and hold anywhere on the picture to run faster. Let go and it goes back to normal.",
+        holdSpeed,
+    ),
+    CoachTip(
+        CoachGesture.SLIDE_BRIGHTNESS, "Slide for brightness",
+        "Drag up and down on the left half of the picture.",
+        "Brightness",
+    ),
+    CoachTip(
+        CoachGesture.SLIDE_VOLUME, "Slide for volume",
+        "Drag up and down on the right half of the picture.",
+        "Volume",
+    ),
+    CoachTip(
+        CoachGesture.PINCH, "Pinch to zoom",
+        "Pinch to fill the screen, or use the Fit button in the corner.",
+        "Zoom",
+    ),
+)
+
 /**
  * Shown once per install, the first time anybody presses play. The film keeps running
- * underneath; a tap anywhere moves to the next tip and the last one dismisses it.
+ * underneath and a hand performs the gesture live on top of it, the way the big apps
+ * teach theirs - it is not a description of the movement, it is the movement. A tap
+ * anywhere moves to the next tip and the last one dismisses it for good.
  */
 @Composable
 private fun CoachOverlay(step: Int, onNext: () -> Unit) {
-    val tips = listOf(
-        Triple("Double tap to skip", "Tap twice on the left or right edge to jump back or forward. You can change how far in Settings.", Alignment.Center),
-        Triple("Hold for speed", "Press and hold anywhere to run at speed. Let go and it returns to normal.", Alignment.Center),
-        Triple("Slide for brightness", "Drag up and down on the left half of the screen.", Alignment.CenterStart),
-        Triple("Slide for volume", "Drag up and down on the right half of the screen.", Alignment.CenterEnd),
-        Triple("Pinch to zoom", "Pinch to fill the screen, or use the Fit button in the corner.", Alignment.Center),
+    val tips = coachTips(Settings.doubleTapSeconds, Settings.holdSpeed)
+    val tip = tips[step.coerceIn(0, tips.lastIndex)]
+    CoachOverlayContent(
+        tip = tip,
+        step = step.coerceIn(0, tips.lastIndex),
+        total = tips.size,
+        progress = rememberCoachProgress(tip.gesture),
+        onNext = onNext,
     )
-    val (title, body, align) = tips[step.coerceIn(0, tips.lastIndex)]
+}
+
+/**
+ * The overlay at one moment of the loop. Split out from [CoachOverlay] only so a test can
+ * hold the clock still and capture chosen moments of the hand.
+ */
+@Composable
+internal fun CoachOverlayContent(
+    tip: CoachTip,
+    step: Int,
+    total: Int,
+    progress: Float,
+    onNext: () -> Unit,
+) {
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { onNext() },
-        contentAlignment = align
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)).clickable { onNext() }
     ) {
+        // The hand, drawn across the whole picture: each gesture puts itself where it
+        // really happens - left half, right half or the middle.
+        CoachGestureFrame(tip.gesture, progress, Modifier.fillMaxSize())
+        val frame = coachFrame(tip.gesture, progress)
+        if (frame.badgeAlpha > 0.01f) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    tip.badge,
+                    color = Color.White.copy(alpha = frame.badgeAlpha * frame.fade),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 26.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MhRed.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                )
+            }
+        }
         Column(
-            Modifier.padding(34.dp).widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(10.dp)).background(Color(0xF21C1C1C)).padding(16.dp)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).widthIn(max = 340.dp)
+                .clip(RoundedCornerShape(12.dp)).background(Color(0xE8121212)).padding(16.dp)
         ) {
-            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(body, color = MhTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
-            Spacer(Modifier.height(12.dp))
+            Text(tip.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
+            Text(tip.body, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(11.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                repeat(5) { i ->
+                repeat(total) { i ->
                     Box(
                         Modifier.padding(end = 5.dp).size(if (i == step) 7.dp else 6.dp)
                             .clip(CircleShape).background(if (i == step) MhRed else Color(0xFF4A4A4A))
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Text(if (step >= 4) "Got it" else "Next", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (step >= total - 1) "Got it" else "Next",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                )
             }
         }
     }
