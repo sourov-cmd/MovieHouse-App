@@ -111,8 +111,26 @@ jobs:
           cp out/MovieHouse-release.apk "out/MovieHouse-$NAME-$CODE.apk"
           sha256sum "out/MovieHouse-$NAME-$CODE.apk" | tee out/SHA256SUMS.txt
 
-      - name: Keep this build forever as a release
+      - name: Is this version already recorded?
         if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true'
+        id: recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A rebuild of the same commit does not produce the same bytes: the
+          # signature block carries a fresh timestamp. If the record for this
+          # version already exists, it must not be replaced, because the bytes
+          # already on people's phones are the bytes that count. Bump
+          # version.properties to record a new build.
+          if gh release view "${{ steps.ver.outputs.tag }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ steps.ver.outputs.tag }} already exists; keeping the APK that shipped."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep this build forever as a release
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true' && steps.recorded.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
