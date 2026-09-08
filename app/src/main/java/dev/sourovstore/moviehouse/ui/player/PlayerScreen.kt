@@ -1093,6 +1093,17 @@ fun PlayerScreen(
                                     }
                                 }
                             }
+                            // ইউজার যে ভাষা চেয়ে রেখেছে সেটা এই ফাইলে নেই — কথাটা
+                            // স্পষ্ট করে বলা হয়, নইলে সে ভাববে অ্যাপ কাজ করছে না।
+                            val want = audioPick
+                            if (want != null && audios.none { AudioLabels.matches(it.language, want) }) {
+                                Text(
+                                    "This film does not carry " + AudioLabels.display(want) +
+                                        " audio. It is playing the track the file itself selected.",
+                                    color = MhTextSecondary, fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
                             Text(
                                 "Read from the running file. The language you pick is kept when you change server.",
                                 color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)

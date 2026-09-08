@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.BuildConfig
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -25,7 +26,7 @@ import dev.sourovstore.moviehouse.ui.theme.*
  * titles at all, and anything that still reaches the UI is blurred, locked and unplayable.
  */
 @Composable
-fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
+fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit, onWhatsNew: () -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
             Row(
@@ -93,8 +94,18 @@ fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         item { Section("Privacy") }
         item { Toggle("Keep watch history", "Stored on this device only. Nothing is uploaded.", Settings.keepHistory) { Settings.updateKeepHistory(it) } }
 
+        item { Section("Support") }
+        item {
+            Nav(
+                "What's new",
+                "What changed in this version, and how to reach us on Telegram or Facebook.",
+            ) { onWhatsNew() }
+        }
+
         item { Section("About") }
-        item { Info("Version", "0.1.0") }
+        // ভার্সনটা BuildConfig থেকেই আসে। আগে এখানে "0.1.0" লেখা বসানো ছিল, তাই
+        // সেটিংস আসল ভার্সনের চেয়ে ভুল কথা বলত।
+        item { Info("Version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
         item { Info("Powered by", "SourovStore") }
         item { Spacer(Modifier.height(bottomInset + 40.dp)) }
     }
@@ -207,5 +218,22 @@ private fun Info(title: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(title, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(value, color = MhTextSecondary, fontSize = 13.sp)
+    }
+}
+
+/** ট্যাপ করলে আরেকটা পাতায় নিয়ে যায় — ডান দিকে chevron, তাই বোঝা যায় এটা লিংক। */
+@Composable
+private fun Nav(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = MhTextSecondary, fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        IconChevron(16.dp)
     }
 }

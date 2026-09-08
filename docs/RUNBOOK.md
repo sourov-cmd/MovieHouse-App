@@ -1,0 +1,130 @@
+# MovieHouse — RUNBOOK (হাতে-কলমে কাজের নিয়ম)
+
+সব কমান্ড রিপোর গোড়া থেকে চালাতে হবে। যা লাগবে:
+```bash
+export CF_API_TOKEN=...      # Cloudflare account 2 (2a32b6fbe7428f1dda56286a26300bdf)
+export GITHUB_TOKEN=...      # classic PAT, repo scope
+```
+টোকেন কখনো কমিট করা যাবে না।
+
+---
+
+## ১. একটা নতুন ভার্সন রিলিজ করা (শুরু থেকে শেষ)
+
+```
+version.properties বদলাও ─▶ release/whatsnew.json এ এন্ট্রি লেখো ─▶ ছবি বানাও
+   ─▶ main এ merge ─▶ CI signed APK বানায় ─▶ APK নামাও, যাচাই করো
+   ─▶ ops/publish_whatsnew.py ─▶ ops/publish_release.py ─▶ ফোনে দেখো
+```
+
+**ধাপে ধাপে**
+
+1. **ভার্সন বাড়াও** — `version.properties`-এ `versionCode` ১ বাড়াও, `versionName` ঠিক করো।
+2. **কী নতুন লেখো** — `release/whatsnew.json`-এ নতুন `releases[]` এন্ট্রি (সবচেয়ে নতুন সবার উপরে)।
+   না লিখলে `ReleaseFilesTest` ফেল করবে — ইচ্ছে করেই এমন।
+3. **আসল ছবি বানাও** (মকআপ নয়):
+   ```bash
+   gradle :app:testDebugUnitTest            # Roborazzi ছবি আঁকে
+   cp app/build/screenshots/<নাম>.png release/shots/vN-<নাম>.png
+   ```
+   `whatsnew.json`-এ `shot` ফিল্ডে ঠিক সেই ফাইলের নাম লেখো।
+4. **টেস্ট + বিল্ড** — `gradle :app:testDebugUnitTest :app:assembleDebug`। সব সবুজ হতেই হবে।
+5. **main-এ নাও** (PR merge)। CI নিজে থেকেই:
+   টেস্ট → debug APK → keystore secret দিয়ে **signed release APK** → apksigner যাচাই →
+   artifact `MovieHouse-release-apk` → **স্থায়ী GitHub Release `v<name>+<code>`**।
+6. **APK নামাও ও যাচাই করো** (Release-এর asset থেকেই সবচেয়ে সহজ):
+   ```bash
+   BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+   $BT/apksigner verify --print-certs MovieHouse-1.0.3-5.apk
+   # SHA-256 হুবহু এটাই হতে হবে (মালিকের keystore):
+   # 05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577
+   $BT/aapt2 dump badging MovieHouse-1.0.3-5.apk | head -1   # versionCode মিলিয়ে দেখো
+   ```
+   **সার্টিফিকেট না মিললে কখনো প্রকাশ করা যাবে না** — ইউজারের ফোনে আপডেট বসবে না
+   (Android আলাদা সইয়ের APK-কে অন্য অ্যাপ মনে করে)।
+7. **আপডেটের লেখা/ছবি প্রকাশ** — `python3 ops/publish_whatsnew.py`
+8. **APK প্রকাশ** — `python3 ops/publish_release.py <apk>`
+   এটা নিজেই: ভার্সন মেলায় → সই মেলায় → `whatsnew.json`-এ এন্ট্রি আছে কি দেখে →
+   KV-তে তোলে → `app_config` লেখে → শেষে `https://account.sourovstore.dev/download`
+   আবার নামিয়ে sha256 মিলিয়ে দেখে। **না মিললে ফেল করে।**
+9. **ফোনে দেখো** — নিজের ফোনে অ্যাপ খুলে আপডেটের পর্দা, "কী নতুন", তারপর আপডেট।
+
+**`min_app_version` নিয়ে সাবধান।** এটা বাড়ালেই পুরনো ভার্সনের সব ফোন 426 পায় ও
+আটকে যায়। v5 প্রকাশের সময় তা **4-এই রাখা হয়েছে** (কারণ HANDOFF §৬)। যদি কখনো বাড়াতে
+হয়: আগে দেখে নাও কত ফোন পুরনো ভার্সনে আছে —
+```sql
+SELECT app_version, COUNT(*) FROM devices GROUP BY app_version ORDER BY app_version;
+```
+আর মনে রাখো দিনে মাত্র ৩০০ মেইল; জোর করে সাইন-আউট হলে প্রতিটি ফোনের জন্য একটা OTP মেইল লাগে।
+
+---
+
+## ২. আপডেটের লেখা বা ছবি ভুল হলে (APK ছাড়াই ঠিক করা)
+
+`release/whatsnew.json` ঠিক করো → কমিট → `python3 ops/publish_whatsnew.py`।
+ফোনগুলো পরের বার পাতাটা খুললেই নতুন লেখা দেখবে। **নতুন APK লাগবে না।**
+
+## ৩. ব্যাকআপ
+
+```bash
+python3 ops/backup.py          # backups/<UTC সময়>/ এ সব নামায়
+```
+কী কী থাকে আর কীভাবে ফেরানো যায় — ঐ ফোল্ডারের `MANIFEST.md`-এ লেখা।
+মাসে অন্তত একবার, আর যেকোনো বড় বদলের আগে-পরে চালানো ভালো।
+সইওয়ালা প্রতিটি APK এমনিতেই GitHub Release-এ স্থায়ীভাবে থাকে।
+
+## ৪. Worker ডিপ্লয় (এখনই দরকার নেই, কিন্তু নিয়মটা জেনে রাখা দরকার)
+
+⚠️ **লাইভ `mh-account` রিপোর সোর্সের চেয়ে এগিয়ে আছে এবং কোড নামানো যায় না**
+(`GET /workers/scripts/{name}/content` → 405)। তাই `gateway/account/` যেমন আছে তেমন
+ডিপ্লয় করলে ডাউনলোড ভেঙে যাবে। ডিপ্লয়ের আগে বাধ্যতামূলক:
+
+1. `python3 ops/backup.py` (binding সহ) চালাও।
+2. লাইভ আচরণ মিলিয়ে দেখো: `GET /`, `/v1/account/health`, `/v1/app/latest`, `/download`
+   (`User-Agent` হেডার দিতে হবে, নইলে 403)। রিপোর কোড ঠিক এই উত্তরগুলোই দেবে কি না ভাবো।
+3. আপলোডে অবশ্যই
+   `keep_bindings: ["secret_text","kv_namespace","d1","plain_text"]` —
+   নইলে `AUTH_SALT`, `OPS_TOKEN`, `IMPORT_TOKEN`, `SETUP_TOKEN` মুছে যাবে এবং
+   **সব ইউজারের সেশন বাতিল হয়ে ১৫৬টা OTP মেইল লাগবে** (দিনে ৩০০-র কোটায়)।
+   পুরনো নমুনা: `gateway/deploy-4k-fix.sh`।
+4. ডিপ্লয়ের পর সঙ্গে সঙ্গে ঐ চারটে endpoint আবার মেপে দেখো। খারাপ হলে
+   Cloudflare-এর `/versions` দিয়ে আগের version-এ ফেরানো যায়।
+
+`mh-account`-এর binding (ফেরাতে হলে): plain_text `ADMIN_EMAILS`, `API_BASE`, `MAIL_FROM`,
+`MAIL_FROM_NAME`, `PUBLIC_BASE`, `USE_ADMIN=1`, `USE_AUTH=1`, `USE_DOWNLOADS=1`;
+kv `APK`; d1 `STORE`; secret `AUTH_SALT`, `IMPORT_TOKEN`, `OPS_TOKEN`, `SETUP_TOKEN`;
+compatibility_date `2025-04-01`। পুরো তালিকা `ops/backup.py`-র `workers.json`-এ।
+
+## ৫. মাপজোক (D1-এ সরাসরি প্রশ্ন)
+
+```bash
+python3 -c "
+import sys; sys.path.insert(0,'ops'); import cfapi, json
+print(json.dumps(cfapi.d1('SELECT k,v FROM app_config ORDER BY k'), indent=1, ensure_ascii=False))"
+```
+কাজের কয়েকটা প্রশ্ন:
+```sql
+SELECT COUNT(*) FROM users;                                   -- ইউজার
+SELECT app_version, COUNT(*) FROM devices GROUP BY app_version;-- কে কোন ভার্সনে
+SELECT COUNT(*) FROM auth_codes WHERE created_at > (strftime('%s','now')-86400)*1000;  -- ২৪ ঘণ্টায় কত মেইল
+SELECT COUNT(*) FROM sessions WHERE revoked=0 AND expires > strftime('%s','now');      -- চালু সেশন
+```
+`sessions.expires` সেকেন্ডে, বাকি প্রায় সব টাইমস্ট্যাম্প মিলিসেকেন্ডে — গুলিয়ে ফেলা যাবে না।
+
+## ৬. বিল্ড (এই মেশিনে)
+
+```bash
+export JAVA_HOME=/path/to/jdk21 ANDROID_HOME=/path/to/android-sdk
+gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+```
+JDK **21** লাগে (17 দিয়ে AGP 8.13 চলবে না)। `local.properties`-এ `sdk.dir` থাকতে হবে।
+টেস্ট রিপোর্ট `app/build/test-results/testDebugUnitTest/*.xml`, ছবি `app/build/screenshots/`।
+
+## ৭. জরুরি অবস্থা
+
+| সমস্যা | কী করতে হবে |
+|---|---|
+| আপডেটের পর অ্যাপ চালু হচ্ছে না | `app_config`-এ আগের ভার্সনের মান ফিরিয়ে দাও (`latest_version`, `apk_key`, `apk_sha256`, `apk_size`) — পুরনো APK KV-তে থেকেই যায়। ফোনগুলো পরের চেকেই আগের ভার্সন পাবে। |
+| ডাউনলোড লিংক ভাঙা | `ops/publish_release.py` আবার চালাও — শেষে ও নিজেই লিংক মিলিয়ে দেখে। |
+| মেইল যাচ্ছে না | Brevo-র দিনের ৩০০ শেষ কি না দেখো (ফ্রি প্ল্যান)। শেষ হলে সকালের আগে কিছু করার নেই — তাই OTP-র বদলে পাসওয়ার্ড দরকার। |
+| সোর্স হারিয়ে গেছে | main + GitHub Release-এর APK দুটোই আছে; শেষ উপায়ে APK decompile (jadx) — v4-এ ঠিক এটাই করতে হয়েছিল। |
