@@ -7,6 +7,26 @@
   },
   "releases": [
     {
+      "versionCode": 6,
+      "versionName": "1.0.4",
+      "date": "2026-09-08",
+      "highlights": [
+        {
+          "title": "Sign in with a password",
+          "body": "Set a password once, and this phone takes you straight in — no waiting for an email code. Forgot it? A 6-digit code still gets you back, and you can set a new password right after.",
+          "shot": "v6-password.png"
+        },
+        {
+          "title": "Lock MovieHouse when you step away",
+          "body": "Lock the app from Settings, or ask for your password every time MovieHouse opens, so nobody else can open your account on your phone."
+        },
+        {
+          "title": "Fewer sign-in emails",
+          "body": "Asking for a new code now waits a little longer each time, so your inbox stays clean and the code you have is always the newest one."
+        }
+      ]
+    },
+    {
       "versionCode": 5,
       "versionName": "1.0.3",
       "date": "2026-09-08",

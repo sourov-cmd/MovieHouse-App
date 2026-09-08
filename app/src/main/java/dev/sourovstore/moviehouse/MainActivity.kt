@@ -30,7 +30,11 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.account.Account
+import dev.sourovstore.moviehouse.account.AppLock
 import dev.sourovstore.moviehouse.account.AuthScreen
+import dev.sourovstore.moviehouse.account.CodeGuard
+import dev.sourovstore.moviehouse.account.SetPasswordScreen
+import dev.sourovstore.moviehouse.account.UnlockScreen
 import dev.sourovstore.moviehouse.admin.AdminScreen
 import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.update.UpdateScreen
@@ -71,6 +75,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(applicationContext)
         Account.init(applicationContext)
+        CodeGuard.init(applicationContext)
+        // পাসওয়ার্ডের তালা — সেশন না থাকলে (বা ইউজার চাইলে প্রতিবারই) এটাই সামনে আসে।
+        AppLock.init(applicationContext, Account.signedIn)
         Connectivity.init(applicationContext)
         enableEdgeToEdge()
         setContent {
@@ -193,6 +200,17 @@ class MainActivity : ComponentActivity() {
                     return@MovieHouseTheme
                 }
 
+                // ২.৫) পাসওয়ার্ডের তালা — এই ফোনে সেশনটা তালাবন্দি, খুলতে পাসওয়ার্ড।
+                // ইমেইলের কোড ছাড়া ফেরার এটাই পথ, তাই প্রতিটি ফেরায় একটা মেইল বাঁচে।
+                if (AppLock.locked) {
+                    UnlockScreen(
+                        topInset = topInset,
+                        onUnlocked = { replace(Screen.Shell) },
+                        onUseEmailCode = { AppLock.markOpen(); replace(Screen.Auth) },
+                    )
+                    return@MovieHouseTheme
+                }
+
                 when (val cur = stack.last()) {
                     Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
 
@@ -203,7 +221,17 @@ class MainActivity : ComponentActivity() {
                         onSignIn = { replace(if (Account.signedIn) Screen.Shell else Screen.Auth) }
                     )
 
-                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.Shell) }
+                    // সাইন-ইনের পরেই একবার পাসওয়ার্ড বসানোর সুযোগ — এড়িয়ে যাওয়া যায়।
+                    Screen.Auth -> AuthScreen(topInset = topInset) {
+                        replace(if (AppLock.hasPassword) Screen.Shell else Screen.SetPassword)
+                    }
+
+                    Screen.SetPassword -> SetPasswordScreen(
+                        topInset = topInset,
+                        // সেটিংস থেকে এলে সেটিংসেই ফেরে, সাইন-ইনের পর এলে হোমে।
+                        onDone = { if (stack.size > 1) pop() else replace(Screen.Shell) },
+                        onSkip = { if (stack.size > 1) pop() else replace(Screen.Shell) },
+                    )
 
                     // কী কী নতুন + সাপোর্ট (Telegram, Facebook)। সেটিংস থেকে খোলা যায়,
                     // তাই আপডেট না থাকলেও ইউজার সাপোর্টের দরজা খুঁজে পায়।
@@ -270,6 +298,7 @@ class MainActivity : ComponentActivity() {
                         bottomInset = bottomInset,
                         onBack = { pop() },
                         onWhatsNew = { push(Screen.WhatsNewPage) },
+                        onSetPassword = { push(Screen.SetPassword) },
                     )
 
                     Screen.History -> HistoryScreen(

@@ -25,8 +25,9 @@ import java.util.concurrent.TimeUnit
  * মালিকের নিয়ম: অ্যাকাউন্ট বাধ্যতামূলক। লগইন ছাড়া অ্যাপের ভেতরে ঢোকা যাবে না।
  *
  * ডিজাইন:
- *   • পাসওয়ার্ড নেই — শুধু ইমেইলে আসা ৬ ডিজিটের কোড (sign-up, sign-in, forget —
- *     তিনটাই একই পথ, তাই "পাসওয়ার্ড ভুলে যাওয়া" বলে কিছু নেই)।
+ *   • ঢোকার মূল পথ ইমেইলে আসা ৬ ডিজিটের কোড (sign-up ও sign-in একই পথ)।
+ *   • ইচ্ছে করলে ইউজার একটা পাসওয়ার্ড বসাতে পারে ([AppLock]) — তখন এই ফোনে ফিরতে
+ *     আর মেইল লাগে না; পাসওয়ার্ড ভুলে গেলে ইমেইলের কোডই "Forgot password"।
  *   • টোকেন ফোনেই থাকে, ৯০ দিন। সার্ভার যেকোনো সময় বাতিল করতে পারে (ব্যান/লগআউট)।
  *   • প্রতিটি রিকোয়েস্টের সাথে অ্যাপ ভার্সন যায় — সার্ভার পুরনো ভার্সন ব্লক করতে পারে।
  *   • APK-তে কোনো সিক্রেট নেই। অ্যাডমিন কে, সেটাও সার্ভার বলে দেয় (`admin` ফ্ল্যাগ)।
@@ -78,9 +79,29 @@ object Account {
         signedIn = true
     }
 
+    /**
+     * সার্ভার বলেছে সেশন আর নেই — টোকেন যায়, আর পাসওয়ার্ডের তালাটাও যায় (কারণ
+     * তালার ভেতরে ওই মরা টোকেনটাই ছিল, ওটা দিয়ে আর ঢোকা যাবে না)।
+     */
     fun clear() {
+        forgetToken()
+        AppLock.onSessionGone()
+    }
+
+    /** শুধু ফোনের টোকেন সরানো — পাসওয়ার্ডের তালা অক্ষত থাকে (অ্যাপ লক করা)। */
+    fun lockLocal() {
+        forgetToken()
+        AppLock.lock()
+    }
+
+    private fun forgetToken() {
         sp.edit().remove(K_TOKEN).remove(K_EXPIRES).apply()
         signedIn = false; user = null; entitlement = null
+    }
+
+    /** পাসওয়ার্ড দিয়ে তালা খোলার পর সেশনটা ফিরিয়ে দেওয়া হয়। */
+    fun restoreSession(payload: LockPayload) {
+        save(payload.token, payload.email, payload.expiresAt)
     }
 
     // ---------------------------------------------------------------- network
@@ -109,12 +130,16 @@ object Account {
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     /** ধাপ ১ — ইমেইলে কোড পাঠাও (নতুন হলে অ্যাকাউন্ট নিজেই তৈরি হয়) */
-    suspend fun requestCode(mail: String): RequestCodeResult =
-        runCatching {
+    suspend fun requestCode(mail: String): RequestCodeResult {
+        val res = runCatching {
             json.decodeFromString<RequestCodeResult>(
                 call("/v1/auth/request-code", "{\"email\":${q(mail.trim())}}", auth = null)
             )
         }.getOrElse { RequestCodeResult(ok = false, error = "network") }
+        // মেইল সত্যিই গেছে — তবেই লাগামের হিসাব এগোয়, নইলে ভুলের শাস্তি ইউজার পেত।
+        if (res.ok) CodeGuard.recordSent(mail)
+        return res
+    }
 
     /** ধাপ ২ — কোড মিলিয়ে সেশন নাও */
     suspend fun verify(mail: String, code: String): VerifyResult {
@@ -126,6 +151,8 @@ object Account {
         }.getOrElse { VerifyResult(ok = false, error = "network") }
         if (res.ok && res.token != null) {
             save(res.token, mail.trim().lowercase(), res.expiresAt)
+            CodeGuard.clear()
+            AppLock.markOpen()
             user = res.user
             entitlement = res.entitlement
         }

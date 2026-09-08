@@ -42,6 +42,9 @@ internal sealed interface Screen {
     /** শুধু অ্যাডমিনদের চোখে পড়ে, সার্ভারই ঠিক করে কে অ্যাডমিন */
     data object Admin : Screen
 
+    /** পাসওয়ার্ড বসানো/বদলানো — সাইন-ইন থাকতেই হবে, কারণ তালার ভেতরে সেশনটাই ঢোকে। */
+    data object SetPassword : Screen
+
     data object Shell : Screen
     data object Notifications : Screen
     data object SettingsPage : Screen
@@ -63,7 +66,7 @@ internal sealed interface Screen {
         /** প্রতিটি পর্দার একটা করে নমুনা — পাহারার টেস্ট এটার উপরেই দাঁড়িয়ে আছে। */
         val ALL: List<Screen>
             get() = listOf(
-                Intro, Welcome, Auth, WhatsNewPage, Admin, Shell, Notifications,
+                Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
                 SettingsPage, History, Detail("movie", 1), Play("movie", 1, null, null, ""),
             )
 

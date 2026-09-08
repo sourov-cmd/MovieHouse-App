@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.BuildConfig
+import dev.sourovstore.moviehouse.account.Account
+import dev.sourovstore.moviehouse.account.AppLock
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -26,7 +28,13 @@ import dev.sourovstore.moviehouse.ui.theme.*
  * titles at all, and anything that still reaches the UI is blurred, locked and unplayable.
  */
 @Composable
-fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit, onWhatsNew: () -> Unit = {}) {
+fun SettingsScreen(
+    topInset: Dp,
+    bottomInset: Dp,
+    onBack: () -> Unit,
+    onWhatsNew: () -> Unit = {},
+    onSetPassword: () -> Unit = {},
+) {
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
             Row(
@@ -90,6 +98,35 @@ fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit, onWhatsNew
         item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.updateNotifyNewEpisodes(it) } }
         item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.updateNotifyRecommendations(it) } }
         item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.updateNotifyOffers(it) } }
+
+        // পাসওয়ার্ড = এই ফোনে দ্রুত ফেরা, ইমেইলের কোডের অপেক্ষা ছাড়াই।
+        item { Section("Sign-in") }
+        item {
+            Nav(
+                if (AppLock.hasPassword) "Change your password" else "Set a password",
+                if (AppLock.hasPassword) "Get straight in on this phone, without an email code."
+                else "Skip the email code next time you sign in on this phone.",
+            ) { onSetPassword() }
+        }
+        if (AppLock.hasPassword) {
+            item {
+                Toggle(
+                    "Ask for it every time",
+                    "Require your password each time MovieHouse opens.",
+                    AppLock.alwaysAsk,
+                ) { AppLock.updateAlwaysAsk(it) }
+            }
+            item {
+                Nav("Lock MovieHouse now", "Close it behind your password until you come back.") {
+                    Account.lockLocal()
+                }
+            }
+            item {
+                Nav("Remove your password", "Go back to signing in with an email code only.") {
+                    AppLock.forget()
+                }
+            }
+        }
 
         item { Section("Privacy") }
         item { Toggle("Keep watch history", "Stored on this device only. Nothing is uploaded.", Settings.keepHistory) { Settings.updateKeepHistory(it) } }

@@ -24,8 +24,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * সাইন-আপ / সাইন-ইন / "পাসওয়ার্ড ভুলে গেছি" — তিনটাই একটাই পর্দা।
- * পাসওয়ার্ড নেই, তাই হারানোরও কিছু নেই: ইমেইলে কোড → কোড দিলেই ভেতরে।
+ * সাইন-আপ / সাইন-ইন / "পাসওয়ার্ড ভুলে গেছি" — তিনটাই একটাই পর্দা: ইমেইলে কোড →
+ * কোড দিলেই ভেতরে। সাইন-ইনের পর ইউজার চাইলে পাসওয়ার্ড বসাতে পারে ([AppLock]),
+ * তখন এই ফোনে পরেরবার ফিরতে কোনো মেইল খরচ হয় না।
  * মালিকের নিয়ম অনুযায়ী অ্যাকাউন্ট বাধ্যতামূলক, তাই এই পর্দা এড়ানো যায় না।
  * সব লেখা ইংরেজিতে।
  */
@@ -46,12 +47,27 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     fun send() {
         val mail = email.trim()
         if (!mail.contains("@") || mail.length < 6) { error = "Enter a valid email address."; return }
+        // প্রতিটা কোড একটা মেইল। তাই ধাপে ধাপে অপেক্ষা বাড়ে, আর সেটা অ্যাপ বন্ধ
+        // করে খুললেও ভোলে না — নইলে লাগামটার কোনো মানেই থাকত না।
+        val wait = CodeGuard.waitSeconds(mail)
+        if (wait > 0) {
+            cooldown = wait
+            error = if (wait > 3600)
+                "Too many codes for this email today. Try again in ${LadderRules.humanWait(wait)}, " +
+                    "or use the last code we sent you."
+            else "Please wait ${LadderRules.humanWait(wait)} before asking for another code."
+            if (stage == 0) stage = 1
+            return
+        }
         busy = true; error = null
         scope.launch {
             val r = Account.requestCode(mail)
             busy = false
             when {
-                r.ok -> { stage = 1; cooldown = 60 }
+                r.ok -> {
+                    stage = 1
+                    cooldown = CodeGuard.waitSeconds(mail).coerceAtLeast(1)
+                }
                 r.error == "too_many" -> { error = "Too many codes requested. Try again later."; cooldown = 60 }
                 r.error == "cooldown" -> { error = "Please wait a moment before asking for a new code."; cooldown = ((r.retryInMs / 1000).toInt()).coerceAtLeast(10) }
                 r.error == "disposable" -> error = "Temporary email addresses are not allowed."
@@ -101,7 +117,8 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text(
             if (stage == 0) "We'll email you a 6-digit code. No password to remember, nothing to forget."
-            else "We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes.",
+            else "We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes." +
+                if (CodeGuard.sentCount(email) >= 2) " Each new code takes a little longer to send, so use the newest one." else "",
             color = MhTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp,
         )
         Spacer(Modifier.height(26.dp))
@@ -115,6 +132,11 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             )
             Spacer(Modifier.height(16.dp))
             MhButton(if (busy) "Sending…" else "Send code", enabled = !busy) { send() }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "After you sign in you can set a password, and then this phone won't need email codes.",
+                color = MhTextDim, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 16.sp,
+            )
         } else {
             MhField(
                 value = code,
@@ -126,7 +148,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             MhButton(if (busy) "Checking…" else "Sign in", enabled = !busy) { verify() }
             Spacer(Modifier.height(14.dp))
             Text(
-                if (cooldown > 0) "Resend code in ${cooldown}s" else "Resend code",
+                if (cooldown > 0) "Resend code in ${LadderRules.humanWait(cooldown)}" else "Resend code",
                 color = if (cooldown > 0) MhTextDim else Color.White,
                 fontSize = 13.sp,
                 modifier = Modifier.clickable(enabled = cooldown == 0 && !busy) { send() },
