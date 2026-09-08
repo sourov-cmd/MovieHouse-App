@@ -91,3 +91,37 @@ jobs:
           name: MovieHouse-release-apk
           path: out/MovieHouse-release.apk
           retention-days: 90
+
+      # Every signed APK built from main is kept forever as a GitHub Release
+      # asset. This exists because version 4 was once the only copy of its own
+      # code: the source had never been pushed and the artifact had expired, so
+      # the APK on the download URL had to be decompiled to get it back. From
+      # here on, `v<versionName>+<versionCode>` is a permanent, downloadable
+      # record of exactly what was shipped, and `ops/publish_release.py` can
+      # re-publish any of them without a rebuild.
+      - name: Read the version being shipped
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true'
+        id: ver
+        run: |
+          CODE=$(grep -E '^versionCode=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          NAME=$(grep -E '^versionName=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=v$NAME+$CODE" >> "$GITHUB_OUTPUT"
+          cp out/MovieHouse-release.apk "out/MovieHouse-$NAME-$CODE.apk"
+          sha256sum "out/MovieHouse-$NAME-$CODE.apk" | tee out/SHA256SUMS.txt
+
+      - name: Keep this build forever as a release
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: MovieHouse ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }})
+          body: |
+            Signed release APK, built by CI from `${{ github.sha }}`.
+            What changed is in `release/whatsnew.json`, which the app reads.
+            Publish it to phones with `python3 ops/publish_release.py <apk>`.
+          files: |
+            out/MovieHouse-${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}.apk
+            out/SHA256SUMS.txt
+          fail_on_unmatched_files: true

@@ -1,0 +1,199 @@
+# MovieHouse — HANDOFF (একটাই সত্য, শেষ যাচাই 2026-09-08)
+
+> **নতুন AI / নতুন ডেভেলপার: এই ফাইল আর `docs/RUNBOOK.md` — এই দুটোই পড়লেই কাজ শুরু করা যায়।
+> কাউকে আবার কিছু বোঝাতে হবে না।**
+>
+> মালিক: **sourov** — thesourovbd@gmail.com · GitHub `sourov-cmd` · **উত্তর সব সময় বাংলায়।**
+> মালিকের স্থায়ী নিয়ম: *কোনো কিছু আনুমানিক বলা যাবে না। নিজে চালিয়ে/মেপে দেখে বলতে হবে।
+> ঠিক আছে প্রমাণ হলে আর অনুমতি লাগে না — লাইভ করে দিতে হবে। ভুয়া কিছু ইউজারকে দেখানো যাবে না।*
+>
+> পুরনো ফাইল `NEW-AI-START-HERE.md` ঐতিহাসিক — সেখানে VPS `52.128.238.138` লেখা আছে, **ওটা মরে গেছে**।
+> সংঘর্ষ হলে **এই ফাইলটাই ঠিক**।
+
+---
+
+## ১. জিনিসটা কী, আর কোথায় কী আছে
+
+Native Android app (Kotlin, Jetpack Compose, Media3), package `dev.sourovstore.moviehouse`।
+সব ব্যাকএন্ড Cloudflare Workers — কোনো সার্ভার ভাড়া নেই, খরচ ~০।
+
+| অংশ | ঠিকানা | কোড কোথায় |
+|---|---|---|
+| অ্যাপ | ইউজারের ফোন | `sourov-cmd/MovieHouse-App` → `app/` (**source of truth**) |
+| কনটেন্ট + প্লে gateway | `https://api.sourovstore.dev` | `gateway/worker.js` + `gateway/resolvers/` (worker `moviehouse-api`) |
+| অ্যাকাউন্ট / লগইন / অ্যাডমিন / ডাউনলোড | `https://account.sourovstore.dev` | `gateway/account/` (worker `mh-account`) |
+| বিজ্ঞাপন সার্ভার | `https://ads.sourovstore.dev` | worker `sourovstore-adserver` |
+| আপডেটের লেখা ও ছবি | `raw.githubusercontent.com/sourov-cmd/moviehouse-releases` | এই রিপোর `release/whatsnew.json` (মিরর করা হয়) |
+
+আরও দুটো রিপো আছে: `sourov-cmd/MovieHouse` (ডকুমেন্ট, 2026-08-31 এ থেমে আছে) আর
+`sourov-cmd/MovieHouse2` (পুরনো আর্কাইভ)। **কোড শুধু `MovieHouse-App`-এ।** তিনটেই private।
+
+### ⚠️ যে ভুলটা আর কখনো হতে দেওয়া যাবে না
+ভার্সন 4-এর সোর্স **কখনো push করা হয়নি**। CI-র artifact ৯০ দিনে মুছে যায়, তাই
+ডাউনলোড লিংকে বসে থাকা APK-ই ছিল সেই কোডের **একমাত্র কপি** — সেটা decompile করে
+ফিরিয়ে আনতে হয়েছে। এখন থেকে:
+* প্রতিটি main build এর signed APK **GitHub Release** হিসেবে স্থায়ীভাবে থাকে (`v<name>+<code>` ট্যাগ)।
+* যা রিলিজ হলো, তার সোর্স আগে main-এ থাকতে হবে — CI ঐ কমিট থেকেই বানায়।
+* `ops/backup.py` D1 + কনফিগ + worker-এর সব binding ফাইলে নামিয়ে রাখে।
+
+---
+
+## ২. ভার্সন — এক জায়গা থেকে
+
+`version.properties` (রিপোর গোড়ায়):
+```
+versionCode=5
+versionName=1.0.3
+```
+`app/build.gradle.kts` এখান থেকেই পড়ে (env `MH_VERSION_CODE`/`MH_VERSION_NAME` দিয়ে override করা যায়)।
+আগে এখানে চুপচাপ `?: "2"` fallback ছিল — CI ভার্সন সেট না করলে ভুল ভার্সনের APK বেরিয়ে যেত।
+এখন fallback নেই বললেই চলে, আর `ReleaseFilesTest` জোর করে মেলায়:
+**`version.properties`-এর versionCode-এর একটা এন্ট্রি `release/whatsnew.json`-এ থাকতেই হবে**,
+নইলে টেস্ট ফেল — অর্থাৎ "কী নতুন" না লিখে রিলিজ করা যায় না।
+
+---
+
+## ৩. এখন লাইভে কী আছে (নিজে মাপা, 2026-09-08)
+
+* ইউজার **156** জন, সবাই active। ডিভাইস: v4-এ 105, **v3-এ 60**, v2-এ 1।
+* D1 `moviehouse-store` ~35 MB, 17 টেবিল। `downloads`, `watch_progress`, `subscriptions`,
+  `payments`, push-token — **সব খালি**। `searches` 1139, `kv` 13,306 সারি।
+* `app_config` (ফোন চালু হলেই যা পড়ে): `apk_key`, `apk_sha256`, `apk_size`,
+  `latest_version`, `latest_name`, `min_app_version`, `update_mandatory`, `release_notes`।
+  **কলামের নাম `k`, `v`, `updated_at`** — `key`/`value` নয়।
+* মেইল: Brevo **ফ্রি প্ল্যান, দিনে ৩০০**। 2026-09-07-এ ১৩৯টা লগইন মেইল গেছে।
+  এর মধ্যে **২৬ জন একই ফোনে আবার লগইন করেছে** — কারণ v4-এর `refresh()` যেকোনো
+  এরর (এমনকি `update_required` = 426) পেলেই সেশন মুছে দিত। v5-এ সেটা সারানো হয়েছে।
+
+---
+
+## ৪. v5 (1.0.3)-এ কী করা হয়েছে — এবং কেন
+
+| # | কাজ | ফাইল | প্রমাণ |
+|---|---|---|---|
+| 1 | Audio track বদলানো — ফাইলে **সত্যিই যা আছে** কেবল তাই দেখায়; একটার বেশি না থাকলে বোতামই আসে না; চাওয়া ভাষা না থাকলে সেটা লিখে দেয় | `ui/player/AudioTracks.kt`, `PlayerScreen.kt` | `AudioTracksTest` |
+| 2 | Playback speed 0.25x–2x, পছন্দ মনে থাকে | একই | `AudioTracksTest` |
+| 3 | "Fill the screen" ফিরিয়ে আনা (v4-এ ছিল, নতুন কোডে পড়ে গিয়েছিল) | `ui/player/AutoFill.kt` | `AutoFillTest` |
+| 4 | প্রথমবার প্লেয়ারে ঢুকলে **নড়াচড়া করা হাত** পাঁচটা জেসচার দেখায় (আগে শুধু লেখা ছিল) | `ui/player/CoachHand.kt` | `CoachHandTest` (19) + Roborazzi ছবি |
+| 5 | অ্যাডমিন এররের আসল নাম মেলানো (অ্যাপ `bad_code` খুঁজত, সার্ভার `wrong_code` পাঠায়) | `admin/AdminApi.kt` | `AdminErrorTest` |
+| 6 | **Log out করলে সত্যিই বেরিয়ে যায়** | `ui/nav/Screen.kt`, `MainActivity.kt` | `SessionGateTest` (7) |
+| 7 | `Account.refresh()` আর যেকোনো এররে সেশন মোছে না | `Account.kt` | ঐ |
+| 8 | আপডেট পাতায় **কী কী নতুন + স্ক্রিনশট + Telegram/Facebook** | `update/WhatsNew.kt`, `update/WhatsNewUi.kt`, `UpdateScreen.kt` | `WhatsNewTest` (8), `WhatsNewPageScreenshotTest` |
+| 9 | সেটিংসে "What's new" ও Support সারি; **ভুয়া `Version 0.1.0` সরিয়ে আসল ভার্সন** | `SettingsScreen.kt` | চোখে দেখা ছবি |
+
+### ৬ নম্বরটা কেন জরুরি (মালিকের P0)
+`ProfileScreen.kt` এ `Account.signOut()` টোকেন মুছত, কিন্তু কেউ স্ক্রিন বদলাত না —
+তাই লগ আউট করেও ইউজার ব্রাউজ ও প্লে করতে পারত। এখন:
+* `ui/nav/Screen.kt`-এ প্রতিটি স্ক্রিনের গায়ে লেখা `requiresSession`।
+* `Screen.PUBLIC` = `{Intro, Welcome, Auth, WhatsNewPage}` — বাকি সব বন্ধ।
+* `MainActivity`-তে `LaunchedEffect(Account.signedIn)` — সেশন গেলেই stack মুছে `Auth`,
+  সাথে tab/feed/episode/season/nextUp/poster রিসেট আর `PlayCache.clear()` + `Handoff.clear()`
+  (আগের ইউজারের মাপা লিংক রেখে দিলে সেটাও একরকম ফাঁক)।
+* pure ফাংশন `gatedStack(signedIn, stack)` — তাই back বোতাম দিয়েও ঢোকা যায় না, এবং টেস্টে মাপা যায়।
+
+**সৎ কথা, লুকানো যাবে না:** এটা **অ্যাপের ভেতরের** গেট। `api.sourovstore.dev`-এ
+এখনো কোনো auth নেই — কেউ URL জানলে অ্যাপ ছাড়াই ডেটা টানতে পারে। ওটা সারাতে
+`moviehouse-api` worker ডিপ্লয় করতে হবে, আর লাইভ worker রিপোর চেয়ে এগিয়ে আছে
+(§৬ দেখো) — তাই এখনো করা হয়নি। এটা পরের সবচেয়ে বড় কাজগুলোর একটা।
+
+---
+
+## ৫. আপডেটের পাতা কীভাবে কাজ করে
+
+```
+release/whatsnew.json  ──ops/publish_whatsnew.py──▶  sourov-cmd/moviehouse-releases (public)
+                                                     ├── whatsnew.json
+                                                     └── shots/*.png
+                                                            ▲
+অ্যাপ (BuildConfig.WHATSNEW_URL) ───────────────────────────┘
+```
+* অ্যাপের রিপো private, তাই raw.githubusercontent সেখান থেকে পড়তে পারে না → আলাদা **public** রিপো।
+* লাভ: নতুন APK ছাড়াই লেখা/ছবি ঠিক করা যায়, আর **পুরনো ভার্সনের ফোনও নতুন ভার্সনের ছবি দেখে**।
+* নেট না থাকলে পাতা ফাঁকা হয় না — সার্ভারের `release_notes` দেখায়, আর Telegram/Facebook
+  লিংক APK-র ভেতরেই আছে (`BuildConfig.SUPPORT_TELEGRAM` / `SUPPORT_FACEBOOK`) তাই সব সময় চলে।
+* `pickRelease()` হুবহু ভার্সন খোঁজে, না পেলে **তার চেয়ে নতুন সবচেয়ে কাছের**টা —
+  কখনো পুরনো রিলিজের কথা নতুন বলে দেখায় না।
+* ছবিগুলো **আসল অ্যাপের রেন্ডার** (Roborazzi, ফোনের মাপ 1560×720), মকআপ নয়।
+
+---
+
+## ৬. সার্ভার নিয়ে যে ফাঁদটা জানা দরকার
+
+**লাইভ `mh-account` রিপোর সোর্সের চেয়ে এগিয়ে আছে, আর Cloudflare API দিয়ে ডিপ্লয় করা
+worker-এর কোড নামানো যায় না** (`GET .../content` → 405 "Method not allowed for this
+authentication scheme")। প্রমাণ: লাইভ `/download` KV থেকে সত্যি APK stream করে, কিন্তু
+রিপোর `downloads.js` শুধু `apk_url`-এ 302 করে — আর `apk_url` বলে কোনো কনফিগই নেই।
+
+⇒ **`gateway/account/` যেমন আছে তেমন ডিপ্লয় করলে ডাউনলোড ভেঙে যাবে।**
+⇒ তাই v5 প্রকাশ করা হয়েছে **একটাও worker ডিপ্লয় ছাড়া** — শুধু KV-তে APK আর D1
+`app_config`-এ কয়েকটা সারি লিখে। ভবিষ্যতে ডিপ্লয় করতে হলে আগে লাইভ আচরণ মিলিয়ে
+কোড ঠিক করতে হবে, আর অবশ্যই `keep_bindings` দিয়ে (RUNBOOK §4)।
+
+`min_app_version` **4-এই রাখা হয়েছে**, 5 করা হয়নি। কারণ: 5 করলেই v4-এর 105টা ফোন 426
+পেত, আর v4-এর পুরনো `refresh()` বাগ তাদের সাইন-আউট করে দিত = ~105টা বাজে OTP মেইল
+(দিনে মাত্র ৩০০)। `update_mandatory=1` থাকায় v4 ইউজার আপডেটের পর্দা দেখে, কিন্তু আটকায় না।
+
+---
+
+## ৭. মেইল/লগইন — এখন যা আছে, আর কী করা দরকার
+
+আছে (`gateway/account/auth.js`): কোড ১০ মিনিট, সেশন ৯০ দিন, ৫ বার ভুল করলে বাতিল,
+resend **একদম ফ্লাট ৬০ সেকেন্ড**, ঘণ্টায় ৫টা মেইল/ইমেইল, IP-তে ঘণ্টায় ১৫।
+`admin.js`: অ্যাডমিন সেশন মাত্র **১২ ঘণ্টা**; ADMIN_EMAILS-এর বাইরের কেউ চাইলে
+`{ok:true}` ফেরে কিন্তু **মেইল যায় না** — অর্থাৎ "অন্য ইমেইলে অ্যাডমিন মেইল খরচ হচ্ছে"
+এই ভয়টা সত্যি নয়; খরচ হয় মালিকের নিজের ১২ ঘণ্টার মেয়াদ শেষ হওয়ার কারণে।
+
+করার তালিকা (সিদ্ধান্ত হয়ে গেলেই):
+1. resend সিঁড়ি **43s → 59s → 1m53s → 3m46s → 7m32s → ২৪ ঘণ্টা লক**, মান `app_config`-এ।
+2. অ্যাডমিন: চলতি সেশন + PIN দিয়ে step-up, সেশন ৩০ দিন → **শূন্য মেইল**।
+3. পাসওয়ার্ড: `users` টেবিলে `password_hash` ও `google_sub` **আগেই আছে** — migration লাগবে না।
+   পুরনো ১৫৬ জনকে লগ আউট না করে "পাসওয়ার্ড দিন" কার্ড দেখানো, OTP তখন "Forgot password"।
+4. দিনে মেইলের বাজেট প্রহরী (~250, অ্যাডমিন ছাড়া), আর unsubscribe-এ আটকে যাওয়া ঠিক করা।
+
+---
+
+## ৮. যা এখনো বাকি (গুরুত্ব অনুসারে)
+
+1. **ডাউনলোড ইঞ্জিন** — Netflix-এর মতো অফলাইন। `DetailScreen.kt:227` এখনো খালি lambda;
+   সার্ভারের `/v1/downloads/*` তৈরি আছে। Media3 `DownloadManager` + foreground service লাগবে।
+2. `api.sourovstore.dev`-এ সার্ভার-সাইড auth (§৪ শেষ অংশ)।
+3. মেইল/OTP সিঁড়ি + পাসওয়ার্ড + অ্যাডমিন step-up (§৭)।
+4. হোম স্ক্রিনেও প্রথমবারের গাইড হাত।
+5. বন্ধ পড়ে থাকা তিনটে PR-এর নিরাপত্তা ফিক্স তুলে আনা (#1 `/v1/subtitle.vtt` open proxy + relay SSRF)।
+6. **TMDB key ফাঁস** — `MovieHouse/docs/01-metadata-api.md:10` ও `docs/config/endpoints.json`-এ
+   জীবন্ত key লেখা আছে, বদলাতে হবে।
+7. প্ল্যান/বিজ্ঞাপন: D1-এর `plans` বলে free = সর্বোচ্চ কোয়ালিটি, বিজ্ঞাপন ০, ৩ ডিভাইস;
+   `gateway/worker.js:388` হার্ডকোড করে বলে free = 480p + বিজ্ঞাপন + ১ ডিভাইস — **দুটো মিলছে না**,
+   এক জায়গায় (D1) আনতে হবে। পরামর্শ: এখনই বিজ্ঞাপন নয়; ইউজার আগে বাড়ুক, আর
+   **যে সুবিধা একবার ফ্রি দেওয়া হয়েছে তা কেড়ে নেওয়া যাবে না**।
+8. মরা VPS-এর বদলি (MovieBox গবেষণার স্ক্রিপ্টগুলো ওখানে চলত)।
+9. Firebase / Google OAuth / SSLCommerz — কোড তৈরি, credential নেই।
+
+---
+
+## ৯. যন্ত্রপাতি ও অভিজ্ঞতা (সময় বাঁচাবে)
+
+* বিল্ড: `gradle :app:assembleDebug :app:testDebugUnitTest` — JDK **21**, Gradle 9.1.0,
+  compileSdk 36, minSdk 24, AGP 8.13.2, Kotlin 2.4.10। লাগে ~৩ মিনিট।
+* টেস্ট **115টা**, সব পাস (2026-09-08)। স্ক্রিনশট টেস্ট Roborazzi —
+  ছবি জমে `app/build/screenshots/`-এ। ফোনের মাপ `w780dp-h360dp-xhdpi` = 1560×720।
+* `src/test`-এ `java.awt`/`javax.imageio` **নেই** (android.jar-এর বিপরীতে কম্পাইল হয়)।
+* `build.gradle.kts`-এ `java.util.Properties` সরাসরি লেখা যায় না — Java plugin-এর `java`
+  extension আড়াল করে দেয়; উপরে `import java.util.Properties` লিখতে হয়।
+* Kotlin: `by transition.animateFloat(...)`-এর জন্য `import androidx.compose.runtime.getValue` লাগে।
+* লাইভ endpoint গুলো `User-Agent` ছাড়া 403 দেয় — `MovieHouse-Android/1.0.3` পাঠাতে হবে।
+* `Guard.kt` `test-keys` ROM-এ অ্যাপ বন্ধ করে দেয় — এমুলেটরে টেস্ট করতে গেলে মনে রাখতে হবে।
+* এমুলেটর নেই। **তাই সত্যিকারের প্লে, ডাউনলোড আর ফোনে অ্যানিমেশন — এগুলো মালিকের
+  ফোনেই দেখতে হয়। কম্পাইল, লজিক, টেস্ট আর UI-র পিক্সেল ১০০% এখানে যাচাই করা যায়।**
+
+## ১০. স্ক্রিপ্ট
+
+| স্ক্রিপ্ট | কাজ |
+|---|---|
+| `ops/cfapi.py` | Cloudflare/D1/KV-র ছোট মোড়ক (`d1`, `kv_put`, `cfg_set`, `cfg_all`) |
+| `ops/publish_release.py` | APK যাচাই → KV-তে তোলা → `app_config` বদলানো → ডাউনলোড লিংক মিলিয়ে দেখা |
+| `ops/publish_whatsnew.py` | `whatsnew.json` + ছবি public রিপোতে মিরর |
+| `ops/backup.py` | D1 + কনফিগ + worker binding + KV তালিকা `backups/<সময়>/`-এ |
+
+লাগবে: `CF_API_TOKEN` (Cloudflare account 2 — `2a32b6fbe7428f1dda56286a26300bdf`), `GITHUB_TOKEN`।
+টোকেন কোথাও কমিট করা নেই, করা যাবেও না।

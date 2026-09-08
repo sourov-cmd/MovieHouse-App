@@ -35,12 +35,14 @@ import dev.sourovstore.moviehouse.admin.AdminScreen
 import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.update.UpdateScreen
 import dev.sourovstore.moviehouse.update.Updater
+import dev.sourovstore.moviehouse.update.WhatsNewScreen
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.HomeFeed
 import dev.sourovstore.moviehouse.data.Episode
 import dev.sourovstore.moviehouse.data.SeasonRef
+import dev.sourovstore.moviehouse.data.Handoff
 import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.isMovieBox
@@ -50,7 +52,9 @@ import dev.sourovstore.moviehouse.ui.history.HistoryScreen
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
+import dev.sourovstore.moviehouse.ui.nav.Screen
 import dev.sourovstore.moviehouse.ui.nav.Tab
+import dev.sourovstore.moviehouse.ui.nav.gatedStack
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
@@ -60,23 +64,6 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
 import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
-
-private sealed interface Screen {
-    data object Intro : Screen
-    data object Welcome : Screen
-    /** অ্যাকাউন্ট বাধ্যতামূলক — এই পর্দা পার না হয়ে ভেতরে ঢোকা যায় না */
-    data object Auth : Screen
-    /** শুধু অ্যাডমিনদের চোখে পড়ে, সার্ভারই ঠিক করে কে অ্যাডমিন */
-    data object Admin : Screen
-    data object Shell : Screen
-    data object Notifications : Screen
-    data object SettingsPage : Screen
-    data object History : Screen
-    /** [mbCard] is set only for a title that exists in MovieBox's catalogue and not
-     *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
-    data class Detail(val type: String, val id: Int, val mbCard: Card? = null) : Screen
-    data class Play(val type: String, val id: Int, val season: Int?, val episode: Int?, val title: String) : Screen
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -165,6 +152,28 @@ class MainActivity : ComponentActivity() {
                 }
                 var lastPoster by remember { mutableStateOf<String?>(null) }
 
+                // (৩) সেশনের পাহারা — শুধু অ্যাপ চালুর সময় নয়, সব সময়।
+                // সাইন-আউট করলে বা সার্ভার সেশন বাতিল করলে (ব্যান, ডিভাইস সরানো,
+                // ৯০ দিন শেষ) এই মুহূর্তেই স্ট্যাক ফেলে দিয়ে সাইন-ইন পর্দা আসে।
+                // আগে টোকেন মুছে যেত কিন্তু পর্দা Shell-এই থাকত, তাই লগআউট করেও
+                // ব্রাউজ ও প্লে চালিয়ে যাওয়া যেত — সেই ফাঁকটা এখানে বন্ধ।
+                LaunchedEffect(Account.signedIn) {
+                    val next = gatedStack(Account.signedIn, stack.toList())
+                    if (next != stack.toList()) {
+                        stack.clear()
+                        stack.addAll(next)
+                        tab = Tab.HOME
+                        feed = null
+                        episodeList = emptyList()
+                        seasonList = emptyList()
+                        nextUp = null
+                        lastPoster = null
+                        PlayCache.clear()
+                        Handoff.clear()
+                    }
+                }
+
+
                 // ১) বদলে ফেলা APK, root করা ফোন বা hooking টুল — এখানেই থামা
                 if (guard.hostile) {
                     Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
@@ -195,6 +204,14 @@ class MainActivity : ComponentActivity() {
                     )
 
                     Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.Shell) }
+
+                    // কী কী নতুন + সাপোর্ট (Telegram, Facebook)। সেটিংস থেকে খোলা যায়,
+                    // তাই আপডেট না থাকলেও ইউজার সাপোর্টের দরজা খুঁজে পায়।
+                    Screen.WhatsNewPage -> WhatsNewScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                    )
 
                     Screen.Admin -> AdminScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
@@ -248,7 +265,12 @@ class MainActivity : ComponentActivity() {
                         onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) }
                     )
 
-                    Screen.SettingsPage -> SettingsScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
+                    Screen.SettingsPage -> SettingsScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                        onWhatsNew = { push(Screen.WhatsNewPage) },
+                    )
 
                     Screen.History -> HistoryScreen(
                         topInset = topInset,

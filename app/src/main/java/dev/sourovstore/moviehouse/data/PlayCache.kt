@@ -21,6 +21,9 @@ object PlayCache {
     fun put(type: String, id: Int, season: Int?, episode: Int?, value: PlayResponse) {
         map[key(type, id, season, episode)] = System.currentTimeMillis() to value
     }
+
+    /** সাইন-আউটের পর — আগের ইউজারের জন্য মাপা সার্ভারের লিংকগুলো আর রাখা হয় না। */
+    fun clear() { map.clear() }
 }
 
 /**

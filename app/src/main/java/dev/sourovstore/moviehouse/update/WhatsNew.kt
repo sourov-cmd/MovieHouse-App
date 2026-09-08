@@ -1,0 +1,133 @@
+package dev.sourovstore.moviehouse.update
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.sourovstore.moviehouse.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+
+/**
+ * "কী কী নতুন" — লেখা + আসল স্ক্রিনশট, আর সাপোর্টের লিংক।
+ * =============================================================================
+ * মালিকের নিয়ম: আপডেটের পাতায় দেখাতে হবে ঠিক কী কী বদলালো, স্ক্রিনশটসহ, আর
+ * সেখানেই Telegram ও Facebook পেজ থাকবে যাতে ইউজার সাপোর্ট চাইতে পারে।
+ *
+ * ডেটা কোথা থেকে আসে:
+ *   একটা ছোট পাবলিক রিপো — `sourov-cmd/moviehouse-releases/whatsnew.json`।
+ *   অ্যাপের সোর্স রিপো প্রাইভেট, তাই raw.githubusercontent সেখান থেকে পড়তে পারত না।
+ *   আলাদা ফাইল রাখার আসল লাভ: নতুন APK ছাড়াই আপডেটের পাতার লেখা ও ছবি বদলানো যায়,
+ *   আর পুরনো ভার্সনের ফোনও নতুন ভার্সনের ছবি দেখতে পায় (নিজের APK-তে সেই ছবি নেই)।
+ *
+ * নেটওয়ার্ক না থাকলে বা ফাইল না পড়া গেলে কিছুই ভাঙে না: `/v1/app/latest`-এর
+ * `notes` লেখাটাই দেখানো হয়, আর সাপোর্টের লিংক দুটো APK-র ভেতরেই আছে
+ * (BuildConfig.SUPPORT_TELEGRAM / SUPPORT_FACEBOOK), তাই সেগুলো সব সময় কাজ করে।
+ */
+object WhatsNew {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    var doc by mutableStateOf<WhatsNewDoc?>(null); private set
+    var loading by mutableStateOf(false); private set
+
+    /** একবার নামলে আর নামানো হয় না — পাতাটা বারবার খুললেও ডেটা একই। */
+    suspend fun load(): WhatsNewDoc? {
+        doc?.let { return it }
+        loading = true
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(BuildConfig.WHATSNEW_URL)
+                    .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
+                    .header("X-App-Version", BuildConfig.VERSION_CODE.toString())
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) throw IllegalStateException("HTTP " + res.code)
+                    json.decodeFromString<WhatsNewDoc>(res.body.string())
+                }
+            }.getOrNull()
+        }
+        loading = false
+        if (r != null) doc = r
+        return r
+    }
+
+    /** সাপোর্ট লিংক — সার্ভার যা বলে, নইলে APK-র ভেতরের মান। কখনোই খালি নয়। */
+    fun telegram(): String = doc?.support?.telegram?.ifBlank { null } ?: BuildConfig.SUPPORT_TELEGRAM
+
+    fun facebook(): String = doc?.support?.facebook?.ifBlank { null } ?: BuildConfig.SUPPORT_FACEBOOK
+}
+
+@Serializable
+data class WhatsNewItem(
+    val title: String = "",
+    val body: String = "",
+    /** ঐ ফিচারের আসল স্ক্রিনশট (পুরো URL অথবা `baseUrl`-এর সাপেক্ষে নাম)। */
+    val shot: String? = null,
+)
+
+@Serializable
+data class WhatsNewRelease(
+    val versionCode: Int = 0,
+    val versionName: String = "",
+    val date: String = "",
+    val highlights: List<WhatsNewItem> = emptyList(),
+)
+
+@Serializable
+data class WhatsNewSupport(
+    val telegram: String = "",
+    val facebook: String = "",
+)
+
+@Serializable
+data class WhatsNewDoc(
+    /** ছবির নাম আপেক্ষিক হলে এর সাথে জোড়া লাগে, তাই হোস্ট বদলালেও অ্যাপ বদলাতে হয় না। */
+    val baseUrl: String = "",
+    val releases: List<WhatsNewRelease> = emptyList(),
+    val support: WhatsNewSupport = WhatsNewSupport(),
+)
+
+/**
+ * কোন রিলিজের কথা দেখানো হবে।
+ *
+ * ঠিক ঐ versionCode-টা থাকলে সেটাই। না থাকলে তার চেয়ে ছোট নয় এমন সবচেয়ে
+ * কাছের রিলিজ — কারণ ফাইলটা এখনো নতুন ভার্সনের জন্য হালনাগাদ না হলেও ইউজারকে
+ * পুরনো ভার্সনের বদল দেখানো ভুল হবে। কিছুই না মিললে null, তখন `notes` দেখানো হয়।
+ */
+fun pickRelease(doc: WhatsNewDoc?, versionCode: Int): WhatsNewRelease? {
+    val list = doc?.releases?.filter { it.versionCode > 0 } ?: return null
+    if (list.isEmpty()) return null
+    list.firstOrNull { it.versionCode == versionCode }?.let { return it }
+    return list.filter { it.versionCode >= versionCode }.minByOrNull { it.versionCode }
+}
+
+/**
+ * একটা পয়েন্টের ছবির পুরো URL। নাম আপেক্ষিক হলে `baseUrl`-এর সাথে জোড়া লাগে।
+ * ছবি না থাকলে null — তখন কার্ডে শুধু লেখাই থাকে, অন্য কারো ছবি বসে না।
+ */
+fun shotUrlFor(doc: WhatsNewDoc?, item: WhatsNewItem): String? {
+    val raw = item.shot?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+    val base = doc?.baseUrl?.trim().orEmpty()
+    if (base.isEmpty()) return null
+    return base.trimEnd('/') + "/" + raw.trimStart('/')
+}
+
+/**
+ * ফাঁকা লেখা বাদ দিয়ে দেখানোর মতো পয়েন্টগুলো।
+ * শিরোনাম না থাকলে ঐ পয়েন্টটাই দেখানো হয় না — অর্ধেক লেখা কার্ড দেখানোর চেয়ে
+ * কিছু না দেখানো ভালো।
+ */
+fun visibleHighlights(release: WhatsNewRelease?): List<WhatsNewItem> =
+    release?.highlights.orEmpty().filter { it.title.isNotBlank() }

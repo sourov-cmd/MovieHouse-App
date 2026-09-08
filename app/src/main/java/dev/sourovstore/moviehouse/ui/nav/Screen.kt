@@ -1,0 +1,86 @@
+package dev.sourovstore.moviehouse.ui.nav
+
+import dev.sourovstore.moviehouse.data.Card
+
+/**
+ * অ্যাপের পর্দা এবং "কোন পর্দা লগইন ছাড়া দেখা যায়" — এই একটাই নিয়ম।
+ * =============================================================================
+ * মালিকের নিয়ম: অ্যাকাউন্ট বাধ্যতামূলক। সাইন-আউট করার পর অ্যাপের কিছুই চলবে না।
+ *
+ * আগে নিয়মটা শুধু অ্যাপ চালুর সময় একবার দেখা হতো (`if (Account.signedIn) Shell
+ * else Intro`)। তাই ভেতর থেকে সাইন-আউট করলে টোকেন মুছে যেত, কিন্তু পর্দা সেই
+ * Shell-এই থাকত — ইউজার লগআউট করেও ব্রাউজ ও প্লে করে যেতে পারত। এখন নিয়মটা
+ * ডেটার অংশ: প্রতিটি পর্দা নিজেই বলে দেয় তার সেশন লাগে কি না, আর [gatedStack]
+ * সেশন চলে গেলে স্ট্যাক ফেলে দিয়ে সাইন-ইন পর্দায় ফেরায়।
+ *
+ * নতুন পর্দা যোগ করলে [ALL]-এ যোগ করতে হয়, নইলে টেস্ট ফেল করে — তাই কেউ ভুলে
+ * একটা পর্দা পাহারার বাইরে রেখে দিতে পারবে না।
+ */
+internal sealed interface Screen {
+
+    /** সাইন-ইন ছাড়া এই পর্দা দেখা যাবে কি না। ডিফল্ট: লাগবে। */
+    val requiresSession: Boolean get() = true
+
+    data object Intro : Screen {
+        override val requiresSession = false
+    }
+
+    data object Welcome : Screen {
+        override val requiresSession = false
+    }
+
+    /** অ্যাকাউন্ট বাধ্যতামূলক — এই পর্দা পার না হয়ে ভেতরে ঢোকা যায় না */
+    data object Auth : Screen {
+        override val requiresSession = false
+    }
+
+    /** নতুন কী আছে + সাপোর্ট লিংক। লগইনের আগেও দেখা যায়, ভেতরে কিছুই ফাঁস হয় না। */
+    data object WhatsNewPage : Screen {
+        override val requiresSession = false
+    }
+
+    /** শুধু অ্যাডমিনদের চোখে পড়ে, সার্ভারই ঠিক করে কে অ্যাডমিন */
+    data object Admin : Screen
+
+    data object Shell : Screen
+    data object Notifications : Screen
+    data object SettingsPage : Screen
+    data object History : Screen
+
+    /** [mbCard] is set only for a title that exists in MovieBox's catalogue and not
+     *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
+    data class Detail(val type: String, val id: Int, val mbCard: Card? = null) : Screen
+
+    data class Play(
+        val type: String,
+        val id: Int,
+        val season: Int?,
+        val episode: Int?,
+        val title: String,
+    ) : Screen
+
+    companion object {
+        /** প্রতিটি পর্দার একটা করে নমুনা — পাহারার টেস্ট এটার উপরেই দাঁড়িয়ে আছে। */
+        val ALL: List<Screen>
+            get() = listOf(
+                Intro, Welcome, Auth, WhatsNewPage, Admin, Shell, Notifications,
+                SettingsPage, History, Detail("movie", 1), Play("movie", 1, null, null, ""),
+            )
+
+        /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */
+        val PUBLIC: Set<Screen> = setOf(Intro, Welcome, Auth, WhatsNewPage)
+    }
+}
+
+/**
+ * সেশন চলে গেলে স্ট্যাক কী হওয়া উচিত।
+ *
+ * সাইন-ইন থাকলে স্ট্যাক অপরিবর্তিত। না থাকলে — স্ট্যাকে পাহারা-লাগা একটা পর্দাও
+ * থাকলে পুরো স্ট্যাক ফেলে দিয়ে শুধু সাইন-ইন পর্দা রাখা হয়, যাতে back চেপে ভেতরে
+ * ফিরে আসার পথও না থাকে।
+ */
+internal fun gatedStack(signedIn: Boolean, stack: List<Screen>): List<Screen> {
+    if (signedIn) return stack
+    if (stack.none { it.requiresSession }) return stack
+    return listOf(Screen.Auth)
+}

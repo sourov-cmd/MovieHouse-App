@@ -114,9 +114,9 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
             MhButton(if (busy) "Sending…" else "Send code", enabled = !busy) {
                 busy = true; error = null
                 scope.launch {
-                    val ok = AdminApi.requestCode(email)
+                    val err = AdminApi.requestCode(email)
                     busy = false
-                    if (ok) stage = 1 else error = "Could not reach the server."
+                    if (err == null) stage = 1 else error = err
                 }
             }
         } else {

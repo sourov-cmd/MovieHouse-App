@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +65,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, SUBTITLES, EPISODES }
+private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, EPISODES }
 
 /** One picture quality the running stream genuinely carries. */
 data class QualityOption(val height: Int, val label: String, val bitrate: Int)
@@ -174,6 +177,22 @@ fun PlayerScreen(
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
     var qualities by remember(type, id, season, episode) { mutableStateOf<List<QualityOption>>(emptyList()) }
     var qualityCap by remember { mutableIntStateOf(settingsHeightCap()) }
+    // Audio the file really carries, re-read on every source: a 4K REMUX often has
+    // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
+    var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
+    var audioTrackGroups by remember(type, id, season, episode) { mutableStateOf<List<Tracks.Group>>(emptyList()) }
+    // The language survives a server change; an explicit tap only applies to the file in
+    // front of the viewer, because track numbers mean nothing on the next server.
+    var audioPick by remember {
+        mutableStateOf(Settings.audioLanguage.ifBlank { null } ?: AudioLabels.code(Settings.preferredAudio))
+    }
+    var audioForce by remember(chosen?.url) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var speed by remember { mutableFloatStateOf(Settings.playbackSpeed) }
+    // Black bars that are part of the file: read off the running picture, a few frames at
+    // a time, and thrown away the moment the source changes because the next file may be
+    // shaped differently (R-P2).
+    var surface by remember { mutableStateOf<SurfaceView?>(null) }
+    var barSamples by remember(chosen?.url) { mutableStateOf<List<ContentRect>>(emptyList()) }
 
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSide by remember { mutableIntStateOf(0) }
@@ -470,6 +489,8 @@ fun PlayerScreen(
                 // The quality list is what this stream really carries, read off its own
                 // tracks. Nothing is offered that the server cannot actually deliver.
                 qualities = readQualities(tracks)
+                audios = readAudioTracks(tracks)
+                audioTrackGroups = audioGroups(tracks)
             }
             override fun onCues(cueGroup: CueGroup) {
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
@@ -590,6 +611,29 @@ fun PlayerScreen(
             .build()
     }
 
+    // The chosen language, applied to the running file. An override is used rather than
+    // only a preference so the switch happens on the track the viewer actually tapped,
+    // and it is cleared when the file has nothing in that language — the file's own
+    // choice is then left alone instead of forcing a language nobody asked for.
+    LaunchedEffect(audioPick, audioForce, audios, audioTrackGroups) {
+        val groups = audioTrackGroups
+        val target = audioForce?.let { (g, t) -> audios.firstOrNull { it.group == g && it.track == t } }
+            ?: pickAudio(audios, audioPick)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().let { b ->
+            if (target != null && target.group < groups.size) {
+                b.setOverrideForType(
+                    TrackSelectionOverride(groups[target.group].mediaTrackGroup, listOf(target.track))
+                )
+            } else {
+                b.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            }
+        }.build()
+    }
+
+    // Speed is the viewer's, not the film's: it holds across episodes and survives the
+    // press-and-hold gesture, which returns to this speed instead of snapping to 1x.
+    LaunchedEffect(speed, chosen?.url) { if (!speedHeld) player.setPlaybackSpeed(speed) }
+
     LaunchedEffect(Unit) {
         while (true) {
             position = player.currentPosition
@@ -638,6 +682,24 @@ fun PlayerScreen(
             }
         }
     }
+    // Fill the screen (R-P2): a few frames of the running picture are copied small and
+    // measured, and only when BAR_MIN_SAMPLES of them agree is the picture moved. Sampling
+    // stops there, so a source costs a handful of 160 px bitmap copies and nothing after.
+    LaunchedEffect(chosen?.url, Settings.fillScreen, fit, surface) {
+        if (!Settings.fillScreen || fit != Fit.FIT) return@LaunchedEffect
+        if (surface == null || barSamples.size >= BAR_MIN_SAMPLES) return@LaunchedEffect
+        var tries = 0
+        while (barSamples.size < BAR_MIN_SAMPLES && tries < 14) {
+            delay(if (tries == 0) 1500 else 900)
+            tries += 1
+            // A stalled or paused picture tells us nothing new, and a fade to black would
+            // be read as bars if it were trusted, so only live frames are sampled.
+            if (!playing || buffering) continue
+            val view = surface ?: break
+            val r = sampleContentRect(view) ?: continue
+            barSamples = barSamples + r
+        }
+    }
     LaunchedEffect(controls, playing, sheet) {
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
@@ -658,18 +720,41 @@ fun PlayerScreen(
         // having its sides or its top and bottom cut off.
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val screenAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 16f / 9f
+            val wide = fitByWidth(videoAspect, screenAspect, fit)
             val base =
                 if (fit == Fit.CROP) Modifier.fillMaxSize()
-                else if (fitByWidth(videoAspect, screenAspect, fit)) Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                else if (wide) Modifier.fillMaxWidth().aspectRatio(videoAspect)
                 else Modifier.fillMaxHeight().aspectRatio(videoAspect)
+
+            // Black bars baked into the file are removed by growing the picture just enough
+            // for them to leave the screen. Everything is in pixels here, so the pan the
+            // maths returns drops straight into graphicsLayer.
+            val density = LocalDensity.current
+            val boxW = with(density) { maxWidth.toPx() }
+            val boxH = with(density) { maxHeight.toPx() }
+            val picW = if (wide) boxW else boxH * videoAspect
+            val picH = if (wide) boxW / videoAspect else boxH
+            val autoFit =
+                if (Settings.fillScreen && barSamples.size >= BAR_MIN_SAMPLES)
+                    autoFill(mergeContentRects(barSamples), fit, picW, picH, boxW, boxH)
+                else PictureTransform.NONE
+
+            LaunchedEffect(barsRemoved(autoFit), chosen?.url) {
+                if (barsRemoved(autoFit)) {
+                    flash = "Black bars removed"; flashSide = 0; flashSeq += 1
+                }
+            }
+
             Box(
                 base.graphicsLayer {
-                    scaleX = zoom
-                    scaleY = zoom
+                    scaleX = zoom * autoFit.scale
+                    scaleY = zoom * autoFit.scale
+                    translationX = autoFit.panX * zoom
+                    translationY = autoFit.panY * zoom
                 }
             ) {
                 AndroidView(
-                    factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it) } },
+                    factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it); surface = it } },
                     update = {
                         player.videoScalingMode =
                             if (fit == Fit.CROP) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
@@ -730,7 +815,7 @@ fun PlayerScreen(
                     onHold = { on ->
                         speedHeld = on
                         player.setPlaybackSpeed(
-                            if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f else 1f
+                            if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f else speed
                         )
                     },
                     onGestureEnd = {
@@ -750,6 +835,20 @@ fun PlayerScreen(
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        if (!speedHeld && speed != 1f && controls) {
+            Box(Modifier.fillMaxSize().padding(top = 28.dp), Alignment.TopCenter) {
+                Text(
+                    speedRowLabel(speed),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
                         .background(Color.Black.copy(alpha = 0.55f))
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
@@ -919,6 +1018,8 @@ fun PlayerScreen(
                                 sheet = Sheet.SUBTITLES
                             }
                         }
+                        Pill(speedPillLabel(speed)) { sheet = Sheet.SPEED }
+                        if (audios.size > 1) Pill(audioPillLabel(audios)) { sheet = Sheet.AUDIO }
                         Pill(qualityLabel(qualities, qualityCap)) { sheet = Sheet.QUALITY }
                         Pill(chosen?.provider?.ifBlank { "Servers" } ?: "Servers") { sheet = Sheet.SERVERS }
                     }
@@ -968,6 +1069,63 @@ fun PlayerScreen(
                                 color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                             )
                         }
+                    }
+                    Sheet.AUDIO -> {
+                        SheetTitle("Audio")
+                        if (audios.isEmpty()) {
+                            Text(
+                                "This file carries one audio track, so there is nothing to switch between.",
+                                color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                                items(audios.size) { i ->
+                                    val a = audios[i]
+                                    SheetRow(a.label, a.selected) {
+                                        audioForce = a.group to a.track
+                                        val code = AudioLabels.code(AudioLabels.display(a.language))
+                                        audioPick = code
+                                        Settings.updateAudioLanguage(code ?: "")
+                                        flash = a.label.substringBefore(" · ")
+                                        flashSide = 0
+                                        flashSeq += 1
+                                        sheet = Sheet.NONE
+                                    }
+                                }
+                            }
+                            // ইউজার যে ভাষা চেয়ে রেখেছে সেটা এই ফাইলে নেই — কথাটা
+                            // স্পষ্ট করে বলা হয়, নইলে সে ভাববে অ্যাপ কাজ করছে না।
+                            val want = audioPick
+                            if (want != null && audios.none { AudioLabels.matches(it.language, want) }) {
+                                Text(
+                                    "This film does not carry " + AudioLabels.display(want) +
+                                        " audio. It is playing the track the file itself selected.",
+                                    color = MhTextSecondary, fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
+                            Text(
+                                "Read from the running file. The language you pick is kept when you change server.",
+                                color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
+                    Sheet.SPEED -> {
+                        SheetTitle("Playback speed")
+                        SPEED_STEPS.forEach { v ->
+                            SheetRow(speedRowLabel(v), speed == v) {
+                                speed = v
+                                Settings.updatePlaybackSpeed(v)
+                                flash = speedRowLabel(v)
+                                flashSide = 0
+                                flashSeq += 1
+                                sheet = Sheet.NONE
+                            }
+                        }
+                        Text(
+                            "Kept for the next film. Hold the picture for " + Settings.holdSpeed + ".",
+                            color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
@@ -1179,7 +1337,7 @@ private fun IconButtonBox(onClick: () -> Unit, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Pill(label: String, onClick: () -> Unit) {
+internal fun Pill(label: String, onClick: () -> Unit) {
     Text(
         label,
         color = Color.White,
@@ -1195,23 +1353,28 @@ private fun Pill(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { onClose() }) {
+        // A phone held sideways gives the panel about 360 dp of height, and a full speed or
+        // audio list is taller than that. Without this the last row and the line explaining
+        // the sheet were simply cut off with no way to reach them, so the panel scrolls.
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
-                .background(Color(0xF2101010)).padding(18.dp),
+                .background(Color(0xF2101010))
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
             content = content
         )
     }
 }
 
 @Composable
-private fun SheetTitle(t: String) {
+internal fun SheetTitle(t: String) {
     Text(t, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
 }
 
 @Composable
-private fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
+internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = if (on) MhRed else Color.White,
@@ -1221,41 +1384,115 @@ private fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** One page of the coach: the gesture that is demonstrated, and what to call it. */
+internal data class CoachTip(
+    val gesture: CoachGesture,
+    val title: String,
+    val body: String,
+    val badge: String,
+)
+
+/** The five tips, in the order they are shown. Badges read out of the live settings. */
+internal fun coachTips(skipSeconds: Int, holdSpeed: String): List<CoachTip> = listOf(
+    CoachTip(
+        CoachGesture.DOUBLE_TAP, "Double tap to skip",
+        "Tap twice on the right edge to jump forward, on the left edge to jump back. How far is up to you in Settings.",
+        "+$skipSeconds s",
+    ),
+    CoachTip(
+        CoachGesture.HOLD, "Hold for speed",
+        "Press and hold anywhere on the picture to run faster. Let go and it goes back to normal.",
+        holdSpeed,
+    ),
+    CoachTip(
+        CoachGesture.SLIDE_BRIGHTNESS, "Slide for brightness",
+        "Drag up and down on the left half of the picture.",
+        "Brightness",
+    ),
+    CoachTip(
+        CoachGesture.SLIDE_VOLUME, "Slide for volume",
+        "Drag up and down on the right half of the picture.",
+        "Volume",
+    ),
+    CoachTip(
+        CoachGesture.PINCH, "Pinch to zoom",
+        "Pinch to fill the screen, or use the Fit button in the corner.",
+        "Zoom",
+    ),
+)
+
 /**
  * Shown once per install, the first time anybody presses play. The film keeps running
- * underneath; a tap anywhere moves to the next tip and the last one dismisses it.
+ * underneath and a hand performs the gesture live on top of it, the way the big apps
+ * teach theirs - it is not a description of the movement, it is the movement. A tap
+ * anywhere moves to the next tip and the last one dismisses it for good.
  */
 @Composable
 private fun CoachOverlay(step: Int, onNext: () -> Unit) {
-    val tips = listOf(
-        Triple("Double tap to skip", "Tap twice on the left or right edge to jump back or forward. You can change how far in Settings.", Alignment.Center),
-        Triple("Hold for speed", "Press and hold anywhere to run at speed. Let go and it returns to normal.", Alignment.Center),
-        Triple("Slide for brightness", "Drag up and down on the left half of the screen.", Alignment.CenterStart),
-        Triple("Slide for volume", "Drag up and down on the right half of the screen.", Alignment.CenterEnd),
-        Triple("Pinch to zoom", "Pinch to fill the screen, or use the Fit button in the corner.", Alignment.Center),
+    val tips = coachTips(Settings.doubleTapSeconds, Settings.holdSpeed)
+    val tip = tips[step.coerceIn(0, tips.lastIndex)]
+    CoachOverlayContent(
+        tip = tip,
+        step = step.coerceIn(0, tips.lastIndex),
+        total = tips.size,
+        progress = rememberCoachProgress(tip.gesture),
+        onNext = onNext,
     )
-    val (title, body, align) = tips[step.coerceIn(0, tips.lastIndex)]
+}
+
+/**
+ * The overlay at one moment of the loop. Split out from [CoachOverlay] only so a test can
+ * hold the clock still and capture chosen moments of the hand.
+ */
+@Composable
+internal fun CoachOverlayContent(
+    tip: CoachTip,
+    step: Int,
+    total: Int,
+    progress: Float,
+    onNext: () -> Unit,
+) {
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { onNext() },
-        contentAlignment = align
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)).clickable { onNext() }
     ) {
+        // The hand, drawn across the whole picture: each gesture puts itself where it
+        // really happens - left half, right half or the middle.
+        CoachGestureFrame(tip.gesture, progress, Modifier.fillMaxSize())
+        val frame = coachFrame(tip.gesture, progress)
+        if (frame.badgeAlpha > 0.01f) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    tip.badge,
+                    color = Color.White.copy(alpha = frame.badgeAlpha * frame.fade),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 26.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MhRed.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                )
+            }
+        }
         Column(
-            Modifier.padding(34.dp).widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(10.dp)).background(Color(0xF21C1C1C)).padding(16.dp)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).widthIn(max = 340.dp)
+                .clip(RoundedCornerShape(12.dp)).background(Color(0xE8121212)).padding(16.dp)
         ) {
-            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(body, color = MhTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
-            Spacer(Modifier.height(12.dp))
+            Text(tip.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
+            Text(tip.body, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(11.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                repeat(5) { i ->
+                repeat(total) { i ->
                     Box(
                         Modifier.padding(end = 5.dp).size(if (i == step) 7.dp else 6.dp)
                             .clip(CircleShape).background(if (i == step) MhRed else Color(0xFF4A4A4A))
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Text(if (step >= 4) "Got it" else "Next", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (step >= total - 1) "Got it" else "Next",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                )
             }
         }
     }

@@ -7,4 +7,9 @@ Netflix-grade UI, built and released entirely from GitHub Actions at zero cost.
 - API gateway: `https://api.sourovstore.dev` (Cloudflare Workers)
 - Owner: thesourovbd@gmail.com
 
-See `PROJECT_STATE.md` for exactly where the build stands.
+Start here, in this order:
+
+- `docs/HANDOFF.md` — the current, verified state of everything, and why it is that way.
+- `docs/RUNBOOK.md` — how to release a version, back up, deploy, and recover.
+
+`PROJECT_STATE.md` and `NEW-AI-START-HERE.md` are older notes kept for history.

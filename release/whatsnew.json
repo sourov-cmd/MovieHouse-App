@@ -1,0 +1,55 @@
+{
+  "_comment": "MovieHouse — what changed, per release. The app reads the copy of this file that sits in the public repo sourov-cmd/moviehouse-releases (raw.githubusercontent), because the app's own repo is private. Update this file, then mirror it with ops/publish_whatsnew.py. Screenshots are real app renders, never mockups.",
+  "baseUrl": "https://raw.githubusercontent.com/sourov-cmd/moviehouse-releases/main/shots",
+  "support": {
+    "telegram": "https://t.me/moviehousebdpro",
+    "facebook": "https://facebook.com/moviehousebdpro"
+  },
+  "releases": [
+    {
+      "versionCode": 5,
+      "versionName": "1.0.3",
+      "date": "2026-09-08",
+      "highlights": [
+        {
+          "title": "Playback speed, 0.25x to 2x",
+          "body": "Tap Speed in the player. Your choice is kept for the next film, and holding the picture still gives you the quick boost.",
+          "shot": "v5-speed.png"
+        },
+        {
+          "title": "Switch the audio language",
+          "body": "The player lists only the audio tracks the file really carries — with 5.1, 7.1 and Dolby marked — so nothing you pick can fail.",
+          "shot": "v5-audio.png"
+        },
+        {
+          "title": "The player teaches itself",
+          "body": "First time in, a hand shows you double tap to skip, hold for speed, slide for brightness and volume, and pinch to zoom.",
+          "shot": "v5-coach.png"
+        },
+        {
+          "title": "Signing out really signs you out",
+          "body": "Until now the app kept working after a sign-out. It no longer does — and being signed out no longer costs you an email code when an update is required."
+        },
+        {
+          "title": "What's new, and support",
+          "body": "This page. Settings now has it too, with our Telegram and Facebook, so you can reach us any time."
+        }
+      ]
+    },
+    {
+      "versionCode": 4,
+      "versionName": "1.0.2",
+      "date": "2026-08-29",
+      "highlights": [
+        {
+          "title": "Picture fills the screen",
+          "body": "Black bars baked into a file are found and removed, with nothing cut off."
+        },
+        {
+          "title": "No more bar on top",
+          "body": "The strip that sat over the picture on Android 12 and newer is gone."
+        }
+      ]
+    }
+  ]
+}
