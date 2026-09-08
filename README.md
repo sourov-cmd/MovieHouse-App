@@ -13,3 +13,5 @@ Start here, in this order:
 - `docs/RUNBOOK.md` — how to release a version, back up, deploy, and recover.
 
 `PROJECT_STATE.md` and `NEW-AI-START-HERE.md` are older notes kept for history.
+
+- [docs/RELEASES.md](docs/RELEASES.md) — কোন ভার্সন কখন, ঠিক কোন bytes দিয়ে ফোনে গেছে।
