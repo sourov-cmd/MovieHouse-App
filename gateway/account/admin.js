@@ -13,7 +13,8 @@
  */
 
 import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
-import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession } from "./auth.js";
+import { mhSecret } from "./secrets.js";
+import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
 
 // অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
 // অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
@@ -429,6 +430,60 @@ async function adLoginFromSession(request, env) {
   return adJson({ ok: true, token, email: user.email, expiresAt: now + AD_SESSION_TTL_MS });
 }
 
+
+/**
+ * POST /v1/admin/login/password — প্যানেলের নিজের পাসওয়ার্ড, **শূন্য মেইল**।
+ * =============================================================================
+ * মালিকের নিয়ম: প্যানেলে ঢুকতে একটাও মেইল খরচ হবে না, আর ADMIN_EMAILS-এর বাইরে
+ * কেউ প্যানেলের নামও দেখবে না।
+ *
+ * কে আমি — সেটা প্রমাণ হয় দুটোর যেকোনো একটায়:
+ *   • অ্যাপের সেশন টোকেন (Authorization: Bearer <app token>) — সাধারণ পথ, অথবা
+ *   • body-তে `email` (তখন শুধু পাসওয়ার্ডই একমাত্র পাহারা)
+ * পাসওয়ার্ড কোডে নেই, D1-তেও নেই — Worker secret `ADMIN_PASSWORD_HASH`-এ
+ * PBKDF2 হ্যাশ হিসেবে আছে (`pbkdf2$sha256$…`)। তাই রিপো বা ব্যাকআপ ফাঁস হলেও
+ * পাসওয়ার্ড বেরোয় না। ৫ বার ভুল = ১৫ মিনিট বন্ধ।
+ */
+async function adLoginPassword(request, env) {
+  const b = await adBody(request);
+  const pw = String(b.password || "");
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const now = adNow();
+
+  let email = mhNormEmail(b.email || "");
+  const s = await mhUserSession(env, request);
+  if (s) {
+    const u = await env.STORE.prepare("SELECT email, status FROM users WHERE id = ?").bind(s.user_id).first();
+    if (u && u.status === "active") email = mhNormEmail(u.email);
+  }
+  if (!email.includes("@") || !pw) return adJson({ ok: false, error: "bad_input" }, 400);
+  // অ্যাডমিন না হলে পাসওয়ার্ড ঠিক-বেঠিক কিছুই বলা হয় না — কারা অ্যাডমিন ফাঁস হয় না
+  if (!adIsAdmin(env, email)) {
+    await adAudit(env, null, "admin_login_denied", email, "not in ADMIN_EMAILS", ip);
+    return adJson({ ok: false, error: "bad_password" }, 401);
+  }
+
+  await mhEnsurePwGuard(env);
+  const key = "adminpw:" + email;
+  const g = await mhGuard(env, key, 6, 15 * 60 * 1000, 15 * 60 * 1000);
+  if (!g.ok) return adJson({ ok: false, error: "too_many_attempts", retryInMs: g.retryInMs }, 429);
+
+  const stored = await mhSecret(env, "ADMIN_PASSWORD_HASH");
+  if (!stored) return adJson({ ok: false, error: "not_configured" }, 503);
+  if (!(await mhPwOk(pw, stored))) {
+    await adAudit(env, { email }, "admin_login_failed", email, "wrong panel password", ip);
+    return adJson({ ok: false, error: "bad_password", left: Math.max(0, g.left ?? 0) }, 401);
+  }
+
+  await mhGuardClear(env, key);
+  const token = adToken();
+  await env.STORE.prepare(
+    "INSERT INTO admin_sessions (token_hash,email,ip,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+  ).bind(await mhSha256(token + (env.AUTH_SALT || "")), email, ip, now, now, now + AD_SESSION_TTL_MS).run();
+  await adAudit(env, { email }, "admin_login_password", email, "no email sent", ip);
+  return adJson({ ok: true, token, email, expiresAt: now + AD_SESSION_TTL_MS });
+}
+
 /* --------------------------------------------------------------- dispatch */
 export async function adminRoute(request, env, ctx, p) {
   if (env.USE_ADMIN !== "1") return adJson({ error: "not_found" }, 404);
@@ -461,6 +516,7 @@ export async function adminRoute(request, env, ctx, p) {
   if (p === "/v1/admin/login/request" && POST) return adLoginRequest(request, env);
   if (p === "/v1/admin/login/verify" && POST) return adLoginVerify(request, env);
   if (p === "/v1/admin/login/session" && POST) return adLoginFromSession(request, env);
+  if (p === "/v1/admin/login/password" && POST) return adLoginPassword(request, env);
 
   const sess = await adSession(env, request);
   if (!sess) return adJson({ ok: false, error: "unauthorized" }, 401);

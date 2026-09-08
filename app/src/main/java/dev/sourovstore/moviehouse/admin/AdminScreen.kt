@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.account.MhButton
 import dev.sourovstore.moviehouse.account.MhField
+import dev.sourovstore.moviehouse.account.MhPasswordField
 import dev.sourovstore.moviehouse.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -90,9 +91,17 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
 
 @Composable
 private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
+    /**
+     * প্যানেলে ঢোকার পর্দা — মালিকের নিয়ম: **এখানে একটাও মেইল খরচ হবে না**।
+     * তাই প্রথম পথ প্যানেলের পাসওয়ার্ড। ইমেইলের কোড রাখা হয়েছে শুধু শেষ ভরসা
+     * হিসেবে (পাসওয়ার্ড হারিয়ে গেলে), এবং সেটা আলাদা করে চাপতে হয়।
+     */
+    var password by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf(AdminApi.suggestedEmail()) }
     var code by remember { mutableStateOf("") }
-    var stage by remember { mutableIntStateOf(0) }
+    var useCode by remember { mutableStateOf(false) }
+    var codeSent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -104,11 +113,39 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
         Text("Admin sign-in", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "A one-time code is emailed to authorised addresses only.",
-            color = MhTextSecondary, fontSize = 13.sp,
+            if (useCode) "A one-time code is emailed to authorised addresses only."
+            else "Enter the panel password. Nothing is emailed.",
+            color = MhTextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
-        if (stage == 0) {
+
+        if (!useCode) {
+            MhPasswordField(password, { password = it; error = null }, "Panel password", show, { show = !show })
+            Spacer(Modifier.height(16.dp))
+            MhButton(if (busy) "Checking…" else "Open panel", enabled = !busy && password.isNotEmpty()) {
+                busy = true; error = null
+                scope.launch {
+                    error = AdminApi.loginWithPassword(password, AdminApi.suggestedEmail().ifBlank { null })
+                    busy = false
+                    if (error != null) password = ""
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Open with my signed-in admin account",
+                color = MhTextSecondary, fontSize = 13.sp,
+                modifier = Modifier.clickable(enabled = !busy) {
+                    busy = true; error = null
+                    scope.launch { error = AdminApi.loginFromSession(); busy = false }
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Use an email code instead",
+                color = MhTextDim, fontSize = 12.sp,
+                modifier = Modifier.clickable(enabled = !busy) { useCode = true; error = null },
+            )
+        } else if (!codeSent) {
             MhField(email, { email = it; error = null }, "Admin email", androidx.compose.ui.text.input.KeyboardType.Email)
             Spacer(Modifier.height(16.dp))
             MhButton(if (busy) "Sending…" else "Send code", enabled = !busy) {
@@ -116,9 +153,12 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
                 scope.launch {
                     val err = AdminApi.requestCode(email)
                     busy = false
-                    if (err == null) stage = 1 else error = err
+                    if (err == null) codeSent = true else error = err
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            Text("Back to the panel password", color = MhTextDim, fontSize = 12.sp,
+                modifier = Modifier.clickable(enabled = !busy) { useCode = false; error = null })
         } else {
             MhField(code, { if (it.length <= 6 && it.all(Char::isDigit)) { code = it; error = null } }, "6-digit code", androidx.compose.ui.text.input.KeyboardType.NumberPassword)
             Spacer(Modifier.height(16.dp))
@@ -132,11 +172,12 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Text("Use a different address", color = MhTextSecondary, fontSize = 13.sp,
-                modifier = Modifier.clickable { stage = 0; code = "" })
+                modifier = Modifier.clickable { codeSent = false; code = "" })
         }
+
         if (error != null) {
             Spacer(Modifier.height(16.dp))
-            Text(error!!, color = MhRed, fontSize = 13.sp)
+            Text(error!!, color = MhRed, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         Spacer(Modifier.height(26.dp))
         Text("Back", color = MhTextDim, fontSize = 13.sp, modifier = Modifier.clickable { onBack() })

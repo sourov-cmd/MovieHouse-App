@@ -1,0 +1,141 @@
+package dev.sourovstore.moviehouse.account
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.ui.common.MhLogo
+import dev.sourovstore.moviehouse.ui.theme.*
+import kotlinx.coroutines.launch
+
+/**
+ * পাসওয়ার্ড বসানো / বদলানো — ইতিমধ্যেই সাইন-ইন করা ইউজারের জন্য।
+ * =============================================================================
+ * মালিকের নিয়ম: যাঁরা আগে থেকেই অ্যাপে লগইন করা আছেন (১৬৯ জন, পাসওয়ার্ড ছাড়া),
+ * তাঁরা অ্যাপ খুললেই সোজা এই পর্দা পাবেন এবং **পাসওয়ার্ড না বসানো পর্যন্ত অ্যাপ
+ * চালাতে পারবেন না**। কেউ লগআউট হয় না, আর একটাও মেইল খরচ হয় না — সার্ভার
+ * চলতি সেশনটাকেই প্রমাণ হিসেবে নেয়।
+ *
+ * [mandatory] = true হলে ফেরার পথ নেই (শুধু চাইলে সাইন-আউট করা যায়)।
+ * সেটিংস থেকে এলে [mandatory] = false, তখন পাসওয়ার্ড বদলানোর জন্য আগের
+ * পাসওয়ার্ডটাও লাগে।
+ */
+@Composable
+fun SetPasswordScreen(
+    topInset: Dp,
+    mandatory: Boolean,
+    onDone: () -> Unit,
+    onBack: (() -> Unit)? = null,
+) {
+    val changing = Account.hasPassword
+    var current by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun save() {
+        if (!PasswordRules.ok(pw)) { error = "Your password does not meet the rules yet."; return }
+        if (pw != pw2) { error = "Both passwords are not the same."; return }
+        if (changing && current.isEmpty()) { error = "Enter your current password."; return }
+        busy = true; error = null
+        scope.launch {
+            val r = Account.setMyPassword(pw, if (changing) current else null)
+            busy = false
+            when {
+                r.ok -> onDone()
+                r.errorCode == "bad_password" -> error = "Your current password is not right."
+                r.errorCode == "unauthorized" -> error = "Your session ended. Please sign in again."
+                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+            }
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBlack)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 26.dp)
+            .padding(top = topInset + 46.dp, bottom = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        MhLogo(height = 40.dp)
+        Spacer(Modifier.height(28.dp))
+        Text(
+            if (changing) "Change your password" else "Set your password",
+            color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (changing)
+                "Enter your current password, then choose a new one."
+            else
+                "MovieHouse now signs you in with your email and a password. " +
+                    "Choose one now for ${Account.email ?: "your account"} — after this you will never wait for an email code again. " +
+                    "You stay signed in, and no email is sent.",
+            color = MhTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp,
+        )
+        Spacer(Modifier.height(22.dp))
+
+        if (changing) {
+            MhPasswordField(current, { current = it; error = null }, "Current password", show, { show = !show })
+            Spacer(Modifier.height(12.dp))
+        }
+        MhPasswordField(pw, { pw = it; error = null }, if (changing) "New password" else "Password", show, { show = !show })
+        Spacer(Modifier.height(10.dp))
+        MhStrengthBar(pw)
+        Spacer(Modifier.height(12.dp))
+        MhPasswordField(pw2, { pw2 = it; error = null }, "Confirm password", show, { show = !show })
+        Spacer(Modifier.height(10.dp))
+        MhMatchLine(pw, pw2)
+        Spacer(Modifier.height(14.dp))
+        MhRuleList(pw)
+        Spacer(Modifier.height(18.dp))
+        MhButton(
+            if (busy) "Saving…" else if (mandatory) "Save and continue" else "Save password",
+            enabled = !busy && PasswordRules.ok(pw) && PasswordRules.matches(pw, pw2),
+        ) { save() }
+
+        if (error != null) {
+            Spacer(Modifier.height(18.dp))
+            Text(error!!, color = MhRed, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 18.sp)
+        }
+
+        if (!mandatory && onBack != null) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Back",
+                color = MhTextSecondary, fontSize = 13.sp,
+                modifier = Modifier.clickable(enabled = !busy) { onBack() },
+            )
+        }
+        if (mandatory) {
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "Sign out instead",
+                color = MhTextDim, fontSize = 12.sp,
+                modifier = Modifier.clickable(enabled = !busy) { scope.launch { Account.signOut() } },
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Your password is stored only as an unreadable fingerprint on our server — " +
+                "nobody, not even us, can read it back.",
+            color = MhTextDim, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 16.sp,
+        )
+    }
+}

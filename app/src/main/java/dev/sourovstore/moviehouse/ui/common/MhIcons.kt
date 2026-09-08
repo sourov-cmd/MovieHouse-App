@@ -410,3 +410,51 @@ fun IconStep(size: Dp = 22.dp, tint: Color = Color.White, forward: Boolean = tru
             drawLine(tint, Offset(w * 0.20f, w * 0.16f), Offset(w * 0.20f, w * 0.84f), bar, StrokeCap.Round)
         }
     }
+
+/**
+ * চোখ — পাসওয়ার্ড দেখানো/লুকানোর জন্য। মালিকের চাওয়া: আইকন দিয়েই show/hide।
+ * বাইরের কোনো আইকন লাইব্রেরি টানা হয় না, তাই APK-র আকার বাড়ে না।
+ */
+@Composable
+fun IconEye(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        val lid = Path().apply {
+            // cubicTo, quadratic নয় — Compose-এর quadraticBezierTo deprecated,
+            // BOM বদলালে বিল্ড ভাঙার ঝুঁকি নেওয়ার দরকার নেই।
+            moveTo(w * 0.06f, w * 0.50f)
+            cubicTo(w * 0.30f, w * 0.16f, w * 0.70f, w * 0.16f, w * 0.94f, w * 0.50f)
+            cubicTo(w * 0.70f, w * 0.84f, w * 0.30f, w * 0.84f, w * 0.06f, w * 0.50f)
+            close()
+        }
+        drawPath(lid, tint, style = Stroke(width = t, cap = StrokeCap.Round))
+        drawCircle(tint, radius = w * 0.145f, center = Offset(w * 0.50f, w * 0.50f))
+    }
+
+/** চোখের উপর কাটা দাগ — পাসওয়ার্ড লুকানো আছে। */
+@Composable
+fun IconEyeOff(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        val lid = Path().apply {
+            // cubicTo, quadratic নয় — Compose-এর quadraticBezierTo deprecated,
+            // BOM বদলালে বিল্ড ভাঙার ঝুঁকি নেওয়ার দরকার নেই।
+            moveTo(w * 0.06f, w * 0.50f)
+            cubicTo(w * 0.30f, w * 0.16f, w * 0.70f, w * 0.16f, w * 0.94f, w * 0.50f)
+            cubicTo(w * 0.70f, w * 0.84f, w * 0.30f, w * 0.84f, w * 0.06f, w * 0.50f)
+            close()
+        }
+        drawPath(lid, tint, style = Stroke(width = t, cap = StrokeCap.Round))
+        drawCircle(tint, radius = w * 0.145f, center = Offset(w * 0.50f, w * 0.50f))
+        drawLine(tint, Offset(w * 0.14f, w * 0.86f), Offset(w * 0.86f, w * 0.14f), t * 1.15f, StrokeCap.Round)
+    }
+
+/** ছোট ফাঁকা বৃত্ত — নিয়মটা এখনো পূরণ হয়নি (টিকের বিপরীত)। */
+@Composable
+fun IconDot(size: Dp = 16.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        drawCircle(tint, radius = w * 0.28f, center = Offset(w / 2f, w / 2f), style = Stroke(width = w * 0.12f))
+    }

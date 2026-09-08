@@ -5,10 +5,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { adminRoute } from "./admin.js";
-import { authRoute } from "./auth.js";
+import { authRoute, mhPwHash } from "./auth.js";
 
 const db = new DatabaseSync(":memory:");
-db.exec(readFileSync(new URL("../migrations/0001_accounts_entitlement.sql", import.meta.url), "utf8"));
+db.exec(readFileSync(new URL("./migrations/0001_accounts_entitlement.sql", import.meta.url), "utf8"));
 const STORE = {
   prepare(sql) {
     let args = [];
@@ -22,11 +22,11 @@ const STORE = {
   },
 };
 
-let lastMail = null;
+let lastMail = null, mails = 0;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u.includes("api.brevo.com/v3/smtp/email")) {
-    lastMail = JSON.parse(init.body);
+    lastMail = JSON.parse(init.body); mails++;
     return new Response("{}", { status: 201 });
   }
   if (u.includes("api.brevo.com/v3/account")) return new Response("{}", { status: 200 });
@@ -42,6 +42,8 @@ const env = {
   MAIL_FROM: "no-reply@sourovstore.dev",
   MAIL_FROM_NAME: "MovieHouse",
   ADMIN_EMAILS: "thesourovbd@gmail.com, sales@sourovstore.tech, support@sourovstore.dev",
+  /* প্যানেলের পাসওয়ার্ড কোডে বা D1-তে নয় — শুধু এই হ্যাশটাই থাকে (লাইভে Worker secret) */
+  ADMIN_PASSWORD_HASH: await mhPwHash("Panel#Test-1"),
 };
 
 const req = (path, { method = "GET", body, token, ip = "1.2.3.4" } = {}) =>
@@ -203,6 +205,37 @@ check("লগআউটের পর টোকেন অচল", (await admin("/v
   check("সাধারণ ইউজার অ্যাডমিন হতে পারে না",
     nonAdmin.ok === true &&
     (await admin("/v1/admin/login/session", { method: "POST", token: nonAdmin.token })).status === 401);
+}
+
+/* ================= প্যানেলের পাসওয়ার্ড — শূন্য মেইলে ঢোকা ================= */
+{
+  const before = mails;
+  const wrong = await admin("/v1/admin/login/password", { method: "POST", body: { email: "thesourovbd@gmail.com", password: "Nope#1234" } });
+  check("ভুল প্যানেল-পাসওয়ার্ড 401", wrong.status === 401 && (await wrong.json()).error === "bad_password");
+
+  const outsider = await admin("/v1/admin/login/password", { method: "POST", body: { email: "someone@example.com", password: "Panel#Test-1" } });
+  check("ADMIN_EMAILS-এর বাইরে কেউ প্যানেলে ঢুকতে পারে না", outsider.status === 401);
+
+  const ok = await admin("/v1/admin/login/password", { method: "POST", body: { email: "thesourovbd@gmail.com", password: "Panel#Test-1" } });
+  const oj = await ok.json();
+  check("সঠিক পাসওয়ার্ডে অ্যাডমিন টোকেন — একটাও মেইল যায় না",
+    ok.status === 200 && /^[a-f0-9]{64}$/.test(oj.token) && mails === before);
+  check("প্যানেল সেশন ৩০ দিনের", oj.expiresAt - Date.now() > 29 * 24 * 60 * 60 * 1000);
+  const ov = await admin("/v1/admin/overview", { token: oj.token });
+  check("ঐ টোকেনেই প্যানেল খোলে", ov.status === 200);
+
+  const audit = db.prepare("SELECT action, detail FROM admin_audit ORDER BY at DESC LIMIT 1").get();
+  check("অডিটে লেখা থাকে যে মেইল ছাড়াই ঢোকা হয়েছে",
+    audit.action === "admin_login_password" && String(audit.detail).includes("no email"));
+
+  for (let i = 0; i < 8; i++) await admin("/v1/admin/login/password", { method: "POST", body: { email: "sales@sourovstore.tech", password: "Wrong#123" } });
+  const locked = await admin("/v1/admin/login/password", { method: "POST", body: { email: "sales@sourovstore.tech", password: "Panel#Test-1" } });
+  check("বারবার ভুল দিলে প্যানেল সাময়িকভাবে বন্ধ", locked.status === 429);
+  db.prepare("DELETE FROM pw_guard").run();
+
+  const noHash = await adminRoute(req("/v1/admin/login/password", { method: "POST", body: { email: "thesourovbd@gmail.com", password: "x" } }),
+    { ...env, ADMIN_PASSWORD_HASH: "" }, {}, "/v1/admin/login/password");
+  check("পাসওয়ার্ড সেট করা না থাকলে স্পষ্ট বলে (not_configured)", noHash.status === 503);
 }
 
 /* ----------------------------------------------------- no website anymore */

@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.BuildConfig
 import dev.sourovstore.moviehouse.account.Account
-import dev.sourovstore.moviehouse.account.AppLock
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -99,33 +98,14 @@ fun SettingsScreen(
         item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.updateNotifyRecommendations(it) } }
         item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.updateNotifyOffers(it) } }
 
-        // পাসওয়ার্ড = এই ফোনে দ্রুত ফেরা, ইমেইলের কোডের অপেক্ষা ছাড়াই।
+        // পাসওয়ার্ড এখন আসল অ্যাকাউন্ট পাসওয়ার্ড (সার্ভারে হ্যাশ করা), ফোনের কোনো
+        // স্থানীয় তালা নয় — তাই নতুন ফোনেও একই পাসওয়ার্ডে ঢোকা যায়।
         item { Section("Sign-in") }
         item {
             Nav(
-                if (AppLock.hasPassword) "Change your password" else "Set a password",
-                if (AppLock.hasPassword) "Get straight in on this phone, without an email code."
-                else "Skip the email code next time you sign in on this phone.",
+                "Change your password",
+                "Used every time you sign in — on this phone or a new one.",
             ) { onSetPassword() }
-        }
-        if (AppLock.hasPassword) {
-            item {
-                Toggle(
-                    "Ask for it every time",
-                    "Require your password each time MovieHouse opens.",
-                    AppLock.alwaysAsk,
-                ) { AppLock.updateAlwaysAsk(it) }
-            }
-            item {
-                Nav("Lock MovieHouse now", "Close it behind your password until you come back.") {
-                    Account.lockLocal()
-                }
-            }
-            item {
-                Nav("Remove your password", "Go back to signing in with an email code only.") {
-                    AppLock.forget()
-                }
-            }
         }
 
         item { Section("Privacy") }

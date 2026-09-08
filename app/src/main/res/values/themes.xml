@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.MovieHouse" parent="android:Theme.Material.NoActionBar">
+        <!-- অ্যাপের কোনো পর্দায় সিস্টেমের টাইটেল বার থাকবে না (Compose নিজের বার আঁকে) -->
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/mh_black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

@@ -24,9 +24,15 @@ import java.util.concurrent.TimeUnit
  *   ২. অ্যাডমিন লগইনের কোড শুধু সার্ভারে রাখা তালিকার ইমেইলেই যায়। অন্য ঠিকানা
  *      দিলে সার্ভার হুবহু একই উত্তর দেয় কিন্তু কোনো মেইল পাঠায় না — তাই কেউ
  *      অনুমান করেও বুঝবে না কারা অ্যাডমিন।
- *   ৩. অ্যাডমিন সেশন ১২ ঘণ্টা, শুধু মেমোরিতে — অ্যাপ বন্ধ হলেই মুছে যায়,
- *      ফোন হারালেও কেউ প্যানেল খুলতে পারবে না।
- *   ৪. প্রতিটি কাজ সার্ভারে অডিট লগে লেখা থাকে।
+ *   ৩. প্যানেলে ঢোকার তিনটে পথ, কোনোটিতেই মেইল খরচ হয় না (মালিকের নিয়ম):
+ *        ক) [loginWithPassword] — প্যানেলের নিজের পাসওয়ার্ড (সার্ভারে হ্যাশ করা
+ *           secret `ADMIN_PASSWORD_HASH`; APK-তে পাসওয়ার্ডের চিহ্নও নেই)।
+ *        খ) [loginFromSession] — অ্যাপে সাইন-ইন করা অ্যাডমিন হলে সেশন টোকেনই প্রমাণ।
+ *        গ) [requestCode] + [verify] — ইমেইলের কোড, শুধু শেষ ভরসা হিসেবে।
+ *   ৪. সেশন ৩০ দিন, আর টোকেনটা এই ফোনের প্রাইভেট prefs-এ থাকে — তাই অ্যাপ বন্ধ
+ *      করলেই প্যানেল আবার লগইন চায় না (আগে টোকেন শুধু মেমোরিতে থাকত, ফলে প্রতিবার
+ *      অ্যাপ চালু করলে আরেকটা OTP মেইল খরচ হতো — মালিকের আসল অভিযোগ ছিল এটাই)।
+ *   ৫. প্রতিটি কাজ সার্ভারে অডিট লগে লেখা থাকে।
  */
 object AdminApi {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
@@ -35,19 +41,72 @@ object AdminApi {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** ইচ্ছে করেই disk-এ নয় — অ্যাপ বন্ধ হলে অ্যাডমিন সেশন শেষ */
+    private const val PREF = "mh_admin"
+    private const val K_TOKEN = "token"
+    private const val K_EMAIL = "email"
+    private const val K_EXPIRES = "expires"
+    private var sp: android.content.SharedPreferences? = null
+
     var token by mutableStateOf<String?>(null); private set
     var email by mutableStateOf<String?>(null); private set
     val signedIn: Boolean get() = token != null
 
+    /** [Account.init]-এর পরেই একবার — আগের প্যানেল সেশন এখনো বৈধ হলে সেটাই ফিরে আসে। */
+    fun init(ctx: android.content.Context) {
+        val p = ctx.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+        sp = p
+        val exp = p.getLong(K_EXPIRES, 0L)
+        if (exp > System.currentTimeMillis()) {
+            token = p.getString(K_TOKEN, null)
+            email = p.getString(K_EMAIL, null)
+        } else if (exp != 0L) {
+            p.edit().clear().apply()
+        }
+    }
+
+    private fun keep(t: String, mail: String?, expiresAt: Long) {
+        token = t; email = mail
+        sp?.edit()?.putString(K_TOKEN, t)?.putString(K_EMAIL, mail)?.putLong(K_EXPIRES, expiresAt)?.apply()
+    }
+
+    private fun drop() {
+        token = null; email = null
+        sp?.edit()?.clear()?.apply()
+    }
+
+    /**
+     * প্যানেলের পাসওয়ার্ড দিয়ে ঢোকা — শূন্য মেইল। অ্যাপের সেশন টোকেনটাও সাথে যায়
+     * (তাই সার্ভার নিজেই বুঝে নেয় কে চেষ্টা করছে), আর সেটা না থাকলে ইমেইল লেখা যায়।
+     */
+    suspend fun loginWithPassword(password: String, mail: String? = null): String? = runCatching {
+        val body = buildString {
+            append("{\"password\":").append(q(password))
+            if (!mail.isNullOrBlank()) append(",\"email\":").append(q(mail.trim()))
+            append("}")
+        }
+        val r = json.decodeFromString<LoginRes>(call("/v1/admin/login/password", body, appAuth = true))
+        if (r.ok && r.token != null) { keep(r.token, mail?.trim()?.lowercase() ?: Account.email, r.expiresAt); null }
+        else adminError(r.error, r.left)
+    }.getOrElse { "Could not reach the server." }
+
+    /** অ্যাপে সাইন-ইন করা অ্যাডমিন — কিছু না লিখেই প্যানেল খোলে, কোনো মেইল নয়। */
+    suspend fun loginFromSession(): String? = runCatching {
+        if (Account.token == null) return "Sign in to MovieHouse first."
+        val r = json.decodeFromString<LoginRes>(call("/v1/admin/login/session", "{}", appAuth = true))
+        if (r.ok && r.token != null) { keep(r.token, Account.email, r.expiresAt); null }
+        else adminError(r.error, r.left)
+    }.getOrElse { "Could not reach the server." }
+
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-    private suspend fun call(path: String, body: String? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun call(path: String, body: String? = null, appAuth: Boolean = false): String = withContext(Dispatchers.IO) {
         val b = Request.Builder()
             .url(BuildConfig.ACCOUNT_BASE + path)
             .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
             .header("X-App-Version", BuildConfig.VERSION_CODE.toString())
-        token?.let { b.header("Authorization", "Bearer $it") }
+        // লগইনের সময় প্রমাণ অ্যাপের সেশন টোকেন; বাকি সব কলে অ্যাডমিন টোকেন।
+        val auth = if (appAuth) Account.token else token
+        auth?.let { b.header("Authorization", "Bearer $it") }
         if (body != null) b.post(body.toRequestBody("application/json".toMediaType()))
         client.newCall(b.build()).execute().use { it.body?.string() ?: "{}" }
     }
@@ -68,7 +127,7 @@ object AdminApi {
         val r = json.decodeFromString<LoginRes>(
             call("/v1/admin/login/verify", "{\"email\":${q(mail.trim())},\"code\":${q(code.trim())}}")
         )
-        if (r.ok && r.token != null) { token = r.token; email = mail.trim().lowercase(); null }
+        if (r.ok && r.token != null) { keep(r.token, mail.trim().lowercase(), r.expiresAt); null }
         else adminError(r.error, r.left)
     }.getOrElse { "Could not reach the server." }
 
@@ -85,14 +144,19 @@ object AdminApi {
         "too_many_attempts" -> "Too many wrong tries. Send a new code."
         "too_soon" -> "Please wait a moment before asking for a new code."
         "mail_failed" -> "Could not send the email. Try again in a minute."
-        "unauthorized", "not_found" -> "This email is not an admin."
+        "unauthorized", "not_found" -> "This account is not an admin."
+        "bad_password" ->
+            "That password is not right." +
+                (left?.let { " (" + it + " " + (if (it == 1) "try" else "tries") + " left)" } ?: "")
+        "not_configured" -> "No panel password is set on the server yet."
+        "bad_input" -> "Type the panel password."
         "store_unavailable" -> "The server is busy. Try again in a minute."
         else -> "Could not reach the server."
     }
 
     suspend fun signOut() {
         runCatching { call("/v1/admin/logout", "{}") }
-        token = null; email = null
+        drop()
     }
 
     suspend fun overview(): Overview? = runCatching { json.decodeFromString<Overview>(call("/v1/admin/overview")) }.getOrNull()
