@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// রিলিজ ভার্সন এক জায়গায়: version.properties। CI-তে env দিয়ে ওভাররাইড করা যায়,
+// কিন্তু কোনো env না থাকলেও (লোকাল ক্লোন, ফর্ক) সংখ্যাটা ঠিক থাকে — আগে env না
+// থাকলে versionCode চুপচাপ 2 হয়ে যেত, যা লাইভ ভার্সনের চেয়ে পিছিয়ে।
+val mhVersion = Properties().apply {
+    val f = rootProject.file("version.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val mhVersionCode = (System.getenv("MH_VERSION_CODE") ?: mhVersion.getProperty("versionCode") ?: "1").trim().toInt()
+val mhVersionName = (System.getenv("MH_VERSION_NAME") ?: mhVersion.getProperty("versionName") ?: "1.0.0").trim()
 
 android {
     namespace = "dev.sourovstore.moviehouse"
@@ -13,12 +25,20 @@ android {
         applicationId = "dev.sourovstore.moviehouse"
         minSdk = 24
         targetSdk = 36
-        // versionCode CI থেকে আসতে পারে (MH_VERSION_CODE), নইলে এখানকার মানটাই।
         // ফোর্স আপডেটের পুরো ব্যবস্থাটা এই সংখ্যার উপরেই দাঁড়িয়ে আছে।
-        versionCode = (System.getenv("MH_VERSION_CODE") ?: "2").toInt()
-        versionName = System.getenv("MH_VERSION_NAME") ?: "1.0.0"
+        versionCode = mhVersionCode
+        versionName = mhVersionName
         buildConfigField("String", "API_BASE", "\"https://api.sourovstore.dev\"")
         buildConfigField("String", "ACCOUNT_BASE", "\"https://account.sourovstore.dev\"")
+        // "কী কী নতুন" পাতার লেখা ও স্ক্রিনশট এখান থেকে আসে। আলাদা পাবলিক রিপো,
+        // কারণ অ্যাপের সোর্স রিপো প্রাইভেট — raw.githubusercontent টোকেন ছাড়া পড়তে পারে না।
+        buildConfigField(
+            "String", "WHATSNEW_URL",
+            "\"https://raw.githubusercontent.com/sourov-cmd/moviehouse-releases/main/whatsnew.json\"",
+        )
+        // সাপোর্ট — মালিকের দেওয়া দুটো চ্যানেল, অ্যাপের ভেতরেই দেখানো হয়।
+        buildConfigField("String", "SUPPORT_TELEGRAM", "\"https://t.me/moviehousebdpro\"")
+        buildConfigField("String", "SUPPORT_FACEBOOK", "\"https://facebook.com/moviehousebdpro\"")
     }
 
     // Release signing.

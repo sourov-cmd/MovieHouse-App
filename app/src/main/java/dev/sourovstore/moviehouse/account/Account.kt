@@ -132,12 +132,23 @@ object Account {
         return res
     }
 
+    /**
+     * সেশন বাতিল বলে ধরে নেওয়ার মতো ভুলগুলো — ঠিক এই কয়েকটাই।
+     *
+     * আগে সার্ভারের *যেকোনো* ভুলেই টোকেন মুছে ফেলা হতো। ফলে বাধ্যতামূলক আপডেট
+     * চালু করলেই (`update_required`, HTTP 426) সবাই সাইন-আউট হয়ে যেত, আর প্রত্যেককে
+     * আবার ইমেইলের কোড দিয়ে ঢুকতে হতো — শুধু ২০২৬-০৯-০৭-এই এভাবে ২৬ জন একই
+     * ফোনে দুবার লগইন করেছে, মানে বাজে খরচ হওয়া ২৬টা মেইল। এখন সার্ভার যতক্ষণ
+     * স্পষ্ট করে "এই সেশন আর নেই" না বলে, ততক্ষণ টোকেন থাকে।
+     */
+    private val SESSION_GONE = setOf("unauthorized", "session_expired", "revoked", "banned")
+
     /** অ্যাপ চালু হলে — সেশন এখনো বৈধ কি না, অ্যাডমিন কি না, নোটিশ ও সর্বনিম্ন ভার্সন */
     suspend fun refresh(): Boolean {
         val t = token ?: return false
         val res = runCatching { json.decodeFromString<MeResult>(call("/v1/auth/me", auth = t)) }
             .getOrElse { return signedIn }        // নেটওয়ার্ক নেই — আগের অবস্থাই থাক
-        if (!res.ok) { if (res.error != null) clear(); return false }
+        if (!res.ok) { if (res.error in SESSION_GONE) clear(); return false }
         user = res.user; entitlement = res.entitlement
         notice = res.notice?.ifBlank { null }
         minAppVersion = res.minAppVersion
