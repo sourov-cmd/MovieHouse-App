@@ -59,7 +59,8 @@ fun DetailScreen(
     var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
     // Download asks two questions before it starts anything, and both answers come out of
     // the stream itself — see DownloadSheet.
-    var downloadFor by remember(type, id) { mutableStateOf<Pair<Int?, Int?>?>(null) }
+    // Which thing the download sheet is for: a film, or one exact episode with its own name.
+    var downloadFor by remember(type, id) { mutableStateOf<DownloadTarget?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
     var season by remember(type, id) { mutableStateOf(1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
@@ -197,17 +198,17 @@ fun DetailScreen(
     // and similar only tops up the row when recommendations runs short.
     val more = (d.recommendations + d.similar).distinctBy { it.id }
 
-    downloadFor?.let { (sn, ep) ->
+    downloadFor?.let { t ->
         DownloadSheet(
             type = d.type,
             tmdbId = d.id,
             title = d.title,
             year = d.year,
             poster = d.poster,
-            runtimeMin = d.runtime,
-            season = sn,
-            episode = ep,
-            episodeTitle = null,
+            runtimeMin = t.runtimeMin ?: d.runtime,
+            season = t.season,
+            episode = t.episode,
+            episodeTitle = t.episodeTitle,
             onClose = { downloadFor = null },
         )
     }
@@ -244,7 +245,12 @@ fun DetailScreen(
                     BigButton("Play", Color.White, Color.Black) { onPlay(d, if (isTv) season else null, if (isTv) 1 else null) }
                     Spacer(Modifier.height(8.dp))
                     BigButton("Download", ButtonGrey, Color.White, download = true) {
-                        downloadFor = if (isTv) (season to 1) else (null to null)
+                        // A series' own Download button takes the first episode of the season
+                        // being read; every other episode has its own button in the list.
+                        downloadFor = if (isTv) {
+                            val first = episodes?.episodes?.firstOrNull()
+                            DownloadTarget(season, first?.number ?: 1, first?.name, first?.runtime)
+                        } else DownloadTarget(null, null, null, null)
                     }
                     Spacer(Modifier.height(14.dp))
                     d.tagline?.takeIf { it.isNotBlank() }?.let {
@@ -277,7 +283,15 @@ fun DetailScreen(
                     if (eps == null) {
                         item { Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) { CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)) } }
                     } else {
-                        items(eps) { EpisodeRow(it) { onPlay(d, season, it.number) } }
+                        items(eps) { e ->
+                            EpisodeRow(
+                                e = e,
+                                onPlay = { onPlay(d, season, e.number) },
+                                onDownload = {
+                                    downloadFor = DownloadTarget(season, e.number, e.name, e.runtime)
+                                },
+                            )
+                        }
                     }
                 }
                 "TRAILERS & MORE" -> item { TrailersAndAbout(d) { trailer = it } }
@@ -544,7 +558,7 @@ private fun SeasonPicker(d: TitleDetail, season: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun EpisodeRow(e: Episode, onPlay: () -> Unit) {
+private fun EpisodeRow(e: Episode, onPlay: () -> Unit, onDownload: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable { onPlay() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
@@ -578,6 +592,15 @@ private fun EpisodeRow(e: Episode, onPlay: () -> Unit) {
                 )
                 e.runtime?.let { Text("${it}m", color = MhTextSecondary, fontSize = 11.sp) }
             }
+            // Every episode can be taken on its own — the same thing Netflix puts beside
+            // each row, and the reason a series is worth downloading at all.
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable { onDownload() },
+                contentAlignment = Alignment.Center
+            ) { IconDownloads(18.dp, Color.White) }
         }
         e.overview?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(7.dp))
@@ -736,3 +759,11 @@ private fun money(v: Long): String = when {
     v >= 1_000_000 -> String.format("$%.1fM", v / 1_000_000.0)
     else -> "$$v"
 }
+
+/** What a download sheet was opened for. A film has nulls; an episode carries its own name. */
+internal data class DownloadTarget(
+    val season: Int?,
+    val episode: Int?,
+    val episodeTitle: String?,
+    val runtimeMin: Int?,
+)

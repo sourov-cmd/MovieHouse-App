@@ -58,10 +58,12 @@ import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Screen
 import dev.sourovstore.moviehouse.ui.nav.Tab
 import dev.sourovstore.moviehouse.ui.nav.gatedStack
+import dev.sourovstore.moviehouse.ui.nav.navKey
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
@@ -133,11 +135,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // পর্দা কম্পোজিশন থেকে সরে গেলেও তার স্ক্রল-পজিশন এখানে জমা থাকে,
+                // তাই হোম থেকে কোনো ভিডিও খুলে ফিরে এলে ইউজার যেখানে ছিল সেখানেই থাকে।
+                val screenState = rememberSaveableStateHolder()
                 fun push(s: Screen) { stack.add(s) }
-                fun replace(s: Screen) { stack.clear(); stack.add(s) }
+                fun replace(s: Screen) {
+                    stack.forEach { screenState.removeState(navKey(it)) }
+                    stack.clear(); stack.add(s)
+                }
                 fun pop() {
-                    if (stack.size > 1) stack.removeAt(stack.lastIndex)
-                    else if (tab != Tab.HOME) tab = Tab.HOME
+                    if (stack.size > 1) {
+                        // যে পাতাটা ছেড়ে আসা হলো তার জমানো অবস্থাও ছেড়ে দেওয়া হয়,
+                        // নইলে অনেক পাতা ঘুরলে জমাটা বাড়তেই থাকবে।
+                        screenState.removeState(navKey(stack.last()))
+                        stack.removeAt(stack.lastIndex)
+                    } else if (tab != Tab.HOME) tab = Tab.HOME
                     else finish()
                 }
 
@@ -230,7 +242,9 @@ class MainActivity : ComponentActivity() {
                         // চুপচাপ কিছু করে না, তাই সেখানে কালো পর্দাটাই আড়াল করে।
                         .then(if (mustSetPassword) Modifier.blur(18.dp) else Modifier)
                 ) {
-                when (val cur = stack.last()) {
+                val cur = stack.last()
+                screenState.SaveableStateProvider(navKey(cur)) {
+                when (cur) {
                     Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
 
                     Screen.Welcome -> WelcomeScreen(
@@ -262,6 +276,9 @@ class MainActivity : ComponentActivity() {
                     Screen.Admin -> AdminScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
                     Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBlack)) {
+                        // প্রতিটি ট্যাবের নিজের অবস্থান আলাদা করে জমা থাকে — ট্যাব বদলে
+                        // ফিরে এলেও হোমের স্ক্রল যেখানে ছিল সেখানেই।
+                        screenState.SaveableStateProvider("shell:" + tab.name) {
                         when (tab) {
                             Tab.HOME -> HomeScreen(
                                 feed = feed,
@@ -297,6 +314,7 @@ class MainActivity : ComponentActivity() {
                                 onHistory = { push(Screen.History) },
                                 onAdmin = { push(Screen.Admin) }
                             )
+                        }
                         }
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             BottomBar(
@@ -412,6 +430,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { pop() }
                         )
                     }
+                }
                 }
                 }
 

@@ -3,10 +3,14 @@ package dev.sourovstore.moviehouse.download
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -117,7 +121,7 @@ class DownloadShotsTest {
             durationSec = 12078,
             singleFile = false,
         )
-        captureRoboImage("build/screenshots/v9_download.png") {
+        captureRoboImage("build/screenshots/v10_download.png") {
             Box(Modifier.size(420.dp, 560.dp).background(Color(0xFF0B0B0B)), androidx.compose.ui.Alignment.Center) {
                 Column(
                     Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF141414)).padding(18.dp)
@@ -137,7 +141,8 @@ class DownloadShotsTest {
                     // The number comes from the same function the app uses, so the picture on
                     // the update page cannot show a size the app would not show.
                     Text(
-                        "About " + sizeText(planBytes(plan, plan.qualities[2], plan.audios[0])) + " on this phone · Wi-Fi only",
+                        "About " + sizeText(planBytes(plan, plan.qualities[2], plan.audios[0])) +
+                            " on this phone  ·  " + TransferRate.freeText(13_314_000_000) + "  ·  Wi-Fi only",
                         color = MhTextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp)
                     )
                 }
@@ -180,14 +185,31 @@ class DownloadShotsTest {
             Download.STATE_COMPLETED, 100f, 1_431_000_000,
         )
 
-        captureRoboImage("build/screenshots/v9_shelf.png") {
-            Box(Modifier.size(420.dp, 380.dp).background(Color(0xFF0B0B0B))) {
+        // The speed and the time left in this picture are produced by the app's own meter
+        // from two measured samples — 3 MB in one second — so the update page cannot show a
+        // number the app would not show.
+        val now = System.currentTimeMillis()
+        TransferRate.forget(arriving.request.id)
+        TransferRate.sample(arriving.request.id, 252_000_000, now - 1_000)
+        TransferRate.sample(arriving.request.id, 255_000_000, now)
+
+        captureRoboImage("build/screenshots/v10_shelf.png") {
+            Box(Modifier.size(460.dp, 400.dp).background(Color(0xFF0B0B0B))) {
                 Column {
-                    Text(
-                        "Downloads",
-                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Downloads", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            listOfNotNull(
+                                sizeText(1_686_000_000)?.let { "$it used" },
+                                TransferRate.freeText(13_314_000_000),
+                            ).joinToString("  ·  "),
+                            color = MhTextDim, fontSize = 11.sp,
+                        )
+                    }
                     DownloadRow(arriving, {}, {}, {}, {})
                     DownloadRow(ready, {}, {}, {}, {})
                 }

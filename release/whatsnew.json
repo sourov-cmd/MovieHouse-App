@@ -7,6 +7,32 @@
  },
  "releases": [
   {
+   "versionCode": 10,
+   "versionName": "1.0.8",
+   "date": "2026-09-09",
+   "highlights": [
+    {
+     "title": "Download any episode you like",
+     "body": "Every episode in a season now has its own Download button, so you take the ones you want and nothing else.",
+     "shot": "v10-download.png"
+    },
+    {
+     "title": "See the speed and the time left",
+     "body": "A download tells you how fast it is going and how long is left, updated every second while it runs.",
+     "shot": "v10-shelf.png"
+    },
+    {
+     "title": "Know your room before you start",
+     "body": "MovieHouse shows how much space is free on your phone, and says so plainly when a film will not fit.",
+     "shot": "v10-shelf.png"
+    },
+    {
+     "title": "The home page keeps your place",
+     "body": "Open a title, watch something, come back — the home page is exactly where you left it instead of jumping to the top."
+    }
+   ]
+  },
+  {
    "versionCode": 9,
    "versionName": "1.0.7",
    "date": "2026-09-09",

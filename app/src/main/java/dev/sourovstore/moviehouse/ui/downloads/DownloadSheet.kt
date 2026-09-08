@@ -27,6 +27,7 @@ import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.QualityChoice
+import dev.sourovstore.moviehouse.download.TransferRate
 import dev.sourovstore.moviehouse.download.planBytes
 import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
@@ -184,20 +185,34 @@ fun DownloadSheet(
                     Spacer(Modifier.height(14.dp))
                     val bytes = planBytes(p.plan, quality, audio)
                     val sizeLine = sizeText(bytes)
+                    // What it will take, against what this phone actually has left. Read from
+                    // the volume the downloads are written to, so the number is this
+                    // download's own truth and not a figure about some other storage.
+                    val free = remember(quality, audio) { TransferRate.freeBytes(context) }
+                    val fits = TransferRate.fitsOnDisk(bytes, free)
                     Text(
                         buildString {
                             append(if (sizeLine != null) "About $sizeLine on this phone" else "Saved on this phone")
-                            append(if (dev.sourovstore.moviehouse.data.Settings.wifiOnlyDownloads) " · Wi-Fi only" else " · Wi-Fi or mobile data")
+                            TransferRate.freeText(free)?.let { append("  ·  ").append(it) }
+                            append(if (dev.sourovstore.moviehouse.data.Settings.wifiOnlyDownloads) "  ·  Wi-Fi only" else "  ·  Wi-Fi or mobile data")
                         },
                         color = MhTextDim, fontSize = 11.sp
                     )
+                    if (!fits) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "There is not enough room on this phone for that. Free some space, or " +
+                                "pick a smaller size.",
+                            color = MhRed, fontSize = 11.sp, lineHeight = 16.sp
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row {
                         SheetButton("Cancel", primary = false) { close() }
                         Spacer(Modifier.width(10.dp))
                         SheetButton(
                             "Download",
-                            enabled = quality != null || p.plan.qualities.isEmpty(),
+                            enabled = (quality != null || p.plan.qualities.isEmpty()) && fits,
                         ) {
                             val meta = DownloadMeta(
                                 title = title,

@@ -91,3 +91,21 @@ internal fun gatedStack(signedIn: Boolean, stack: List<Screen>): List<Screen> {
     if (stack.none { it.requiresSession }) return stack
     return listOf(Screen.Auth)
 }
+
+/**
+ * প্রতিটি পর্দার নিজের একটা স্থায়ী চাবি — এর উপরেই স্ক্রল-পজিশন ফেরানোর কাজ দাঁড়ানো।
+ * =============================================================================
+ * হোমপেজ থেকে কোনো টাইটেল খুললে Shell কম্পোজিশন থেকে সরে যায়, ফলে
+ * `rememberLazyListState()`-এর ভেতরের অবস্থানটা হারিয়ে যেত আর ফিরে এসে ইউজার
+ * একেবারে শুরুতে গিয়ে পড়ত (মালিকের রিপোর্ট, 2026-09-09)। এখন প্রতিটি পর্দাকে
+ * `SaveableStateProvider(navKey(...))`-এর ভেতরে বসানো হয়, তাই পর্দা সরে গেলেও তার
+ * অবস্থান জমা থাকে এবং ফিরে এলে হুবহু সেখান থেকেই শুরু হয়।
+ *
+ * একই টাইটেলের Detail বারবার খুললে একই চাবি — কারণ ইউজারের চোখে সেটা একই পাতা।
+ */
+internal fun navKey(s: Screen): String = when (s) {
+    is Screen.Detail -> "detail:${s.type}:${s.id}"
+    is Screen.Play -> "play:${s.type}:${s.id}:${s.season}:${s.episode}"
+    is Screen.PlayOffline -> "offline:${s.downloadId}"
+    else -> s::class.simpleName ?: "screen"
+}
