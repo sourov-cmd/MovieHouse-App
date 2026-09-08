@@ -13,9 +13,11 @@
  */
 
 import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
-import { mhSendLoginCode, mhSha256, mhNormEmail } from "./auth.js";
+import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession } from "./auth.js";
 
-const AD_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // ১২ ঘণ্টা
+// অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
+// অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
+const AD_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const AD_CODE_TTL_MS = 10 * 60 * 1000;
 const AD_RESEND_MS = 60 * 1000;
 const AD_MAX_ATTEMPTS = 5;
@@ -398,6 +400,35 @@ async function adSecurity(env) {
   return adJson({ ok: true, recent: recent.results || [], suspicious: blocked.results || [] });
 }
 
+
+/**
+ * POST /v1/admin/login/session — অ্যাপে সাইন-ইন করা অ্যাডমিন সোজা প্যানেলে ঢোকে।
+ * =============================================================================
+ * অ্যাপের নিজের সেশন টোকেনটাই প্রমাণ; ঐ টোকেনের ইউজার ADMIN_EMAILS-এ থাকলে
+ * অ্যাডমিন সেশন তৈরি হয় — **একটাও ইমেইল খরচ হয় না**। মালিকের অভিযোগ ঠিক এখানেই
+ * ছিল: প্যানেল খুলতেই বারবার OTP। অ্যাপের সেশন না থাকলে আগের OTP পথ আছেই।
+ */
+async function adLoginFromSession(request, env) {
+  const s = await mhUserSession(env, request);
+  if (!s) return adJson({ ok: false, error: "unauthorized" }, 401);
+  const user = await env.STORE.prepare("SELECT email, status FROM users WHERE id = ?")
+    .bind(s.user_id)
+    .first();
+  if (!user || user.status !== "active" || !adIsAdmin(env, user.email))
+    return adJson({ ok: false, error: "unauthorized" }, 401);
+
+  const now = adNow();
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const token = adToken();
+  await env.STORE.prepare(
+    "INSERT INTO admin_sessions (token_hash,email,ip,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+  )
+    .bind(await mhSha256(token + (env.AUTH_SALT || "")), mhNormEmail(user.email), ip, now, now, now + AD_SESSION_TTL_MS)
+    .run();
+  await adAudit(env, { email: user.email }, "admin_login_session", user.email, "no email sent", ip);
+  return adJson({ ok: true, token, email: user.email, expiresAt: now + AD_SESSION_TTL_MS });
+}
+
 /* --------------------------------------------------------------- dispatch */
 export async function adminRoute(request, env, ctx, p) {
   if (env.USE_ADMIN !== "1") return adJson({ error: "not_found" }, 404);
@@ -429,6 +460,7 @@ export async function adminRoute(request, env, ctx, p) {
 
   if (p === "/v1/admin/login/request" && POST) return adLoginRequest(request, env);
   if (p === "/v1/admin/login/verify" && POST) return adLoginVerify(request, env);
+  if (p === "/v1/admin/login/session" && POST) return adLoginFromSession(request, env);
 
   const sess = await adSession(env, request);
   if (!sess) return adJson({ ok: false, error: "unauthorized" }, 401);

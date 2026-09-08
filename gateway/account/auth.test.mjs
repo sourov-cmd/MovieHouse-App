@@ -70,12 +70,26 @@ check("ভুল কোড 400", r.status === 400);
 r = await call("POST", "/v1/auth/verify", { email: "sourov@example.com", code: lastCode, device: { id: "dev-1", name: "Redmi 12" } });
 let j = await r.json();
 check("সঠিক কোডে লগইন + টোকেন", r.status === 200 && j.ok && /^[a-f0-9]{64}$/.test(j.token));
-check("নতুন ইউজার free প্ল্যান পায় (launch: ৩ ডিভাইস, ad নেই)", j.entitlement.plan === "free" && j.entitlement.max_devices === 3 && j.entitlement.ads === 0);
+check("নতুন ইউজার free প্ল্যান পায় (launch: ৩ ডিভাইস, ad নেই)", j.entitlement.plan === "free" && j.entitlement.max_devices === 3 && j.entitlement.maxDevices === 3);
+// অ্যাপের `Entitlement` ক্লাস boolean চায়; সংখ্যা এলে kotlinx পুরো উত্তরটাই ফেলে
+// দেয় আর সফল লগইন "নেটওয়ার্ক নেই" হয়ে দেখা দেয়। তাই ধরনটা পাহারা দেওয়া হচ্ছে।
+check("entitlement-এর ads/background/pip সত্যিকারের boolean", typeof j.entitlement.ads === "boolean" && typeof j.entitlement.background === "boolean" && typeof j.entitlement.pip === "boolean");
+check("entitlement-এ camelCase কোয়ালিটি ও ডাউনলোড আছে", typeof j.entitlement.maxQuality === "string" && typeof j.entitlement.downloads === "number");
 check("নতুন ইউজারে isNew=true", j.isNew === true);
 check("ইমেইল lowercase-এ সেভ", j.user.email === "sourov@example.com");
 const token = j.token;
 
-check("ব্যবহৃত কোড দ্বিতীয়বার চলে না", (await call("POST", "/v1/auth/verify", { email: "sourov@example.com", code: lastCode })).status === 400);
+// মোবাইল নেটে OkHttp একই POST নিজে থেকেই আবার পাঠাতে পারে: প্রথমটা সফল,
+// দ্বিতীয়টা আগে "code_expired" পেত — ফলে ইউজার সঠিক কোড হাতে নিয়েও আটকে যেত।
+// এখন ১০ মিনিটের ভেতরে একই কোড আবার দিলে সেশন ফেরত আসে, নতুন ডিভাইস খরচ হয় না।
+{
+  const devBefore = db.prepare("SELECT COUNT(*) n FROM devices").get().n;
+  const again = await call("POST", "/v1/auth/verify", { email: "sourov@example.com", code: lastCode });
+  const aj = await again.json();
+  const devAfter = db.prepare("SELECT COUNT(*) n FROM devices").get().n;
+  check("ব্যবহৃত কোড ১০ মিনিটে আবার চলে (retry নিরাপদ)", again.status === 200 && aj.ok === true && /^[a-f0-9]{64}$/.test(aj.token));
+  check("retry-তে নতুন ডিভাইস স্লট খরচ হয় না", devAfter === devBefore, `${devBefore} -> ${devAfter}`);
+}
 
 r = await call("GET", "/v1/auth/me", null, token);
 j = await r.json();
@@ -131,6 +145,43 @@ for (let i = 0; i < 7; i++) {
   db.prepare("UPDATE auth_codes SET created = created - 70000").run(); // ৬০s কুলডাউন পার
 }
 check("ঘণ্টায় ৫টার বেশি কোড নয়", codes429 === 2, `429 count=${codes429}`);
+
+/* ---- ফোনে বসানো অ্যাপ যে শব্দগুলো চেনে ----------------------------------
+ * v1..v6 অ্যাপ শুধু invalid_email / disposable / cooldown / too_many /
+ * bad_code / expired / too_many_attempts / device_limit / banned চেনে। অন্য কিছু
+ * এলে সে "Could not reach MovieHouse. Check your connection." দেখায় — সার্ভারের
+ * আসল কারণ ইউজার কখনো জানতে পারে না। তাই প্রতিটা শব্দ এখানে পাহারা দেওয়া হচ্ছে।
+ */
+db.prepare("DELETE FROM auth_codes").run();
+{
+  const bad = await (await call("POST", "/v1/auth/request-code", { email: "nope" })).json();
+  check("ভুল ইমেইল → invalid_email", bad.error === "invalid_email" && bad.errorCode === "bad_email");
+
+  const dis = await (await call("POST", "/v1/auth/request-code", { email: "x@mailinator.com" })).json();
+  check("temp mail → disposable", dis.error === "disposable" && dis.errorCode === "disposable_email");
+
+  await call("POST", "/v1/auth/request-code", { email: "words@example.com" });
+  const soon = await (await call("POST", "/v1/auth/request-code", { email: "words@example.com" })).json();
+  check("৬০s-এর ভেতরে → cooldown + retryInMs", soon.error === "cooldown" && soon.retryInMs > 0);
+
+  const wrong = await (await call("POST", "/v1/auth/verify", { email: "words@example.com", code: "000000" })).json();
+  check("ভুল কোড → bad_code", wrong.error === "bad_code" && wrong.errorCode === "wrong_code" && typeof wrong.left === "number");
+
+  db.prepare("UPDATE auth_codes SET expires = 1 WHERE email = 'words@example.com'").run();
+  const gone = await (await call("POST", "/v1/auth/verify", { email: "words@example.com", code: lastCode })).json();
+  check("মেয়াদ শেষ → expired", gone.error === "expired" && gone.errorCode === "code_expired");
+}
+
+/* ---- পুরনো কোডও চলে (মানুষ প্রায়ই আগের মেইলটা খোলে) ------------------- */
+db.prepare("DELETE FROM auth_codes").run();
+{
+  await call("POST", "/v1/auth/request-code", { email: "two@example.com" });
+  const first = lastCode;
+  db.prepare("UPDATE auth_codes SET created = created - 70000").run();
+  await call("POST", "/v1/auth/request-code", { email: "two@example.com" });
+  check("দুটো বৈধ কোডের মধ্যে পুরনোটাও চলে", first !== lastCode &&
+    (await call("POST", "/v1/auth/verify", { email: "two@example.com", code: first, device: { id: "two-dev" } })).status === 200);
+}
 
 check("অজানা রুট 404", (await call("GET", "/v1/auth/nope")).status === 404);
 

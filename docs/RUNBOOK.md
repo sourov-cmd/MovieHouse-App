@@ -84,9 +84,11 @@ python3 ops/backup.py          # backups/<UTC সময়>/ এ সব না�
 
 ## ৪. Worker ডিপ্লয় (এখনই দরকার নেই, কিন্তু নিয়মটা জেনে রাখা দরকার)
 
-⚠️ **লাইভ `mh-account` রিপোর সোর্সের চেয়ে এগিয়ে আছে এবং কোড নামানো যায় না**
-(`GET /workers/scripts/{name}/content` → 405)। তাই `gateway/account/` যেমন আছে তেমন
-ডিপ্লয় করলে ডাউনলোড ভেঙে যাবে। ডিপ্লয়ের আগে বাধ্যতামূলক:
+✅ **লাইভ কোড এখন নামানো যায়** — `GET /workers/scripts/{name}/content/v2` multipart আকারে
+প্রতিটা module দেয় (পুরনো `/content` এখনো 405 দেয়, ওটাই আগে বিভ্রান্তি তৈরি করেছিল)।
+তাই আর অন্ধভাবে রিপোর কোড push করার দরকার নেই: **লাইভটা নামাও → প্যাচ করো → তোলো**।
+একটাই কমান্ড: `python3 ops/deploy_account_worker.py pull|check|push|versions`
+(`keep_bindings` নিজেই বসায়, push-এর পর ৪টা endpoint মেপে দেখে)। হাতে করলে নিয়মগুলো:
 
 1. `python3 ops/backup.py` (binding সহ) চালাও।
 2. লাইভ আচরণ মিলিয়ে দেখো: `GET /`, `/v1/account/health`, `/v1/app/latest`, `/download`

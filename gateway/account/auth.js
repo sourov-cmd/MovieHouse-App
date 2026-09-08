@@ -56,6 +56,56 @@ const AH_BLOCKED_DOMAINS = new Set([
   "vomoto.com","mailcatch.com","tempr.email","discard.email","spam4.me","grr.la","mailsac.com",
 ]);
 
+
+/**
+ * ফোনে বসানো অ্যাপ কোন শব্দগুলো চেনে — সেটাই এখানে সত্য।
+ * =============================================================================
+ * v1..v6 অ্যাপের `AuthScreen` শুধু নিচের ডান দিকের শব্দগুলো চেনে; সার্ভার এতদিন
+ * বাঁ দিকের শব্দ পাঠাত। ফলে সার্ভারের প্রতিটা বৈধ ভুল অ্যাপে গিয়ে দাঁড়াত
+ * "Could not reach MovieHouse. Check your connection." — ইউজার ভাবত নেট নেই,
+ * আসলে কোডের মেয়াদ শেষ। তাই এখন দুটোই যায়: `error` = অ্যাপের ভাষা,
+ * `errorCode` = আসল কারণ (নতুন অ্যাপ ওটাই পড়বে)।
+ */
+const AH_APP_ERROR = {
+  bad_email: "invalid_email",
+  bad_input: "bad_code",
+  disposable_email: "disposable",
+  too_soon: "cooldown",
+  rate_limited: "too_many",
+  rate_limited_ip: "too_many",
+  signup_limit_ip: "too_many",
+  wrong_code: "bad_code",
+  code_expired: "expired",
+};
+
+const ahFail = (error, status, extra = {}) =>
+  ahJson({ ok: false, error: AH_APP_ERROR[error] || error, errorCode: error, ...extra }, status);
+
+/**
+ * entitlement অ্যাপের ছাঁচে ঢালা।
+ * D1-র `v_entitlement` snake_case আর 0/1 সংখ্যা দেয়, কিন্তু অ্যাপের
+ * `Entitlement` ক্লাস camelCase আর সত্যিকারের boolean চায় (`ads: Boolean`)।
+ * সংখ্যা পেলে kotlinx-serialization পুরো উত্তরটা ফেলে দেয় — তখন সফল লগইনও
+ * অ্যাপে "নেটওয়ার্ক নেই" হয়ে দেখা দিত। পুরনো নামগুলোও থাকে, শুধু ধরনটা ঠিক।
+ */
+function ahEntOut(e) {
+  const q = e.download_quality || e.stream_quality || "max";
+  return {
+    ...e,
+    plan: e.plan || "free",
+    maxDevices: Number(e.max_devices ?? 3),
+    maxQuality: String(q),
+    downloadQuality: String(e.download_quality || q),
+    streamQuality: String(e.stream_quality || q),
+    ads: !!Number(e.ads || 0),
+    background: !!Number(e.background || 0),
+    pip: !!Number(e.pip || 0),
+    downloads: Number(e.max_downloads ?? 0),
+    maxDownloads: Number(e.max_downloads ?? 0),
+    expiresAt: e.plan_expires ?? null,
+  };
+}
+
 /* ------------------------------------------------------------------ utils */
 const ahJson = (o, s = 200) =>
   new Response(JSON.stringify(o), {
@@ -293,21 +343,21 @@ async function ahSession(env, request) {
 async function ahRequestCode(request, env) {
   const b = await ahBody(request);
   const email = ahNormEmail(b.email);
-  if (!ahEmailOk(email)) return ahJson({ ok: false, error: "bad_email" }, 400);
-  if (ahDomainBlocked(email)) return ahJson({ ok: false, error: "disposable_email" }, 400);
+  if (!ahEmailOk(email)) return ahFail("bad_email", 400);
+  if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
 
   const ip = request.headers.get("cf-connecting-ip") || null;
   const cfg = await mhConfig(env);
 
   /* অ্যাডমিন প্যানেলের সুইচ — রিডিপ্লয় ছাড়াই বন্ধ/চালু */
   if (mhCfgOn(cfg, "maintenance") && !ahIsAdminEmail(env, email))
-    return ahJson({ ok: false, error: "maintenance", message: cfg.notice || null }, 503);
+    return ahFail("maintenance", 503, { message: cfg.notice || null });
   if (mhCfgOn(cfg, "require_turnstile") && !b.turnstileToken)
-    return ahJson({ ok: false, error: "turnstile_required" }, 403);
+    return ahFail("turnstile_required", 403);
   if (!(await ahTurnstileOk(env, b.turnstileToken, ip)))
-    return ahJson({ ok: false, error: "turnstile_failed" }, 403);
+    return ahFail("turnstile_failed", 403);
   if (!mhCfgOn(cfg, "signups_open") && !(await ahUserByEmail(env, email)))
-    return ahJson({ ok: false, error: "signups_closed", message: cfg.notice || null }, 403);
+    return ahFail("signups_closed", 403, { message: cfg.notice || null });
 
   const now = ahNow();
   const recent = await env.STORE.prepare(
@@ -316,12 +366,12 @@ async function ahRequestCode(request, env) {
     .bind(email, now - 60 * 60 * 1000)
     .first();
   if (recent && recent.last && now - recent.last < AH_RESEND_MS)
-    return ahJson(
-      { ok: false, error: "too_soon", retryAfterMs: AH_RESEND_MS - (now - recent.last) },
-      429
-    );
+    return ahFail("too_soon", 429, {
+      retryAfterMs: AH_RESEND_MS - (now - recent.last),
+      retryInMs: AH_RESEND_MS - (now - recent.last),
+    });
   if (recent && recent.n >= AH_HOURLY_LIMIT)
-    return ahJson({ ok: false, error: "rate_limited" }, 429);
+    return ahFail("rate_limited", 429);
 
   /* IP-ভিত্তিক abuse গার্ড — এক লাইন থেকে গণহারে অ্যাকাউন্ট বানানো ঠেকায় */
   if (ip) {
@@ -331,14 +381,14 @@ async function ahRequestCode(request, env) {
       .bind(ip, now - 60 * 60 * 1000)
       .first();
     if (ipHour && ipHour.n >= AH_IP_HOURLY)
-      return ahJson({ ok: false, error: "rate_limited_ip" }, 429);
+      return ahFail("rate_limited_ip", 429);
     const ipDay = await env.STORE.prepare(
       "SELECT COUNT(DISTINCT email) AS n FROM auth_codes WHERE ip = ? AND created > ?"
     )
       .bind(ip, now - 24 * 60 * 60 * 1000)
       .first();
     if (ipDay && ipDay.n >= AH_IP_DAILY_EMAILS && !(await ahUserByEmail(env, email)))
-      return ahJson({ ok: false, error: "signup_limit_ip" }, 429);
+      return ahFail("signup_limit_ip", 429);
   }
 
   const code = ahMakeCode();
@@ -350,7 +400,7 @@ async function ahRequestCode(request, env) {
     .run();
 
   const sent = await ahSendCode(env, email, code);
-  if (!sent.ok) return ahJson({ ok: false, error: "mail_failed", detail: sent.why }, 502);
+  if (!sent.ok) return ahFail("mail_failed", 502, { detail: sent.why });
   return ahJson({ ok: true, expiresInMs: AH_CODE_TTL_MS });
 }
 
@@ -359,25 +409,45 @@ async function ahVerify(request, env) {
   const email = ahNormEmail(b.email);
   const code = String(b.code || "").trim();
   if (!ahEmailOk(email) || !/^\d{6}$/.test(code))
-    return ahJson({ ok: false, error: "bad_input" }, 400);
+    return ahFail("bad_input", 400);
 
   const now = ahNow();
-  const row = await env.STORE.prepare(
-    "SELECT * FROM auth_codes WHERE email = ? AND used = 0 AND expires > ? ORDER BY created DESC LIMIT 1"
+  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
+
+  /**
+   * কোড মেলানো — সহনশীলভাবে। দুটো আসল সমস্যা এখানে সারানো হয়েছে:
+   *
+   * ১. আগে শুধু *সর্বশেষ* কোডটা মিলত। কেউ দুবার কোড চাইলে হাতের আগের মেইলের
+   *    কোডটা "ভুল" বলা হতো, যদিও তার মেয়াদ তখনো ছিল। এখন মেয়াদ থাকা শেষ
+   *    ৩টা কোডের যেকোনোটা চলে।
+   * ২. আগে ব্যবহার হওয়া কোড দ্বিতীয়বার দিলে `code_expired` আসত। মোবাইল নেটে
+   *    OkHttp একই POST নিজে থেকেই আবার পাঠায় — প্রথমটা সফল হয়ে সেশন বানাত,
+   *    দ্বিতীয়টা "expired" পেত, আর অ্যাপ সফল উত্তরটা ফেলে দিয়ে ইউজারকে
+   *    আটকে রাখত; প্রতিবার চেষ্টায় আরেকটা মেইল খরচ হতো। এখন ১০ মিনিটের
+   *    ভেতরে একই কোড আবার দিলেও সেশন ফেরত পাওয়া যায় (idempotent)।
+   */
+  const recent = await env.STORE.prepare(
+    "SELECT * FROM auth_codes WHERE email = ? AND expires > ? ORDER BY created DESC LIMIT 3"
   )
     .bind(email, now)
-    .first();
-  if (!row) return ahJson({ ok: false, error: "code_expired" }, 400);
-  if (row.attempts >= AH_MAX_ATTEMPTS) return ahJson({ ok: false, error: "too_many_attempts" }, 429);
+    .all();
+  const rows = recent.results || [];
+  if (!rows.length) return ahFail("code_expired", 400);
 
-  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
-  if (!ahEq(hash, row.code_hash)) {
+  const row = rows.find((r) => ahEq(hash, r.code_hash));
+  if (!row) {
+    const newest = rows[0];
+    if (newest.attempts >= AH_MAX_ATTEMPTS) return ahFail("too_many_attempts", 429);
     await env.STORE.prepare("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?")
-      .bind(row.id)
+      .bind(newest.id)
       .run();
-    return ahJson({ ok: false, error: "wrong_code", left: AH_MAX_ATTEMPTS - row.attempts - 1 }, 400);
+    return ahFail("wrong_code", 400, {
+      left: Math.max(0, AH_MAX_ATTEMPTS - newest.attempts - 1),
+    });
   }
-  await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+  if (row.attempts >= AH_MAX_ATTEMPTS) return ahFail("too_many_attempts", 429);
+  if (!row.used)
+    await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
 
   let user = await ahUserByEmail(env, email);
   const isNew = !user;
@@ -394,11 +464,27 @@ async function ahVerify(request, env) {
       .bind(now, user.id)
       .run();
   }
-  if (user.status === "banned") return ahJson({ ok: false, error: "banned" }, 403);
+  if (user.status === "banned") return ahFail("banned", 403);
 
   /* device registration + plan-এর device limit */
   const dev = b.device || {};
-  const deviceId = String(dev.id || "").slice(0, 64) || ahUuid();
+  /**
+   * ডিভাইস আইডি না এলে আগে প্রতিবার নতুন random UUID বসানো হতো — মানে আইডি ছাড়া
+   * প্রতিটা verify প্ল্যানের একটা ডিভাইস স্লট খেয়ে ফেলত, আর একই কোড দুবার গেলে
+   * (retry) ইউজার নিজের কোটাতেই আটকে যেত। এখন: আইডি না থাকলে ঐ ইউজারের সর্বশেষ
+   * চালু সেশনের ডিভাইসই ধরা হয়, একেবারে কিছু না থাকলে ইউজারভিত্তিক স্থায়ী আইডি।
+   */
+  let deviceId = String(dev.id || "").slice(0, 64);
+  if (!deviceId) {
+    const last = await env.STORE.prepare(
+      "SELECT device_id FROM sessions WHERE user_id = ? AND revoked = 0 ORDER BY created DESC LIMIT 1"
+    )
+      .bind(user.id)
+      .first();
+    deviceId =
+      (last && last.device_id) ||
+      "anon-" + (await ahSha256("dev:" + email + (env.AUTH_SALT || ""))).slice(0, 24);
+  }
   const ent = await ahEntitlement(env, user.id);
   const existing = await env.STORE.prepare(
     "SELECT id FROM devices WHERE user_id = ? AND revoked = 0"
@@ -453,7 +539,7 @@ async function ahVerify(request, env) {
       familyMode: !!user.family_mode,
       admin: ahIsAdminEmail(env, user.email),   // true হলেই অ্যাপে অ্যাডমিন এন্ট্রি দেখাবে
     },
-    entitlement: ent,
+    entitlement: ahEntOut(ent),
     deviceId,
     isNew,          // true হলে অ্যাপ "স্বাগতম" স্ক্রিন দেখাবে (sign-up), নাহলে sign-in
   });
@@ -461,13 +547,13 @@ async function ahVerify(request, env) {
 
 async function ahMe(request, env) {
   const s = await ahSession(env, request);
-  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  if (!s) return ahFail("unauthorized", 401);
   const now = ahNow();
   await env.STORE.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?")
     .bind(now, s.token_hash)
     .run();
   const user = await env.STORE.prepare("SELECT * FROM users WHERE id = ?").bind(s.user_id).first();
-  if (!user || user.status !== "active") return ahJson({ ok: false, error: "unauthorized" }, 401);
+  if (!user || user.status !== "active") return ahFail("unauthorized", 401);
   const cfg = await mhConfig(env);
   return ahJson({
     ok: true,
@@ -478,7 +564,7 @@ async function ahMe(request, env) {
       familyMode: !!user.family_mode,
       admin: ahIsAdminEmail(env, user.email),
     },
-    entitlement: await ahEntitlement(env, user.id),
+    entitlement: ahEntOut(await ahEntitlement(env, user.id)),
     deviceId: s.device_id,
     notice: cfg.notice || null,
     minAppVersion: mhCfgNum(cfg, "min_app_version"),
@@ -487,7 +573,7 @@ async function ahMe(request, env) {
 
 async function ahLogout(request, env) {
   const s = await ahSession(env, request);
-  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  if (!s) return ahFail("unauthorized", 401);
   await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE token_hash = ?")
     .bind(s.token_hash)
     .run();
@@ -496,22 +582,22 @@ async function ahLogout(request, env) {
 
 async function ahDevices(request, env) {
   const s = await ahSession(env, request);
-  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  if (!s) return ahFail("unauthorized", 401);
   const r = await env.STORE.prepare(
     "SELECT id,name,platform,app_version,first_seen,last_seen FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY last_seen DESC"
   )
     .bind(s.user_id)
     .all();
   const ent = await ahEntitlement(env, s.user_id);
-  return ahJson({ ok: true, devices: r.results || [], maxDevices: ent.max_devices, current: s.device_id });
+  return ahJson({ ok: true, devices: r.results || [], maxDevices: Number(ent.max_devices ?? 3), current: s.device_id });
 }
 
 async function ahRevokeDevice(request, env) {
   const s = await ahSession(env, request);
-  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  if (!s) return ahFail("unauthorized", 401);
   const b = await ahBody(request);
   const id = String(b.deviceId || "");
-  if (!id) return ahJson({ ok: false, error: "bad_input" }, 400);
+  if (!id) return ahFail("bad_input", 400);
   await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
     .bind(id, s.user_id)
     .run();
@@ -551,6 +637,8 @@ export async function authRoute(request, env, ctx, p) {
 }
 
 export {
+  ahSession as mhUserSession,
+  ahEntOut as mhEntitlementOut,
   ahSendCode as mhSendLoginCode,
   ahSha256 as mhSha256,
   ahNormEmail as mhNormEmail,
