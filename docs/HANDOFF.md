@@ -56,8 +56,8 @@ tag লেখো), এটা asset-টা নামিয়ে `ci-apk` না�
 
 `version.properties` (রিপোর গোড়ায়):
 ```
-versionCode=5
-versionName=1.0.3
+versionCode=6
+versionName=1.0.4
 ```
 `app/build.gradle.kts` এখান থেকেই পড়ে (env `MH_VERSION_CODE`/`MH_VERSION_NAME` দিয়ে override করা যায়)।
 আগে এখানে চুপচাপ `?: "2"` fallback ছিল — CI ভার্সন সেট না করলে ভুল ভার্সনের APK বেরিয়ে যেত।
@@ -75,14 +75,16 @@ versionName=1.0.3
 * `app_config` (ফোন চালু হলেই যা পড়ে): `apk_key`, `apk_sha256`, `apk_size`,
   `latest_version`, `latest_name`, `min_app_version`, `update_mandatory`, `release_notes`।
   **কলামের নাম `k`, `v`, `updated_at`** — `key`/`value` নয়।
-* **v5 প্রকাশিত হয়েছে 2026-09-08 (UTC)।** এখন লাইভ মান:
-  `latest_version=5`, `latest_name=1.0.3`, `apk_key=current.apk`,
-  `apk_size=3642507`, `apk_sha256=4dd8bc4e5ea7b60d92375818634cb04a6bce4c36021d37e4998190a225243744`,
+* **v6 (1.0.4) প্রকাশিত হয়েছে 2026-09-08 (UTC)** — এর আগে একই দিনে v5 (1.0.3)। এখন লাইভ মান:
+  `latest_version=6`, `latest_name=1.0.4`, `apk_key=current.apk`,
+  `apk_size=3642507`, `apk_sha256=ace272ad1c88b22cf7895d32785aaeb6e5964482188a80fa49876611e9338a3c`,
   `min_app_version=4` (ইচ্ছে করেই বাড়ানো হয়নি — §৬), `update_mandatory=1`,
-  `release_notes` = বাংলা ৭ লাইন। যাচাই: `GET https://account.sourovstore.dev/v1/app/latest`
-  → `versionCode 5`, আর `/download` থেকে নামানো ফাইলের sha256 ঠিক ঐ মান।
+  `release_notes` = **ইংরেজি** ৪ লাইন (ইউজারের ভাষা — বাংলা রিপোর্ট-স্টাইল আর নয়)।
+  যাচাই: `GET https://account.sourovstore.dev/v1/app/latest` → `versionCode 6`, আর
+  `/download` থেকে নামানো ফাইলের sha256 ঠিক ঐ মান (২০২৬-০৯-০৮-এ মিলিয়ে দেখা হয়েছে)।
   ফোনে-যাওয়া APK-র খোলা কপি:
-  `https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.3-5.apk`
+  `https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.4-6.apk`
+  (আগের v5-টাও পাশে আছে: `apk/MovieHouse-1.0.3-5.apk`)
   (Release-এ যে asset ঝুলছে সেটা পরে একবার rebuild হয়ে গেছে, তাই তার bytes আলাদা — রেকর্ড হিসেবে
   খোলা মিররটাই ধরতে হবে; CI-তে এখন সেই rebuild আটকে দেওয়া আছে)। [d1+live, 2026-09-08]
 * মেইল: Brevo **ফ্রি প্ল্যান, দিনে ৩০০**। 2026-09-07-এ ১৩৯টা লগইন মেইল গেছে।
@@ -181,7 +183,10 @@ resend **একদম ফ্লাট ৬০ সেকেন্ড**, ঘণ্�
 1. **ডাউনলোড ইঞ্জিন** — Netflix-এর মতো অফলাইন। `DetailScreen.kt:227` এখনো খালি lambda;
    সার্ভারের `/v1/downloads/*` তৈরি আছে। Media3 `DownloadManager` + foreground service লাগবে।
 2. `api.sourovstore.dev`-এ সার্ভার-সাইড auth (§৪ শেষ অংশ)।
-3. মেইল/OTP সিঁড়ি + পাসওয়ার্ড + অ্যাডমিন step-up (§৭)।
+3. অ্যাডমিন step-up ও সার্ভার-সাইড পাসওয়ার্ড (§৭)। **v6-এ পাসওয়ার্ড ও কোডের সিঁড়ি
+   ক্লায়েন্টে হয়ে গেছে** (`account/AppLock.kt`, `account/CodeGuard.kt`) — সার্ভারে
+   `AUTH_SALT` পড়া যায় না ও mh-account-এর লাইভ সোর্স নামানো যায় না, তাই সার্ভারে
+   পাসওয়ার্ড বসানো এখনো বাকি; §৬-এর নিরাপদ পথ ধরে করতে হবে।
 4. হোম স্ক্রিনেও প্রথমবারের গাইড হাত।
 5. বন্ধ পড়ে থাকা তিনটে PR-এর নিরাপত্তা ফিক্স তুলে আনা (#1 `/v1/subtitle.vtt` open proxy + relay SSRF)।
 6. **TMDB key ফাঁস** — `MovieHouse/docs/01-metadata-api.md:10` ও `docs/config/endpoints.json`-এ
@@ -221,3 +226,21 @@ resend **একদম ফ্লাট ৬০ সেকেন্ড**, ঘণ্�
 
 লাগবে: `CF_API_TOKEN` (Cloudflare account 2 — `2a32b6fbe7428f1dda56286a26300bdf`), `GITHUB_TOKEN`।
 টোকেন কোথাও কমিট করা নেই, করা যাবেও না।
+
+---
+
+## ১১. v6 (1.0.4) — পাসওয়ার্ড দিয়ে ঢোকা (2026-09-08, লাইভ)
+
+* `account/AppLock.kt` — পাসওয়ার্ড (PBKDF2-HMAC-SHA1, 120,000 রাউন্ড, minSdk 24-এ চলে)
+  থেকে চাবি বানিয়ে **যে সেশন টোকেন আগেই আছে** সেটাকে AES-256-GCM দিয়ে সিল করে রাখে।
+  ভুল পাসওয়ার্ডে খোলাই যায় না (`AEADBadTagException`), ৫ বার ভুল = তালা মুছে যায়,
+  সার্ভার সেশন নেই বললে তালা নিজেই উঠে যায়। টোকেন কখনো সংরক্ষিত বাইটের ভেতরে থাকে না
+  (টেস্টে প্রমাণিত)।
+* `account/CodeGuard.kt` — ইমেইল-প্রতি স্থায়ী সিঁড়ি: 60s → 2m → 4m → 8m → 15m → ২৪ ঘণ্টা।
+  অ্যাপ বন্ধ করলেও ভোলে না, তাই Resend চেপে মেইল কোটা শেষ করা যায় না।
+* `account/LockScreens.kt` + Settings → **Sign-in** (পাসওয়ার্ড দাও/বদলাও, "প্রতিবার
+  জিজ্ঞেস করো", "এখনই তালা দাও", "পাসওয়ার্ড মুছে দাও")।
+* নতুন ফোনে বা পাসওয়ার্ড ভুলে গেলে পথ একটাই — ইমেইলের ৬ সংখ্যার কোড (OTP), Google নয়
+  (মালিকের সিদ্ধান্ত)। পুরনো ইউজারদের কিছু হারায় না: পাসওয়ার্ড **ঐচ্ছিক**, না দিলে আগের মতোই চলে।
+* টেস্ট: `app/src/test/.../account/AppLockLogicTest.kt` (১০টি, আসল crypto) ও
+  `account/LockScreensScreenshotTest.kt`। স্ক্রিনশট: `-Proborazzi.test.record=true`।
