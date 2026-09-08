@@ -35,7 +35,7 @@
 | bytes | 3,642,507 |
 | sha256 | `ace272ad1c88b22cf7895d32785aaeb6e5964482188a80fa49876611e9338a3c` |
 | signing cert sha256 | `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577` (v3/v4/v5-এর সাথে একই) |
-| `min_app_version` | 5 |
+| `min_app_version` | **4** (৫ করা হয়েছিল, সাথে সাথেই ৪-এ ফিরিয়ে আনা হয়েছে) |
 | `update_mandatory` | 1 |
 | পাবলিক মিরর | `https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.4-6.apk` |
 
@@ -74,3 +74,8 @@ Cloudflare থেকে নামানো সম্ভব নয় (multipart,
   পড়ে: `versionCode, versionName, minVersion, url, sha256, sizeBytes, notes, mandatory`।
   **এই নামগুলো কখনো বদলানো যাবে না** — বদলালে পুরনো ১১৪টা ফোন আর কোনোদিন আপডেট
   নিতে পারবে না।
+
+`min_app_version` কেন ৪-এ রাখা হলো: `update_mandatory=1` থাকায় পুরনো ফোনে এমনিতেই
+"Update required" পর্দা ওঠে, তাই সার্ভারে ৫ করে v4-এর ১১৪টা ফোনকে (গত ২৪ ঘণ্টায় ৭২টা
+সক্রিয়) 426-এ শক্ত করে আটকানোর কোনো লাভ নেই — কিন্তু কারো ইনস্টল আটকে গেলে ক্ষতি
+আছে। তাই সার্ভারের তালা ৪-এ, আর আপডেটের চাপ ক্লায়েন্টে।
