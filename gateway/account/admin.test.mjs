@@ -238,6 +238,73 @@ check("লগআউটের পর টোকেন অচল", (await admin("/v
   check("পাসওয়ার্ড সেট করা না থাকলে স্পষ্ট বলে (not_configured)", noHash.status === 503);
 }
 
+
+/* ==========================================================================
+ * v8 — প্যানেল থেকে মেইল ছাড়াই কাউকে ঢোকানো (মালিকের চাওয়া)
+ * ==========================================================================
+ * Brevo-র ফ্রি কোটা শেষ হলেও অ্যাডমিন যেন আটকে না যান: পাসওয়ার্ড বসিয়ে দেওয়া,
+ * ইমেইল প্রমাণিত ধরা, কোড ছাড়াই সেট করার ছাড়, আর একটামাত্র ডিভাইস সরানো।
+ */
+{
+  const tok = (await (await admin("/v1/admin/login/password", {
+    method: "POST", body: { email: "thesourovbd@gmail.com", password: "Panel#Test-1" },
+  })).json()).token;
+
+  const mailsBefore = mails;
+  const made = await admin("/v1/admin/users/create", {
+    method: "POST", token: tok, body: { email: "Handmade@Example.com", password: "Made#1234" },
+  });
+  const mj = await made.json();
+  check("প্যানেল থেকে অ্যাকাউন্ট তৈরি হয় — একটাও মেইল যায় না",
+    made.status === 200 && mj.ok && mails === mailsBefore);
+  const row = db.prepare("SELECT id,email,email_verified,password_hash FROM users WHERE email='handmade@example.com'").get();
+  check("ইমেইল lowercase + প্রমাণিত ধরা হয়", !!row && row.email_verified === 1);
+  check("পাসওয়ার্ড শুধু হ্যাশ হয়ে থাকে", row.password_hash.startsWith("pbkdf2$sha256$"));
+
+  const loginNow = await auth("/v1/auth/password/login", {
+    method: "POST", body: { email: "handmade@example.com", password: "Made#1234", device: { id: "hm-1", name: "Redmi", key: "hm-key" } },
+  });
+  check("ইউজার সাথে সাথেই ঐ পাসওয়ার্ডে অ্যাপে ঢোকে", loginNow.status === 200);
+
+  const weak = await admin("/v1/admin/users/create", { method: "POST", token: tok, body: { email: "weak@example.com", password: "abc" } });
+  check("দুর্বল পাসওয়ার্ড প্যানেলেও আটকায়", weak.status === 400);
+
+  /* কারো পাসওয়ার্ড বদলে দেওয়া */
+  const setPw = await admin(`/v1/admin/users/${row.id}/action`, {
+    method: "POST", token: tok, body: { action: "set_password", password: "Reset#5678" },
+  });
+  check("অ্যাডমিন কারো পাসওয়ার্ড বসিয়ে দিতে পারেন", setPw.status === 200);
+  const withNew = await auth("/v1/auth/password/login", {
+    method: "POST", body: { email: "handmade@example.com", password: "Reset#5678", device: { id: "hm-1", key: "hm-key" } },
+  });
+  check("নতুন পাসওয়ার্ডেই ঢোকা যায়", withNew.status === 200);
+  const auditRow = db.prepare("SELECT detail FROM admin_audit WHERE action='user_set_password' ORDER BY at DESC LIMIT 1").get();
+  check("অডিটে পাসওয়ার্ড লেখা হয় না", !String(auditRow.detail).includes("Reset#5678"));
+
+  /* কোড ছাড়াই পাসওয়ার্ড বসানোর ছাড় */
+  const ex = await admin(`/v1/admin/users/${row.id}/action`, { method: "POST", token: tok, body: { action: "otp_exempt", on: true } });
+  check("otp_exempt চালু করা যায়", ex.status === 200 &&
+    db.prepare("SELECT otp_exempt FROM users WHERE id=?").get(row.id).otp_exempt === 1);
+  const off = await admin(`/v1/admin/users/${row.id}/action`, { method: "POST", token: tok, body: { action: "otp_exempt", on: false } });
+  check("আবার বন্ধও করা যায়", off.status === 200 &&
+    db.prepare("SELECT otp_exempt FROM users WHERE id=?").get(row.id).otp_exempt === 0);
+
+  /* একটামাত্র ডিভাইস সরানো — device_limit-এ আটকে যাওয়া ইউজারকে ছাড়ানোর পথ */
+  const rmv = await admin(`/v1/admin/users/${row.id}/action`, {
+    method: "POST", token: tok, body: { action: "revoke_device", deviceId: "hm-1" },
+  });
+  check("প্যানেল থেকে একটা ডিভাইস সরানো যায়", rmv.status === 200 &&
+    db.prepare("SELECT revoked FROM devices WHERE id='hm-1'").get().revoked === 1);
+
+  const detail = await (await admin(`/v1/admin/users/${row.id}`, { token: tok })).json();
+  check("ইউজারের পাতায় otp_exempt ও ডিভাইসের key দেখা যায়",
+    detail.ok && "otp_exempt" in detail.user && detail.devices.length > 0 && "device_key" in detail.devices[0]);
+
+  const clear = await admin(`/v1/admin/users/${row.id}/action`, { method: "POST", token: tok, body: { action: "clear_password" } });
+  check("পাসওয়ার্ড মুছে দেওয়া যায় (ইউজার আবার নিজে বসাবে)", clear.status === 200 &&
+    db.prepare("SELECT password_hash FROM users WHERE id=?").get(row.id).password_hash === null);
+}
+
 /* ----------------------------------------------------- no website anymore */
 const ui = await admin("/admin");
 check("ব্রাউজারের জন্য কোনো প্যানেল নেই (404)", ui.status === 404);

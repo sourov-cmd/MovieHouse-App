@@ -7,6 +7,33 @@
   },
   "releases": [
     {
+      "versionCode": 8,
+      "versionName": "1.0.6",
+      "date": "2026-09-08",
+      "highlights": [
+        {
+          "title": "One phone stays one phone",
+          "body": "Reinstalling MovieHouse no longer eats a device slot, so a correct password never gets stopped by \"already on 3 devices\" again."
+        },
+        {
+          "title": "Out of device slots? Free one here",
+          "body": "If your plan's devices are all in use, the sign-in screen now lists them and lets you remove the one you no longer use."
+        },
+        {
+          "title": "One thing per step",
+          "body": "Choosing a password and typing the emailed code are separate steps now, and forgotten passwords ask for the code first."
+        },
+        {
+          "title": "Buttons wait for you",
+          "body": "Continue stays switched off until your password meets every rule, both fields match, and the code is all six digits."
+        },
+        {
+          "title": "Set your password without losing your place",
+          "body": "If you were already signed in, the password box now opens over the screen you were on instead of taking over the app."
+        }
+      ]
+    },
+    {
       "versionCode": 7,
       "versionName": "1.0.5",
       "date": "2026-09-08",

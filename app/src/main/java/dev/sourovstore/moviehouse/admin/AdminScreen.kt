@@ -272,6 +272,12 @@ private fun UsersTab(bottomInset: Dp) {
         return
     }
 
+    var newMail by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var makeMsg by remember { mutableStateOf<String?>(null) }
+    var makeBusy by remember { mutableStateOf(false) }
+    var showMake by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -282,6 +288,43 @@ private fun UsersTab(bottomInset: Dp) {
                 Modifier.clip(RoundedCornerShape(6.dp)).background(MhRed).clickable { load() }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) { Text("Find", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        }
+
+        /* মেইল ছাড়াই কাউকে ঢোকানো — মালিকের চাওয়া। Brevo-র কোটা শেষ হলে বা কারো
+           মেইল না এলে এখান থেকেই অ্যাকাউন্ট বানিয়ে পাসওয়ার্ড ধরিয়ে দেওয়া যায়। */
+        Text(
+            if (showMake) "Hide: add an account without email" else "Add an account without email",
+            color = MhRed, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp).clickable { showMake = !showMake },
+        )
+        if (showMake) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                MhField(newMail, { newMail = it; makeMsg = null }, "New account email")
+                Spacer(Modifier.height(8.dp))
+                MhField(newPw, { newPw = it; makeMsg = null }, "Password for them")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Needs 6+ characters with a capital, a small letter, a number and a symbol. " +
+                        "No email is sent — they sign in with this password straight away.",
+                    color = MhTextDim, fontSize = 10.5.sp, lineHeight = 15.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                ActionRow(if (makeBusy) "Creating…" else "Create this account (no email)") {
+                    if (!makeBusy) {
+                        makeBusy = true; makeMsg = null
+                        scope.launch {
+                            val err = AdminApi.createUser(newMail, newPw)
+                            makeBusy = false
+                            makeMsg = err ?: "Account ready: ${newMail.trim().lowercase()}"
+                            if (err == null) { newMail = ""; newPw = ""; load() }
+                        }
+                    }
+                }
+                if (makeMsg != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(makeMsg!!, color = if (makeMsg!!.startsWith("Account ready")) MhGreen else MhRed, fontSize = 11.5.sp)
+                }
+            }
         }
         if (loading) Loading() else LazyColumn(Modifier.fillMaxSize()) {
             items(list) { u ->
@@ -313,9 +356,20 @@ private fun UserDetailSheet(u: AdminUser, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(u.id) { detail = AdminApi.userDetail(u.id) }
 
-    fun act(action: String, plan: String? = null, days: Int? = null, label: String) {
+    var pw by remember { mutableStateOf("") }
+
+    fun act(
+        action: String,
+        plan: String? = null,
+        days: Int? = null,
+        label: String,
+        password: String? = null,
+        deviceId: String? = null,
+        on: Boolean? = null,
+    ) {
         scope.launch {
-            msg = if (AdminApi.userAction(u.id, action, plan, days)) "$label done." else "$label failed."
+            msg = if (AdminApi.userAction(u.id, action, plan, days, password, deviceId, on))
+                "$label done." else "$label failed."
             detail = AdminApi.userDetail(u.id)
         }
     }
@@ -328,17 +382,39 @@ private fun UserDetailSheet(u: AdminUser, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(4.dp))
             val d = detail
+            val live = d?.user ?: u
             Text(
                 "Status ${u.status} · Plan ${d?.entitlement?.plan ?: "free"} · " +
-                    "${d?.devices?.size ?: 0} devices · ${d?.activeSessions ?: 0} sessions",
+                    "${d?.devices?.count { it.revoked == 0 } ?: 0} devices · ${d?.activeSessions ?: 0} sessions",
                 color = MhTextSecondary, fontSize = 12.sp,
+            )
+            Text(
+                (if (live.hasPassword) "Has a password" else "No password yet") +
+                    (if (live.emailVerified == 1) " · email verified" else " · email NOT verified") +
+                    (if (live.otpExempt == 1) " · may set a password with no code" else ""),
+                color = MhTextDim, fontSize = 11.sp,
             )
             Spacer(Modifier.height(16.dp))
             Text("ACTIONS", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
         }
         item {
+            /* মেইল ছাড়াই এই ইউজারকে ঢোকানোর পথ — অ্যাডমিন পাসওয়ার্ডটা নিজেই বসিয়ে দেন */
             Column {
+                MhField(pw, { pw = it }, "New password for this user")
+                Spacer(Modifier.height(8.dp))
+                ActionRow("Save this password (no email)") {
+                    if (pw.isNotBlank()) { act("set_password", label = "Password", password = pw); pw = "" }
+                }
+                ActionRow("Remove their password") { act("clear_password", label = "Password removal") }
+                ActionRow("Mark their email as verified") { act("verify_email", label = "Verification") }
+                ActionRow(
+                    if ((detail?.user ?: u).otpExempt == 1) "Stop allowing a code-free password setup"
+                    else "Let them set a password with no code",
+                ) {
+                    act("otp_exempt", label = "Code-free setup", on = (detail?.user ?: u).otpExempt != 1)
+                }
+                Spacer(Modifier.height(10.dp))
                 ActionRow("Ban this account") { act("ban", label = "Ban") }
                 ActionRow("Lift the ban") { act("unban", label = "Unban") }
                 ActionRow("Sign out of every device") { act("logout", label = "Sign-out") }
@@ -354,11 +430,20 @@ private fun UserDetailSheet(u: AdminUser, onClose: () -> Unit) {
             if (d != null) {
                 Spacer(Modifier.height(18.dp))
                 Text("DEVICES", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                d.devices.forEach {
-                    Text(
-                        "${it.name ?: "Unknown"} · v${it.appVersion} · ${ts(it.lastSeen)}" + if (it.revoked == 1) " · revoked" else "",
-                        color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
-                    )
+                d.devices.forEach { dev ->
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${dev.name ?: "Unknown"} · v${dev.appVersion} · ${ts(dev.lastSeen)}" +
+                                (if (dev.deviceKey != null) " · same-phone id" else "") +
+                                (if (dev.revoked == 1) " · removed" else ""),
+                            color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f),
+                        )
+                        if (dev.revoked == 0) Text(
+                            "Remove",
+                            color = MhRed, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { act("revoke_device", label = "Device removal", deviceId = dev.id) },
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("RECENT DOWNLOADS", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)

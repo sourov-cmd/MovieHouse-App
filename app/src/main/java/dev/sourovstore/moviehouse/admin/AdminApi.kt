@@ -174,15 +174,43 @@ object AdminApi {
         json.decodeFromString<ConfigRes>(call("/v1/admin/config", body)).ok
     }.getOrDefault(false)
 
-    suspend fun userAction(id: String, action: String, plan: String? = null, days: Int? = null): Boolean = runCatching {
+    suspend fun userAction(
+        id: String,
+        action: String,
+        plan: String? = null,
+        days: Int? = null,
+        password: String? = null,
+        deviceId: String? = null,
+        on: Boolean? = null,
+    ): Boolean = runCatching {
         val body = buildString {
             append("{\"action\":").append(q(action))
             if (plan != null) append(",\"plan\":").append(q(plan))
             if (days != null) append(",\"days\":").append(days)
+            if (password != null) append(",\"password\":").append(q(password))
+            if (deviceId != null) append(",\"deviceId\":").append(q(deviceId))
+            if (on != null) append(",\"on\":").append(on)
             append("}")
         }
         json.decodeFromString<Simple>(call("/v1/admin/users/$id/action", body)).ok
     }.getOrDefault(false)
+
+    /**
+     * প্যানেল থেকে হাতে অ্যাকাউন্ট বানানো — **একটাও মেইল যায় না** (মালিকের চাওয়া:
+     * Brevo-র কোটা শেষ হলেও যেন কাউকে ঢোকানো যায়)। ইমেইল প্রমাণিত ধরা হয়, আর
+     * ইউজার সাথে সাথেই এই পাসওয়ার্ড দিয়ে অ্যাপে ঢুকতে পারে।
+     * ফেরত: null = হয়ে গেছে, নইলে দেখানোর মতো বাক্য।
+     */
+    suspend fun createUser(mail: String, password: String): String? = runCatching {
+        val r = json.decodeFromString<Simple>(
+            call("/v1/admin/users/create", "{\"email\":${q(mail.trim())},\"password\":${q(password)}}")
+        )
+        if (r.ok) null else when (r.error) {
+            "bad_email" -> "That email does not look real."
+            "weak_password" -> "That password does not meet the rules."
+            else -> adminError(r.error, null)
+        }
+    }.getOrElse { "Could not reach the server." }
 
     suspend fun revokeDownload(id: String): Boolean = runCatching {
         json.decodeFromString<Simple>(call("/v1/admin/downloads/$id/revoke", "{}")).ok
@@ -229,7 +257,14 @@ object AdminApi {
     val created: Long = 0,
     @SerialName("last_seen") val lastSeen: Long = 0,
     val country: String? = null,
-)
+    /* v8 — ইউজারের পাতায় দেখানো হয়: পাসওয়ার্ড আছে কি না, ইমেইল প্রমাণিত কি না,
+       আর কোড ছাড়াই পাসওয়ার্ড বসানোর ছাড় দেওয়া আছে কি না। */
+    @SerialName("password_hash") val passwordHash: String? = null,
+    @SerialName("email_verified") val emailVerified: Int = 0,
+    @SerialName("otp_exempt") val otpExempt: Int = 0,
+) {
+    val hasPassword: Boolean get() = !passwordHash.isNullOrBlank()
+}
 @Serializable data class UserList(val ok: Boolean = false, val users: List<AdminUser> = emptyList())
 
 @Serializable data class AdminDevice(
@@ -239,6 +274,8 @@ object AdminApi {
     @SerialName("app_version") val appVersion: Int = 0,
     @SerialName("last_seen") val lastSeen: Long = 0,
     val revoked: Int = 0,
+    /** থাকলে এই সারিটা একটা নির্দিষ্ট ফোনের স্থায়ী পরিচয়ের সাথে বাঁধা (v8+) */
+    @SerialName("device_key") val deviceKey: String? = null,
 )
 @Serializable data class AdminDownload(
     val id: String = "",

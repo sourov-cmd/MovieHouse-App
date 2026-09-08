@@ -28,10 +28,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.account.AuthScreen
 import dev.sourovstore.moviehouse.account.CodeGuard
+import dev.sourovstore.moviehouse.account.SetPasswordDialog
 import dev.sourovstore.moviehouse.account.SetPasswordScreen
 import dev.sourovstore.moviehouse.admin.AdminApi
 import dev.sourovstore.moviehouse.admin.AdminScreen
@@ -205,15 +207,20 @@ class MainActivity : ComponentActivity() {
                 // সার্ভার চলতি সেশনটাকেই প্রমাণ ধরে (`/v1/auth/password/set`)।
                 // সুইচটা সার্ভারের হাতে (`app_config.password_required`), তাই নিয়ম
                 // বদলাতে নতুন APK লাগে না।
-                if (startupDone && Account.needsPassword) {
-                    SetPasswordScreen(
-                        topInset = topInset,
-                        mandatory = true,
-                        onDone = { replace(Screen.Shell) },
-                    )
-                    return@MovieHouseTheme
-                }
+                //
+                // v8: এটা আর পুরো পাতা দখল করে না। ইউজার যেখানে ছিল সেখানেই থাকে,
+                // পেছনের পর্দাটা ঝাপসা হয় আর তার উপরে পপ-আপ ওঠে — মালিকের চাওয়া
+                // ঠিক এটাই। পপ-আপ বাইরে চাপ দিয়ে বা back চেপে বন্ধ করা যায় না,
+                // তাই "পাসওয়ার্ড না বসিয়ে অ্যাপ চালানো যাবে না" নিয়মটা অটুট থাকে।
+                val mustSetPassword = startupDone && Account.needsPassword
 
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        // blur() Android 12+ (API 31) থেকে কাজ করে; নিচের ভার্শনে সেটা
+                        // চুপচাপ কিছু করে না, তাই সেখানে কালো পর্দাটাই আড়াল করে।
+                        .then(if (mustSetPassword) Modifier.blur(18.dp) else Modifier)
+                ) {
                 when (val cur = stack.last()) {
                     Screen.Intro -> IntroScreen { replace(Screen.Welcome) }
 
@@ -365,6 +372,20 @@ class MainActivity : ComponentActivity() {
                             onBack = { pop() }
                         )
                     }
+                }
+                }
+
+                if (mustSetPassword) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+                    SetPasswordDialog(
+                        onDone = {
+                            /* সাইন-ইনের পথে থাকলে ভেতরে ঢুকিয়ে দাও; অন্যথায় ইউজার
+                               যেখানে ছিল ঠিক সেখানেই থাকে — পপ-আপ শুধু মিলিয়ে যায়। */
+                            if (stack.last() == Screen.Welcome || stack.last() == Screen.Intro ||
+                                stack.last() == Screen.Auth
+                            ) replace(Screen.Shell)
+                        },
+                    )
                 }
             }
         }
