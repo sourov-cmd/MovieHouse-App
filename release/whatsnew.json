@@ -1,5 +1,5 @@
 {
-  "_comment": "MovieHouse — what changed, per release. The app reads the copy of this file that sits in the public repo sourov-cmd/moviehouse-releases (raw.githubusercontent), because the app's own repo is private. Update this file, then mirror it with ops/publish_whatsnew.py. Screenshots are real app renders, never mockups.",
+  "_comment": "MovieHouse — what changed, per release. The app reads the copy of this file in the public repo sourov-cmd/moviehouse-releases (raw.githubusercontent), because the app's own repo is private. COPY RULES (owner, 2026-09-08): this page is read by real users, so write like a product, not like a changelog to the developer — no internal words (admin, endpoint, fallback), no confessing old bugs, no Bengali (the whole app UI is English), one benefit per line, present tense. Update this file, mirror it to the public repo, and keep app_config.release_notes in the same voice.",
   "baseUrl": "https://raw.githubusercontent.com/sourov-cmd/moviehouse-releases/main/shots",
   "support": {
     "telegram": "https://t.me/moviehousebdpro",
@@ -13,26 +13,26 @@
       "highlights": [
         {
           "title": "Playback speed, 0.25x to 2x",
-          "body": "Tap Speed in the player. Your choice is kept for the next film, and holding the picture still gives you the quick boost.",
+          "body": "Open Speed in the player to slow a scene down or move through it faster. Your choice carries over to the next title, and a press-and-hold skims ahead at any time.",
           "shot": "v5-speed.png"
         },
         {
-          "title": "Switch the audio language",
-          "body": "The player lists only the audio tracks the file really carries — with 5.1, 7.1 and Dolby marked — so nothing you pick can fail.",
+          "title": "Choose your audio language",
+          "body": "The player now lists every audio track a title actually includes — with 5.1, 7.1 and Dolby marked — so you can see what a film offers before you pick.",
           "shot": "v5-audio.png"
         },
         {
-          "title": "The player teaches itself",
-          "body": "First time in, a hand shows you double tap to skip, hold for speed, slide for brightness and volume, and pinch to zoom.",
+          "title": "Every gesture, in five seconds",
+          "body": "The first time you start watching, a short on-screen guide shows you how to skip, speed up, set brightness and volume, and zoom the picture.",
           "shot": "v5-coach.png"
         },
         {
-          "title": "Signing out really signs you out",
-          "body": "Until now the app kept working after a sign-out. It no longer does — and being signed out no longer costs you an email code when an update is required."
+          "title": "Stronger protection for your account",
+          "body": "Signing out now clears your session everywhere in the app, and staying signed in means fewer verification emails."
         },
         {
-          "title": "What's new, and support",
-          "body": "This page. Settings now has it too, with our Telegram and Facebook, so you can reach us any time."
+          "title": "Updates you can follow, and help when you need it",
+          "body": "Every release now arrives with the screens it changed, and our Telegram and Facebook sit in Settings whenever you want to reach the team."
         }
       ]
     },
@@ -42,12 +42,12 @@
       "date": "2026-08-29",
       "highlights": [
         {
-          "title": "Picture fills the screen",
-          "body": "Black bars baked into a file are found and removed, with nothing cut off."
+          "title": "The picture fills your screen",
+          "body": "Titles that arrive with black bars around them are detected and cropped to your screen, with nothing cut off."
         },
         {
-          "title": "No more bar on top",
-          "body": "The strip that sat over the picture on Android 12 and newer is gone."
+          "title": "Nothing over the picture",
+          "body": "The strip that covered the top of the video on newer Android versions is gone."
         }
       ]
     }
