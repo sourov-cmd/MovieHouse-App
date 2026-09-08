@@ -3,6 +3,11 @@ name: Build MovieHouse APK
 on:
   push:
     branches: [ main ]
+    # Documentation-only commits do not change the APK, so they do not need a
+    # 5-minute signed build. Anything that can change the app still builds.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
   workflow_dispatch:
 
