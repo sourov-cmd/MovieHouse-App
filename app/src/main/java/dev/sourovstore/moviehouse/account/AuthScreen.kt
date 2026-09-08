@@ -448,9 +448,13 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     }
 }
 
-/** ইমেইল দেখতে সত্যি লাগে কি না — বোতাম কখন সক্রিয় হবে, সেটার একমাত্র নিয়ম */
+/**
+ * ইমেইল দেখতে সত্যি লাগে কি না — বোতাম কখন সক্রিয় হবে, সেটার একমাত্র নিয়ম।
+ * ডোমেইনে একাধিক অংশ থাকতেই পারে (`mail.co.uk`), তাই শুধু একটাই ডট ধরে নেওয়া
+ * যাবে না — ঐ ভুলে আসল ঠিকানা লিখেও বোতাম নিষ্ক্রিয় থাকত।
+ */
 internal object MhEmail {
-    private val RE = Regex("^[^@\\s]+@[^@\\s.]+\\.[A-Za-z]{2,}$")
+    private val RE = Regex("^[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}$")
     fun looksReal(mail: String): Boolean = RE.matches(mail.trim())
 }
 
