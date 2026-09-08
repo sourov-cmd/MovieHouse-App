@@ -14,7 +14,7 @@
 
 import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
 import { mhSecret } from "./secrets.js";
-import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
+import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
 
 // অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
 // অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
@@ -258,7 +258,7 @@ async function adUserDetail(env, id) {
   const now = adNow();
   const [devices, sessions, downloads, ent] = await Promise.all([
     env.STORE.prepare(
-      "SELECT id,name,platform,app_version,first_seen,last_seen,revoked FROM devices WHERE user_id = ? ORDER BY last_seen DESC LIMIT 20"
+      "SELECT id,name,platform,app_version,device_key,first_seen,last_seen,revoked FROM devices WHERE user_id = ? ORDER BY last_seen DESC LIMIT 20"
     )
       .bind(id)
       .all(),
@@ -280,6 +280,37 @@ async function adUserDetail(env, id) {
     downloads: downloads.results || [],
     entitlement: ent || null,
   });
+}
+
+/**
+ * POST /v1/admin/users/create { email, password }
+ * অ্যাডমিন নিজে হাতে একটা অ্যাকাউন্ট বানান — ইমেইল প্রমাণিত ধরে নিয়ে, পাসওয়ার্ড
+ * বসিয়ে, **একটাও মেইল না পাঠিয়ে**। ইউজার শুধু ইমেইল + পাসওয়ার্ড দিয়েই ঢুকবে।
+ */
+async function adUserCreate(request, env, sess, ip) {
+  const b = await adBody(request);
+  const email = mhNormEmail(b.email);
+  const pw = String(b.password || "");
+  if (!email.includes("@") || email.length < 6) return adJson({ ok: false, error: "bad_email" }, 400);
+  const bad = mhPwFails(pw);
+  if (bad.length) return adJson({ ok: false, error: "weak_password", rules: bad }, 400);
+
+  const now = adNow();
+  const existing = await env.STORE.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  const hash = await mhPwHash(pw);
+  if (existing) {
+    await env.STORE.prepare(
+      "UPDATE users SET password_hash = ?, email_verified = 1, status = 'active', last_seen = ? WHERE id = ?"
+    ).bind(hash, now, existing.id).run();
+  } else {
+    await env.STORE.prepare(
+      "INSERT INTO users (id,email,email_verified,auth_provider,password_hash,created,last_seen) VALUES (?,?,1,'email',?,?,?)"
+    ).bind(adUuid(), email, hash, now, now).run();
+  }
+  await mhGuardClear(env, "login:" + email);
+  const row = await env.STORE.prepare("SELECT id,email FROM users WHERE email = ?").bind(email).first();
+  await adAudit(env, sess, existing ? "user_set_password" : "user_create", email, "no mail sent", ip);
+  return adJson({ ok: true, user: row, existed: !!existing });
 }
 
 async function adUserAction(request, env, sess, id, ip) {
@@ -315,6 +346,51 @@ async function adUserAction(request, env, sess, id, ip) {
       await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ?").bind(id).run();
       await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE user_id = ?").bind(id).run();
       break;
+    /**
+     * মেইল না খরচ করে কাউকে ঢোকানোর পথগুলো (v8, মালিকের চাওয়া)।
+     * -------------------------------------------------------------------------
+     * Brevo-র ফ্রি কোটা শেষ হলে বা কারো মেইল না এলে অ্যাডমিন এখান থেকেই কাজ
+     * সারতে পারেন — একটাও ইমেইল যায় না:
+     *   set_password   → অ্যাডমিন নিজেই পাসওয়ার্ড বসিয়ে দেন, ইউজার সেটা দিয়েই ঢোকে
+     *   clear_password → পাসওয়ার্ড মুছে দেওয়া (ইউজার আবার নিজের মতো বসাবে)
+     *   verify_email   → ইমেইল প্রমাণিত ধরে নেওয়া (অর্ধেক সাইন-আপ উদ্ধার)
+     *   otp_exempt     → এই ইউজার যেকোনো ফোন থেকে কোড ছাড়াই পাসওয়ার্ড বসাতে পারবে
+     *   revoke_device  → একটাই ডিভাইস সরানো (device_limit-এ আটকে গেলে)
+     */
+    case "set_password": {
+      const pw = String(b.password || "");
+      const bad = mhPwFails(pw);
+      if (bad.length) return adJson({ ok: false, error: "weak_password", rules: bad }, 400);
+      await env.STORE.prepare(
+        "UPDATE users SET password_hash = ?, email_verified = 1, status = CASE WHEN status = 'deleted' THEN 'active' ELSE status END WHERE id = ?"
+      )
+        .bind(await mhPwHash(pw), id)
+        .run();
+      await mhGuardClear(env, "login:" + user.email);
+      break;
+    }
+    case "clear_password":
+      await env.STORE.prepare("UPDATE users SET password_hash = NULL WHERE id = ?").bind(id).run();
+      break;
+    case "verify_email":
+      await env.STORE.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(id).run();
+      break;
+    case "otp_exempt": {
+      const on = b.on === false || b.on === 0 || b.on === "0" ? 0 : 1;
+      await env.STORE.prepare("UPDATE users SET otp_exempt = ? WHERE id = ?").bind(on, id).run();
+      break;
+    }
+    case "revoke_device": {
+      const dev = String(b.deviceId || "");
+      if (!dev) return adJson({ ok: false, error: "bad_input" }, 400);
+      await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
+        .bind(dev, id)
+        .run();
+      await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ? AND user_id = ?")
+        .bind(dev, id)
+        .run();
+      break;
+    }
     case "plan": {
       const plan = String(b.plan || "free");
       const known = await env.STORE.prepare("SELECT code FROM plans WHERE code = ?").bind(plan).first();
@@ -335,7 +411,10 @@ async function adUserAction(request, env, sess, id, ip) {
     default:
       return adJson({ ok: false, error: "unknown_action" }, 400);
   }
-  await adAudit(env, sess, "user_" + action, user.email, JSON.stringify(b).slice(0, 200), ip);
+  /* অডিটে পাসওয়ার্ড কখনো লেখা হবে না — শুধু কী করা হলো সেটাই */
+  const safe = { ...b };
+  if (safe.password) safe.password = "***";
+  await adAudit(env, sess, "user_" + action, user.email, JSON.stringify(safe).slice(0, 200), ip);
   return adJson({ ok: true });
 }
 
@@ -536,6 +615,8 @@ export async function adminRoute(request, env, ctx, p) {
   if (p === "/v1/admin/security" && GET) return adSecurity(env);
   if (p === "/v1/admin/config" && GET) return adJson({ ok: true, config: await mhConfig(env, true) });
   if (p === "/v1/admin/config" && POST) return adSetConfig(request, env, sess, ip);
+
+  if (p === "/v1/admin/users/create" && POST) return adUserCreate(request, env, sess, ip);
 
   let m = p.match(/^\/v1\/admin\/users\/([A-Za-z0-9-]{6,64})$/);
   if (m && GET) return adUserDetail(env, m[1]);

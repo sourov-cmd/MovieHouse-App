@@ -30,6 +30,7 @@
  *   POST /v1/auth/password/signup { email, password }  → ইমেইলে কোড
  *   POST /v1/auth/password/login  { email, password, device }
  *   POST /v1/auth/password/set    { password, current? } সেশন দিয়ে | { email, password, device } পুরনো ইউজার
+ *   POST /v1/auth/password/set/code { email }   → "set" purpose-এর কোড (অচেনা ফোন)
  *   POST /v1/auth/password/forgot { email }
  *   POST /v1/auth/password/reset  { email, code, password, device }
  *   POST /v1/auth/request-code   { email, turnstileToken? }
@@ -38,6 +39,8 @@
  *   POST /v1/auth/logout         Authorization: Bearer <token>
  *   GET  /v1/auth/devices        Authorization: Bearer <token>
  *   POST /v1/auth/devices/revoke { deviceId }
+ *   POST /v1/auth/devices/release { email, password, deviceId }  — সাইন-ইনের পর্দা থেকে
+ *   POST /v1/auth/code/check     { email, code, purpose? }       — কোড খরচ না করে যাচাই
  */
 
 import { MH_BRAND } from "./brand-assets.js";
@@ -217,10 +220,12 @@ function ahMailHtml(code, brand, logoUrl, supportEmail, kind = "login") {
   const heading =
     kind === "admin" ? "Admin sign-in code"
     : kind === "reset" ? "Reset your password"
+    : kind === "set" ? "Set your password"
     : "Your sign-in code";
   const intro =
     kind === "admin" ? `Enter this code to open the ${brand} admin panel. It stays valid for`
     : kind === "reset" ? `Enter this code in the ${brand} app to choose a new password. It stays valid for`
+    : kind === "set" ? `Enter this code in the ${brand} app to finish setting your password. It stays valid for`
     : `Enter this code in the ${brand} app to sign in. It stays valid for`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -298,13 +303,14 @@ export async function ahSendCode(env, email, code, kind = "login") {
       subject:
         kind === "admin" ? `${code} is your ${brand} admin sign-in code`
         : kind === "reset" ? `${code} is your ${brand} password reset code`
+        : kind === "set" ? `${code} is your ${brand} password setup code`
         : `${code} is your ${brand} sign-in code`,
       htmlContent: ahMailHtml(code, brand, logoUrl, support, kind),
       textContent:
         `${brand}\n\nYour sign-in code: ${code}\n` +
         `The code expires in 10 minutes. Never share it with anyone.\n\n` +
         `If you did not request it, ignore this email.\nHelp: ${support}`,
-      tags: [kind === "admin" ? "admin-otp" : kind === "reset" ? "reset-otp" : "login-otp"],
+      tags: [kind === "admin" ? "admin-otp" : kind === "reset" ? "reset-otp" : kind === "set" ? "set-otp" : "login-otp"],
     }),
   });
   if (!r.ok) return { ok: false, why: `brevo_${r.status}`, detail: (await r.text()).slice(0, 200) };
@@ -415,6 +421,69 @@ async function ahRequestCode(request, env) {
   return ahJson({ ok: true, expiresInMs: AH_CODE_TTL_MS });
 }
 
+/**
+ * ইমেইলের কোড মেলানোর একমাত্র জায়গা (v8)।
+ * =============================================================================
+ * আগে একই যুক্তি `ahVerify` আর `ahPwReset`-এ দুবার লেখা ছিল, আর কোনোটাই
+ * `purpose` দেখত না — মানে সাইন-ইনের কোড দিয়ে পাসওয়ার্ড রিসেটও হয়ে যেত।
+ * এখন এক জায়গা, আর কে কোন কাজের কোড মানবে সেটা [purposes] বলে দেয়:
+ *   login → অ্যাকাউন্ট তৈরি/সাইন-ইন   reset → পাসওয়ার্ড ভুলে যাওয়া
+ *   set   → পুরনো ইউজারের পাসওয়ার্ড বসানো (অচেনা ফোন থেকে)
+ * `consume = false` দিলে কোড খরচ হয় না — দুই পাতার ফ্লোতে প্রথম পাতায় শুধু
+ * কোডটা ঠিক কি না দেখা যায়, নতুন মেইল ছাড়াই।
+ */
+async function ahMatchCode(env, email, code, purposes, { consume = true } = {}) {
+  const now = ahNow();
+  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
+  const list = purposes && purposes.length ? purposes : ["login"];
+  const marks = list.map(() => "?").join(",");
+  const rows =
+    (
+      await env.STORE.prepare(
+        `SELECT * FROM auth_codes WHERE email = ? AND expires > ? AND purpose IN (${marks})
+         ORDER BY created DESC LIMIT 3`
+      )
+        .bind(email, now, ...list)
+        .all()
+    ).results || [];
+  if (!rows.length) return { fail: ahFail("code_expired", 400) };
+
+  const row = rows.find((r) => ahEq(hash, r.code_hash));
+  if (!row) {
+    const newest = rows[0];
+    if (newest.attempts >= AH_MAX_ATTEMPTS) return { fail: ahFail("too_many_attempts", 429) };
+    await env.STORE.prepare("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?")
+      .bind(newest.id)
+      .run();
+    return {
+      fail: ahFail("wrong_code", 400, {
+        left: Math.max(0, AH_MAX_ATTEMPTS - newest.attempts - 1),
+      }),
+    };
+  }
+  if (row.attempts >= AH_MAX_ATTEMPTS) return { fail: ahFail("too_many_attempts", 429) };
+  if (consume && !row.used)
+    await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+  return { row };
+}
+
+/**
+ * POST /v1/auth/code/check { email, code, purpose? }
+ * কোডটা ঠিক কি না — কিন্তু খরচ না করে। দুই পাতার \"আগে কোড, তারপর পাসওয়ার্ড\"
+ * ফ্লোতে প্রথম পাতা এটাই ডাকে, তাই ভুল কোডের কথা পাসওয়ার্ড লেখার *আগেই* জানা যায়।
+ */
+async function ahCodeCheck(request, env) {
+  const b = await ahBody(request);
+  const email = ahNormEmail(b.email);
+  const code = String(b.code || "").trim();
+  if (!ahEmailOk(email) || !/^\d{6}$/.test(code)) return ahFail("bad_input", 400);
+  const purpose = String(b.purpose || "reset");
+  const allowed = ["login", "reset", "set"].includes(purpose) ? [purpose] : ["reset"];
+  const m = await ahMatchCode(env, email, code, allowed, { consume: false });
+  if (m.fail) return m.fail;
+  return ahJson({ ok: true, purpose });
+}
+
 async function ahVerify(request, env) {
   const b = await ahBody(request);
   const email = ahNormEmail(b.email);
@@ -423,42 +492,13 @@ async function ahVerify(request, env) {
     return ahFail("bad_input", 400);
 
   const now = ahNow();
-  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
-
-  /**
-   * কোড মেলানো — সহনশীলভাবে। দুটো আসল সমস্যা এখানে সারানো হয়েছে:
-   *
-   * ১. আগে শুধু *সর্বশেষ* কোডটা মিলত। কেউ দুবার কোড চাইলে হাতের আগের মেইলের
-   *    কোডটা "ভুল" বলা হতো, যদিও তার মেয়াদ তখনো ছিল। এখন মেয়াদ থাকা শেষ
-   *    ৩টা কোডের যেকোনোটা চলে।
-   * ২. আগে ব্যবহার হওয়া কোড দ্বিতীয়বার দিলে `code_expired` আসত। মোবাইল নেটে
-   *    OkHttp একই POST নিজে থেকেই আবার পাঠায় — প্রথমটা সফল হয়ে সেশন বানাত,
-   *    দ্বিতীয়টা "expired" পেত, আর অ্যাপ সফল উত্তরটা ফেলে দিয়ে ইউজারকে
-   *    আটকে রাখত; প্রতিবার চেষ্টায় আরেকটা মেইল খরচ হতো। এখন ১০ মিনিটের
-   *    ভেতরে একই কোড আবার দিলেও সেশন ফেরত পাওয়া যায় (idempotent)।
-   */
-  const recent = await env.STORE.prepare(
-    "SELECT * FROM auth_codes WHERE email = ? AND expires > ? ORDER BY created DESC LIMIT 3"
-  )
-    .bind(email, now)
-    .all();
-  const rows = recent.results || [];
-  if (!rows.length) return ahFail("code_expired", 400);
-
-  const row = rows.find((r) => ahEq(hash, r.code_hash));
-  if (!row) {
-    const newest = rows[0];
-    if (newest.attempts >= AH_MAX_ATTEMPTS) return ahFail("too_many_attempts", 429);
-    await env.STORE.prepare("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?")
-      .bind(newest.id)
-      .run();
-    return ahFail("wrong_code", 400, {
-      left: Math.max(0, AH_MAX_ATTEMPTS - newest.attempts - 1),
-    });
-  }
-  if (row.attempts >= AH_MAX_ATTEMPTS) return ahFail("too_many_attempts", 429);
-  if (!row.used)
-    await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+  /* কোড মেলানো এক জায়গায় (`ahMatchCode`): মেয়াদ থাকা শেষ ৩টা কোডের যেকোনোটা চলে
+     (কেউ দুবার কোড চাইলে হাতের আগের মেইলটাও কাজ করে), আর ১০ মিনিটের ভেতরে একই
+     কোড আবার দিলেও সেশন ফেরত আসে — মোবাইল নেটে OkHttp একই POST নিজে থেকেই আবার
+     পাঠায়, আগে তার দ্বিতীয়টা "expired" পেয়ে ইউজারকে আটকে দিত। এখন purpose-ও
+     মেলানো হয়: সাইন-ইনের কোড দিয়ে পাসওয়ার্ড রিসেট আর হয় না। */
+  const m = await ahMatchCode(env, email, code, ["login"]);
+  if (m.fail) return m.fail;
 
   let user = await ahUserByEmail(env, email);
   /* "নতুন" মানে এই কোডেই অ্যাকাউন্টটা পূর্ণ হলো। পাসওয়ার্ড দিয়ে সাইন-আপ করলে সারিটা
@@ -510,39 +550,94 @@ async function ahIssueSession(request, env, user, dev = {}, extra = {}) {
       "anon-" + (await ahSha256("dev:" + user.email + (env.AUTH_SALT || ""))).slice(0, 24);
   }
   const ent = await ahEntitlement(env, user.id);
-  const existing = await env.STORE.prepare(
-    "SELECT id FROM devices WHERE user_id = ? AND revoked = 0"
-  )
-    .bind(user.id)
-    .all();
-  const known = (existing.results || []).some((d) => d.id === deviceId);
-  if (!known && (existing.results || []).length >= ent.max_devices)
-    return ahJson(
-      {
-        ok: false,
-        error: "device_limit",
-        plan: ent.plan,
-        maxDevices: ent.max_devices,
-        devices: (existing.results || []).map((d) => d.id),
-      },
-      409
-    );
+  const devName = String(dev.name || "").slice(0, 80) || null;
+  const devPlat = String(dev.platform || "android").slice(0, 20);
+
+  /**
+   * ডিভাইস স্লট — v8-এ সারানো আসল বাগ।
+   * ---------------------------------------------------------------------------
+   * v7 পর্যন্ত অ্যাপের device id ছিল একটা random UUID, যেটা শুধু SharedPreferences-এ
+   * থাকত। অ্যাপ আনইনস্টল/ডেটা ক্লিয়ার করলেই নতুন id — মানে **একই ফোন প্রতিবার
+   * নতুন ডিভাইস** হিসেবে গোনা হতো। মালিকের নিজের অ্যাকাউন্টে একটা ফোনই ৩টা স্লট
+   * খেয়ে ফেলেছিল, আর ফ্রি প্ল্যানের সীমা ৩ — তাই সঠিক পাসওয়ার্ড দিয়েও
+   * "already on 3 devices" এসে তিনি নিজের অ্যাকাউন্টে ঢুকতে পারছিলেন না।
+   *
+   * তিন স্তরের সমাধান:
+   *   ১. অ্যাপ এখন `device.key` পাঠায় — ANDROID_ID থেকে বানানো স্থায়ী পরিচয়,
+   *      যা রি-ইনস্টলেও বদলায় না। একই key-র পুরনো সারি থাকলে সেটা এই ফোনই,
+   *      তাই সেটা ছেড়ে দেওয়া হয় (স্লট খায় না)।
+   *   ২. key ছাড়া পুরনো সারি (v7 বা তার আগের ইনস্টল) — একই নাম ও প্ল্যাটফর্মের
+   *      হলে সেটাই এই ফোন ধরে নিয়ে সবচেয়ে পুরনোটা ছেড়ে দেওয়া হয়। ফলে পুরনো
+   *      ইউজারও আটকে থাকেন না, আর নতুন key-ওয়ালা আসল অন্য ফোন কখনো কাটা পড়ে না।
+   *   ৩. অ্যাডমিন ইমেইলগুলোর ওপর সীমা খাটে না — মালিককে টেস্ট করতে হয়।
+   */
+  const devKey = String(dev.key || "").slice(0, 80) || null;
+  if (devKey)
+    await env.STORE.prepare(
+      "UPDATE devices SET revoked = 1 WHERE user_id = ? AND device_key = ? AND id <> ?"
+    )
+      .bind(user.id, devKey, deviceId)
+      .run();
+
+  const rows =
+    (
+      await env.STORE.prepare(
+        "SELECT id,name,platform,app_version,device_key,first_seen,last_seen FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY last_seen ASC"
+      )
+        .bind(user.id)
+        .all()
+    ).results || [];
+  const known = rows.some((d) => d.id === deviceId);
+  const isAdmin = ahIsAdminEmail(env, user.email);
+
+  if (!known && rows.length >= ent.max_devices && !isAdmin) {
+    /* শুধু তখনই — এই ইনস্টল স্থায়ী key পাঠাচ্ছে (মানে v8+), পুরনো সারিটার key নেই,
+       আর ফোনের নাম-প্ল্যাটফর্ম হুবহু এক। নাম না থাকলে কিছুই ছাড়া হয় না, নইলে
+       নাম-না-পাঠানো পুরনো ক্লায়েন্টের সব সারি একটাই স্লট হয়ে যেত। */
+    const samePhone = devKey && devName
+      ? rows.filter(
+          (d) => !d.device_key && (d.name || null) === devName && (d.platform || "android") === devPlat
+        )
+      : [];
+    if (samePhone.length) {
+      await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
+        .bind(samePhone[0].id, user.id)
+        .run();
+    } else {
+      return ahJson(
+        {
+          ok: false,
+          error: "device_limit",
+          plan: ent.plan,
+          maxDevices: ent.max_devices,
+          /* পুরনো অ্যাপ শুধু id-র তালিকা পড়তে পারে — সেটা অপরিবর্তিত রাখা হলো,
+             আর নতুন অ্যাপের জন্য বিস্তারিত তালিকা `deviceList`-এ। */
+          devices: rows.map((d) => d.id),
+          deviceList: rows
+            .slice()
+            .reverse()
+            .map((d) => ({
+              id: d.id,
+              name: d.name || "Unknown device",
+              platform: d.platform || "android",
+              appVersion: d.app_version || null,
+              lastSeen: d.last_seen || 0,
+              thisPhone: !!devKey && d.device_key === devKey,
+            })),
+        },
+        409
+      );
+    }
+  }
 
   await env.STORE.prepare(
-    `INSERT INTO devices (id,user_id,name,platform,app_version,first_seen,last_seen,revoked)
-     VALUES (?,?,?,?,?,?,?,0)
+    `INSERT INTO devices (id,user_id,name,platform,app_version,device_key,first_seen,last_seen,revoked)
+     VALUES (?,?,?,?,?,?,?,?,0)
      ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, name=excluded.name,
-       app_version=excluded.app_version, last_seen=excluded.last_seen, revoked=0`
+       app_version=excluded.app_version, device_key=COALESCE(excluded.device_key, devices.device_key),
+       last_seen=excluded.last_seen, revoked=0`
   )
-    .bind(
-      deviceId,
-      user.id,
-      String(dev.name || "").slice(0, 80) || null,
-      String(dev.platform || "android").slice(0, 20),
-      Number(dev.appVersion) || null,
-      now,
-      now
-    )
+    .bind(deviceId, user.id, devName, devPlat, Number(dev.appVersion) || null, devKey, now, now)
     .run();
 
   const token = ahMakeToken();
@@ -637,6 +732,47 @@ async function ahRevokeDevice(request, env) {
   return ahJson({ ok: true });
 }
 
+/**
+ * POST /v1/auth/devices/release { email, password, deviceId }
+ * =============================================================================
+ * সাইন-ইনের পর্দা থেকেই একটা ডিভাইস সরানো। দরকার হলো কারণ "device_limit" পেলে
+ * ইউজার ভেতরে ঢুকতেই পারে না — অথচ ডিভাইস সরানোর একমাত্র জায়গা ছিল ভেতরের
+ * সেটিংস। মালিকানার প্রমাণ = অ্যাকাউন্টের পাসওয়ার্ড, তাই কোনো মেইল লাগে না।
+ */
+async function ahReleaseDevice(request, env) {
+  const b = await ahBody(request);
+  const email = ahNormEmail(b.email);
+  const pw = String(b.password || "");
+  const id = String(b.deviceId || "").slice(0, 64);
+  if (!ahEmailOk(email) || !pw || !id) return ahFail("bad_input", 400);
+
+  const key = "release:" + email;
+  const g = await ahGuard(env, key, 10, 15 * 60 * 1000, 15 * 60 * 1000);
+  if (!g.ok) return ahFail("too_many_attempts", 429, { retryInMs: g.retryInMs });
+
+  const user = await ahUserByEmail(env, email);
+  if (!user) return ahFail("no_account", 404);
+  if (user.status === "banned") return ahFail("banned", 403);
+  if (!user.password_hash) return ahFail("no_password", 409, { next: "set" });
+  if (!(await ahPwOk(pw, user.password_hash)))
+    return ahFail("bad_password", 401, { left: Math.max(0, g.left ?? 0) });
+
+  await ahGuardClear(env, key);
+  await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
+    .bind(id, user.id)
+    .run();
+  await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ? AND user_id = ?")
+    .bind(id, user.id)
+    .run();
+  const left = await env.STORE.prepare(
+    "SELECT COUNT(*) AS n FROM devices WHERE user_id = ? AND revoked = 0"
+  )
+    .bind(user.id)
+    .first();
+  const ent = await ahEntitlement(env, user.id);
+  return ahJson({ ok: true, devices: left ? left.n : 0, maxDevices: Number(ent.max_devices ?? 3) });
+}
+
 /* ==========================================================================
  * পাসওয়ার্ড — আসল অ্যাকাউন্ট পাসওয়ার্ড (v7, 2026-09-08)
  * ==========================================================================
@@ -703,12 +839,32 @@ async function ahPwOk(password, stored) {
  * টেবিলটা নিজেই তৈরি হয়ে যায়, তাই আলাদা migration চালানোর অপেক্ষা করতে হয় না
  * (রেকর্ডের জন্য `migrations/0003_passwords.sql`-এও একই SQL লেখা আছে)।
  */
+const AH_READY = new WeakSet();
+
 async function ahEnsure(env) {
   await env.STORE.prepare(
     `CREATE TABLE IF NOT EXISTS pw_guard (
        k TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0,
        first INTEGER NOT NULL, last INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT 0)`
   ).run();
+
+  /**
+   * v8-এর দুটো কলাম। `migrations/0004_devices_and_grants.sql`-এ একই SQL আছে আর
+   * লাইভে চালানোও হয়েছে; এখানকার কোডটা শুধু জাল — নতুন কোনো D1-এ (বা টেস্টে)
+   * worker একা দাঁড়িয়ে যেতে পারে। প্রতি isolate-এ একবারই চলে।
+   */
+  if (AH_READY.has(env.STORE)) return;
+  for (const sql of [
+    "ALTER TABLE devices ADD COLUMN device_key TEXT",
+    "ALTER TABLE users ADD COLUMN otp_exempt INTEGER NOT NULL DEFAULT 0",
+  ]) {
+    try {
+      await env.STORE.prepare(sql).run();
+    } catch {
+      /* কলামটা আগেই আছে — এটাই স্বাভাবিক অবস্থা */
+    }
+  }
+  AH_READY.add(env.STORE);
 }
 
 /** [key] গত [windowMs]-এ [limit] বার হলে [lockMs] সময়ের জন্য বন্ধ। */
@@ -891,14 +1047,35 @@ async function ahPwSet(request, env) {
   if (!user.email_verified) return ahFail("otp_required", 403, { next: "code" });
 
   const cfg = await mhConfig(env);
-  if (!mhCfgOn(cfg, "legacy_open_set")) {
+  /**
+   * অচেনা ফোন থেকে পাসওয়ার্ড বসানো — তিনটে পথে খোলে (v8):
+   *   ১. এই ফোনটা ঐ অ্যাকাউন্টের চেনা ফোন (device id বা স্থায়ী device key মেলে),
+   *   ২. ইমেইলের ৬ ডিজিটের কোড দেওয়া আছে (purpose = "set"),
+   *   ৩. অ্যাডমিন ঐ ইউজারকে ছাড় দিয়েছেন (`users.otp_exempt = 1`) বা মালিক
+   *      `app_config.legacy_open_set = 1` করে সবার জন্যই খুলে দিয়েছেন।
+   * কোনোটাই না হলে `otp_required` — নইলে শুধু ইমেইল জানলেই অন্যের অ্যাকাউন্ট
+   * দখল করা যেত। অ্যাপ এই উত্তরটা পেয়ে কোডের পাতা দেখায় (আলাদা ধাপ, একই পাতায় নয়)।
+   */
+  const openSet = mhCfgOn(cfg, "legacy_open_set") || !!Number(user.otp_exempt || 0);
+  if (!openSet) {
     const devId = String((b.device && b.device.id) || b.deviceId || "").slice(0, 64);
-    const known = devId
+    const devKey = String((b.device && b.device.key) || b.deviceKey || "").slice(0, 80);
+    let known = devId
       ? await env.STORE.prepare(
           "SELECT id FROM devices WHERE id = ? AND user_id = ? AND revoked = 0"
         ).bind(devId, user.id).first()
       : null;
-    if (!known) return ahFail("otp_required", 403, { next: "code" });
+    if (!known && devKey)
+      known = await env.STORE.prepare(
+        "SELECT id FROM devices WHERE device_key = ? AND user_id = ? AND revoked = 0"
+      ).bind(devKey, user.id).first();
+
+    if (!known) {
+      const code = String(b.code || "").trim();
+      if (!/^\d{6}$/.test(code)) return ahFail("otp_required", 403, { next: "code" });
+      const m = await ahMatchCode(env, email, code, ["set"]);
+      if (m.fail) return m.fail;
+    }
   }
 
   await ahGuardClear(env, key);
@@ -906,6 +1083,45 @@ async function ahPwSet(request, env) {
     .bind(await ahPwHash(pw), ahNow(), user.id).run();
   const fresh = await ahUserByEmail(env, email);
   return ahIssueSession(request, env, fresh, b.device || {});
+}
+
+/**
+ * POST /v1/auth/password/set/code { email }
+ * =============================================================================
+ * পুরনো ইউজার অচেনা ফোন থেকে পাসওয়ার্ড বসাতে চাইলে এই কোডটা লাগে। আলাদা রুট
+ * কারণ মালিকের চাওয়া ধাপগুলো সাইন-আপের মতো: **আগে পাসওয়ার্ড, তারপর কোড** —
+ * তাই কোডটা তখনই পাঠানো হয় যখন পাসওয়ার্ড লেখা শেষ, আগে নয় (মেইল বাঁচে)।
+ * purpose = "set", তাই এই কোড দিয়ে অন্য কিছু করা যায় না।
+ */
+async function ahPwSetCode(request, env) {
+  const b = await ahBody(request);
+  const email = ahNormEmail(b.email);
+  if (!ahEmailOk(email)) return ahFail("bad_email", 400);
+  const now = ahNow();
+
+  const user = await ahUserByEmail(env, email);
+  if (!user) return ahFail("no_account", 404, { next: "create" });
+  if (user.status === "banned") return ahFail("banned", 403);
+  if (user.password_hash) return ahFail("has_password", 409, { next: "password" });
+  if (!user.email_verified) return ahFail("otp_required", 403, { next: "create" });
+
+  const recent = await env.STORE.prepare(
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+  ).bind(email, now - 60 * 60 * 1000).first();
+  if (recent && recent.last && now - recent.last < AH_RESEND_MS)
+    return ahFail("too_soon", 429, { retryInMs: AH_RESEND_MS - (now - recent.last) });
+  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+
+  const code = ahMakeCode();
+  await env.STORE.prepare(
+    "INSERT INTO auth_codes (id,email,code_hash,purpose,ip,created,expires) VALUES (?,?,?,'set',?,?,?)"
+  ).bind(
+    ahUuid(), email, await ahSha256(code + (env.AUTH_SALT || "")),
+    request.headers.get("cf-connecting-ip") || null, now, now + AH_CODE_TTL_MS
+  ).run();
+  const sent = await ahSendCode(env, email, code, "set");
+  if (!sent.ok) return ahFail("mail_failed", 502, { detail: sent.why });
+  return ahJson({ ok: true, expiresInMs: AH_CODE_TTL_MS, next: "code" });
 }
 
 /** POST /v1/auth/password/forgot { email } — একটাই কোড, তারপর নতুন পাসওয়ার্ড। */
@@ -949,24 +1165,13 @@ async function ahPwReset(request, env) {
   if (bad.length) return ahFail("weak_password", 400, { rules: bad });
 
   const now = ahNow();
-  const rows = (await env.STORE.prepare(
-    "SELECT * FROM auth_codes WHERE email = ? AND expires > ? ORDER BY created DESC LIMIT 3"
-  ).bind(email, now).all()).results || [];
-  if (!rows.length) return ahFail("code_expired", 400);
-  const hash = await ahSha256(code + (env.AUTH_SALT || ""));
-  const row = rows.find((r) => ahEq(hash, r.code_hash));
-  if (!row) {
-    const newest = rows[0];
-    if (newest.attempts >= AH_MAX_ATTEMPTS) return ahFail("too_many_attempts", 429);
-    await env.STORE.prepare("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?").bind(newest.id).run();
-    return ahFail("wrong_code", 400, { left: Math.max(0, AH_MAX_ATTEMPTS - newest.attempts - 1) });
-  }
-  if (row.attempts >= AH_MAX_ATTEMPTS) return ahFail("too_many_attempts", 429);
+  /* শুধু "reset" purpose-এর কোড — সাইন-ইনের কোড দিয়ে কারো পাসওয়ার্ড বদলানো যাবে না */
+  const m = await ahMatchCode(env, email, code, ["reset"]);
+  if (m.fail) return m.fail;
   const user = await ahUserByEmail(env, email);
   if (!user) return ahFail("no_account", 404, { next: "create" });
   if (user.status === "banned") return ahFail("banned", 403);
 
-  if (!row.used) await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
   await env.STORE.prepare("UPDATE users SET password_hash = ?, email_verified = 1, last_seen = ? WHERE id = ?")
     .bind(await ahPwHash(pw), now, user.id).run();
   await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ?").bind(user.id).run();
@@ -999,14 +1204,17 @@ export async function authRoute(request, env, ctx, p) {
   if (p === "/v1/auth/password/signup" && POST) return ahPwSignup(request, env);
   if (p === "/v1/auth/password/login" && POST) return ahPwLogin(request, env);
   if (p === "/v1/auth/password/set" && POST) return ahPwSet(request, env);
+  if (p === "/v1/auth/password/set/code" && POST) return ahPwSetCode(request, env);
   if (p === "/v1/auth/password/forgot" && POST) return ahPwForgot(request, env);
   if (p === "/v1/auth/password/reset" && POST) return ahPwReset(request, env);
   if (p === "/v1/auth/request-code" && POST) return ahRequestCode(request, env);
   if (p === "/v1/auth/verify" && POST) return ahVerify(request, env);
+  if (p === "/v1/auth/code/check" && POST) return ahCodeCheck(request, env);
   if (p === "/v1/auth/me" && GET) return ahMe(request, env);
   if (p === "/v1/auth/logout" && POST) return ahLogout(request, env);
   if (p === "/v1/auth/devices" && GET) return ahDevices(request, env);
   if (p === "/v1/auth/devices/revoke" && POST) return ahRevokeDevice(request, env);
+  if (p === "/v1/auth/devices/release" && POST) return ahReleaseDevice(request, env);
 
   return ahJson({ error: "not_found" }, 404);
 }

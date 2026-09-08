@@ -29,15 +29,30 @@ import kotlinx.coroutines.launch
  * মালিকের নিয়ম হুবহু:
  *   • প্রথমে শুধু ইমেইল। সার্ভারই বলে দেয় এরপর কী — তাই Sign Up / Sign In আলাদা
  *     বোতামের দরকার নেই।
- *   • নতুন হলে: পাসওয়ার্ড + কনফার্ম পাসওয়ার্ড (চোখের আইকনে দেখা/লুকানো, লাইভ
- *     নিয়মের টিক, শক্তির বার, মিল হচ্ছে কি না) → তারপর ইমেইলের ৬ ডিজিটের কোড।
+ *   • প্রতিটা ধাপ **আলাদা পাতায়**, কখনো এক পাতায় দুটো কাজ নয় (v8-এ ঠিক করা):
+ *       নতুন হলে       →  পাসওয়ার্ড + কনফার্ম  →  ইমেইলের কোড
+ *       পুরনো, অচেনা ফোন →  পাসওয়ার্ড + কনফার্ম  →  ইমেইলের কোড
+ *       পাসওয়ার্ড ভুলে গেলে →  ইমেইলের কোড      →  নতুন পাসওয়ার্ড + কনফার্ম
  *   • পাসওয়ার্ড আগেই বসানো থাকলে: শুধু পাসওয়ার্ড, কনফার্ম নয়, কোনো মেইলও নয়।
- *   • পুরনো ইউজার (পাসওয়ার্ড নেই): শুধু পাসওয়ার্ড বসাবে — **কোনো মেইল যাবে না**।
- *   • Forgot password আছে।
+ *   • পুরনো ইউজার নিজের চেনা ফোনে: শুধু পাসওয়ার্ড বসাবে — **কোনো মেইল যাবে না**।
+ *   • প্রতিটা বোতাম শর্ত পূরণ না হওয়া পর্যন্ত নিষ্ক্রিয় (পাসওয়ার্ডের নিয়ম, দুটো
+ *     পাসওয়ার্ডের মিল, কোড ঠিক ৬ ডিজিট) — মালিকের স্পষ্ট নির্দেশ।
+ *   • ডিভাইস কোটা ভরে গেলে এই পর্দা থেকেই একটা ফোন সরানো যায়, নইলে ইউজার
+ *     নিজের অ্যাকাউন্টেই ঢুকতে পারত না (v7-এ ঠিক এটাই হয়েছিল)।
  *   • Skip নেই — অ্যাকাউন্ট ছাড়া ভেতরে ঢোকা যায় না।
  * সব লেখা ইংরেজিতে।
  */
-internal enum class AuthStage { EMAIL, CREATE, LOGIN, SET, CODE, RESET }
+internal enum class AuthStage {
+    EMAIL,        // ইমেইল
+    CREATE,       // নতুন: পাসওয়ার্ড + কনফার্ম
+    LOGIN,        // পাসওয়ার্ড দিয়ে ঢোকা
+    SET,          // পুরনো ইউজার: পাসওয়ার্ড + কনফার্ম
+    CODE,         // সাইন-আপের কোড
+    SET_CODE,     // পাসওয়ার্ড বসানোর কোড (অচেনা ফোন)
+    RESET_CODE,   // ভুলে যাওয়া: আগে কোড
+    RESET_PW,     // ...তারপর নতুন পাসওয়ার্ড
+    DEVICES,      // কোটা ভরা — একটা ফোন সরান
+}
 
 @Composable
 fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
@@ -51,16 +66,34 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableIntStateOf(0) }
+    var devices by remember { mutableStateOf<List<DeviceInfo>>(emptyList()) }
+    var maxDevices by remember { mutableIntStateOf(3) }
+    /* কোটা ছাড়ানোর পর কোন কাজে ফিরতে হবে — লগইন না পাসওয়ার্ড বসানো */
+    var afterDevices by remember { mutableStateOf(AuthStage.LOGIN) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(cooldown) { if (cooldown > 0) { delay(1000); cooldown -= 1 } }
 
     fun clearMsg() { error = null; info = null }
 
+    /** device_limit এলে তালিকার পর্দা দেখাও — আর কোনো পথ ইউজারের হাতে নেই */
+    fun handleLimit(r: VerifyResult, back: AuthStage): Boolean {
+        if (r.errorCode != "device_limit" && r.error != "device_limit") return false
+        devices = r.deviceList
+        maxDevices = r.maxDevices ?: 3
+        afterDevices = back
+        stage = AuthStage.DEVICES
+        info = null
+        error = if (devices.isEmpty())
+            "This account is already on ${r.maxDevices ?: 3} devices. Sign out on one of them and try again."
+        else null
+        return true
+    }
+
     /* ---------------------------------------------------------------- ধাপ ১ */
     fun continueWithEmail() {
         val mail = email.trim()
-        if (!mail.contains("@") || mail.length < 6) { error = "Enter a valid email address."; return }
+        if (!MhEmail.looksReal(mail)) { error = "Enter a valid email address."; return }
         busy = true; clearMsg()
         scope.launch {
             val r = Account.start(mail)
@@ -77,8 +110,6 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
 
     /* --------------------------------------------------- নতুন অ্যাকাউন্ট (create) */
     fun createAccount() {
-        if (!PasswordRules.ok(pw)) { error = "Your password does not meet the rules yet."; return }
-        if (pw != pw2) { error = "Both passwords are not the same."; return }
         busy = true; clearMsg()
         scope.launch {
             val r = Account.signUp(email, pw)
@@ -86,11 +117,13 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             when {
                 r.ok -> {
                     stage = AuthStage.CODE
+                    code = ""
                     info = "We emailed a 6-digit code to ${email.trim()}."
                     cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
                 }
                 r.errorCode == "email_taken" -> {
                     stage = AuthStage.LOGIN
+                    pw = ""; pw2 = ""
                     info = "This email already has an account — enter its password."
                 }
                 else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs)
@@ -100,14 +133,14 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
 
     /* ------------------------------------------------------- পাসওয়ার্ড দিয়ে ঢোকা */
     fun signIn() {
-        if (pw.isEmpty()) { error = "Enter your password."; return }
         busy = true; clearMsg()
         scope.launch {
             val r = Account.passwordLogin(email, pw)
             busy = false
             when {
                 r.ok -> onSignedIn()
-                r.errorCode == "no_password" -> { stage = AuthStage.SET; info = "Set a password for this account to continue." }
+                handleLimit(r, AuthStage.LOGIN) -> {}
+                r.errorCode == "no_password" -> { stage = AuthStage.SET; pw = ""; pw2 = ""; info = "Set a password for this account to continue." }
                 r.errorCode == "otp_required" -> { stage = AuthStage.CREATE; info = "Finish creating your account first." }
                 r.errorCode == "bad_password" ->
                     error = "That password is not right." + (r.left?.let { " $it tries left." } ?: "")
@@ -117,25 +150,30 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     }
 
     /* ------------------------------- পুরনো ইউজার পাসওয়ার্ড বসায় (মেইল ছাড়াই) */
-    fun setForLegacy() {
-        if (!PasswordRules.ok(pw)) { error = "Your password does not meet the rules yet."; return }
-        if (pw != pw2) { error = "Both passwords are not the same."; return }
+    fun setForLegacy(withCode: String? = null) {
         busy = true; clearMsg()
         scope.launch {
-            val r = Account.setPasswordFor(email, pw)
+            val r = Account.setPasswordFor(email, pw, withCode)
             when {
                 r.ok -> { busy = false; onSignedIn() }
-                // এই ফোনটা ঐ অ্যাকাউন্টের চেনা ফোন নয় — তখন একটা কোড লাগে
+                handleLimit(r, AuthStage.SET) -> busy = false
+                /* এই ফোনটা ঐ অ্যাকাউন্টের চেনা ফোন নয় — এখন (পাসওয়ার্ড লেখা শেষ
+                   হওয়ার পরেই) কোড পাঠিয়ে আলাদা পাতায় সেটা চাওয়া হয়। */
                 r.errorCode == "otp_required" -> {
-                    val sent = Account.forgotPassword(email)
+                    val sent = Account.setPasswordCode(email)
                     busy = false
                     if (sent.ok) {
-                        stage = AuthStage.RESET
-                        info = "This phone is new for that account, so we emailed a 6-digit code to be safe."
+                        stage = AuthStage.SET_CODE
+                        code = ""
+                        info = "This phone is new for that account, so we emailed a 6-digit code to ${email.trim()} to be safe."
                         cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
                     } else error = authError(sent.errorCode ?: sent.error, null, sent.retryInMs)
                 }
-                r.errorCode == "has_password" -> { busy = false; stage = AuthStage.LOGIN; info = "This account already has a password." }
+                r.errorCode == "wrong_code" -> {
+                    busy = false
+                    error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
+                }
+                r.errorCode == "has_password" -> { busy = false; stage = AuthStage.LOGIN; pw = ""; pw2 = ""; info = "This account already has a password." }
                 else -> { busy = false; error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices) }
             }
         }
@@ -143,13 +181,13 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
 
     /* ------------------------------------------------------------ ইমেইলের কোড */
     fun submitCode() {
-        if (code.trim().length != 6) { error = "Enter the 6-digit code from your email."; return }
         busy = true; clearMsg()
         scope.launch {
             val r = Account.verify(email, code)
             busy = false
             when {
                 r.ok -> onSignedIn()
+                handleLimit(r, AuthStage.CODE) -> {}
                 r.errorCode == "wrong_code" ->
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
                 else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices)
@@ -157,7 +195,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         }
     }
 
-    fun resendCode() {
+    fun resend(kind: AuthStage) {
         val wait = CodeGuard.waitSeconds(email)
         if (wait > 0) {
             cooldown = wait
@@ -166,7 +204,11 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         }
         busy = true; clearMsg()
         scope.launch {
-            val r = Account.requestCode(email)
+            val r = when (kind) {
+                AuthStage.SET_CODE -> Account.setPasswordCode(email)
+                AuthStage.RESET_CODE -> Account.forgotPassword(email)
+                else -> SimpleResult(ok = Account.requestCode(email).ok)
+            }
             busy = false
             if (r.ok) {
                 info = "A new code is on its way."
@@ -175,34 +217,63 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         }
     }
 
+    /* ------------------------------------ ভুলে যাওয়া: আগে কোড, তারপর পাসওয়ার্ড */
     fun startForgot() {
         busy = true; clearMsg()
         scope.launch {
             val r = Account.forgotPassword(email)
             busy = false
             if (r.ok) {
-                stage = AuthStage.RESET
+                stage = AuthStage.RESET_CODE
                 pw = ""; pw2 = ""; code = ""
-                info = "We emailed a 6-digit code to ${email.trim()}. Enter it and choose a new password."
+                info = "We emailed a 6-digit code to ${email.trim()}."
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
             } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
         }
     }
 
+    /** কোডটা আগে যাচাই — কোড খরচ হয় না, তাই পরের পাতায় সেটাই আবার চলে */
+    fun checkResetCode() {
+        busy = true; clearMsg()
+        scope.launch {
+            val r = Account.checkCode(email, code, "reset")
+            busy = false
+            when {
+                r.ok -> { stage = AuthStage.RESET_PW; pw = ""; pw2 = "" }
+                r.errorCode == "wrong_code" -> error = "That code doesn't match. Check the newest email."
+                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+            }
+        }
+    }
+
     fun submitReset() {
-        if (code.trim().length != 6) { error = "Enter the 6-digit code from your email."; return }
-        if (!PasswordRules.ok(pw)) { error = "Your new password does not meet the rules yet."; return }
-        if (pw != pw2) { error = "Both passwords are not the same."; return }
         busy = true; clearMsg()
         scope.launch {
             val r = Account.resetPassword(email, code, pw)
             busy = false
             when {
                 r.ok -> onSignedIn()
-                r.errorCode == "wrong_code" ->
+                handleLimit(r, AuthStage.RESET_PW) -> {}
+                r.errorCode == "wrong_code" -> {
+                    stage = AuthStage.RESET_CODE
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
+                }
                 else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices)
             }
+        }
+    }
+
+    /* ------------------------------------------- কোটা ভরা: একটা ফোন সরিয়ে দেওয়া */
+    fun release(dev: DeviceInfo) {
+        busy = true; clearMsg()
+        scope.launch {
+            val r = Account.releaseDevice(email, pw, dev.id)
+            busy = false
+            if (r.ok) {
+                devices = devices.filterNot { it.id == dev.id }
+                info = "Removed. You can sign in on this phone now."
+                stage = afterDevices
+            } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
         }
     }
 
@@ -213,15 +284,21 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         AuthStage.LOGIN -> "Welcome back"
         AuthStage.SET -> "Set your password"
         AuthStage.CODE -> "Enter your code"
-        AuthStage.RESET -> "Choose a new password"
+        AuthStage.SET_CODE -> "Confirm it's you"
+        AuthStage.RESET_CODE -> "Enter your code"
+        AuthStage.RESET_PW -> "Choose a new password"
+        AuthStage.DEVICES -> "Too many devices"
     }
     val subtitle = when (stage) {
         AuthStage.EMAIL -> "Type your email. We'll take you to the right step — no password to guess, nothing to pick."
-        AuthStage.CREATE -> "Your account is ${email.trim()}. Pick a password you'll remember, then we'll email one code to confirm it's really you."
+        AuthStage.CREATE -> "Your account is ${email.trim()}. Pick a password you'll remember — we'll email one code next to confirm it's really you."
         AuthStage.LOGIN -> "Signing in as ${email.trim()}."
-        AuthStage.SET -> "You already have an account (${email.trim()}). Set a password once and you'll never wait for an email code again. No email is sent for this."
+        AuthStage.SET -> "You already have an account (${email.trim()}). Set a password once and you'll never wait for an email code again."
         AuthStage.CODE -> "We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes."
-        AuthStage.RESET -> "Enter the code we emailed to ${email.trim()}, then choose a new password."
+        AuthStage.SET_CODE -> "Enter the 6-digit code we emailed to ${email.trim()}, and your new password is saved."
+        AuthStage.RESET_CODE -> "Enter the 6-digit code we emailed to ${email.trim()}. You'll choose the new password on the next step."
+        AuthStage.RESET_PW -> "Code accepted. Now choose the new password for ${email.trim()}."
+        AuthStage.DEVICES -> "Your plan allows $maxDevices devices and they are all in use. Remove the one you no longer sign in on."
     }
 
     Column(
@@ -244,13 +321,16 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             AuthStage.EMAIL -> {
                 MhField(email, { email = it; clearMsg() }, "Email address", KeyboardType.Email)
                 Spacer(Modifier.height(16.dp))
-                MhButton(if (busy) "Checking…" else "Continue", enabled = !busy) { continueWithEmail() }
+                MhButton(
+                    if (busy) "Checking…" else "Continue",
+                    enabled = !busy && MhEmail.looksReal(email),
+                ) { continueWithEmail() }
             }
 
             AuthStage.LOGIN -> {
                 MhPasswordField(pw, { pw = it; clearMsg() }, "Password", showPw, { showPw = !showPw })
                 Spacer(Modifier.height(16.dp))
-                MhButton(if (busy) "Signing in…" else "Sign in", enabled = !busy) { signIn() }
+                MhButton(if (busy) "Signing in…" else "Sign in", enabled = !busy && pw.isNotEmpty()) { signIn() }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     "Forgot your password?",
@@ -259,74 +339,83 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 )
             }
 
-            AuthStage.CREATE, AuthStage.SET -> {
-                MhPasswordField(pw, { pw = it; clearMsg() }, "Password", showPw, { showPw = !showPw })
+            /* একই তিনটে ঘর — নতুন অ্যাকাউন্ট, পুরনো ইউজারের সেট, আর রিসেট */
+            AuthStage.CREATE, AuthStage.SET, AuthStage.RESET_PW -> {
+                val isReset = stage == AuthStage.RESET_PW
+                MhPasswordField(pw, { pw = it; clearMsg() }, if (isReset) "New password" else "Password", showPw, { showPw = !showPw })
                 Spacer(Modifier.height(10.dp))
                 MhStrengthBar(pw)
                 Spacer(Modifier.height(12.dp))
-                MhPasswordField(pw2, { pw2 = it; clearMsg() }, "Confirm password", showPw, { showPw = !showPw })
+                MhPasswordField(pw2, { pw2 = it; clearMsg() }, if (isReset) "Confirm new password" else "Confirm password", showPw, { showPw = !showPw })
                 Spacer(Modifier.height(10.dp))
                 MhMatchLine(pw, pw2)
                 Spacer(Modifier.height(14.dp))
                 MhRuleList(pw)
                 Spacer(Modifier.height(18.dp))
+                /* শর্ত পূরণ না হলে বোতাম নিষ্ক্রিয় — কোনো ধাপে ব্যতিক্রম নেই */
                 val ready = PasswordRules.ok(pw) && PasswordRules.matches(pw, pw2)
                 MhButton(
                     when {
                         busy && stage == AuthStage.CREATE -> "Creating…"
                         busy -> "Saving…"
-                        stage == AuthStage.CREATE -> "Create account"
-                        else -> "Save password and continue"
+                        stage == AuthStage.CREATE -> "Continue"
+                        isReset -> "Save and sign in"
+                        else -> "Continue"
                     },
                     enabled = !busy && ready,
-                ) { if (stage == AuthStage.CREATE) createAccount() else setForLegacy() }
+                ) {
+                    when (stage) {
+                        AuthStage.CREATE -> createAccount()
+                        AuthStage.SET -> setForLegacy()
+                        else -> submitReset()
+                    }
+                }
             }
 
-            AuthStage.CODE -> {
+            AuthStage.CODE, AuthStage.SET_CODE, AuthStage.RESET_CODE -> {
                 MhField(
                     code,
                     { if (it.length <= 6 && it.all { c -> c.isDigit() }) { code = it; clearMsg() } },
                     "6-digit code", KeyboardType.NumberPassword,
                 )
                 Spacer(Modifier.height(16.dp))
-                MhButton(if (busy) "Checking…" else "Confirm and sign in", enabled = !busy) { submitCode() }
+                MhButton(
+                    when {
+                        busy -> "Checking…"
+                        stage == AuthStage.RESET_CODE -> "Continue"
+                        stage == AuthStage.SET_CODE -> "Save password and sign in"
+                        else -> "Confirm and sign in"
+                    },
+                    // ঠিক ৬ ডিজিট না হলে বোতাম নিষ্ক্রিয়
+                    enabled = !busy && code.length == 6,
+                ) {
+                    when (stage) {
+                        AuthStage.CODE -> submitCode()
+                        AuthStage.SET_CODE -> setForLegacy(code)
+                        else -> checkResetCode()
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     if (cooldown > 0) "Resend code in ${LadderRules.humanWait(cooldown)}" else "Resend code",
                     color = if (cooldown > 0) MhTextDim else Color.White,
                     fontSize = 13.sp,
-                    modifier = Modifier.clickable(enabled = cooldown == 0 && !busy) { resendCode() },
+                    modifier = Modifier.clickable(enabled = cooldown == 0 && !busy) { resend(stage) },
                 )
             }
 
-            AuthStage.RESET -> {
-                MhField(
-                    code,
-                    { if (it.length <= 6 && it.all { c -> c.isDigit() }) { code = it; clearMsg() } },
-                    "6-digit code", KeyboardType.NumberPassword,
-                )
-                Spacer(Modifier.height(12.dp))
-                MhPasswordField(pw, { pw = it; clearMsg() }, "New password", showPw, { showPw = !showPw })
-                Spacer(Modifier.height(10.dp))
-                MhStrengthBar(pw)
-                Spacer(Modifier.height(12.dp))
-                MhPasswordField(pw2, { pw2 = it; clearMsg() }, "Confirm new password", showPw, { showPw = !showPw })
-                Spacer(Modifier.height(10.dp))
-                MhMatchLine(pw, pw2)
-                Spacer(Modifier.height(14.dp))
-                MhRuleList(pw)
-                Spacer(Modifier.height(18.dp))
-                MhButton(
-                    if (busy) "Saving…" else "Save and sign in",
-                    enabled = !busy && PasswordRules.ok(pw) && PasswordRules.matches(pw, pw2) && code.length == 6,
-                ) { submitReset() }
-                Spacer(Modifier.height(14.dp))
+            AuthStage.DEVICES -> {
+                devices.forEach { d ->
+                    MhDeviceRow(d, enabled = !busy) { release(d) }
+                    Spacer(Modifier.height(10.dp))
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    if (cooldown > 0) "Resend code in ${LadderRules.humanWait(cooldown)}" else "Resend code",
-                    color = if (cooldown > 0) MhTextDim else Color.White,
-                    fontSize = 13.sp,
-                    modifier = Modifier.clickable(enabled = cooldown == 0 && !busy) { startForgot() },
+                    "Removing a device only signs it out. Your downloads, list and progress stay on your account.",
+                    color = MhTextDim, fontSize = 11.5.sp, textAlign = TextAlign.Center, lineHeight = 16.sp,
                 )
+                Spacer(Modifier.height(16.dp))
+                MhButton("Back", enabled = !busy) { stage = afterDevices; clearMsg() }
             }
         }
 
@@ -336,7 +425,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 "Use a different email",
                 color = MhTextSecondary, fontSize = 13.sp,
                 modifier = Modifier.clickable(enabled = !busy) {
-                    stage = AuthStage.EMAIL; pw = ""; pw2 = ""; code = ""; clearMsg()
+                    stage = AuthStage.EMAIL; pw = ""; pw2 = ""; code = ""; devices = emptyList(); clearMsg()
                 },
             )
         }
@@ -360,11 +449,52 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
 }
 
 /**
+ * ইমেইল দেখতে সত্যি লাগে কি না — বোতাম কখন সক্রিয় হবে, সেটার একমাত্র নিয়ম।
+ * ডোমেইনে একাধিক অংশ থাকতেই পারে (`mail.co.uk`), তাই শুধু একটাই ডট ধরে নেওয়া
+ * যাবে না — ঐ ভুলে আসল ঠিকানা লিখেও বোতাম নিষ্ক্রিয় থাকত।
+ */
+internal object MhEmail {
+    private val RE = Regex("^[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}$")
+    fun looksReal(mail: String): Boolean = RE.matches(mail.trim())
+}
+
+/** কোটা ভরে গেলে যে সারিগুলো দেখানো হয় — নাম, শেষ কবে চলেছে, আর সরানোর বোতাম */
+@Composable
+internal fun MhDeviceRow(d: DeviceInfo, enabled: Boolean, onRemove: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(MhSurface)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                d.name + if (d.thisPhone) " (this phone)" else "",
+                color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Last used " + LadderRules.humanAgo(d.lastSeen) +
+                    (d.appVersion?.let { " · app build $it" } ?: ""),
+                color = MhTextDim, fontSize = 11.5.sp,
+            )
+        }
+        Text(
+            "Remove",
+            color = if (enabled) MhRed else MhTextDim,
+            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable(enabled = enabled) { onRemove() },
+        )
+    }
+}
+
+/**
  * সার্ভারের `errorCode` → ইউজার যা পড়ে।
  * =============================================================================
- * ⚠️ এখানে যা লেখা নেই, সেটা \"Could not reach MovieHouse\" হয়ে যায় — ঠিক এই
+ * ⚠️ এখানে যা লেখা নেই, সেটা "Could not reach MovieHouse" হয়ে যায় — ঠিক এই
  * ফাঁদেই v6 পড়েছিল: সার্ভার `code_expired` পাঠাত, অ্যাপ `expired` খুঁজত, তাই
- * প্রতিটা বৈধ ভুল \"নেট নেই\" হয়ে দেখা দিত। নতুন কোনো error যোগ করলে এখানেও
+ * প্রতিটা বৈধ ভুল "নেট নেই" হয়ে দেখা দিত। নতুন কোনো error যোগ করলে এখানেও
  * তার বাক্য যোগ করতে হবে।
  */
 internal fun authError(code: String?, message: String? = null, retryInMs: Long = 0, maxDevices: Int? = null): String {
@@ -374,6 +504,7 @@ internal fun authError(code: String?, message: String? = null, retryInMs: Long =
         "disposable_email", "disposable" -> "Temporary email addresses are not allowed."
         "weak_password" -> "Your password does not meet the rules yet."
         "bad_password" -> "That password is not right."
+        "no_password" -> "This account has no password yet. Set one to continue."
         "no_account" -> "We don't have an account for that email. Check the spelling."
         "email_taken" -> "This email already has an account — enter its password."
         "wrong_code", "bad_code" -> "That code doesn't match."
@@ -382,7 +513,7 @@ internal fun authError(code: String?, message: String? = null, retryInMs: Long =
         "too_soon", "cooldown" -> "Please wait a moment before asking for a new code.$wait"
         "rate_limited", "rate_limited_ip", "too_many" -> "Too many attempts from here.$wait"
         "signup_limit_ip" -> "Too many new accounts from this connection today."
-        "device_limit" -> "This account is already on ${maxDevices ?: 3} devices. Remove one and try again."
+        "device_limit" -> "This account is already on ${maxDevices ?: 3} devices. Remove one to continue."
         "banned" -> "This account has been suspended."
         "signups_closed" -> message?.ifBlank { null } ?: "New sign-ups are paused right now. Please try later."
         "maintenance" -> message?.ifBlank { null } ?: "MovieHouse is under maintenance. Please try again shortly."
@@ -432,6 +563,6 @@ internal fun MhButton(text: String, enabled: Boolean = true, onClick: () -> Unit
             .clickable(enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = if (enabled) Color.White else MhTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }

@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.account
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -44,6 +46,7 @@ object Account {
     private const val K_TOKEN = "token"
     private const val K_EMAIL = "email"
     private const val K_DEVICE = "device_id"
+    private const val K_DEVICE_KEY = "device_key"
     private const val K_EXPIRES = "expires"
 
     private lateinit var sp: SharedPreferences
@@ -79,8 +82,14 @@ object Account {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        if (sp.getString(K_DEVICE_KEY, null) == null) {
+            sp.edit().putString(K_DEVICE_KEY, stableKey(ctx)).apply()
+        }
         if (sp.getString(K_DEVICE, null) == null) {
-            sp.edit().putString(K_DEVICE, UUID.randomUUID().toString()).apply()
+            /* আইডিটাও ঐ স্থায়ী পরিচয় থেকেই বানানো — তাই অ্যাপ মুছে আবার বসালেও
+               একই ফোন সার্ভারের চোখে একই ফোন থাকে (নিচের ব্যাখ্যা দেখুন)। */
+            val k = sp.getString(K_DEVICE_KEY, null)
+            sp.edit().putString(K_DEVICE, if (k.isNullOrEmpty()) UUID.randomUUID().toString() else "and-" + k.take(32)).apply()
         }
         val t = sp.getString(K_TOKEN, null)
         val exp = sp.getLong(K_EXPIRES, 0L)
@@ -89,6 +98,33 @@ object Account {
     }
 
     val deviceId: String get() = sp.getString(K_DEVICE, null) ?: "unknown"
+
+    /**
+     * এই ফোনের স্থায়ী পরিচয় — v8-এর আসল ফিক্স।
+     * -------------------------------------------------------------------------
+     * v7 পর্যন্ত device id ছিল `UUID.randomUUID()`, শুধু SharedPreferences-এ জমা।
+     * অ্যাপ আনইনস্টল বা "Clear data" করলেই সেটা হারিয়ে যেত আর নতুন আইডি বসত —
+     * সার্ভার তখন সেটাকে **আলাদা একটা ফোন** ভাবত। মালিকের একটামাত্র ফোনই এভাবে
+     * ফ্রি প্ল্যানের তিনটে স্লট খেয়ে ফেলেছিল, ফলে সঠিক পাসওয়ার্ড দিয়েও
+     * "This account is already on 3 devices" এসে তিনি নিজের অ্যাকাউন্টে ঢুকতে
+     * পারছিলেন না।
+     *
+     * এখন পরিচয়টা আসে `Settings.Secure.ANDROID_ID` থেকে, SHA-256 করে (কাঁচা
+     * আইডিটা কখনো সার্ভারে যায় না, তাই ট্র্যাকিং-যোগ্য কিছু পাঠানো হচ্ছে না)।
+     * ANDROID_ID রি-ইনস্টলে বদলায় না, তাই একই ফোন সব সময় একই স্লট নেয়। কোনো
+     * কারণে সেটা না পাওয়া গেলে random UUID-ই ফলব্যাক — তখন সার্ভার নাম মিলিয়ে
+     * পুরনো স্লটটা ছেড়ে দেয়, কেউ আটকে থাকে না।
+     */
+    val deviceKey: String get() = sp.getString(K_DEVICE_KEY, null) ?: ""
+
+    private fun stableKey(ctx: Context): String {
+        val raw = runCatching {
+            Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()
+        if (raw.isNullOrBlank() || raw == "9774d56d682e549c") return UUID.randomUUID().toString().replace("-", "")
+        val d = MessageDigest.getInstance("SHA-256").digest(("mh:" + raw).toByteArray())
+        return d.joinToString("") { "%02x".format(it) }.take(40)
+    }
     val token: String? get() = sp.getString(K_TOKEN, null)
 
     private fun save(token: String, mail: String, expiresAt: Long) {
@@ -131,8 +167,8 @@ object Account {
     /** এই ফোনের পরিচয় — সার্ভার এটা দিয়েই বোঝে চেনা ফোন কি না (ডিভাইস কোটা ও
      *  পুরনো ইউজারের \"মেইল ছাড়াই পাসওয়ার্ড বসানো\" — দুটোই এর উপর দাঁড়ানো)। */
     private fun deviceJson() =
-        "{\"id\":${q(deviceId)},\"name\":${q(deviceName())},\"platform\":\"android\"," +
-            "\"appVersion\":${BuildConfig.VERSION_CODE}}"
+        "{\"id\":${q(deviceId)},\"key\":${q(deviceKey)},\"name\":${q(deviceName())}," +
+            "\"platform\":\"android\",\"appVersion\":${BuildConfig.VERSION_CODE}}"
 
     /** ধাপ ১ — ইমেইল দিলেই সার্ভার বলে দেয় এরপর কী চাইতে হবে */
     suspend fun start(mail: String): StartResult = runCatching {
@@ -168,21 +204,58 @@ object Account {
     )
 
     /**
-     * পুরনো ইউজার নিজের চেনা ফোনে পাসওয়ার্ড বসায় — মেইল ছাড়াই, আর সাথেই সেশন।
-     * সার্ভার `otp_required` বললে ফোনটা অচেনা: তখন কোড পাঠিয়ে [resetPassword]।
+     * পুরনো ইউজার পাসওয়ার্ড বসায় — নিজের চেনা ফোনে **মেইল ছাড়াই**, আর সাথেই সেশন।
+     * ফোনটা অচেনা হলে সার্ভার `otp_required` বলে; তখন অ্যাপ [setPasswordCode] দিয়ে
+     * একটা কোড পাঠায় আর পরের পাতায় [code] সহ আবার এটাই ডাকে (দুই ধাপ, এক পাতায় নয়)।
      */
-    suspend fun setPasswordFor(mail: String, password: String): VerifyResult = adopt(
+    suspend fun setPasswordFor(mail: String, password: String, code: String? = null): VerifyResult = adopt(
         runCatching {
+            val body = StringBuilder("{\"email\":${q(mail.trim())},\"password\":${q(password)}")
+            if (!code.isNullOrBlank()) body.append(",\"code\":${q(code.trim())}")
+            body.append(",\"device\":${deviceJson()}}")
             json.decodeFromString<VerifyResult>(
-                call(
-                    "/v1/auth/password/set",
-                    "{\"email\":${q(mail.trim())},\"password\":${q(password)},\"device\":${deviceJson()}}",
-                    auth = null,
-                )
+                call("/v1/auth/password/set", body.toString(), auth = null)
             )
         }.getOrElse { VerifyResult(ok = false, error = "network") },
         mail,
     )
+
+    /** অচেনা ফোন থেকে পাসওয়ার্ড বসানোর কোড — পাসওয়ার্ড লেখার *পরে* পাঠানো হয় */
+    suspend fun setPasswordCode(mail: String): SimpleResult = runCatching {
+        json.decodeFromString<SimpleResult>(
+            call("/v1/auth/password/set/code", "{\"email\":${q(mail.trim())}}", auth = null)
+        )
+    }.getOrElse { SimpleResult(ok = false, error = "network") }
+        .also { if (it.ok) CodeGuard.recordSent(mail) }
+
+    /**
+     * কোডটা ঠিক কি না — কোড খরচ না করেই।
+     * "আগে কোড, তারপর পাসওয়ার্ড" — দুই পাতার ফ্লোতে প্রথম পাতা এটাই ডাকে, তাই ভুল
+     * কোড হলে ইউজার পাসওয়ার্ড লেখার পরিশ্রমটাই করে না।
+     */
+    suspend fun checkCode(mail: String, code: String, purpose: String): SimpleResult = runCatching {
+        json.decodeFromString<SimpleResult>(
+            call(
+                "/v1/auth/code/check",
+                "{\"email\":${q(mail.trim())},\"code\":${q(code.trim())},\"purpose\":${q(purpose)}}",
+                auth = null,
+            )
+        )
+    }.getOrElse { SimpleResult(ok = false, error = "network") }
+
+    /**
+     * ডিভাইস কোটা ভরে গেলে সাইন-ইনের পর্দা থেকেই একটা ফোন সরানো।
+     * মালিকানার প্রমাণ অ্যাকাউন্টের পাসওয়ার্ড, তাই কোনো মেইল লাগে না।
+     */
+    suspend fun releaseDevice(mail: String, password: String, deviceId: String): SimpleResult = runCatching {
+        json.decodeFromString<SimpleResult>(
+            call(
+                "/v1/auth/devices/release",
+                "{\"email\":${q(mail.trim())},\"password\":${q(password)},\"deviceId\":${q(deviceId)}}",
+                auth = null,
+            )
+        )
+    }.getOrElse { SimpleResult(ok = false, error = "network") }
 
     /** ঢোকা অবস্থায় পাসওয়ার্ড বসানো/বদলানো (আগের পাসওয়ার্ড থাকলে [current] লাগবে) */
     suspend fun setMyPassword(password: String, current: String? = null): SimpleResult {
@@ -361,6 +434,19 @@ data class VerifyResult(
     val retryInMs: Long = 0,
     val rules: List<String> = emptyList(),
     val next: String? = null,
+    /** device_limit হলে — কোন কোন ফোন স্লট নিয়ে আছে */
+    val deviceList: List<DeviceInfo> = emptyList(),
+)
+
+/** device_limit-এর উত্তরে সার্ভার যে ফোনগুলোর তালিকা পাঠায় (ইউজার একটা বেছে সরাবে) */
+@Serializable
+data class DeviceInfo(
+    val id: String,
+    val name: String = "Unknown device",
+    val platform: String = "android",
+    val appVersion: Int? = null,
+    val lastSeen: Long = 0,
+    val thisPhone: Boolean = false,
 )
 
 @Serializable

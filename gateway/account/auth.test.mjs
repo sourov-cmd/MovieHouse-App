@@ -337,6 +337,187 @@ check("পাসওয়ার্ড বসানো ইমেইল → next=p
   db.prepare("UPDATE users SET status='active' WHERE email='old@example.com'").run();
 }
 
+
+/* ==========================================================================
+ * v8 — ডিভাইস স্লট, দুই পাতার ফ্লো, আর মেইল-ছাড়া অ্যাক্সেস
+ * ==========================================================================
+ * মালিকের অভিযোগ ছিল সোজা: সঠিক পাসওয়ার্ড দিয়েও "already on 3 devices" —
+ * অথচ ফোন একটাই। কারণ ছিল অ্যাপের random device id, যা প্রতি রি-ইনস্টলে বদলাত।
+ */
+
+/* ---- ৯. একই ফোন রি-ইনস্টল করলে নতুন স্লট খায় না (স্থায়ী device.key) ---- */
+{
+  const seed = Date.now();
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,password_hash,created,last_seen) VALUES ('k-1','keyed@example.com',1,'email','x',?,?)").run(seed, seed);
+  db.prepare("UPDATE users SET password_hash = NULL WHERE id='k-1'").run();
+  db.prepare("INSERT INTO devices (id,user_id,name,platform,app_version,device_key,first_seen,last_seen,revoked) VALUES ('phone-a','k-1','samsung SM-A207F','android',8,'key-aaa',?,?,0)").run(seed, seed);
+
+  const set = await call("POST", "/v1/auth/password/set", {
+    email: "keyed@example.com", password: PW,
+    device: { id: "phone-a", name: "samsung SM-A207F", key: "key-aaa" },
+  });
+  check("key সহ চেনা ফোনে পাসওয়ার্ড বসে", set.status === 200);
+
+  /* অ্যাপ আনইনস্টল → নতুন random id, কিন্তু ANDROID_ID একই, তাই key একই */
+  for (let i = 0; i < 4; i++) {
+    const rr = await call("POST", "/v1/auth/password/login", {
+      email: "keyed@example.com", password: PW,
+      device: { id: "phone-a-reinstall-" + i, name: "samsung SM-A207F", key: "key-aaa" },
+    });
+    check("রি-ইনস্টল #" + (i + 1) + " লগইন হয় (কোটা ফুরোয় না)", rr.status === 200);
+  }
+  const live = db.prepare("SELECT COUNT(*) n FROM devices WHERE user_id='k-1' AND revoked=0").get().n;
+  check("৫ বার ইনস্টলের পরেও ডিভাইস মাত্র ১টা", live === 1, "live=" + live);
+}
+
+/* ---- ১০. পুরনো (key ছাড়া) সারি — একই মডেল হলে স্লট ফিরিয়ে নেওয়া হয় ----- */
+{
+  const seed = Date.now();
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,password_hash,created,last_seen) VALUES ('k-2','legacydev@example.com',1,'email',NULL,?,?)").run(seed, seed);
+  for (const [i, ver] of [2, 4, 6].entries())
+    db.prepare("INSERT INTO devices (id,user_id,name,platform,app_version,first_seen,last_seen,revoked) VALUES (?,'k-2','samsung SM-A207F','android',?,?,?,0)")
+      .run("old-" + ver, ver, seed - 1000 * (3 - i), seed - 1000 * (3 - i));
+  db.prepare("UPDATE users SET otp_exempt = 1 WHERE id='k-2'").run();   // কোডের ধাপটা এখানে দেখা হচ্ছে না, স্লটের হিসাবটা দেখা হচ্ছে
+  const before = db.prepare("SELECT COUNT(*) n FROM devices WHERE user_id='k-2' AND revoked=0").get().n;
+
+  const r10 = await call("POST", "/v1/auth/password/set", {
+    email: "legacydev@example.com", password: PW,
+    device: { id: "new-install", name: "samsung SM-A207F", key: "key-bbb" },
+  });
+  check("৩ স্লট ভরা থাকলেও একই মডেলের পুরনো সারি ছেড়ে দিয়ে ঢুকতে দেয়",
+    before === 3 && r10.status === 200);
+  const after = db.prepare("SELECT COUNT(*) n FROM devices WHERE user_id='k-2' AND revoked=0").get().n;
+  check("স্লট সংখ্যা সীমার ভেতরেই থাকে", after === 3, `${before} -> ${after}`);
+}
+
+/* ---- ১১. সত্যিকারের ৪র্থ ফোন এখনো আটকায়, আর তালিকাটা ফেরত আসে -------- */
+{
+  const seed = Date.now();
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created,last_seen) VALUES ('k-3','full@example.com',1,'email',?,?)").run(seed, seed);
+  db.prepare("UPDATE users SET password_hash = NULL, otp_exempt = 1 WHERE id='k-3'").run();
+  for (const n of ["Redmi 12", "Pixel 7", "iPhone 13"])
+    db.prepare("INSERT INTO devices (id,user_id,name,platform,app_version,device_key,first_seen,last_seen,revoked) VALUES (?,'k-3',?,'android',8,?,?,?,0)")
+      .run("dv-" + n, n, "key-" + n, seed, seed);
+
+  const blocked = await call("POST", "/v1/auth/password/set", {
+    email: "full@example.com", password: PW,
+    device: { id: "dv-4th", name: "Galaxy A50", key: "key-4th" },
+  });
+  const bj = await blocked.json();
+  check("আলাদা ৪টি ফোন হলে ৪র্থটা এখনো আটকায়", blocked.status === 409 && bj.error === "device_limit");
+  check("পুরনো অ্যাপের জন্য devices এখনো id-র তালিকা", Array.isArray(bj.devices) && typeof bj.devices[0] === "string");
+  check("নতুন অ্যাপের জন্য deviceList-এ নাম ও শেষ ব্যবহারের সময় থাকে",
+    Array.isArray(bj.deviceList) && bj.deviceList.length === 3 &&
+    typeof bj.deviceList[0].name === "string" && typeof bj.deviceList[0].lastSeen === "number");
+
+  /* সাইন-ইনের পর্দা থেকেই একটা ফোন সরানো — পাসওয়ার্ডই প্রমাণ, মেইল লাগে না */
+  db.prepare("UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE email='keyed@example.com') WHERE id='k-3'").run();
+  const wrongPw = await call("POST", "/v1/auth/devices/release", { email: "full@example.com", password: "Nope#123", deviceId: "dv-Pixel 7" });
+  check("ভুল পাসওয়ার্ডে ডিভাইস সরানো যায় না", wrongPw.status === 401);
+  db.prepare("DELETE FROM pw_guard").run();
+  const mailsBefore = mails;
+  const rel = await call("POST", "/v1/auth/devices/release", { email: "full@example.com", password: PW, deviceId: "dv-Pixel 7" });
+  const relJ = await rel.json();
+  check("পাসওয়ার্ড দিয়ে একটা ডিভাইস সরে + কোনো মেইল যায় না",
+    rel.status === 200 && relJ.devices === 2 && mails === mailsBefore);
+  const nowIn = await call("POST", "/v1/auth/password/login", {
+    email: "full@example.com", password: PW, device: { id: "dv-4th", name: "Galaxy A50", key: "key-4th" },
+  });
+  check("সরানোর পর নতুন ফোন ঢোকে", nowIn.status === 200);
+}
+
+/* ---- ১২. অ্যাডমিন ইমেইলে ডিভাইস সীমা খাটে না (মালিককে টেস্ট করতে হয়) -- */
+{
+  const seed = Date.now();
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created,last_seen) VALUES ('k-4','boss@example.com',1,'email',?,?)").run(seed, seed);
+  db.prepare("UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE email='keyed@example.com') WHERE id='k-4'").run();
+  for (const n of ["A", "B", "C"])
+    db.prepare("INSERT INTO devices (id,user_id,name,platform,app_version,device_key,first_seen,last_seen,revoked) VALUES (?,'k-4',?,'android',8,?,?,?,0)")
+      .run("boss-" + n, "Phone " + n, "bk-" + n, seed, seed);
+  env.ADMIN_EMAILS = "boss@example.com";
+  const r12 = await call("POST", "/v1/auth/password/login", {
+    email: "boss@example.com", password: PW, device: { id: "boss-D", name: "Phone D", key: "bk-D" },
+  });
+  check("অ্যাডমিনের ৪র্থ ফোনও ঢোকে", r12.status === 200);
+  delete env.ADMIN_EMAILS;
+}
+
+/* ---- ১৩. দুই পাতার সেট: আগে পাসওয়ার্ড, তারপর কোড ---------------------- */
+{
+  db.prepare("DELETE FROM auth_codes").run();
+  const seed = Date.now();
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created,last_seen) VALUES ('k-5','twostep@example.com',1,'email',?,?)").run(seed, seed);
+
+  const noCode = await (await call("POST", "/v1/auth/password/set", {
+    email: "twostep@example.com", password: PW, device: { id: "ts-phone", key: "ts-key" },
+  })).json();
+  check("অচেনা ফোনে কোড ছাড়া সেট হয় না → otp_required, next=code",
+    noCode.errorCode === "otp_required" && noCode.next === "code");
+
+  const before = mails;
+  const sent = await call("POST", "/v1/auth/password/set/code", { email: "twostep@example.com" });
+  check("পাসওয়ার্ড লেখার পরেই ঠিক একটা কোড যায়", sent.status === 200 && mails === before + 1);
+  const purpose = db.prepare("SELECT purpose FROM auth_codes ORDER BY created DESC LIMIT 1").get().purpose;
+  check("কোডটা set-এর জন্যই লেখা থাকে", purpose === "set");
+
+  const wrong = await (await call("POST", "/v1/auth/password/set", {
+    email: "twostep@example.com", password: PW, code: "000000", device: { id: "ts-phone", key: "ts-key" },
+  })).json();
+  check("ভুল কোডে সেট হয় না", wrong.errorCode === "wrong_code");
+
+  const done = await call("POST", "/v1/auth/password/set", {
+    email: "twostep@example.com", password: PW, code: lastCode, device: { id: "ts-phone", key: "ts-key" },
+  });
+  const dj = await done.json();
+  check("সঠিক কোডে পাসওয়ার্ড বসে + সাথেই সেশন", done.status === 200 && /^[a-f0-9]{64}$/.test(dj.token));
+
+  /* অ্যাডমিন ছাড় দিলে (otp_exempt) কোডও লাগে না — মেইল কোটা বাঁচানোর পথ */
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created,last_seen) VALUES ('k-6','exempt@example.com',1,'email',?,?)").run(seed, seed);
+  db.prepare("UPDATE users SET otp_exempt = 1 WHERE id='k-6'").run();
+  const mailsB = mails;
+  const ex = await call("POST", "/v1/auth/password/set", {
+    email: "exempt@example.com", password: PW, device: { id: "ex-phone", key: "ex-key" },
+  });
+  check("otp_exempt ইউজার যেকোনো ফোনে কোড ছাড়াই সেট করে — শূন্য মেইল",
+    ex.status === 200 && mails === mailsB);
+}
+
+/* ---- ১৪. কোড যাচাই খরচ না করে (দুই পাতার forgot-এর প্রথম পাতা) -------- */
+{
+  db.prepare("DELETE FROM auth_codes").run();
+  await call("POST", "/v1/auth/password/forgot", { email: "new1@example.com" });
+  const codeNow = lastCode;
+  const bad = await call("POST", "/v1/auth/code/check", { email: "new1@example.com", code: "000000", purpose: "reset" });
+  check("code/check ভুল কোড ধরে ফেলে (পাসওয়ার্ড লেখার আগেই)", bad.status === 400);
+  const good = await call("POST", "/v1/auth/code/check", { email: "new1@example.com", code: codeNow, purpose: "reset" });
+  check("code/check সঠিক কোডে 200", good.status === 200);
+  const usedRow = db.prepare("SELECT used FROM auth_codes WHERE email='new1@example.com' ORDER BY created DESC LIMIT 1").get();
+  check("যাচাই করলেও কোড খরচ হয় না", usedRow.used === 0);
+  const reset = await call("POST", "/v1/auth/password/reset", {
+    email: "new1@example.com", code: codeNow, password: "Second#12", device: { id: "new1-dev" },
+  });
+  check("একই কোড দিয়েই পরের পাতায় পাসওয়ার্ড বদলানো যায়", reset.status === 200);
+}
+
+/* ---- ১৫. কোডের purpose আলাদা — একটার কোড অন্যটায় চলে না --------------- */
+{
+  db.prepare("DELETE FROM auth_codes").run();
+  db.prepare("DELETE FROM pw_guard").run();
+  await call("POST", "/v1/auth/request-code", { email: "new1@example.com" });   // purpose=login
+  const loginCode = lastCode;
+  const asReset = await (await call("POST", "/v1/auth/password/reset", {
+    email: "new1@example.com", code: loginCode, password: "Third#123",
+  })).json();
+  check("সাইন-ইনের কোড দিয়ে পাসওয়ার্ড রিসেট হয় না", asReset.ok !== true);
+
+  db.prepare("DELETE FROM auth_codes").run();
+  db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created,last_seen) VALUES ('k-7','purpose@example.com',1,'email',?,?)").run(Date.now(), Date.now());
+  await call("POST", "/v1/auth/password/set/code", { email: "purpose@example.com" });   // purpose=set
+  const setCode = lastCode;
+  const asVerify = await (await call("POST", "/v1/auth/verify", { email: "purpose@example.com", code: setCode })).json();
+  check("পাসওয়ার্ড সেটের কোড দিয়ে সাইন-ইন হয় না", asVerify.ok !== true);
+}
+
 check("অজানা রুট 404", (await call("GET", "/v1/auth/nope")).status === 404);
 
 console.log(`\n${pass} passed, ${fail} failed`);

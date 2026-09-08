@@ -94,4 +94,24 @@ object LadderRules {
         seconds < 3600 -> "${seconds / 60}m ${"%02d".format(seconds % 60)}s"
         else -> "${seconds / 3600}h ${"%02d".format((seconds % 3600) / 60)}m"
     }
+
+    /**
+     * "কত আগে" — ডিভাইসের তালিকায় এটাই দেখানো হয়।
+     * সার্ভার ms-এ সময় পাঠায়; 0 বা ভবিষ্যতের সময় এলে অন্তত "just now" বলা হয়,
+     * যাতে কখনো "-3 days ago" জাতীয় আজেবাজে লেখা না দেখায়।
+     */
+    fun humanAgo(atMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (atMs <= 0) return "recently"
+        val d = ((nowMs - atMs) / 1000).coerceAtLeast(0)
+        return when {
+            d < 90 -> "just now"
+            d < 3600 -> "${d / 60} min ago"
+            d < 2 * 3600 -> "1 hour ago"
+            d < 86400 -> "${d / 3600} hours ago"
+            d < 2 * 86400 -> "yesterday"
+            d < 30 * 86400 -> "${d / 86400} days ago"
+            d < 60 * 86400 -> "last month"
+            else -> "${d / (30 * 86400)} months ago"
+        }
+    }
 }
