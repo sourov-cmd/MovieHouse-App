@@ -429,3 +429,59 @@ reset → `reset`, set → `set`। মানে সাইন-ইনের ক�
 `cd gateway/account && node --experimental-sqlite auth.test.mjs` → **100**,
 `admin.test.mjs` → **63**, `downloads.test.mjs` → **15**। অ্যাপে নতুন `SignInGateTest`
 (বোতামের শর্ত + ডিভাইস তালিকার "কত আগে" লেখা)।
+
+---
+
+## ১৫. v9 / 1.0.7 — সত্যিকারের ডাউনলোড আর সত্যিকারের অডিও তালিকা (2026-09-09)
+
+মালিকের দাবি ছিল দুটো: Netflix-এর মতো অডিও ভাষার তালিকা, আর Netflix-এর মতো ডাউনলোড —
+এবং **কিছুই ভুয়া থাকবে না**: যা বেছে নেবে ঠিক সেটাই নামবে, যে অডিও বাছবে ঠিক সেটাই চলবে।
+
+### আগে কী ছিল
+`DownloadsScreen` একটা প্লেসহোল্ডার ছিল ("transfer engine arrives in phase 5"), আর
+DetailScreen-এর Download বোতামের `onClick` একেবারে খালি `{ }` — অথচ `/v1/config` বলত
+`features.downloads: true`। অডিও বোতাম শুধু তখনই আসত যখন **একই ফাইলে** একাধিক ট্র্যাক
+থাকত, আর MovieBox-এর এক এডিশনে থাকে ঠিক একটাই ট্র্যাক, তাই কোনো ফিল্মেই অডিও বোতাম আসত না।
+
+### যা মাপা হয়েছে (2026-09-09, এই স্যান্ডবক্স থেকে লাইভ CDN-এ)
+- এক MovieBox DASH এডিশন = ১টা অডিও (`lang="hin"`) + ৩টা ভিডিও রেজোলিউশন (1080/720/480)।
+  ফিল্মের বাকি ভাষা **আলাদা subjectId**, ডিটেইল পাতার Nuxt payload-এর `dubs[]`-এ তালিকা আছে
+  (`lanName`, `lanCode`, `type` 0=dub 1=sub) — Animal (2023)-এ ৬টা অডিও এডিশন।
+- শিটের লেবেল ভরসা করা যায় না: "Epsilon - Portuguese" এর ম্যানিফেস্টে অডিও `und`,
+  "Beta - Arabic sub"-এও `und`। কিন্তু "Alpha - English" সত্যিই `eng`, "Delta - Hindi" সত্যিই
+  `hin`, "Gamma - French dub" সত্যিই `fre`। **তাই ভাষা শুধু ম্যানিফেস্ট থেকেই পড়া হয়।**
+- এক HLS মাস্টারে সত্যিই দুই ভাষা পাশাপাশি থাকতে পারে (`#EXT-X-MEDIA … LANGUAGE="hi"` ও `"en"`)।
+- DASH সেগমেন্টে `X-MB-Token` ছাড়া **403**, টোকেন সহ **200**; টোকেন কয়েক মিনিটেই মরে
+  (একই সেগমেন্ট: পুরোনো টোকেনে 403, নতুন টোকেনে 200)। Range সাপোর্ট আছে।
+- `ffprobe` দিয়ে প্রমাণ: 480p রিপ্রেজেন্টেশন চাইলে যা নামে তা সত্যিই `hevc 854x480`,
+  অডিও `aac 48000 Hz stereo`; 1080p-র একই সেকেন্ডের সেগমেন্ট আলাদা বাইট (27,550 vs 78,873)।
+
+### অডিও (`data/StreamShape.kt`, `ui/player/AudioMenu.kt`)
+`StreamProbe.measure(src)` ম্যানিফেস্ট (mpd/m3u8, মিরর সহ) নামিয়ে পড়ে কী অডিও **সত্যিই** আছে।
+`buildAudioMenu()` তালিকা বানায়: আগে চলতি ফাইলের নিজের ট্র্যাক (তাৎক্ষণিক সুইচ), তারপর অন্য
+সার্ভারে মাপা ভাষা (ঐ সার্ভারের নাম সহ, একই সেকেন্ড থেকে চলবে)। `und`/`mul` কখনো ভাষা নয়।
+সুইচের পর `audioSwitchNote()` আসল ট্র্যাক মিলিয়ে দেখে — না মিললে ইউজারকে সত্যিটা বলে।
+
+### ডাউনলোড (`download/`)
+- `Downloads` — SimpleCache + `DownloadManager`, `ResolvingDataSource` দিয়ে **প্রতি রিকোয়েস্টে**
+  URL-প্রিফিক্স ধরে হেডার বসানো (এক ম্যানিফেস্টের সব সেগমেন্ট একই ডিরেক্টরিতে থাকে)।
+- `MhDownloadService` — foreground service (`dataSync`, না দিলে Android 14+ ক্র্যাশ করে) +
+  `PlatformScheduler`, তাই অ্যাপ বন্ধ থাকলেও চলে ও ওয়াই-ফাই ফিরলে নিজে শুরু হয়।
+- `DownloadStarter` — `DownloadHelper` দিয়ে আসল ট্র্যাক পড়ে, **explicit override** দিয়ে ঠিক
+  ঐ representation বেছে `DownloadRequest`-এ StreamKeys লিখে দেয়। এখানেই "ভুয়া নয়" গ্যারান্টি:
+  ইঞ্জিন আর অন্য কিছু নামাতেই পারে না, আর অফলাইন প্লেয়ারকে সেই request-ই ফেরত দেওয়া হয়।
+- `DownloadRefresher` — FAILED হলে টাইটেল আবার resolve করে নতুন টোকেন রেজিস্টার করে resume
+  করে (সেশনে ৪ বার অটো, তারপর Resume বোতাম)। ক্যাশ থাকায় যেখানে থেমেছিল সেখান থেকেই চলে।
+- `DownloadMeta` — request-এর `data`-তে JSON: টাইটেল, পোস্টার, বাছাই করা height/ভাষা, provider,
+  আন্দাজি সাইজ। শেল্ফ ও অফলাইন প্লেয়ার এটা পড়েই চলে, সার্ভার ছাড়াই।
+- অফলাইন প্লে: `PlayerScreen(offlineId = …)` → `request.toMediaItem()` + read-only
+  `CacheDataSource` (upstream = null), কোনো failover নেই। প্লেয়ার আসল ট্র্যাক পড়ে **মেটাডেটার
+  সাথে মিলিয়ে দেখে** — না মিললে পর্দায় সত্যিটা লেখে।
+- Settings-এর "Wi-Fi only" এখন সত্যিই ইঞ্জিনের `Requirements`; "Download quality" অপশনটা
+  তুলে দেওয়া হয়েছে, কারণ কোয়ালিটি এখন প্রতি ডাউনলোডে মাপা তালিকা থেকে বাছা হয়।
+
+### টেস্ট (JVM, ডিভাইস ছাড়াই — মোট 161)
+`StreamShapeTest` (আসল লাইভ ম্যানিফেস্ট fixture), `AudioMenuTest`, `DownloadPlanTest`
+(আসল Media3 `Tracks`), `DownloadHeadersTest`, `OfflineCacheTest` (`CacheWriter` দিয়ে
+সত্যিকারের বাইট লেখা → upstream সরিয়ে read-only পড়া → resume-এ শুধু বাকি অংশ),
+`DownloadShotsTest` (What's new পাতার আসল স্ক্রিনশট তৈরি করে)।

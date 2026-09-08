@@ -1,0 +1,60 @@
+package dev.sourovstore.moviehouse.download
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * Everything a downloaded film needs in order to exist without the network.
+ * =============================================================================
+ * A download outlives the screen that started it, the app process, and often the source
+ * sheet it came from (signed CDN URLs are dead within the hour). So the shelf cannot ask a
+ * server what a download is — it has to carry its own description, and Media3 gives every
+ * `DownloadRequest` a `data` field for exactly that. This is what goes in it.
+ *
+ * `chosenHeight` and `chosenLang` are the viewer's actual choice, kept so the Downloads
+ * shelf can state what was taken and the offline player can be checked against it. That
+ * check is the whole point: the owner's rule is that what a viewer picks is what a viewer
+ * gets, so the app has to be able to compare the two rather than promise.
+ */
+@Serializable
+data class DownloadMeta(
+    val title: String = "",
+    val poster: String? = null,
+    val type: String = "movie",
+    val tmdbId: Int = 0,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val episodeTitle: String? = null,
+    /** The sheet entry this came from, so a broken download can be re-resolved. */
+    val sourceId: String = "",
+    val provider: String = "",
+    val sourceType: String = "",
+    /** Picture size the viewer chose, in lines. 0 when the file offers only one. */
+    val chosenHeight: Int = 0,
+    /** Audio language the viewer chose, as a code. Blank when the file has one track. */
+    val chosenLang: String = "",
+    val chosenLangLabel: String = "",
+    /** From the manifest's own numbers, so the shelf can say roughly how big it will be. */
+    val estimatedBytes: Long = 0,
+    val durationSec: Int = 0,
+    val headers: Map<String, String> = emptyMap(),
+    val createdAt: Long = 0,
+) {
+    /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
+    val display: String
+        get() = if (type == "tv" && season != null && episode != null) {
+            "$title · S$season E$episode"
+        } else title
+
+    fun toBytes(): ByteArray = JSON.encodeToString(serializer(), this).toByteArray()
+
+    companion object {
+        private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        /** A download written by an older build, or corrupted, must never crash the shelf. */
+        fun fromBytes(data: ByteArray?): DownloadMeta? {
+            if (data == null || data.isEmpty()) return null
+            return runCatching { JSON.decodeFromString(serializer(), String(data)) }.getOrNull()
+        }
+    }
+}

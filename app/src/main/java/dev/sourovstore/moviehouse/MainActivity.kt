@@ -56,6 +56,8 @@ import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
 import dev.sourovstore.moviehouse.ui.history.HistoryScreen
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
+import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Screen
 import dev.sourovstore.moviehouse.ui.nav.Tab
@@ -70,6 +72,7 @@ import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
 import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -81,6 +84,12 @@ class MainActivity : ComponentActivity() {
         // আর নতুন OTP মেইল লাগে না।
         AdminApi.init(applicationContext)
         Connectivity.init(applicationContext)
+        // ডাউনলোডের ইঞ্জিন অ্যাপ চালুর সময়েই দাঁড়ায়: অর্ধেক হয়ে থাকা ট্রান্সফার
+        // নিজে থেকেই আবার চলতে শুরু করে, আর শেল্ফ সঙ্গে সঙ্গে সত্যিকারের তালিকা দেখায়।
+        runCatching {
+            Downloads.init(applicationContext)
+            Downloads.resumeAll(applicationContext)
+        }
         enableEdgeToEdge()
         setContent {
             MovieHouseTheme {
@@ -273,7 +282,13 @@ class MainActivity : ComponentActivity() {
                                 onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                                 onScrolling = { scrolling = it }
                             )
-                            Tab.DOWNLOADS -> DownloadsScreen(topInset, bottomInset)
+                            Tab.DOWNLOADS -> DownloadsScreen(
+                                topInset = topInset,
+                                bottomInset = bottomInset,
+                                onPlay = { downloadId ->
+                                    push(Screen.PlayOffline(downloadId, ""))
+                                },
+                            )
                             Tab.PROFILE -> ProfileScreen(
                                 topInset = topInset,
                                 bottomInset = bottomInset,
@@ -345,6 +360,31 @@ class MainActivity : ComponentActivity() {
                             push(Screen.Play(d.type, d.id, s2, e, d.title))
                         }
                     )
+
+                    is Screen.PlayOffline -> key(cur.downloadId) {
+                        val m = remember(cur.downloadId) {
+                            runCatching {
+                                Downloads.init(applicationContext)
+                                Downloads.byId(cur.downloadId)?.request?.data?.let { DownloadMeta.fromBytes(it) }
+                            }.getOrNull()
+                        }
+                        PlayerScreen(
+                            type = m?.type ?: "movie",
+                            id = m?.tmdbId ?: 0,
+                            season = m?.season,
+                            episode = m?.episode,
+                            titleHint = m?.title ?: cur.title,
+                            posterHint = m?.poster,
+                            preloaded = null,
+                            offlineId = cur.downloadId,
+                            seasons = emptyList(),
+                            episodes = emptyList(),
+                            nextUp = null,
+                            onEpisode = { _, _ -> },
+                            onOpenTitle = { },
+                            onBack = { pop() },
+                        )
+                    }
 
                     // Keyed on the episode, so switching episode really does load the new
                     // one instead of leaving the previous stream running underneath.
