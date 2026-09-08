@@ -2,13 +2,13 @@
  "app_config": [
   {
    "k": "latest_version",
-   "v": "5",
-   "updated_at": 1788860163451
+   "v": "6",
+   "updated_at": 1788866950654
   },
   {
    "k": "latest_name",
-   "v": "1.0.3",
-   "updated_at": 1788860162206
+   "v": "1.0.4",
+   "updated_at": 1788866949284
   },
   {
    "k": "apk_key",
@@ -17,28 +17,28 @@
   },
   {
    "k": "apk_sha256",
-   "v": "4dd8bc4e5ea7b60d92375818634cb04a6bce4c36021d37e4998190a225243744",
-   "updated_at": 1788860161586
+   "v": "ace272ad1c88b22cf7895d32785aaeb6e5964482188a80fa49876611e9338a3c",
+   "updated_at": 1788866948152
   },
   {
    "k": "apk_size",
    "v": "3642507",
-   "updated_at": 1788860161892
+   "updated_at": 1788866948473
   },
   {
    "k": "release_notes",
-   "v": "এই আপডেটে যা যোগ হলো:\n• অডিও ট্র্যাক বদলানো — ভিডিওতে যে যে ভাষা সত্যিই আছে, শুধু সেগুলোই দেখাবে\n• প্লেব্যাক স্পিড (0.25x – 2x), ইউটিউবের মতো\n• \"স্ক্রিন ভরে দেখুন\" — পিঞ্চ করে ফুল স্ক্রিন, আগের মতোই\n• প্রথমবার প্লেয়ারে ঢুকলে হাত দিয়ে লাইভ দেখিয়ে দেওয়া হবে কোন জেসচারে কী হয়\n• লগ আউট করলে এখন সত্যিই লগ আউট হবে — লগইন ছাড়া কিছুই চলবে না\n• \"নতুন কী আছে\" পেজ — স্ক্রিনশটসহ, সাথে Telegram ও Facebook সাপোর্ট লিংক\n• অ্যাডমিন লগইনের ভুল বার্তা এখন আসল কারণ দেখায়",
-   "updated_at": 1788860162493
+   "v": "What's new in MovieHouse 1.0.4\n\n• Sign in with a password — set one once, and this phone takes you straight in, with no waiting for an email code.\n• Forgot your password? A 6-digit code still gets you back in, and you can set a new password right after.\n• Lock MovieHouse from Settings, or ask for your password every time it opens.\n• Fewer sign-in emails — asking for a new code now waits a little longer each time, so the code you already have is the one to use.",
+   "updated_at": 1788866949588
   },
   {
    "k": "update_mandatory",
    "v": "1",
-   "updated_at": 1788860162825
+   "updated_at": 1788866949928
   },
   {
    "k": "min_app_version",
    "v": "4",
-   "updated_at": 1788860163130
+   "updated_at": 1788870000000
   }
  ],
  "plans": [
