@@ -1,6 +1,9 @@
 package dev.sourovstore.moviehouse.player
 
+import dev.sourovstore.moviehouse.ui.player.COACH_CARD_LEFT_X
+import dev.sourovstore.moviehouse.ui.player.COACH_CARD_RIGHT_X
 import dev.sourovstore.moviehouse.ui.player.COACH_HAND_FRACTION
+import dev.sourovstore.moviehouse.ui.player.COACH_TIP_CARD_Y
 import dev.sourovstore.moviehouse.ui.player.COACH_TIP_MAX_Y
 import dev.sourovstore.moviehouse.ui.player.CoachGesture
 import dev.sourovstore.moviehouse.ui.player.coachFrame
@@ -56,6 +59,22 @@ class CoachHandTest {
                 listOfNotNull(f.primary, f.secondary).forEach { t ->
                     assertTrue("$g at $p tip y=${t.y} would clip the palm", t.y <= COACH_TIP_MAX_Y)
                     assertTrue("$g at $p tip y=${t.y} above the top", t.y >= 0.10f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `no hand hides behind the tip card`() {
+        CoachGesture.entries.forEach { g ->
+            samples(0.005f).forEach { p ->
+                val f = coachFrame(g, p)
+                listOfNotNull(f.primary, f.secondary).forEach { t ->
+                    val overCard = t.x > COACH_CARD_LEFT_X && t.x < COACH_CARD_RIGHT_X
+                    if (overCard) assertTrue(
+                        "$g at $p sits at y=${t.y} in front of the card, palm hidden",
+                        t.y <= COACH_TIP_CARD_Y,
+                    )
                 }
             }
         }

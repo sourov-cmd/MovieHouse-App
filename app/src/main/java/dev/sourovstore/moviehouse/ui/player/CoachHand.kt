@@ -97,10 +97,10 @@ internal fun tapRipple(p: Float, at: Float, x: Float, y: Float, life: Float = 0.
 
 private const val EDGE_X = 0.78f
 private const val LEFT_X = 0.22f
-private const val MID_Y = 0.46f
+private const val MID_Y = 0.36f
 
 /** Hand height as a fraction of the shorter side of the box. */
-const val COACH_HAND_FRACTION = 0.30f
+const val COACH_HAND_FRACTION = 0.26f
 
 /**
  * How far down a fingertip may sit. The hand hangs below its own fingertip, so a tip any
@@ -108,6 +108,20 @@ const val COACH_HAND_FRACTION = 0.30f
  * exactly what a first draft of this did on a 1560x720 phone in landscape.
  */
 const val COACH_TIP_MAX_Y = 0.70f
+
+/** Where the tip card starts, as a fraction of the height. */
+const val COACH_CARD_TOP_Y = 0.62f
+
+/** Left and right edge of that card, as fractions of the width. */
+const val COACH_CARD_LEFT_X = 0.28f
+const val COACH_CARD_RIGHT_X = 0.72f
+
+/**
+ * The lowest a fingertip may sit while it is in front of the tip card. Any lower and the
+ * card covers the palm, which is what the first cut of the animation did on the "Hold for
+ * speed" page.
+ */
+const val COACH_TIP_CARD_Y = 0.38f
 
 /**
  * The whole animation of one gesture, as a function of the loop position [p] (0..1).
@@ -172,9 +186,11 @@ fun coachFrame(gesture: CoachGesture, p: Float): CoachFrame {
             val out = coachEase(coachSpan(t, 0.18f, 0.60f))
             val back = coachEase(coachSpan(t, 0.72f, 0.90f))
             val open = (out - back).coerceIn(0f, 1f)
-            val sepX = 0.050f + 0.115f * open
-            val sepY = 0.050f + 0.110f * open
-            val centerY = 0.42f
+            // Mostly sideways: on a landscape screen that is where the room is, and the
+            // two hands stay clear of the tip card at the bottom.
+            val sepX = 0.055f + 0.115f * open
+            val sepY = 0.028f + 0.047f * open
+            val centerY = 0.30f
             CoachFrame(
                 primary = CoachTouch(0.50f - sepX, centerY - sepY, press),
                 secondary = CoachTouch(0.50f + sepX, centerY + sepY, press, mirrored = true),
