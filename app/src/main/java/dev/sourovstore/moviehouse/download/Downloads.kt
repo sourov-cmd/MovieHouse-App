@@ -1,0 +1,275 @@
+package dev.sourovstore.moviehouse.download
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.scheduler.Requirements
+import dev.sourovstore.moviehouse.data.Settings
+import org.json.JSONObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * The download engine: one cache, one manager, and the truth about every transfer.
+ * =============================================================================
+ * The shelf used to be a placeholder with the line "the transfer engine arrives in phase
+ * 5", while `/v1/config` already told the app `downloads: true`. That is the kind of thing
+ * the owner calls fake, and rightly: a Download button that does nothing is worse than no
+ * button. This is the engine.
+ *
+ * It is Media3's own `DownloadManager`, which matters for one reason above all others: the
+ * bytes it writes are the bytes ExoPlayer later reads out of the same cache, and a DASH or
+ * HLS download carries the exact `StreamKeys` of the representations that were chosen. So
+ * "download 480p Hindi" cannot silently become 1080p English — the request itself names the
+ * streams, and the offline player is handed that same request back.
+ *
+ * Two things this file exists to solve beyond wiring:
+ *
+ *  1. **Headers.** These CDNs check Referer, Origin and a signed token; MovieBox's DASH
+ *     segments answer 403 without `X-MB-Token` (measured 2026-09-09). One `DownloadManager`
+ *     has one upstream factory, so the headers are held in a registry keyed by URL prefix
+ *     and applied per request by a [ResolvingDataSource]. Segments live under the
+ *     manifest's own directory, so a prefix match covers every segment of a download.
+ *
+ *  2. **Expiry.** That signed token carries `t=<epoch>` and dies about an hour after it is
+ *     minted, while a 2 GB film on a home connection takes longer than that. A download
+ *     that fails is therefore not treated as a dead film: the sheet is resolved again, the
+ *     registry gets the fresh token, and the transfer resumes from the byte it reached,
+ *     because the cache keeps what it already has.
+ */
+@UnstableApi
+object Downloads {
+
+    private const val PREFS = "mh_downloads"
+    private const val K_HEADERS = "headers"
+    private const val UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var app: Context? = null
+    private var cacheRef: SimpleCache? = null
+    private var managerRef: DownloadManager? = null
+
+    /** URL prefix → headers that prefix needs. Persisted: a restart must still be able to fetch. */
+    private val headerRegistry = LinkedHashMap<String, Map<String, String>>()
+
+    /** Bumped whenever anything about any download changes, so Compose re-reads the shelf. */
+    var revision by mutableStateOf(0); private set
+
+    val ready: Boolean get() = managerRef != null
+
+    fun init(context: Context) {
+        if (managerRef != null) return
+        val ctx = context.applicationContext
+        app = ctx
+        loadRegistry(ctx)
+        val db = StandaloneDatabaseProvider(ctx)
+        val dir = File(ctx.filesDir, "downloads")
+        val cache = SimpleCache(dir, NoOpCacheEvictor(), db)
+        cacheRef = cache
+        val manager = DownloadManager(ctx, db, cache, upstreamFactory(), Executors.newFixedThreadPool(3))
+        manager.maxParallelDownloads = 2
+        manager.requirements = requirementsNow()
+        manager.addListener(object : DownloadManager.Listener {
+            override fun onDownloadChanged(m: DownloadManager, download: Download, e: Exception?) {
+                revision += 1
+                if (download.state != Download.STATE_FAILED) return
+                failed.add(download.request.id)
+                // These URLs are signed for minutes and a film takes longer than that, so a
+                // failure is first treated as an expired signature: resolve the title again,
+                // register the fresh token, carry on from the byte it reached. Only when that
+                // finds nothing does the shelf show it as stopped.
+                scope.launch {
+                    val revived = runCatching {
+                        DownloadRefresher.refresh(ctx, download, auto = true)
+                    }.getOrDefault(false)
+                    if (revived) failed.remove(download.request.id)
+                    revision += 1
+                }
+            }
+
+            override fun onDownloadRemoved(m: DownloadManager, download: Download) { revision += 1 }
+            override fun onIdle(m: DownloadManager) { revision += 1 }
+            override fun onRequirementsStateChanged(m: DownloadManager, r: Requirements, notMet: Int) {
+                revision += 1
+            }
+        })
+        managerRef = manager
+    }
+
+    /** Ids that failed since the app started, so the shelf can offer to retry them honestly. */
+    val failed: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    val manager: DownloadManager
+        get() = managerRef ?: error("Downloads.init() has not run")
+
+    val cache: SimpleCache
+        get() = cacheRef ?: error("Downloads.init() has not run")
+
+    /** Wi-Fi only is the viewer's setting, and it is enforced by the engine, not by a label. */
+    fun requirementsNow(): Requirements =
+        if (Settings.wifiOnlyDownloads) Requirements(Requirements.NETWORK_UNMETERED)
+        else Requirements(Requirements.NETWORK)
+
+    fun applySettings() {
+        managerRef?.requirements = requirementsNow()
+    }
+
+    // ---------- headers ----------
+
+    /** Remembers what a URL and everything under it needs, and persists it. */
+    fun registerHeaders(url: String, headers: Map<String, String>) {
+        if (url.isBlank()) return
+        val prefix = url.substringBefore('?').substringBeforeLast('/', url).ifBlank { url }
+        synchronized(headerRegistry) {
+            headerRegistry[prefix] = headers.filterValues { it.isNotBlank() }
+            while (headerRegistry.size > 120) {
+                val oldest = headerRegistry.keys.firstOrNull() ?: break
+                headerRegistry.remove(oldest)
+            }
+        }
+        app?.let { saveRegistry(it) }
+    }
+
+    fun headersFor(uri: String): Map<String, String> {
+        synchronized(headerRegistry) {
+            var best: Map<String, String>? = null
+            var bestLen = -1
+            for ((prefix, h) in headerRegistry) {
+                if (uri.startsWith(prefix) && prefix.length > bestLen) { best = h; bestLen = prefix.length }
+            }
+            return best ?: emptyMap()
+        }
+    }
+
+    private fun loadRegistry(ctx: Context) {
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(K_HEADERS, null) ?: return
+        runCatching {
+            val o = JSONObject(raw)
+            for (k in o.keys()) {
+                val h = o.optJSONObject(k) ?: continue
+                val m = HashMap<String, String>()
+                for (hk in h.keys()) m[hk] = h.optString(hk)
+                headerRegistry[k] = m
+            }
+        }
+    }
+
+    private fun saveRegistry(ctx: Context) {
+        val o = JSONObject()
+        synchronized(headerRegistry) {
+            for ((k, v) in headerRegistry) o.put(k, JSONObject(v as Map<*, *>))
+        }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(K_HEADERS, o.toString()).apply()
+    }
+
+    // ---------- data sources ----------
+
+    /**
+     * The upstream every download reads through: an ordinary HTTP source whose headers are
+     * decided per request from the registry, so one manager serves CDNs with different rules.
+     */
+    fun upstreamFactory(): DataSource.Factory {
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(UA)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(25_000)
+        return ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec: DataSpec ->
+            val extra = headersFor(spec.uri.toString())
+            if (extra.isEmpty()) spec else spec.withAdditionalHeaders(extra)
+        })
+    }
+
+    /** Reading a download back: the cache first, and the network only for what is missing. */
+    fun readFactory(offlineOnly: Boolean): DataSource.Factory {
+        val f = CacheDataSource.Factory()
+            .setCache(cache)
+            .setCacheWriteDataSinkFactory(null)
+        return if (offlineOnly) f.setUpstreamDataSourceFactory(null)
+        else f.setUpstreamDataSourceFactory(upstreamFactory())
+    }
+
+    // ---------- commands ----------
+
+    fun add(context: Context, request: DownloadRequest) {
+        DownloadService.sendAddDownload(context, MhDownloadService::class.java, request, /* foreground= */ false)
+        revision += 1
+    }
+
+    fun pause(context: Context, id: String) {
+        DownloadService.sendSetStopReason(
+            context, MhDownloadService::class.java, id, STOP_REASON_PAUSED, false
+        )
+        revision += 1
+    }
+
+    fun resume(context: Context, id: String) {
+        DownloadService.sendSetStopReason(context, MhDownloadService::class.java, id, Download.STOP_REASON_NONE, false)
+        failed.remove(id)
+        revision += 1
+    }
+
+    /**
+     * What the shelf's Resume button does: get a fresh signature first, then start moving.
+     * Resuming with a dead token would fail again in seconds and look like a broken app.
+     */
+    fun resumeWithFreshUrl(context: Context, id: String) {
+        val d = byId(id) ?: run { resume(context, id); return }
+        DownloadRefresher.reset(id)
+        scope.launch {
+            val ok = runCatching { DownloadRefresher.refresh(context, d, auto = false) }.getOrDefault(false)
+            if (!ok) resume(context, id)
+        }
+    }
+
+    fun remove(context: Context, id: String) {
+        DownloadService.sendRemoveDownload(context, MhDownloadService::class.java, id, false)
+        failed.remove(id)
+        revision += 1
+    }
+
+    /** Called when the app opens: anything half done starts moving again by itself. */
+    fun resumeAll(context: Context) {
+        runCatching { DownloadService.sendResumeDownloads(context, MhDownloadService::class.java, false) }
+    }
+
+    const val STOP_REASON_PAUSED = 1
+
+    // ---------- reading the shelf ----------
+
+    fun all(): List<Download> {
+        val m = managerRef ?: return emptyList()
+        val out = ArrayList<Download>()
+        runCatching {
+            m.downloadIndex.getDownloads().use { cursor ->
+                while (cursor.moveToNext()) out.add(cursor.download)
+            }
+        }
+        // Newest first: the shelf reads like a list of what you just took.
+        return out.sortedByDescending { it.startTimeMs }
+    }
+
+    fun byId(id: String): Download? = runCatching { managerRef?.downloadIndex?.getDownload(id) }.getOrNull()
+
+    fun bytesOnDisk(): Long = runCatching { cache.cacheSpace }.getOrDefault(0L)
+}

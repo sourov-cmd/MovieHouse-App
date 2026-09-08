@@ -54,6 +54,9 @@ internal sealed interface Screen {
      *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
     data class Detail(val type: String, val id: Int, val mbCard: Card? = null) : Screen
 
+    /** ফোনে সেভ করা একটা ফাইল চালানো — নেটওয়ার্ক ছাড়াই, ডাউনলোডের নিজের id দিয়ে। */
+    data class PlayOffline(val downloadId: String, val title: String) : Screen
+
     data class Play(
         val type: String,
         val id: Int,
@@ -68,6 +71,7 @@ internal sealed interface Screen {
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
                 SettingsPage, History, Detail("movie", 1), Play("movie", 1, null, null, ""),
+                PlayOffline("mh:movie:1:0:0:480:def", ""),
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */

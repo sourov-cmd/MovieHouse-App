@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- অ্যাপের ভেতর থেকেই আপডেট ইনস্টল — ইউজার কখনো ব্রাউজারে যাবে না -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- ডাউনলোড: অ্যাপ বন্ধ থাকলেও ট্রান্সফার চলবে, আর ওয়াই-ফাই ফিরলে নিজে থেকেই শুরু হবে -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".MovieHouseApp"
@@ -32,6 +37,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- ডাউনলোডের ইঞ্জিন। foregroundServiceType="dataSync" ছাড়া Android 14+ এ
+             startForeground নিজেই ক্র্যাশ করে, তাই এটা বাদ দেওয়া যাবে না। -->
+        <service
+            android:name=".download.MhDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false">
+            <intent-filter>
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
+        <!-- Media3-র নিজের JobService। এটা লাইব্রেরির ম্যানিফেস্টে নেই, তাই এখানে
+             না লিখলে PlatformScheduler কাজ করে না — মানে ওয়াই-ফাই ফেরার পর
+             ডাউনলোড নিজে থেকে আর শুরু হতো না। -->
+        <service
+            android:name="androidx.media3.exoplayer.scheduler.PlatformScheduler$PlatformSchedulerService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- ডাউনলোড করা APK ইনস্টল করার জন্য নিজস্ব provider; বাইরের কেউ পড়তে পারে না -->
         <provider
             android:name="androidx.core.content.FileProvider"

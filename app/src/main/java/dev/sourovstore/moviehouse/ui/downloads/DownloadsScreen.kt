@@ -1,70 +1,238 @@
 package dev.sourovstore.moviehouse.ui.downloads
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.offline.Download
+import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.ui.common.IconDownloads
 import dev.sourovstore.moviehouse.ui.theme.*
+import kotlinx.coroutines.delay
 
 /**
- * Downloads. The transfer engine arrives in phase 5; this is the shelf it will fill, and
- * it already reports the real settings that will govern it rather than inventing entries.
+ * The shelf: what is really on this phone, with real numbers.
+ * =============================================================================
+ * Everything on this screen is read from Media3's own download index and the cache on disk —
+ * the percentage is the engine's own count of the bytes it has written, not a timer. When a
+ * download is waiting for Wi-Fi it says so; when it failed it says so and offers to try
+ * again. The old version of this screen was a placeholder that said "nothing downloaded yet"
+ * for everybody, forever, which is exactly the sort of thing the owner refuses to ship.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun DownloadsScreen(topInset: Dp, bottomInset: Dp) {
+fun DownloadsScreen(
+    topInset: Dp,
+    bottomInset: Dp,
+    onPlay: (String) -> Unit = {},
+) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        Downloads.init(context)
+        Downloads.resumeAll(context)
+    }
+
+    // The engine reports changes, but a download in flight also needs a ticking clock for
+    // its percentage, so the list is re-read every second while anything is moving.
+    var tick by remember { mutableIntStateOf(0) }
+    val revision = Downloads.revision
+    val items = remember(tick, revision) { if (Downloads.ready) Downloads.all() else emptyList() }
+    val active = items.any { it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED }
+    LaunchedEffect(active) {
+        while (active) { delay(1000); tick += 1 }
+    }
+
     Column(Modifier.fillMaxSize().background(MhBlack)) {
-        Text(
-            "Downloads",
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 16.dp, top = topInset + 14.dp, bottom = 8.dp)
-        )
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 0.dp).padding(bottom = bottomInset + 90.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = topInset + 14.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            IconDownloads(44.dp, MhTextDim)
-            Spacer(Modifier.height(14.dp))
-            Text(
-                if (Connectivity.online) "Nothing downloaded yet" else "You are offline",
-                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
-            )
-            if (!Connectivity.online) {
-                Spacer(Modifier.height(6.dp))
+            Text("Downloads", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            if (items.isNotEmpty()) {
                 Text(
-                    "Anything you have downloaded still plays with no connection. Everything else waits here until you are back on.",
-                    color = MhTextSecondary, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center
+                    sizeText(Downloads.bytesOnDisk()) ?: "",
+                    color = MhTextDim, fontSize = 11.sp
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Downloads are unlimited and live on this device, so they never cost you a plan slot. " +
-                    "Only the resolution follows your plan.",
-                color = MhTextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(22.dp))
-            Text(
-                "Quality: ${Settings.downloadQuality}   ·   " +
-                    if (Settings.wifiOnlyDownloads) "Wi-Fi only" else "Wi-Fi and mobile data",
-                color = MhTextDim,
-                fontSize = 11.sp
-            )
         }
+
+        if (items.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 34.dp).padding(bottom = bottomInset + 90.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                IconDownloads(44.dp, MhTextDim)
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    if (Connectivity.online) "Nothing downloaded yet" else "You are offline",
+                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Open a film or an episode and press Download. It keeps going while you use the rest of " +
+                        "the app, and it plays with no connection at all.",
+                    color = MhTextSecondary, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    if (Settings.wifiOnlyDownloads) "Wi-Fi only · change it in Settings"
+                    else "Wi-Fi and mobile data · change it in Settings",
+                    color = MhTextDim, fontSize = 11.sp
+                )
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 90.dp)) {
+                items(items.size) { i ->
+                    DownloadRow(
+                        download = items[i],
+                        onPlay = { onPlay(items[i].request.id) },
+                        onPause = { Downloads.pause(context, items[i].request.id) },
+                        onResume = { Downloads.resumeWithFreshUrl(context, items[i].request.id) },
+                        onDelete = { Downloads.remove(context, items[i].request.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+internal fun DownloadRow(
+    download: Download,
+    onPlay: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val meta = remember(download.request.id) { DownloadMeta.fromBytes(download.request.data) }
+    val done = download.state == Download.STATE_COMPLETED
+    val percent = download.percentDownloaded.let { if (it.isNaN() || it < 0f) 0f else it }
+    val onDisk = sizeText(download.bytesDownloaded)
+    val target = sizeText(meta?.estimatedBytes?.takeIf { it > 0 })
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val poster = meta?.poster
+            if (!poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = poster,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
+                )
+            } else {
+                Box(
+                    Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF1E1E1E))
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    meta?.display ?: download.request.id,
+                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    buildString {
+                        val bits = ArrayList<String>(3)
+                        meta?.chosenHeight?.takeIf { it > 0 }?.let { bits.add("${it}p") }
+                        meta?.chosenLangLabel?.takeIf { it.isNotBlank() }?.let { bits.add(it) }
+                        meta?.provider?.takeIf { it.isNotBlank() }?.let { bits.add(it) }
+                        append(bits.joinToString("  ·  "))
+                    },
+                    color = MhTextSecondary, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stateLine(download, percent, onDisk, target),
+                    color = if (download.state == Download.STATE_FAILED) MhRed else MhTextDim,
+                    fontSize = 11.sp
+                )
+                if (!done) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { (percent / 100f).coerceIn(0f, 1f) },
+                        color = MhRed,
+                        trackColor = Color(0xFF2A2A2A),
+                        modifier = Modifier.fillMaxWidth().height(3.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row {
+            if (done) {
+                SmallAction("Play", primary = true, onClick = onPlay)
+            } else if (download.state == Download.STATE_STOPPED || download.state == Download.STATE_FAILED) {
+                SmallAction("Resume", primary = true, onClick = onResume)
+            } else {
+                SmallAction("Pause", primary = false, onClick = onPause)
+            }
+            Spacer(Modifier.width(8.dp))
+            SmallAction("Delete", primary = false, onClick = onDelete)
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1C1C1C)))
+    }
+}
+
+/** One honest line about where this download stands. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun stateLine(download: Download, percent: Float, onDisk: String?, target: String?): String = when (download.state) {
+    Download.STATE_COMPLETED -> listOfNotNull("Ready to watch offline", onDisk).joinToString("  ·  ")
+    Download.STATE_DOWNLOADING -> buildString {
+        append(percent.toInt()).append("%")
+        if (onDisk != null) append("  ·  ").append(onDisk)
+        if (target != null) append(" of about ").append(target)
+    }
+    Download.STATE_QUEUED ->
+        if (Settings.wifiOnlyDownloads) "Waiting for Wi-Fi" else "Waiting to start"
+    Download.STATE_STOPPED -> listOfNotNull("Paused", onDisk?.let { "$it saved" }).joinToString("  ·  ")
+    Download.STATE_FAILED -> "Stopped by the server. Press Resume to carry on from where it got to."
+    Download.STATE_REMOVING -> "Deleting"
+    Download.STATE_RESTARTING -> "Restarting"
+    else -> ""
+}
+
+@Composable
+private fun SmallAction(label: String, primary: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (primary) Color.White else Color(0xFF2A2A2A))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Text(
+            label,
+            color = if (primary) Color.Black else Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

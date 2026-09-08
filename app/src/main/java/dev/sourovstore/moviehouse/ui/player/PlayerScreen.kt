@@ -57,6 +57,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.sourovstore.moviehouse.data.*
+import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -91,6 +93,13 @@ fun PlayerScreen(
     titleHint: String,
     posterHint: String?,
     preloaded: PlayResponse?,
+    /**
+     * Set when the viewer pressed Play on the Downloads shelf. Everything then comes off
+     * this phone: the cache is the only source, there is no sheet to fail over to, and the
+     * tracks the player reports are the tracks that were really written to disk — which is
+     * how a download can be checked against what was asked for instead of promised.
+     */
+    offlineId: String? = null,
     seasons: List<SeasonRef>,
     episodes: List<Episode>,
     nextUp: Card?,
@@ -103,6 +112,11 @@ fun PlayerScreen(
     val view = LocalView.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val handoff = remember(type, id, season, episode) { Handoff.matches(type, id, season, episode) }
+    val offline = remember(offlineId) {
+        if (offlineId.isNullOrBlank()) null
+        else runCatching { Downloads.init(context); Downloads.byId(offlineId) }.getOrNull()
+    }
+    val offlineMeta = remember(offlineId) { offline?.let { DownloadMeta.fromBytes(it.request.data) } }
 
     // Everything about which stream is running is keyed to the episode, so changing
     // episode really does change the film rather than leaving the old one loaded.
@@ -117,8 +131,18 @@ fun PlayerScreen(
     }
     var chosen by remember(type, id, season, episode) {
         mutableStateOf(
-            if (handoff) Handoff.sources.firstOrNull { it.url == Handoff.chosenUrl } ?: bestOf(Handoff.sources)
-            else null
+            when {
+                offline != null -> PlaySource(
+                    id = offline.request.id,
+                    provider = "On this phone",
+                    label = offlineMeta?.chosenLangLabel.orEmpty(),
+                    quality = offlineMeta?.chosenHeight?.takeIf { it > 0 }?.let { "${it}p" } ?: "Downloaded",
+                    type = offlineMeta?.sourceType.orEmpty(),
+                    url = "download://" + offline.request.id,
+                )
+                handoff -> Handoff.sources.firstOrNull { it.url == Handoff.chosenUrl } ?: bestOf(Handoff.sources)
+                else -> null
+            }
         )
     }
     var attempt by remember(type, id, season, episode) { mutableIntStateOf(0) }
@@ -126,6 +150,12 @@ fun PlayerScreen(
     var mirrorIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
     var containerAttempt by remember(type, id, season, episode) { mutableIntStateOf(0) }
     var status by remember(type, id, season, episode) { mutableStateOf(if (chosen == null) "Finding the best server" else "") }
+    // Audio measured in the other servers of this same title, so the audio list can offer a
+    // language that lives in another file — and only ever a language a manifest really stated.
+    var shapes by remember(type, id, season, episode) { mutableStateOf<Map<String, StreamShape>>(emptyMap()) }
+    // Set when the viewer taps a language that needs a server change, cleared once the new
+    // file's own tracks have been read and compared with what was asked for.
+    var audioAsked by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
     var failed by remember(type, id, season, episode) { mutableStateOf(false) }
     var startedOnce by remember(type, id, season, episode) { mutableStateOf(handoff) }
     var seekTarget by remember(type, id, season, episode) { mutableLongStateOf(if (handoff) Handoff.positionMs else -1L) }
@@ -278,6 +308,8 @@ fun PlayerScreen(
     // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
+        // A download needs nothing resolved: it is already here.
+        if (offline != null) return@LaunchedEffect
         if (chosen == null && sources.any { it.usable }) {
             // Never narrow this to ok != false. A sheet where the gateway could reach
             // nothing is not a sheet with nothing playable in it: of 240 sources surveyed
@@ -415,6 +447,22 @@ fun PlayerScreen(
     // Now: the video is prepared for its own reasons only, captions are attached as local
     // files that are already on disk, and choosing between them is track selection.
     LaunchedEffect(chosen?.url, mirrorIndex, attempt, containerAttempt, subFiles) {
+        if (offline != null) {
+            // Straight out of the cache, with the download's own stream keys, so the
+            // representation that plays is the representation that was written to disk.
+            status = ""
+            preparedAt = System.currentTimeMillis()
+            val item = offline.request.toMediaItem()
+            val factory = DefaultMediaSourceFactory(Downloads.readFactory(offlineOnly = true))
+            player.setMediaSource(factory.createMediaSource(item))
+            player.prepare()
+            val resume = if (seekTarget >= 0) seekTarget
+            else Settings.loadProgress(type, id, season, episode)
+            if (resume > 3000) player.seekTo(resume)
+            seekTarget = -1L
+            player.play()
+            return@LaunchedEffect
+        }
         val src = chosen ?: return@LaunchedEffect
         val url = if (mirrorIndex >= 0) src.mirrors.getOrNull(mirrorIndex) ?: return@LaunchedEffect else src.url
         status = ""
@@ -496,6 +544,11 @@ fun PlayerScreen(
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
             override fun onPlayerError(error: PlaybackException) {
+                if (offline != null) {
+                    failed = true
+                    status = "This download will not open.\nDelete it on the Downloads tab and take it again."
+                    return
+                }
                 // A caption is never a reason to abandon a server. If a text track is what
                 // broke, drop the captions and keep the picture: the viewer came for the
                 // film. This is what used to send the player round the whole server list
@@ -604,6 +657,65 @@ fun PlayerScreen(
 
     LaunchedEffect(subNote) { if (subNote != null) { delay(2600); subNote = null } }
 
+    /**
+     * Reading what the other servers of this title carry.
+     *
+     * A MovieBox edition holds one audio track, and the film's other languages are other
+     * editions entirely (measured 2026-09-09). So the audio list can only be complete if the
+     * app looks at the other servers' manifests — a few kilobytes each, read in the
+     * background while the film is already playing, and only ever used to name a language the
+     * manifest itself stated.
+     */
+    LaunchedEffect(sources, chosen?.url) {
+        if (offline != null || sources.isEmpty()) return@LaunchedEffect
+        val todo = sources.filter { StreamProbe.readable(it) && it.url != chosen?.url }.take(10)
+        for (src in todo) {
+            val shape = StreamProbe.cached(src) ?: StreamProbe.measure(src) ?: continue
+            if (shape.statedLanguages.isEmpty()) continue
+            shapes = shapes + (src.url to shape)
+        }
+    }
+
+    // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere.
+    val audioRows = buildAudioMenu(audios, sources, shapes, chosen?.url)
+
+    /**
+     * A download, checked against what was ordered.
+     *
+     * This is the owner's rule made into code: a copy that plays at a different size, or in a
+     * different language, than the one the viewer asked for must say so out loud rather than
+     * pass quietly. The comparison is between the metadata written when the download started
+     * and the tracks the file on disk actually turned out to have.
+     */
+    LaunchedEffect(audios, qualities, offlineId) {
+        val m = offlineMeta ?: return@LaunchedEffect
+        if (qualities.isEmpty() && audios.isEmpty()) return@LaunchedEffect
+        val gotHeight = qualities.maxOfOrNull { it.height } ?: 0
+        val wantHeight = m.chosenHeight
+        val gotLang = audios.firstOrNull { it.selected }?.language
+        val wantLang = m.chosenLang
+        val problems = ArrayList<String>(2)
+        if (wantHeight > 0 && gotHeight > 0 && gotHeight != wantHeight) {
+            problems.add("this copy is ${gotHeight}p, not ${wantHeight}p")
+        }
+        if (wantLang.isNotBlank() && !gotLang.isNullOrBlank() && !AudioLabels.matches(gotLang, AudioLabels.code(AudioLabels.display(wantLang)))) {
+            problems.add("its audio is " + AudioLabels.display(gotLang) + ", not " + AudioLabels.display(wantLang))
+        }
+        if (problems.isNotEmpty()) subNote = problems.joinToString(" and ").replaceFirstChar { it.uppercase() }
+    }
+
+    /**
+     * The check that keeps a language honest: after a switch made to get one, the new file's
+     * tracks are read and compared with the ask, and the viewer is told the truth either way.
+     */
+    LaunchedEffect(audios, chosen?.url) {
+        val asked = audioAsked ?: return@LaunchedEffect
+        if (audios.isEmpty()) return@LaunchedEffect
+        val note = audioSwitchNote(asked, audios)
+        audioAsked = null
+        if (note != null) subNote = note
+    }
+
     // The picture quality cap, from Settings until the viewer says otherwise.
     LaunchedEffect(qualityCap, qualities) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -653,6 +765,7 @@ fun PlayerScreen(
     // very same second of the film. The seek target carries the position across, so
     // nothing restarts from the beginning.
     LaunchedEffect(chosen?.url) {
+        if (offline != null) return@LaunchedEffect
         var stalledFor = 0
         // How long to let this exact source buffer before failing over. 1080p and below keep
         // the original 9 s; a 4K source is given 25 s and a 4K REMUX 30 s, because a heavier
@@ -1019,7 +1132,9 @@ fun PlayerScreen(
                             }
                         }
                         Pill(speedPillLabel(speed)) { sheet = Sheet.SPEED }
-                        if (audios.size > 1) Pill(audioPillLabel(audios)) { sheet = Sheet.AUDIO }
+                        if (audioMenuWorthShowing(audioRows)) {
+                            Pill(audioMenuPill(audioRows, audios)) { sheet = Sheet.AUDIO }
+                        }
                         Pill(qualityLabel(qualities, qualityCap)) { sheet = Sheet.QUALITY }
                         Pill(chosen?.provider?.ifBlank { "Servers" } ?: "Servers") { sheet = Sheet.SERVERS }
                     }
@@ -1072,40 +1187,64 @@ fun PlayerScreen(
                     }
                     Sheet.AUDIO -> {
                         SheetTitle("Audio")
-                        if (audios.isEmpty()) {
+                        if (audioRows.isEmpty()) {
                             Text(
                                 "This file carries one audio track, so there is nothing to switch between.",
                                 color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
                             )
                         } else {
                             LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                                items(audios.size) { i ->
-                                    val a = audios[i]
-                                    SheetRow(a.label, a.selected) {
-                                        audioForce = a.group to a.track
-                                        val code = AudioLabels.code(AudioLabels.display(a.language))
-                                        audioPick = code
-                                        Settings.updateAudioLanguage(code ?: "")
-                                        flash = a.label.substringBefore(" · ")
-                                        flashSide = 0
-                                        flashSeq += 1
+                                items(audioRows.size) { i ->
+                                    val row = audioRows[i]
+                                    SheetRow(
+                                        if (row.inStream) row.label else row.label + "  ·  " + row.provider,
+                                        row.selected,
+                                    ) {
+                                        if (row.inStream) {
+                                            // Inside this file: a track change, instant, nothing reloads.
+                                            audioForce = row.group to row.track
+                                            audioPick = row.langCode
+                                            Settings.updateAudioLanguage(row.langCode ?: "")
+                                            flash = row.label.substringBefore(" · ")
+                                            flashSide = 0
+                                            flashSeq += 1
+                                        } else {
+                                            // The language lives in another file, so the film moves
+                                            // there at the very same second — and is then checked.
+                                            val target = sources.firstOrNull { it.url == row.sourceUrl }
+                                            if (target != null) {
+                                                seekTarget = player.currentPosition
+                                                audioForce = null
+                                                audioPick = row.langCode
+                                                audioAsked = row.langCode
+                                                Settings.updateAudioLanguage(row.langCode ?: "")
+                                                chosen = target
+                                                mirrorIndex = -1
+                                                attempt = 0
+                                                containerAttempt = 0
+                                                pass = 0
+                                                failed = false
+                                                flash = row.label
+                                                flashSide = 0
+                                                flashSeq += 1
+                                            }
+                                        }
                                         sheet = Sheet.NONE
                                     }
                                 }
                             }
-                            // ইউজার যে ভাষা চেয়ে রেখেছে সেটা এই ফাইলে নেই — কথাটা
-                            // স্পষ্ট করে বলা হয়, নইলে সে ভাববে অ্যাপ কাজ করছে না।
-                            val want = audioPick
-                            if (want != null && audios.none { AudioLabels.matches(it.language, want) }) {
+                            val checking = sources.count { StreamProbe.readable(it) && it.url != chosen?.url } >
+                                shapes.size
+                            if (checking) {
                                 Text(
-                                    "This film does not carry " + AudioLabels.display(want) +
-                                        " audio. It is playing the track the file itself selected.",
+                                    "Still checking the other servers for more languages.",
                                     color = MhTextSecondary, fontSize = 11.sp,
                                     modifier = Modifier.padding(top = 8.dp)
                                 )
                             }
                             Text(
-                                "Read from the running file. The language you pick is kept when you change server.",
+                                "Read from the files themselves. A language marked with a server plays from " +
+                                    "that server, from the same second you are on.",
                                 color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                             )
                         }

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.BuildConfig
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
 
@@ -26,6 +27,7 @@ import dev.sourovstore.moviehouse.ui.theme.*
  * When it is on, the switch is enforced in two places: the gateway stops sending adult
  * titles at all, and anything that still reaches the UI is blurred, locked and unplayable.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun SettingsScreen(
     topInset: Dp,
@@ -84,8 +86,14 @@ fun SettingsScreen(
         item { Choice("Subtitle size", Settings.subtitleSize, listOf("Small", "Medium", "Large")) { Settings.updateSubtitleSize(it) } }
 
         item { Section("Downloads") }
-        item { Toggle("Wi-Fi only", "Never use mobile data for downloads.", Settings.wifiOnlyDownloads) { Settings.updateWifiOnlyDownloads(it) } }
-        item { Choice("Download quality", Settings.downloadQuality, listOf("Standard", "High", "Highest available")) { Settings.updateDownloadQuality(it) } }
+        // এই স্যুইচটা এখন সত্যিই কাজ করে: ডাউনলোড ইঞ্জিনকে সঙ্গে সঙ্গে বলে দেওয়া হয়,
+        // তাই মোবাইল ডেটায় ট্রান্সফার নিজে থেকেই থেমে যায় আর ওয়াই-ফাইতে আবার চলে।
+        item {
+            Toggle("Wi-Fi only", "Never use mobile data for downloads.", Settings.wifiOnlyDownloads) {
+                Settings.updateWifiOnlyDownloads(it)
+                runCatching { Downloads.applySettings() }
+            }
+        }
         item { Toggle("Smart downloads", "Fetch the next episode and remove the one you finished.", Settings.smartDownloads) { Settings.updateSmartDownloads(it) } }
         item { Toggle("Delete finished downloads", "Free the space as soon as you finish watching.", Settings.deleteWatched) { Settings.updateDeleteWatched(it) } }
 

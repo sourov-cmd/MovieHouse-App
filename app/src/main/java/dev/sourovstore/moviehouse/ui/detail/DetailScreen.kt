@@ -30,6 +30,7 @@ import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.Handoff
+import dev.sourovstore.moviehouse.ui.downloads.DownloadSheet
 import dev.sourovstore.moviehouse.ui.theme.*
 
 private val ButtonGrey = Color(0xFF2A2A2A)
@@ -56,6 +57,9 @@ fun DetailScreen(
     onFullscreen: (TitleDetail, Int?, Int?) -> Unit = { _, _, _ -> },
 ) {
     var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
+    // Download asks two questions before it starts anything, and both answers come out of
+    // the stream itself — see DownloadSheet.
+    var downloadFor by remember(type, id) { mutableStateOf<Pair<Int?, Int?>?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
     var season by remember(type, id) { mutableStateOf(1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
@@ -193,6 +197,21 @@ fun DetailScreen(
     // and similar only tops up the row when recommendations runs short.
     val more = (d.recommendations + d.similar).distinctBy { it.id }
 
+    downloadFor?.let { (sn, ep) ->
+        DownloadSheet(
+            type = d.type,
+            tmdbId = d.id,
+            title = d.title,
+            year = d.year,
+            poster = d.poster,
+            runtimeMin = d.runtime,
+            season = sn,
+            episode = ep,
+            episodeTitle = null,
+            onClose = { downloadFor = null },
+        )
+    }
+
     Box(Modifier.fillMaxSize().background(MhBlack)) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -224,7 +243,9 @@ fun DetailScreen(
                     Spacer(Modifier.height(14.dp))
                     BigButton("Play", Color.White, Color.Black) { onPlay(d, if (isTv) season else null, if (isTv) 1 else null) }
                     Spacer(Modifier.height(8.dp))
-                    BigButton("Download", ButtonGrey, Color.White, download = true) { }
+                    BigButton("Download", ButtonGrey, Color.White, download = true) {
+                        downloadFor = if (isTv) (season to 1) else (null to null)
+                    }
                     Spacer(Modifier.height(14.dp))
                     d.tagline?.takeIf { it.isNotBlank() }?.let {
                         Text(it, color = MhTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
