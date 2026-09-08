@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, SUBTITLES, EPISODES }
+private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, EPISODES }
 
 /** One picture quality the running stream genuinely carries. */
 data class QualityOption(val height: Int, val label: String, val bitrate: Int)
@@ -174,6 +174,15 @@ fun PlayerScreen(
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
     var qualities by remember(type, id, season, episode) { mutableStateOf<List<QualityOption>>(emptyList()) }
     var qualityCap by remember { mutableIntStateOf(settingsHeightCap()) }
+    // Audio the file really carries, re-read on every source: a 4K REMUX often has
+    // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
+    var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
+    var audioTrackGroups by remember(type, id, season, episode) { mutableStateOf<List<Tracks.Group>>(emptyList()) }
+    // The language survives a server change; an explicit tap only applies to the file in
+    // front of the viewer, because track numbers mean nothing on the next server.
+    var audioPick by remember { mutableStateOf(AudioLabels.code(Settings.preferredAudio)) }
+    var audioForce by remember(chosen?.url) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var speed by remember { mutableFloatStateOf(Settings.playbackSpeed) }
 
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSide by remember { mutableIntStateOf(0) }
@@ -470,6 +479,8 @@ fun PlayerScreen(
                 // The quality list is what this stream really carries, read off its own
                 // tracks. Nothing is offered that the server cannot actually deliver.
                 qualities = readQualities(tracks)
+                audios = readAudioTracks(tracks)
+                audioTrackGroups = audioGroups(tracks)
             }
             override fun onCues(cueGroup: CueGroup) {
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
@@ -589,6 +600,29 @@ fun PlayerScreen(
             .setMaxVideoSize(Int.MAX_VALUE, if (qualityCap <= 0) Int.MAX_VALUE else qualityCap)
             .build()
     }
+
+    // The chosen language, applied to the running file. An override is used rather than
+    // only a preference so the switch happens on the track the viewer actually tapped,
+    // and it is cleared when the file has nothing in that language — the file's own
+    // choice is then left alone instead of forcing a language nobody asked for.
+    LaunchedEffect(audioPick, audioForce, audios, audioTrackGroups) {
+        val groups = audioTrackGroups
+        val target = audioForce?.let { (g, t) -> audios.firstOrNull { it.group == g && it.track == t } }
+            ?: pickAudio(audios, audioPick)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().let { b ->
+            if (target != null && target.group < groups.size) {
+                b.setOverrideForType(
+                    TrackSelectionOverride(groups[target.group].mediaTrackGroup, listOf(target.track))
+                )
+            } else {
+                b.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            }
+        }.build()
+    }
+
+    // Speed is the viewer's, not the film's: it holds across episodes and survives the
+    // press-and-hold gesture, which returns to this speed instead of snapping to 1x.
+    LaunchedEffect(speed, chosen?.url) { if (!speedHeld) player.setPlaybackSpeed(speed) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -730,7 +764,7 @@ fun PlayerScreen(
                     onHold = { on ->
                         speedHeld = on
                         player.setPlaybackSpeed(
-                            if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f else 1f
+                            if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f else speed
                         )
                     },
                     onGestureEnd = {
@@ -750,6 +784,20 @@ fun PlayerScreen(
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        if (!speedHeld && speed != 1f && controls) {
+            Box(Modifier.fillMaxSize().padding(top = 28.dp), Alignment.TopCenter) {
+                Text(
+                    speedRowLabel(speed),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
                         .background(Color.Black.copy(alpha = 0.55f))
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
@@ -919,6 +967,8 @@ fun PlayerScreen(
                                 sheet = Sheet.SUBTITLES
                             }
                         }
+                        Pill(speedPillLabel(speed)) { sheet = Sheet.SPEED }
+                        if (audios.size > 1) Pill(audioPillLabel(audios)) { sheet = Sheet.AUDIO }
                         Pill(qualityLabel(qualities, qualityCap)) { sheet = Sheet.QUALITY }
                         Pill(chosen?.provider?.ifBlank { "Servers" } ?: "Servers") { sheet = Sheet.SERVERS }
                     }
@@ -968,6 +1018,52 @@ fun PlayerScreen(
                                 color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                             )
                         }
+                    }
+                    Sheet.AUDIO -> {
+                        SheetTitle("Audio")
+                        if (audios.isEmpty()) {
+                            Text(
+                                "This file carries one audio track, so there is nothing to switch between.",
+                                color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                                items(audios.size) { i ->
+                                    val a = audios[i]
+                                    SheetRow(a.label, a.selected) {
+                                        audioForce = a.group to a.track
+                                        audioPick = AudioLabels.code(AudioLabels.display(a.language))
+                                        Settings.updatePreferredAudio(AudioLabels.display(a.language))
+                                        flash = a.label.substringBefore(" · ")
+                                        flashSide = 0
+                                        flashSeq += 1
+                                        sheet = Sheet.NONE
+                                    }
+                                }
+                            }
+                            Text(
+                                "Read from the running file. The language you pick is kept when you change server.",
+                                color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
+                    Sheet.SPEED -> {
+                        SheetTitle("Playback speed")
+                        SPEED_STEPS.forEach { v ->
+                            SheetRow(speedRowLabel(v), speed == v) {
+                                speed = v
+                                Settings.updatePlaybackSpeed(v)
+                                flash = speedRowLabel(v)
+                                flashSide = 0
+                                flashSeq += 1
+                                sheet = Sheet.NONE
+                            }
+                        }
+                        Text(
+                            "Applies to this film and the next one. Press and hold anywhere on the picture " +
+                                "for " + Settings.holdSpeed + " while you hold.",
+                            color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
@@ -1179,7 +1275,7 @@ private fun IconButtonBox(onClick: () -> Unit, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Pill(label: String, onClick: () -> Unit) {
+internal fun Pill(label: String, onClick: () -> Unit) {
     Text(
         label,
         color = Color.White,
@@ -1195,7 +1291,7 @@ private fun Pill(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { onClose() }) {
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
@@ -1206,12 +1302,12 @@ private fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() 
 }
 
 @Composable
-private fun SheetTitle(t: String) {
+internal fun SheetTitle(t: String) {
     Text(t, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
 }
 
 @Composable
-private fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
+internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = if (on) MhRed else Color.White,
