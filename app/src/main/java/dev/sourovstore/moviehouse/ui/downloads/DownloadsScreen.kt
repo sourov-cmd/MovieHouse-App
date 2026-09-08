@@ -26,6 +26,7 @@ import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TransferRate
 import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.ui.common.IconDownloads
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -70,12 +71,14 @@ fun DownloadsScreen(
         ) {
             Text("Downloads", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            if (items.isNotEmpty()) {
-                Text(
-                    sizeText(Downloads.bytesOnDisk()) ?: "",
-                    color = MhTextDim, fontSize = 11.sp
-                )
-            }
+            val free = remember(tick) { TransferRate.freeBytes(context) }
+            Text(
+                listOfNotNull(
+                    sizeText(Downloads.bytesOnDisk())?.let { "$it used" },
+                    TransferRate.freeText(free),
+                ).joinToString("  ·  "),
+                color = MhTextDim, fontSize = 11.sp
+            )
         }
 
         if (items.isEmpty()) {
@@ -132,7 +135,16 @@ internal fun DownloadRow(
     val done = download.state == Download.STATE_COMPLETED
     val percent = download.percentDownloaded.let { if (it.isNaN() || it < 0f) 0f else it }
     val onDisk = sizeText(download.bytesDownloaded)
-    val target = sizeText(meta?.estimatedBytes?.takeIf { it > 0 })
+    val total = meta?.estimatedBytes?.takeIf { it > 0 }
+    val target = sizeText(total)
+    // Speed and time left are measured here, from the bytes that really arrived between two
+    // ticks of the clock. While a transfer is moving this row is re-read every second, so a
+    // new sample is taken every second and nothing has to be assumed.
+    val bps = if (download.state == Download.STATE_DOWNLOADING) {
+        TransferRate.sample(download.request.id, download.bytesDownloaded, System.currentTimeMillis())
+    } else {
+        TransferRate.forget(download.request.id); null
+    }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +181,7 @@ internal fun DownloadRow(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    stateLine(download, percent, onDisk, target),
+                    stateLine(download, percent, onDisk, target, bps, total),
                     color = if (download.state == Download.STATE_FAILED) MhRed else MhTextDim,
                     fontSize = 11.sp
                 )
@@ -203,12 +215,22 @@ internal fun DownloadRow(
 
 /** One honest line about where this download stands. */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal fun stateLine(download: Download, percent: Float, onDisk: String?, target: String?): String = when (download.state) {
+internal fun stateLine(
+    download: Download,
+    percent: Float,
+    onDisk: String?,
+    target: String?,
+    bps: Double? = null,
+    totalBytes: Long? = null,
+): String = when (download.state) {
     Download.STATE_COMPLETED -> listOfNotNull("Ready to watch offline", onDisk).joinToString("  ·  ")
     Download.STATE_DOWNLOADING -> buildString {
         append(percent.toInt()).append("%")
         if (onDisk != null) append("  ·  ").append(onDisk)
         if (target != null) append(" of about ").append(target)
+        TransferRate.rateText(bps)?.let { append("  ·  ").append(it) }
+        val left = totalBytes?.minus(download.bytesDownloaded) ?: -1L
+        if (left > 0) TransferRate.etaText(left, bps)?.let { append("  ·  ").append(it) }
     }
     Download.STATE_QUEUED ->
         if (Settings.wifiOnlyDownloads) "Waiting for Wi-Fi" else "Waiting to start"
