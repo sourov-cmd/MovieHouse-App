@@ -37,6 +37,10 @@ object Settings {
         downloadQuality = sp.getString(K_DLQ, "Standard") ?: "Standard"
         streamQuality = sp.getString(K_STQ, "Auto") ?: "Auto"
         preferredAudio = sp.getString(K_AUDIO, "Original") ?: "Original"
+        audioLanguage = sp.getString(K_AUDIOLANG, "") ?: ""
+        // On by default: a file that carries its own black bars looks broken on a phone,
+        // and the picture is never cut off, so there is nothing to lose by removing them.
+        fillScreen = sp.getBoolean(K_FILLSCREEN, true)
         // Off by default. Switching captions on for everybody, unasked, is what made the
         // film reload a few seconds after it started, and a caption nobody chose is not
         // worth one second of loading to anybody.
@@ -66,6 +70,8 @@ object Settings {
     private const val K_DLQ = "download_quality"
     private const val K_STQ = "stream_quality"
     private const val K_AUDIO = "preferred_audio"
+    private const val K_AUDIOLANG = "audio_language"
+    private const val K_FILLSCREEN = "fill_screen"
     private const val K_SUBS = "subtitle_language"
     private const val K_SUBSIZE = "subtitle_size"
     private const val K_BG = "background_play"
@@ -96,6 +102,14 @@ object Settings {
     var downloadQuality by mutableStateOf("Standard"); private set
     var streamQuality by mutableStateOf("Auto"); private set
     var preferredAudio by mutableStateOf("Original"); private set
+    /**
+     * The audio language the viewer last picked inside the player, as a language code.
+     * Kept apart from [preferredAudio] on purpose: this one follows the viewer from server
+     * to server and from film to film, while [preferredAudio] stays the setting they chose.
+     */
+    var audioLanguage by mutableStateOf(""); private set
+    /** Remove black bars that are part of the file itself (R-P2). */
+    var fillScreen by mutableStateOf(true); private set
     var subtitleLanguage by mutableStateOf("Off"); private set
     var subtitleSize by mutableStateOf("Medium"); private set
     var background by mutableStateOf(false); private set
@@ -122,6 +136,8 @@ object Settings {
     fun updateDownloadQuality(v: String) { downloadQuality = v; put(K_DLQ, v) }
     fun updateStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
     fun updatePreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
+    fun updateAudioLanguage(v: String) { audioLanguage = v; put(K_AUDIOLANG, v) }
+    fun updateFillScreen(v: Boolean) { fillScreen = v; put(K_FILLSCREEN, v) }
     fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
     fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
     fun updateBackground(v: Boolean) { background = v; put(K_BG, v) }

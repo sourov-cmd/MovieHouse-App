@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -180,9 +181,16 @@ fun PlayerScreen(
     var audioTrackGroups by remember(type, id, season, episode) { mutableStateOf<List<Tracks.Group>>(emptyList()) }
     // The language survives a server change; an explicit tap only applies to the file in
     // front of the viewer, because track numbers mean nothing on the next server.
-    var audioPick by remember { mutableStateOf(AudioLabels.code(Settings.preferredAudio)) }
+    var audioPick by remember {
+        mutableStateOf(Settings.audioLanguage.ifBlank { null } ?: AudioLabels.code(Settings.preferredAudio))
+    }
     var audioForce by remember(chosen?.url) { mutableStateOf<Pair<Int, Int>?>(null) }
     var speed by remember { mutableFloatStateOf(Settings.playbackSpeed) }
+    // Black bars that are part of the file: read off the running picture, a few frames at
+    // a time, and thrown away the moment the source changes because the next file may be
+    // shaped differently (R-P2).
+    var surface by remember { mutableStateOf<SurfaceView?>(null) }
+    var barSamples by remember(chosen?.url) { mutableStateOf<List<ContentRect>>(emptyList()) }
 
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSide by remember { mutableIntStateOf(0) }
@@ -672,6 +680,24 @@ fun PlayerScreen(
             }
         }
     }
+    // Fill the screen (R-P2): a few frames of the running picture are copied small and
+    // measured, and only when BAR_MIN_SAMPLES of them agree is the picture moved. Sampling
+    // stops there, so a source costs a handful of 160 px bitmap copies and nothing after.
+    LaunchedEffect(chosen?.url, Settings.fillScreen, fit, surface) {
+        if (!Settings.fillScreen || fit != Fit.FIT) return@LaunchedEffect
+        if (surface == null || barSamples.size >= BAR_MIN_SAMPLES) return@LaunchedEffect
+        var tries = 0
+        while (barSamples.size < BAR_MIN_SAMPLES && tries < 14) {
+            delay(if (tries == 0) 1500 else 900)
+            tries += 1
+            // A stalled or paused picture tells us nothing new, and a fade to black would
+            // be read as bars if it were trusted, so only live frames are sampled.
+            if (!playing || buffering) continue
+            val view = surface ?: break
+            val r = sampleContentRect(view) ?: continue
+            barSamples = barSamples + r
+        }
+    }
     LaunchedEffect(controls, playing, sheet) {
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
@@ -692,18 +718,41 @@ fun PlayerScreen(
         // having its sides or its top and bottom cut off.
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val screenAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 16f / 9f
+            val wide = fitByWidth(videoAspect, screenAspect, fit)
             val base =
                 if (fit == Fit.CROP) Modifier.fillMaxSize()
-                else if (fitByWidth(videoAspect, screenAspect, fit)) Modifier.fillMaxWidth().aspectRatio(videoAspect)
+                else if (wide) Modifier.fillMaxWidth().aspectRatio(videoAspect)
                 else Modifier.fillMaxHeight().aspectRatio(videoAspect)
+
+            // Black bars baked into the file are removed by growing the picture just enough
+            // for them to leave the screen. Everything is in pixels here, so the pan the
+            // maths returns drops straight into graphicsLayer.
+            val density = LocalDensity.current
+            val boxW = with(density) { maxWidth.toPx() }
+            val boxH = with(density) { maxHeight.toPx() }
+            val picW = if (wide) boxW else boxH * videoAspect
+            val picH = if (wide) boxW / videoAspect else boxH
+            val autoFit =
+                if (Settings.fillScreen && barSamples.size >= BAR_MIN_SAMPLES)
+                    autoFill(mergeContentRects(barSamples), fit, picW, picH, boxW, boxH)
+                else PictureTransform.NONE
+
+            LaunchedEffect(barsRemoved(autoFit), chosen?.url) {
+                if (barsRemoved(autoFit)) {
+                    flash = "Black bars removed"; flashSide = 0; flashSeq += 1
+                }
+            }
+
             Box(
                 base.graphicsLayer {
-                    scaleX = zoom
-                    scaleY = zoom
+                    scaleX = zoom * autoFit.scale
+                    scaleY = zoom * autoFit.scale
+                    translationX = autoFit.panX * zoom
+                    translationY = autoFit.panY * zoom
                 }
             ) {
                 AndroidView(
-                    factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it) } },
+                    factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it); surface = it } },
                     update = {
                         player.videoScalingMode =
                             if (fit == Fit.CROP) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
@@ -1032,8 +1081,9 @@ fun PlayerScreen(
                                     val a = audios[i]
                                     SheetRow(a.label, a.selected) {
                                         audioForce = a.group to a.track
-                                        audioPick = AudioLabels.code(AudioLabels.display(a.language))
-                                        Settings.updatePreferredAudio(AudioLabels.display(a.language))
+                                        val code = AudioLabels.code(AudioLabels.display(a.language))
+                                        audioPick = code
+                                        Settings.updateAudioLanguage(code ?: "")
                                         flash = a.label.substringBefore(" · ")
                                         flashSide = 0
                                         flashSeq += 1

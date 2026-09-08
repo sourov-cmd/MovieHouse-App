@@ -52,22 +52,43 @@ object AdminApi {
         client.newCall(b.build()).execute().use { it.body?.string() ?: "{}" }
     }
 
-    suspend fun requestCode(mail: String): Boolean = runCatching {
-        json.decodeFromString<Simple>(call("/v1/admin/login/request", "{\"email\":${q(mail.trim())}}")).ok
-    }.getOrDefault(false)
+    /**
+     * কোড চাওয়া। null মানে হয়ে গেছে, নাহলে দর্শককে দেখানোর মতো বাংলা-ইংরেজি একটা বাক্য।
+     *
+     * সার্ভারের কোডগুলো হুবহু এখানে ধরা হয়েছে (`too_soon`, `mail_failed`, `unauthorized`) —
+     * আগে এখানে শুধু "Could not reach the server." দেখানো হত, তাই মেইল পাঠাতে না পারলে বা
+     * ৬০ সেকেন্ডের ভেতরে আবার চাইলে অ্যাডমিন বুঝতেই পারতেন না আসল কারণ কী।
+     */
+    suspend fun requestCode(mail: String): String? = runCatching {
+        val r = json.decodeFromString<Simple>(call("/v1/admin/login/request", "{\"email\":${q(mail.trim())}}"))
+        if (r.ok) null else adminError(r.error, null)
+    }.getOrElse { "Could not reach the server." }
 
     suspend fun verify(mail: String, code: String): String? = runCatching {
         val r = json.decodeFromString<LoginRes>(
             call("/v1/admin/login/verify", "{\"email\":${q(mail.trim())},\"code\":${q(code.trim())}}")
         )
         if (r.ok && r.token != null) { token = r.token; email = mail.trim().lowercase(); null }
-        else when (r.error) {
-            "bad_code" -> "That code doesn't match."
-            "expired" -> "That code has expired. Send a new one."
-            "too_many_attempts" -> "Too many wrong attempts. Ask for a new code."
-            else -> "Sign-in failed."
-        }
+        else adminError(r.error, r.left)
     }.getOrElse { "Could not reach the server." }
+
+    /**
+     * সার্ভারের error কোড → পড়ার মতো বাক্য। কোডগুলো `gateway/account/admin.js`-এর
+     * সঙ্গে হুবহু মিলিয়ে রাখা: আগে অ্যাপ `bad_code`/`expired` খুঁজত, সার্ভার পাঠাত
+     * `wrong_code`/`code_expired` — তাই ভুল কোড দিলেও কারণটা দেখানো হত না।
+     */
+    fun adminError(code: String?, left: Int?): String = when (code) {
+        "wrong_code" ->
+            "That code doesn't match. Type it again." +
+                (left?.let { " (" + it + " " + (if (it == 1) "try" else "tries") + " left)" } ?: "")
+        "code_expired" -> "That code has expired. Send a new one."
+        "too_many_attempts" -> "Too many wrong tries. Send a new code."
+        "too_soon" -> "Please wait a moment before asking for a new code."
+        "mail_failed" -> "Could not send the email. Try again in a minute."
+        "unauthorized", "not_found" -> "This email is not an admin."
+        "store_unavailable" -> "The server is busy. Try again in a minute."
+        else -> "Could not reach the server."
+    }
 
     suspend fun signOut() {
         runCatching { call("/v1/admin/logout", "{}") }
@@ -108,7 +129,7 @@ object AdminApi {
 }
 
 @Serializable data class Simple(val ok: Boolean = false, val error: String? = null)
-@Serializable data class LoginRes(val ok: Boolean = false, val token: String? = null, val expiresAt: Long = 0, val error: String? = null)
+@Serializable data class LoginRes(val ok: Boolean = false, val token: String? = null, val expiresAt: Long = 0, val error: String? = null, val left: Int? = null)
 @Serializable data class ConfigRes(val ok: Boolean = false, val config: Map<String, String> = emptyMap())
 
 /* নিচের নামগুলো হুবহু সার্ভারের JSON-এর মতো — কলামের নামও (snake_case) যেমন আছে তেমন */

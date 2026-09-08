@@ -48,7 +48,19 @@ fun SettingsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         item { Toggle("Background play", "Keep the audio going when you leave the app.", Settings.background) { Settings.updateBackground(it) } }
         item { Toggle("Picture in picture", "Shrink the player into a floating window.", Settings.pip) { Settings.updatePip(it) } }
         item { Choice("Streaming quality", Settings.streamQuality, listOf("Auto", "Data saver", "High", "Highest available")) { Settings.updateStreamQuality(it) } }
-        item { Choice("Preferred audio", Settings.preferredAudio, listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu")) { Settings.updatePreferredAudio(it) } }
+        item {
+            Choice(
+                "Preferred audio", Settings.preferredAudio,
+                listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu", "Malayalam", "Kannada", "Urdu"),
+            ) { Settings.updatePreferredAudio(it) }
+        }
+        item {
+            Toggle(
+                "Fill the screen",
+                "Remove black bars that are part of the file. Picture is never cut off.",
+                Settings.fillScreen,
+            ) { Settings.updateFillScreen(it) }
+        }
 
         item { Section("Player gestures") }
         item { Toggle("Gestures", "Double tap to skip, hold for speed, slide for volume and brightness.", Settings.gesturesEnabled) { Settings.updateGesturesEnabled(it) } }
@@ -144,7 +156,7 @@ private fun FamilyModeCard(on: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
