@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,6 +51,7 @@ object Settings {
         deleteWatched = sp.getBoolean(K_DELWATCH, false)
         doubleTapSeconds = sp.getInt(K_DTSEC, 10)
         holdSpeed = sp.getString(K_HOLDSPEED, "2x") ?: "2x"
+        playbackSpeed = sp.getFloat(K_PLAYSPEED, 1f)
         gesturesEnabled = sp.getBoolean(K_GESTURES, true)
         coachDone = sp.getBoolean(K_COACH, false)
         keepHistory = sp.getBoolean(K_HISTORY, true)
@@ -75,6 +77,7 @@ object Settings {
     private const val K_DELWATCH = "delete_watched"
     private const val K_DTSEC = "double_tap_seconds"
     private const val K_HOLDSPEED = "hold_speed"
+    private const val K_PLAYSPEED = "playback_speed"
     private const val K_GESTURES = "gestures_enabled"
     private const val K_COACH = "coach_done"
     private const val K_HISTORY = "keep_history"
@@ -104,6 +107,8 @@ object Settings {
     var deleteWatched by mutableStateOf(false); private set
     var doubleTapSeconds by mutableIntStateOf(10); private set
     var holdSpeed by mutableStateOf("2x"); private set
+    /** The speed the viewer chose in the player, kept for the next film (R-P1). */
+    var playbackSpeed by mutableFloatStateOf(1f); private set
     var gesturesEnabled by mutableStateOf(true); private set
     var coachDone by mutableStateOf(false); private set
     var keepHistory by mutableStateOf(true); private set
@@ -128,6 +133,7 @@ object Settings {
     fun updateDeleteWatched(v: Boolean) { deleteWatched = v; put(K_DELWATCH, v) }
     fun updateDoubleTapSeconds(v: Int) { doubleTapSeconds = v; put(K_DTSEC, v) }
     fun updateHoldSpeed(v: String) { holdSpeed = v; put(K_HOLDSPEED, v) }
+    fun updatePlaybackSpeed(v: Float) { playbackSpeed = v; if (::sp.isInitialized) sp.edit().putFloat(K_PLAYSPEED, v).apply() }
     fun updateGesturesEnabled(v: Boolean) { gesturesEnabled = v; put(K_GESTURES, v) }
     fun markCoachDone() { coachDone = true; put(K_COACH, true) }
     fun updateKeepHistory(v: Boolean) { keepHistory = v; put(K_HISTORY, v) }
