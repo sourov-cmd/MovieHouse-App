@@ -1,0 +1,71 @@
+name: Mirror signed APK to ci-apk branch
+
+# Why this exists: the signed release APK lives as a GitHub Release asset in a
+# PRIVATE repository, so its download URL always answers with a redirect to a
+# host that needs its own credentials. Tooling that publishes the APK to
+# Cloudflare KV from outside CI therefore cannot fetch it through the plain
+# REST API. This workflow copies the exact asset from a release onto the
+# throwaway branch `ci-apk`, where the Git blob API can read it byte for byte.
+# Nothing else ever reads that branch; it is force-pushed on every run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to mirror (leave blank for the newest release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the signed APK from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName')
+          fi
+          echo "Mirroring release: $TAG"
+          mkdir -p dl
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir dl
+          APK=$(ls dl/*.apk | head -1)
+          cp "$APK" current.apk
+          basename "$APK" > current.name
+          sha256sum current.apk | cut -d' ' -f1 > current.sha256
+          wc -c < current.apk > current.size
+          echo "$TAG" > current.tag
+          echo "sha256=$(cat current.sha256)  size=$(cat current.size)  name=$(cat current.name)"
+
+      - name: Force-push it onto the ci-apk branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir push && cd push
+          git init -q -b ci-apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p apk
+          cp ../current.apk    apk/current.apk
+          cp ../current.sha256 apk/current.sha256
+          cp ../current.size   apk/current.size
+          cp ../current.name   apk/current.name
+          cp ../current.tag    apk/current.tag
+          printf '%s\n' \
+            "This branch is a transport lane, not history." \
+            "" \
+            "It holds one signed APK copied from a GitHub Release so that the" \
+            "publishing tools outside CI can read the exact bytes through the Git" \
+            "blob API. It is force-pushed by .github/workflows/mirror-apk.yml and" \
+            "may be deleted at any time." > apk/README.md
+          git add -A
+          git commit -qm "Mirror $(cat ../current.tag) signed APK for publishing outside CI"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-apk
+          echo "Pushed $(cat ../current.name) to ci-apk"
