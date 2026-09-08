@@ -180,3 +180,29 @@ JDK **21** লাগে (17 দিয়ে AGP 8.13 চলবে না)। `lo
   (নিরাপত্তার দিক থেকে সুপারিশ করি না)।
 * লাগামের টেবিল `pw_guard` — কেউ আটকে গেলে সারিটা মুছে দিলেই খুলে যায়:
   `DELETE FROM pw_guard WHERE k = 'login:<email>'`।
+
+---
+
+## ডিভাইস স্লট ও দুই-ধাপের ফ্লো (v8, 2026-09-08)
+
+* **কেউ "already on 3 devices" পেলে** — আগে দেখুন সারিগুলো সত্যিই আলাদা ফোন কি না:
+  ```sql
+  SELECT id, name, app_version, device_key, last_seen, revoked
+  FROM devices WHERE user_id = (SELECT id FROM users WHERE email = '<mail>');
+  ```
+  একই নামের একাধিক সারি মানে পুরনো (v7 বা তার আগের) ইনস্টল। v8 অ্যাপ নিজেই স্লট
+  ছাড়িয়ে নেয়; দরকার হলে হাতে ছাড়া যায় — `UPDATE devices SET revoked = 1 WHERE id = '<id>'`
+  (সেশন মরে না), বা প্যানেলের ইউজার-পাতা থেকে ঐ ডিভাইসের পাশে **Remove**।
+  একবারে সব ইউজারের ডুপ্লিকেট গোছানোর SQL `migrations/0004_devices_and_grants.sql`-এর
+  নিচে কমেন্ট করা আছে (2026-09-08-এ চালানো হয়েছে: ১৮৫ → ১৭০)।
+* **ইউজার নিজেই পারে**: সাইন-ইনের পর্দায় কোটা ভরার খবর এলে ফোনের তালিকা দেখায়,
+  পাসওয়ার্ড দিয়ে একটা সরানো যায় (`POST /v1/auth/devices/release`) — মেইল লাগে না।
+* **মেইলের কোটা শেষ হলে কাউকে ঢোকানো** (কোনো মেইল ছাড়াই), প্যানেল → Users:
+  * *Add an account without email* — ইমেইল + পাসওয়ার্ড দিয়ে সোজা অ্যাকাউন্ট,
+  * ইউজারের পাতায় *Save this password* / *Mark their email as verified*,
+  * *Let them set a password with no code* (`users.otp_exempt = 1`) — ঐ ইউজার
+    যেকোনো ফোন থেকে কোড ছাড়াই নিজের পাসওয়ার্ড বসাতে পারবে।
+  সবটাই `admin_audit`-এ লেখা থাকে, আর পাসওয়ার্ড অডিটে `***` হয়ে যায়।
+* **কোডের purpose** এখন আলাদা: সাইন-ইনের কোড (`login`) দিয়ে রিসেট (`reset`) বা
+  পাসওয়ার্ড-সেট (`set`) হবে না। কোনো ফ্লোতে "wrong_code" পেলে আগে দেখুন কোনটা চাওয়া
+  হয়েছিল: `SELECT purpose, created, used FROM auth_codes WHERE email = '<mail>' ORDER BY created DESC LIMIT 5;`
