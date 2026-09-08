@@ -171,6 +171,40 @@ check("ADMIN_EMAILS থেকে বাদ দিলে সেশন অচল",
 await admin("/v1/admin/logout", { method: "POST", token: TOK });
 check("লগআউটের পর টোকেন অচল", (await admin("/v1/admin/overview", { token: TOK })).status === 401);
 
+/* --------------------------- মেইল ছাড়া অ্যাডমিন প্যানেল (মালিকের অভিযোগ) ----
+ * অ্যাডমিন প্যানেল খুলতে বারবার ইমেইলে OTP লাগত — অথচ মালিক অ্যাপে আগেই
+ * সাইন-ইন করা। এখন অ্যাপের সেশন টোকেনটাই প্রমাণ: ADMIN_EMAILS-এ থাকলে
+ * অ্যাডমিন সেশন তৈরি হয়, একটাও মেইল যায় না।
+ */
+{
+  db.prepare("UPDATE auth_codes SET created = created - 200000").run();
+  await auth("/v1/auth/request-code", { method: "POST", body: { email: "thesourovbd@gmail.com" }, ip: "5.5.5.5" });
+  const row = lastCode("thesourovbd@gmail.com");
+  db.prepare("UPDATE auth_codes SET code_hash=? WHERE id=?").run(await sha("222222" + env.AUTH_SALT), row.id);
+  const owner = await (await auth("/v1/auth/verify", {
+    method: "POST", body: { email: "thesourovbd@gmail.com", code: "222222", device: { id: "owner-phone" } }, ip: "5.5.5.5",
+  })).json();
+  check("মালিক অ্যাপে সাইন-ইন করতে পারে", owner.ok === true && owner.user.admin === true, owner.error || "");
+
+  const mailBefore = JSON.stringify(lastMail);
+  const elevated = await (await admin("/v1/admin/login/session", { method: "POST", token: owner.token })).json();
+  check("অ্যাপ সেশন দিয়ে অ্যাডমিন প্যানেল খোলে", elevated.ok === true && /^[a-f0-9]{64}$/.test(elevated.token || ""), elevated.error || "");
+  check("এতে কোনো ইমেইল খরচ হয় না", JSON.stringify(lastMail) === mailBefore);
+  check("অ্যাডমিন সেশন ৩০ দিন টেকে", elevated.expiresAt - Date.now() > 29 * 24 * 3600 * 1000);
+  check("ঐ টোকেনে overview খোলে", (await admin("/v1/admin/overview", { token: elevated.token })).status === 200);
+
+  db.prepare("UPDATE auth_codes SET created = created - 200000").run();
+  await auth("/v1/auth/request-code", { method: "POST", body: { email: "nobody@example.com" }, ip: "6.6.6.6" });
+  const nrow = lastCode("nobody@example.com");
+  db.prepare("UPDATE auth_codes SET code_hash=? WHERE id=?").run(await sha("333333" + env.AUTH_SALT), nrow.id);
+  const nonAdmin = await (await auth("/v1/auth/verify", {
+    method: "POST", body: { email: "nobody@example.com", code: "333333", device: { id: "someone" } }, ip: "6.6.6.6",
+  })).json();
+  check("সাধারণ ইউজার অ্যাডমিন হতে পারে না",
+    nonAdmin.ok === true &&
+    (await admin("/v1/admin/login/session", { method: "POST", token: nonAdmin.token })).status === 401);
+}
+
 /* ----------------------------------------------------- no website anymore */
 const ui = await admin("/admin");
 check("ব্রাউজারের জন্য কোনো প্যানেল নেই (404)", ui.status === 404);

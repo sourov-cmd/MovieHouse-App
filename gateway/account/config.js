@@ -18,7 +18,7 @@ export const MH_CONFIG_DEFAULTS = {
   // --- অ্যাপ রিলিজ / ইন-অ্যাপ আপডেট (কোনো ওয়েবসাইট নয়) ---
   latest_version: "0",     // সর্বশেষ APK-র versionCode
   latest_name: "",         // যেমন 1.0.0
-  apk_url: "",             // যে লিংক থেকে অ্যাপ নিজে নামাবে
+  apk_key: "current.apk",  // KV-তে APK কোন নামে আছে (ফাইলটা প্রাইভেট)
   apk_sha256: "",          // নামানো ফাইল যাচাইয়ের হ্যাশ
   apk_size: "0",
   release_notes: "",

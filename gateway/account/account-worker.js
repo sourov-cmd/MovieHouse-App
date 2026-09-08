@@ -22,7 +22,7 @@ import { mhSecret } from "./secrets.js";
 import { adminRoute, adAdminList } from "./admin.js";
 import { appRoute, mhVersionGate } from "./app.js";
 
-const BUILD = "mh-account-2026-09-06e";
+const BUILD = "mh-account-2026-09-08g";
 
 export default {
   async fetch(request, env, ctx) {
@@ -31,13 +31,31 @@ export default {
 
     if (p === "/assets/logo.png") return mhLogoResponse();
 
+    /**
+     * স্বাস্থ্য পরীক্ষা। মালিকের নিয়ম: বাইরের কেউ যেন সার্ভার সম্পর্কে কিছু
+     * জানতে না পারে। তাই সাধারণ কেউ দেখলে শুধু `{"ok":true}`; পুরো বিবরণ
+     * তখনই, যখন OPS_TOKEN হেডারে মেলে (শুধু আমরা জানি)।
+     */
     if (p === "/v1/account/health" || p === "/") {
+      const ops = env.OPS_TOKEN || "";
+      const given = request.headers.get("x-ops-token") || "";
+      if (!ops || given !== ops) {
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+        });
+      }
       let d1 = "unknown";
       try {
         const r = await env.STORE.prepare("SELECT COUNT(*) AS n FROM users").first();
         d1 = `ok users=${r.n}`;
       } catch (e) {
         d1 = "error: " + (e.message || String(e)).slice(0, 120);
+      }
+      let apk = "none";
+      try {
+        if (env.APK) apk = (await env.APK.get("current.apk", "stream")) ? "ok" : "empty";
+      } catch {
+        apk = "error";
       }
       return new Response(
         JSON.stringify({
@@ -51,6 +69,7 @@ export default {
             ? `ok (${env.MAIL_FROM || "?"})`
             : "missing BREVO_API_KEY",
           admin: env.USE_ADMIN === "1" ? adAdminList(env).length : false,
+          apk,
           d1,
           time: new Date().toISOString(),
         }, null, 2),
