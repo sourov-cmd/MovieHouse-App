@@ -36,6 +36,22 @@ class WhatsNewPageScreenshotTest {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
+    private companion object {
+        /**
+         * ফাইল নামার আগে বা নেট না থাকলে এই লেখাটাই পাতায় থাকে, আসে সার্ভারের
+         * `app_config.release_notes` থেকে। মালিকের নিয়ম (২০২৬-০৯-০৮): ইউজারের ভাষা
+         * = অ্যাপের ভাষা, তাই ইংরেজি; আর ডেভেলপারকে রিপোর্ট করার ঢঙে নয়।
+         */
+        const val LIVE_NOTES = """What's new in MovieHouse 1.0.3
+
+• Audio language — choose from every track a title actually includes, with 5.1, 7.1 and Dolby marked.
+• Playback speed — 0.25x to 2x, and a press-and-hold to skim ahead.
+• Fill the screen — clear the black bars around a title and use the whole display.
+• A short on-screen guide shows you every player gesture the first time you watch.
+• Stronger protection for your account and your session.
+• A What's new page with the screens each update changed, plus Telegram and Facebook support in Settings."""
+    }
+
     private fun realDoc(): WhatsNewDoc {
         var dir: File? = File("").absoluteFile
         while (dir != null && !File(dir, "release/whatsnew.json").isFile) dir = dir.parentFile
@@ -84,8 +100,8 @@ class WhatsNewPageScreenshotTest {
                     versionLine = "MovieHouse 1.0.3",
                     doc = null,
                     release = null,
-                    notesFallback = "Playback speed, audio track switching, and a player that " +
-                        "teaches itself. Signing out now really signs you out.",
+                    // হুবহু সার্ভারের app_config.release_notes — লাইভে যা আছে, ছবিতেও তাই।
+                    notesFallback = LIVE_NOTES,
                     onBack = {},
                     imageContent = stub,
                 )
