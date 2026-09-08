@@ -1,0 +1,98 @@
+{
+ "app_config": [
+  {
+   "k": "latest_version",
+   "v": "5",
+   "updated_at": 1788860163451
+  },
+  {
+   "k": "latest_name",
+   "v": "1.0.3",
+   "updated_at": 1788860162206
+  },
+  {
+   "k": "apk_key",
+   "v": "current.apk",
+   "updated_at": 1788760759000
+  },
+  {
+   "k": "apk_sha256",
+   "v": "4dd8bc4e5ea7b60d92375818634cb04a6bce4c36021d37e4998190a225243744",
+   "updated_at": 1788860161586
+  },
+  {
+   "k": "apk_size",
+   "v": "3642507",
+   "updated_at": 1788860161892
+  },
+  {
+   "k": "release_notes",
+   "v": "এই আপডেটে যা যোগ হলো:\n• অডিও ট্র্যাক বদলানো — ভিডিওতে যে যে ভাষা সত্যিই আছে, শুধু সেগুলোই দেখাবে\n• প্লেব্যাক স্পিড (0.25x – 2x), ইউটিউবের মতো\n• \"স্ক্রিন ভরে দেখুন\" — পিঞ্চ করে ফুল স্ক্রিন, আগের মতোই\n• প্রথমবার প্লেয়ারে ঢুকলে হাত দিয়ে লাইভ দেখিয়ে দেওয়া হবে কোন জেসচারে কী হয়\n• লগ আউট করলে এখন সত্যিই লগ আউট হবে — লগইন ছাড়া কিছুই চলবে না\n• \"নতুন কী আছে\" পেজ — স্ক্রিনশটসহ, সাথে Telegram ও Facebook সাপোর্ট লিংক\n• অ্যাডমিন লগইনের ভুল বার্তা এখন আসল কারণ দেখায়",
+   "updated_at": 1788860162493
+  },
+  {
+   "k": "update_mandatory",
+   "v": "1",
+   "updated_at": 1788860162825
+  },
+  {
+   "k": "min_app_version",
+   "v": "4",
+   "updated_at": 1788860163130
+  }
+ ],
+ "plans": [
+  {
+   "code": "free",
+   "label": "Free",
+   "price_bdt": 0,
+   "period_days": 3650,
+   "max_devices": 3,
+   "download_quality": "max",
+   "stream_quality": "max",
+   "ads": 0,
+   "background": 1,
+   "pip": 1,
+   "max_downloads": 20,
+   "active": 1,
+   "sort": 0
+  },
+  {
+   "code": "plus",
+   "label": "Plus",
+   "price_bdt": 0,
+   "period_days": 30,
+   "max_devices": 2,
+   "download_quality": "1080p",
+   "stream_quality": "max",
+   "ads": 0,
+   "background": 1,
+   "pip": 1,
+   "max_downloads": 25,
+   "active": 0,
+   "sort": 1
+  },
+  {
+   "code": "premium",
+   "label": "Premium",
+   "price_bdt": 0,
+   "period_days": 30,
+   "max_devices": 4,
+   "download_quality": "max",
+   "stream_quality": "max",
+   "ads": 0,
+   "background": 1,
+   "pip": 1,
+   "max_downloads": 0,
+   "active": 0,
+   "sort": 2
+  }
+ ],
+ "schema_migrations": [
+  {
+   "version": 1,
+   "name": "accounts_entitlement",
+   "applied_at": 1788708055000
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "kv_namespaces": [
+  {
+   "id": "0c0ca6ef6104491d8f33b6fab4cbe7c8",
+   "title": "moviehouse-source-health"
+  },
+  {
+   "id": "65f92df0c583402c8d0f3308706ae137",
+   "title": "moviehouse-apk"
+  }
+ ],
+ "d1_databases": [
+  {
+   "uuid": "ad4765cf-408e-4ebf-b17c-722f10a8ece6",
+   "name": "mh-searchtest-store"
+  },
+  {
+   "uuid": "6a263e22-4ffe-4f5c-829f-da371f0aefec",
+   "name": "moviehouse-store"
+  }
+ ]
+}

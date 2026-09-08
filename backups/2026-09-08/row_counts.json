@@ -1,0 +1,19 @@
+{
+ "_cf_KV": "error: D1 400: [{'code': 7500, 'message': 'not authorized: SQLITE_AUTH'}]",
+ "admin_audit": 12,
+ "admin_sessions": 5,
+ "app_config": 8,
+ "app_secrets": 1,
+ "auth_codes": 244,
+ "devices": 175,
+ "downloads": 0,
+ "kv": 13784,
+ "payments": 0,
+ "plans": 3,
+ "schema_migrations": 1,
+ "searches": 1200,
+ "sessions": 213,
+ "subscriptions": 0,
+ "users": 165,
+ "watch_progress": 0
+}

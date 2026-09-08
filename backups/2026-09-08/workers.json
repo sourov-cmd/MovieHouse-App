@@ -1,0 +1,333 @@
+{
+ "scripts": [
+  "livevista-push-cron",
+  "mh-account",
+  "mh-bdtest",
+  "mh-bee-1",
+  "mh-bee-2",
+  "mh-bee-3",
+  "mh-bee-4",
+  "mh-relay-3",
+  "mh-relay-4",
+  "mh-searchtest",
+  "moviehouse-api",
+  "sourovstore-adserver"
+ ],
+ "settings": {
+  "livevista-push-cron": {
+   "compatibility_date": "2024-11-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "CRON_SECRET",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-account": {
+   "compatibility_date": "2025-04-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "ADMIN_EMAILS",
+     "type": "plain_text",
+     "text": "thesourovbd@gmail.com,sales@sourovstore.tech,support@sourovstore.dev"
+    },
+    {
+     "name": "API_BASE",
+     "type": "plain_text",
+     "text": "https://api.sourovstore.dev"
+    },
+    {
+     "name": "APK",
+     "namespace_id": "65f92df0c583402c8d0f3308706ae137",
+     "type": "kv_namespace"
+    },
+    {
+     "name": "AUTH_SALT",
+     "type": "secret_text"
+    },
+    {
+     "name": "IMPORT_TOKEN",
+     "type": "secret_text"
+    },
+    {
+     "name": "MAIL_FROM",
+     "type": "plain_text",
+     "text": "no-reply@sourovstore.dev"
+    },
+    {
+     "name": "MAIL_FROM_NAME",
+     "type": "plain_text",
+     "text": "MovieHouse"
+    },
+    {
+     "name": "OPS_TOKEN",
+     "type": "secret_text"
+    },
+    {
+     "name": "PUBLIC_BASE",
+     "type": "plain_text",
+     "text": "https://account.sourovstore.dev"
+    },
+    {
+     "name": "SETUP_TOKEN",
+     "type": "secret_text"
+    },
+    {
+     "database_id": "6a263e22-4ffe-4f5c-829f-da371f0aefec",
+     "id": "6a263e22-4ffe-4f5c-829f-da371f0aefec",
+     "name": "STORE",
+     "type": "d1"
+    },
+    {
+     "name": "USE_ADMIN",
+     "type": "plain_text",
+     "text": "1"
+    },
+    {
+     "name": "USE_AUTH",
+     "type": "plain_text",
+     "text": "1"
+    },
+    {
+     "name": "USE_DOWNLOADS",
+     "type": "plain_text",
+     "text": "1"
+    }
+   ]
+  },
+  "mh-bdtest": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": []
+  },
+  "mh-bee-1": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "BEE_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "IS_BEE",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_URLS",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-bee-2": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "BEE_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "IS_BEE",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_URLS",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-bee-3": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "BEE_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "IS_BEE",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_URLS",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-bee-4": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "BEE_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "IS_BEE",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_URLS",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-relay-3": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-relay-4": {
+   "compatibility_date": "2026-08-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "mh-searchtest": {
+   "compatibility_date": "2024-11-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "LEX_BUILD_KEY",
+     "type": "secret_text"
+    },
+    {
+     "database_id": "ad4765cf-408e-4ebf-b17c-722f10a8ece6",
+     "id": "ad4765cf-408e-4ebf-b17c-722f10a8ece6",
+     "name": "STORE",
+     "type": "d1"
+    },
+    {
+     "name": "TMDB_API_KEY",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "moviehouse-api": {
+   "compatibility_date": "2024-09-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "BEE_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "BEE_URLS",
+     "type": "secret_text"
+    },
+    {
+     "name": "FEBBOX_UI",
+     "type": "secret_text"
+    },
+    {
+     "name": "HEALTH",
+     "namespace_id": "0c0ca6ef6104491d8f33b6fab4cbe7c8",
+     "type": "kv_namespace"
+    },
+    {
+     "name": "RELAY_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "RELAY_URLS",
+     "type": "secret_text"
+    },
+    {
+     "database_id": "6a263e22-4ffe-4f5c-829f-da371f0aefec",
+     "id": "6a263e22-4ffe-4f5c-829f-da371f0aefec",
+     "name": "STORE",
+     "type": "d1"
+    },
+    {
+     "name": "SUBDL_API_KEY_1",
+     "type": "secret_text"
+    },
+    {
+     "name": "SUBDL_API_KEY_2",
+     "type": "secret_text"
+    },
+    {
+     "name": "SUBDL_API_KEY_3",
+     "type": "secret_text"
+    },
+    {
+     "name": "TMDB_API_KEY",
+     "type": "secret_text"
+    },
+    {
+     "name": "TMDB_API_KEY_2",
+     "type": "secret_text"
+    },
+    {
+     "name": "TMDB_READ_TOKEN",
+     "type": "secret_text"
+    },
+    {
+     "name": "USE_BEES",
+     "type": "secret_text"
+    },
+    {
+     "name": "USE_FEBBOX",
+     "type": "secret_text"
+    },
+    {
+     "name": "USE_PVRPLAY",
+     "type": "secret_text"
+    },
+    {
+     "name": "WYZIE_API_KEY",
+     "type": "secret_text"
+    }
+   ]
+  },
+  "sourovstore-adserver": {
+   "compatibility_date": "2026-07-01",
+   "compatibility_flags": [],
+   "bindings": [
+    {
+     "name": "DATABASE_URL",
+     "type": "secret_text"
+    },
+    {
+     "name": "FLUSH_TOKEN",
+     "type": "secret_text"
+    },
+    {
+     "name": "UPSTASH_REDIS_REST_TOKEN",
+     "type": "secret_text"
+    },
+    {
+     "name": "UPSTASH_REDIS_REST_URL",
+     "type": "secret_text"
+    }
+   ]
+  }
+ }
+}
