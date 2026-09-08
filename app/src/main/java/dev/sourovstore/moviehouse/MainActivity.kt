@@ -30,11 +30,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.account.Account
-import dev.sourovstore.moviehouse.account.AppLock
 import dev.sourovstore.moviehouse.account.AuthScreen
 import dev.sourovstore.moviehouse.account.CodeGuard
 import dev.sourovstore.moviehouse.account.SetPasswordScreen
-import dev.sourovstore.moviehouse.account.UnlockScreen
+import dev.sourovstore.moviehouse.admin.AdminApi
 import dev.sourovstore.moviehouse.admin.AdminScreen
 import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.update.UpdateScreen
@@ -76,8 +75,9 @@ class MainActivity : ComponentActivity() {
         Settings.init(applicationContext)
         Account.init(applicationContext)
         CodeGuard.init(applicationContext)
-        // পাসওয়ার্ডের তালা — সেশন না থাকলে (বা ইউজার চাইলে প্রতিবারই) এটাই সামনে আসে।
-        AppLock.init(applicationContext, Account.signedIn)
+        // অ্যাডমিন প্যানেলের টোকেন এখন ফোনে টেকে (৩০ দিন) — অ্যাপ বন্ধ করলেই
+        // আর নতুন OTP মেইল লাগে না।
+        AdminApi.init(applicationContext)
         Connectivity.init(applicationContext)
         enableEdgeToEdge()
         setContent {
@@ -200,13 +200,16 @@ class MainActivity : ComponentActivity() {
                     return@MovieHouseTheme
                 }
 
-                // ২.৫) পাসওয়ার্ডের তালা — এই ফোনে সেশনটা তালাবন্দি, খুলতে পাসওয়ার্ড।
-                // ইমেইলের কোড ছাড়া ফেরার এটাই পথ, তাই প্রতিটি ফেরায় একটা মেইল বাঁচে।
-                if (AppLock.locked) {
-                    UnlockScreen(
+                // ২.৫) পুরনো ইউজার, পাসওয়ার্ড এখনো বসায়নি — মালিকের নিয়ম: পাসওয়ার্ড
+                // বসানোর আগে অ্যাপ চালানো যাবে না। কেউ লগআউট হয় না, কোনো মেইলও যায় না;
+                // সার্ভার চলতি সেশনটাকেই প্রমাণ ধরে (`/v1/auth/password/set`)।
+                // সুইচটা সার্ভারের হাতে (`app_config.password_required`), তাই নিয়ম
+                // বদলাতে নতুন APK লাগে না।
+                if (startupDone && Account.needsPassword) {
+                    SetPasswordScreen(
                         topInset = topInset,
-                        onUnlocked = { replace(Screen.Shell) },
-                        onUseEmailCode = { AppLock.markOpen(); replace(Screen.Auth) },
+                        mandatory = true,
+                        onDone = { replace(Screen.Shell) },
                     )
                     return@MovieHouseTheme
                 }
@@ -221,16 +224,15 @@ class MainActivity : ComponentActivity() {
                         onSignIn = { replace(if (Account.signedIn) Screen.Shell else Screen.Auth) }
                     )
 
-                    // সাইন-ইনের পরেই একবার পাসওয়ার্ড বসানোর সুযোগ — এড়িয়ে যাওয়া যায়।
-                    Screen.Auth -> AuthScreen(topInset = topInset) {
-                        replace(if (AppLock.hasPassword) Screen.Shell else Screen.SetPassword)
-                    }
+                    // সাইন-ইন/সাইন-আপ শেষ — পাসওয়ার্ড ঐ পর্দাতেই বসে গেছে, তাই সোজা ভেতরে।
+                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.Shell) }
 
+                    // সেটিংস → পাসওয়ার্ড বদলানো (এখানে ফেরার পথ আছে)
                     Screen.SetPassword -> SetPasswordScreen(
                         topInset = topInset,
-                        // সেটিংস থেকে এলে সেটিংসেই ফেরে, সাইন-ইনের পর এলে হোমে।
+                        mandatory = false,
                         onDone = { if (stack.size > 1) pop() else replace(Screen.Shell) },
-                        onSkip = { if (stack.size > 1) pop() else replace(Screen.Shell) },
+                        onBack = { if (stack.size > 1) pop() else replace(Screen.Shell) },
                     )
 
                     // কী কী নতুন + সাপোর্ট (Telegram, Facebook)। সেটিংস থেকে খোলা যায়,

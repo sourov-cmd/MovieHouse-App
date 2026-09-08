@@ -22,15 +22,22 @@ import java.util.concurrent.TimeUnit
 /**
  * অ্যাকাউন্ট — MovieHouse-এর সাইন-আপ / সাইন-ইন / সেশন।
  * =============================================================================
- * মালিকের নিয়ম: অ্যাকাউন্ট বাধ্যতামূলক। লগইন ছাড়া অ্যাপের ভেতরে ঢোকা যাবে না।
+ * মালিকের নিয়ম: অ্যাকাউন্ট বাধ্যতামূলক। লগইন ছাড়া অ্যাপের ভেতরে ঢোকা যাবে না,
+ * আর Skip করার কোনো পথ নেই।
  *
- * ডিজাইন:
- *   • ঢোকার মূল পথ ইমেইলে আসা ৬ ডিজিটের কোড (sign-up ও sign-in একই পথ)।
- *   • ইচ্ছে করলে ইউজার একটা পাসওয়ার্ড বসাতে পারে ([AppLock]) — তখন এই ফোনে ফিরতে
- *     আর মেইল লাগে না; পাসওয়ার্ড ভুলে গেলে ইমেইলের কোডই "Forgot password"।
+ * v7-এর ডিজাইন — **ইমেইল + পাসওয়ার্ড**, একটাই পর্দা:
+ *   ১. ইউজার ইমেইল দেয় → [start] সার্ভারকে জিজ্ঞেস করে এরপর কী চাইতে হবে
+ *      • `create`   — নতুন ইমেইল: পাসওয়ার্ড + কনফার্ম, তারপর ইমেইলের কোড
+ *      • `password` — পাসওয়ার্ড আছে: শুধু পাসওয়ার্ড, **কোনো মেইল নয়**
+ *      • `set`      — পুরনো ইউজার (পাসওয়ার্ড নেই): পাসওয়ার্ড + কনফার্ম, **কোনো মেইল নয়**
+ *   ২. তাই Sign Up আর Sign In আলাদা বোতামের দরকান নেই — সার্ভারই পথ ঠিক করে।
+ *   ৩. মেইলের ৬ ডিজিটের কোড এখন শুধু দুই জায়গায়: একেবারে নতুন অ্যাকাউন্ট বানানো,
+ *      আর পাসওয়ার্ড ভুলে গেলে। ফলে মেইল খরচ আগের তুলনায় নগণ্য।
+ *
  *   • টোকেন ফোনেই থাকে, ৯০ দিন। সার্ভার যেকোনো সময় বাতিল করতে পারে (ব্যান/লগআউট)।
  *   • প্রতিটি রিকোয়েস্টের সাথে অ্যাপ ভার্সন যায় — সার্ভার পুরনো ভার্সন ব্লক করতে পারে।
  *   • APK-তে কোনো সিক্রেট নেই। অ্যাডমিন কে, সেটাও সার্ভার বলে দেয় (`admin` ফ্ল্যাগ)।
+ *   • পাসওয়ার্ড কখনো ফোনে রাখা হয় না — সার্ভারে PBKDF2 হ্যাশ হিসেবে থাকে।
  */
 object Account {
     private const val PREF = "mh_account"
@@ -57,6 +64,17 @@ object Account {
     var notice by mutableStateOf<String?>(null); private set
     var minAppVersion by mutableStateOf(0); private set
 
+    /**
+     * এই অ্যাকাউন্টে পাসওয়ার্ড বসানো আছে কি না, আর সার্ভার সেটা বাধ্যতামূলক করেছে
+     * কি না। পুরনো ১৬৯ জন ইউজার লগইন করা অবস্থাতেই আছেন — তাঁদের জন্য
+     * [needsPassword] true হয়, আর তখন পাসওয়ার্ড বসানোর পর্দা এড়ানো যায় না।
+     * দুটোই সার্ভার বলে (`/v1/auth/me`), তাই নিয়ম বদলাতে নতুন APK লাগে না।
+     */
+    var hasPassword by mutableStateOf(true); private set
+    var passwordRequired by mutableStateOf(false); private set
+
+    val needsPassword: Boolean get() = signedIn && passwordRequired && !hasPassword
+
     val isAdmin: Boolean get() = user?.admin == true
 
     fun init(ctx: Context) {
@@ -79,29 +97,10 @@ object Account {
         signedIn = true
     }
 
-    /**
-     * সার্ভার বলেছে সেশন আর নেই — টোকেন যায়, আর পাসওয়ার্ডের তালাটাও যায় (কারণ
-     * তালার ভেতরে ওই মরা টোকেনটাই ছিল, ওটা দিয়ে আর ঢোকা যাবে না)।
-     */
+    /** সেশন আর নেই — টোকেন সরে যায়, পরের পর্দা সাইন-ইন। */
     fun clear() {
-        forgetToken()
-        AppLock.onSessionGone()
-    }
-
-    /** শুধু ফোনের টোকেন সরানো — পাসওয়ার্ডের তালা অক্ষত থাকে (অ্যাপ লক করা)। */
-    fun lockLocal() {
-        forgetToken()
-        AppLock.lock()
-    }
-
-    private fun forgetToken() {
         sp.edit().remove(K_TOKEN).remove(K_EXPIRES).apply()
         signedIn = false; user = null; entitlement = null
-    }
-
-    /** পাসওয়ার্ড দিয়ে তালা খোলার পর সেশনটা ফিরিয়ে দেওয়া হয়। */
-    fun restoreSession(payload: LockPayload) {
-        save(payload.token, payload.email, payload.expiresAt)
     }
 
     // ---------------------------------------------------------------- network
@@ -129,7 +128,112 @@ object Account {
 
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-    /** ধাপ ১ — ইমেইলে কোড পাঠাও (নতুন হলে অ্যাকাউন্ট নিজেই তৈরি হয়) */
+    /** এই ফোনের পরিচয় — সার্ভার এটা দিয়েই বোঝে চেনা ফোন কি না (ডিভাইস কোটা ও
+     *  পুরনো ইউজারের \"মেইল ছাড়াই পাসওয়ার্ড বসানো\" — দুটোই এর উপর দাঁড়ানো)। */
+    private fun deviceJson() =
+        "{\"id\":${q(deviceId)},\"name\":${q(deviceName())},\"platform\":\"android\"," +
+            "\"appVersion\":${BuildConfig.VERSION_CODE}}"
+
+    /** ধাপ ১ — ইমেইল দিলেই সার্ভার বলে দেয় এরপর কী চাইতে হবে */
+    suspend fun start(mail: String): StartResult = runCatching {
+        json.decodeFromString<StartResult>(
+            call("/v1/auth/start", "{\"email\":${q(mail.trim())}}", auth = null)
+        )
+    }.getOrElse { StartResult(ok = false, error = "network") }
+
+    /** নতুন অ্যাকাউন্ট — পাসওয়ার্ড জমা হয়, ইমেইল যাচাইয়ের কোড যায় (একটাই মেইল) */
+    suspend fun signUp(mail: String, password: String): SimpleResult = runCatching {
+        json.decodeFromString<SimpleResult>(
+            call(
+                "/v1/auth/password/signup",
+                "{\"email\":${q(mail.trim())},\"password\":${q(password)}}",
+                auth = null,
+            )
+        )
+    }.getOrElse { SimpleResult(ok = false, error = "network") }
+        .also { if (it.ok) CodeGuard.recordSent(mail) }
+
+    /** পাসওয়ার্ড দিয়ে ঢোকা — কোনো মেইল নয় */
+    suspend fun passwordLogin(mail: String, password: String): VerifyResult = adopt(
+        runCatching {
+            json.decodeFromString<VerifyResult>(
+                call(
+                    "/v1/auth/password/login",
+                    "{\"email\":${q(mail.trim())},\"password\":${q(password)},\"device\":${deviceJson()}}",
+                    auth = null,
+                )
+            )
+        }.getOrElse { VerifyResult(ok = false, error = "network") },
+        mail,
+    )
+
+    /**
+     * পুরনো ইউজার নিজের চেনা ফোনে পাসওয়ার্ড বসায় — মেইল ছাড়াই, আর সাথেই সেশন।
+     * সার্ভার `otp_required` বললে ফোনটা অচেনা: তখন কোড পাঠিয়ে [resetPassword]।
+     */
+    suspend fun setPasswordFor(mail: String, password: String): VerifyResult = adopt(
+        runCatching {
+            json.decodeFromString<VerifyResult>(
+                call(
+                    "/v1/auth/password/set",
+                    "{\"email\":${q(mail.trim())},\"password\":${q(password)},\"device\":${deviceJson()}}",
+                    auth = null,
+                )
+            )
+        }.getOrElse { VerifyResult(ok = false, error = "network") },
+        mail,
+    )
+
+    /** ঢোকা অবস্থায় পাসওয়ার্ড বসানো/বদলানো (আগের পাসওয়ার্ড থাকলে [current] লাগবে) */
+    suspend fun setMyPassword(password: String, current: String? = null): SimpleResult {
+        val body = StringBuilder("{\"password\":${q(password)}")
+        if (!current.isNullOrEmpty()) body.append(",\"current\":${q(current)}")
+        body.append("}")
+        val r = runCatching {
+            json.decodeFromString<SimpleResult>(call("/v1/auth/password/set", body.toString()))
+        }.getOrElse { SimpleResult(ok = false, error = "network") }
+        if (r.ok) hasPassword = true
+        return r
+    }
+
+    /** পাসওয়ার্ড ভুলে গেছি — একটা কোড যায় */
+    suspend fun forgotPassword(mail: String): SimpleResult = runCatching {
+        json.decodeFromString<SimpleResult>(
+            call("/v1/auth/password/forgot", "{\"email\":${q(mail.trim())}}", auth = null)
+        )
+    }.getOrElse { SimpleResult(ok = false, error = "network") }
+        .also { if (it.ok) CodeGuard.recordSent(mail) }
+
+    /** কোড + নতুন পাসওয়ার্ড → নতুন সেশন (আগের সব সেশন বাতিল হয়ে যায়) */
+    suspend fun resetPassword(mail: String, code: String, password: String): VerifyResult = adopt(
+        runCatching {
+            json.decodeFromString<VerifyResult>(
+                call(
+                    "/v1/auth/password/reset",
+                    "{\"email\":${q(mail.trim())},\"code\":${q(code.trim())}," +
+                        "\"password\":${q(password)},\"device\":${deviceJson()}}",
+                    auth = null,
+                )
+            )
+        }.getOrElse { VerifyResult(ok = false, error = "network") },
+        mail,
+    )
+
+    /** নতুন অ্যাকাউন্টের ইমেইল যাচাই (এবং পুরনো অ্যাপের পথও এটাই) */
+    suspend fun verify(mail: String, code: String): VerifyResult = adopt(
+        runCatching {
+            json.decodeFromString<VerifyResult>(
+                call(
+                    "/v1/auth/verify",
+                    "{\"email\":${q(mail.trim())},\"code\":${q(code.trim())},\"device\":${deviceJson()}}",
+                    auth = null,
+                )
+            )
+        }.getOrElse { VerifyResult(ok = false, error = "network") },
+        mail,
+    )
+
+    /** ধাপ ১ (শুধু পুরনো পথ / কোড আবার পাঠানো) — ইমেইলে কোড */
     suspend fun requestCode(mail: String): RequestCodeResult {
         val res = runCatching {
             json.decodeFromString<RequestCodeResult>(
@@ -141,20 +245,14 @@ object Account {
         return res
     }
 
-    /** ধাপ ২ — কোড মিলিয়ে সেশন নাও */
-    suspend fun verify(mail: String, code: String): VerifyResult {
-        val body = "{\"email\":${q(mail.trim())},\"code\":${q(code.trim())}," +
-            "\"device\":{\"id\":${q(deviceId)},\"name\":${q(deviceName())}," +
-            "\"appVersion\":${BuildConfig.VERSION_CODE}}}"
-        val res = runCatching {
-            json.decodeFromString<VerifyResult>(call("/v1/auth/verify", body, auth = null))
-        }.getOrElse { VerifyResult(ok = false, error = "network") }
+    /** সেশন পাওয়া গেলে সেটা ফোনে বসিয়ে দেওয়া — সব পথের শেষ ধাপ একই। */
+    private fun adopt(res: VerifyResult, mail: String): VerifyResult {
         if (res.ok && res.token != null) {
             save(res.token, mail.trim().lowercase(), res.expiresAt)
             CodeGuard.clear()
-            AppLock.markOpen()
             user = res.user
             entitlement = res.entitlement
+            hasPassword = res.user?.hasPassword ?: true
         }
         return res
     }
@@ -179,6 +277,8 @@ object Account {
         user = res.user; entitlement = res.entitlement
         notice = res.notice?.ifBlank { null }
         minAppVersion = res.minAppVersion
+        hasPassword = res.hasPassword ?: (res.user?.hasPassword ?: true)
+        passwordRequired = res.passwordRequired
         signedIn = true
         return true
     }
@@ -198,6 +298,8 @@ data class MhUser(
     /** সার্ভার ঠিক করে — true হলেই অ্যাপে অ্যাডমিন এন্ট্রি দেখা যায়।
      *  ক্লায়েন্টে কোনো ইমেইল হার্ডকোড নেই, তাই APK খুলেও কে অ্যাডমিন জানা যায় না। */
     val admin: Boolean = false,
+    /** পুরনো (পাসওয়ার্ডহীন) অ্যাকাউন্ট চেনার একমাত্র উপায় */
+    val hasPassword: Boolean = true,
 )
 
 @Serializable
@@ -210,11 +312,36 @@ data class Entitlement(
     val expiresAt: Long? = null,
 )
 
+/** `/v1/auth/start` — এরপর কোন ঘরটা দেখাতে হবে, সার্ভারই বলে */
+@Serializable
+data class StartResult(
+    val ok: Boolean = false,
+    val exists: Boolean = false,
+    val hasPassword: Boolean = false,
+    /** "create" | "password" | "set" */
+    val next: String = "",
+    val error: String? = null,
+    val errorCode: String? = null,
+    val message: String? = null,
+)
+
+@Serializable
+data class SimpleResult(
+    val ok: Boolean = false,
+    val expiresInMs: Long = 0,
+    val error: String? = null,
+    val errorCode: String? = null,
+    val retryInMs: Long = 0,
+    val rules: List<String> = emptyList(),
+    val next: String? = null,
+)
+
 @Serializable
 data class RequestCodeResult(
     val ok: Boolean = false,
     val expiresInMs: Long = 0,
     val error: String? = null,
+    val errorCode: String? = null,
     val retryInMs: Long = 0,
 )
 
@@ -228,8 +355,12 @@ data class VerifyResult(
     val deviceId: String? = null,
     val isNew: Boolean = false,
     val error: String? = null,
+    val errorCode: String? = null,
     val left: Int? = null,
     val maxDevices: Int? = null,
+    val retryInMs: Long = 0,
+    val rules: List<String> = emptyList(),
+    val next: String? = null,
 )
 
 @Serializable
@@ -239,5 +370,7 @@ data class MeResult(
     val entitlement: Entitlement? = null,
     val notice: String? = null,
     @SerialName("minAppVersion") val minAppVersion: Int = 0,
+    val hasPassword: Boolean? = null,
+    val passwordRequired: Boolean = false,
     val error: String? = null,
 )

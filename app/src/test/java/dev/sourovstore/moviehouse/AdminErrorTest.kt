@@ -21,8 +21,13 @@ class AdminErrorTest {
         assertEquals("Too many wrong tries. Send a new code.", AdminApi.adminError("too_many_attempts", null))
         assertEquals("Please wait a moment before asking for a new code.", AdminApi.adminError("too_soon", null))
         assertEquals("Could not send the email. Try again in a minute.", AdminApi.adminError("mail_failed", null))
-        assertEquals("This email is not an admin.", AdminApi.adminError("unauthorized", null))
-        assertEquals("This email is not an admin.", AdminApi.adminError("not_found", null))
+        assertEquals("This account is not an admin.", AdminApi.adminError("unauthorized", null))
+        assertEquals("This account is not an admin.", AdminApi.adminError("not_found", null))
+        // প্যানেলের পাসওয়ার্ডের পথটাও (v7) — কারণ না জানিয়ে চুপ থাকা চলবে না
+        assertEquals("No panel password is set on the server yet.", AdminApi.adminError("not_configured", null))
+        assertEquals("That password is not right.", AdminApi.adminError("bad_password", null))
+        assertEquals("That password is not right. (2 tries left)", AdminApi.adminError("bad_password", 2))
+        assertEquals("That password is not right. (1 try left)", AdminApi.adminError("bad_password", 1))
     }
 
     @Test

@@ -161,3 +161,22 @@ JDK **21** লাগে (17 দিয়ে AGP 8.13 চলবে না)। `lo
    → `app/build/screenshots/whatsnew_page.png` ও `whatsnew_offline.png`.
 
 এই দুটোই APK ছাড়া বদলানো যায় — লেখা ভুল হলে নতুন রিলিজের দরকার নেই।
+
+---
+
+## পাসওয়ার্ড ও প্যানেল (v7, 2026-09-08)
+
+* পাসওয়ার্ডের নিয়ম দুই জায়গায় লেখা — `gateway/account/auth.js` (`ahPwFails`) আর
+  `app/.../account/PasswordRules.kt`। একটাতে হাত দিলে অন্যটাতেও দিতে হবে;
+  `PasswordRulesTest` না মিললে CI আটকে দেবে।
+* **প্যানেলের পাসওয়ার্ড বদলানো** (কোনো ডিপ্লয় লাগে না):
+  `pbkdf2$sha256$25000$<salt hex>$<hash hex>` বানিয়ে Worker secret
+  `ADMIN_PASSWORD_HASH`-এ বসান —
+  `PUT /accounts/{AID}/workers/scripts/mh-account/secrets`
+  `{"name":"ADMIN_PASSWORD_HASH","text":"pbkdf2$...","type":"secret_text"}`।
+  প্লেইন পাসওয়ার্ড কোথাও লিখবেন না — রিপোতেও নয়, D1-তেও নয়।
+* পুরনো ইউজারদের পাসওয়ার্ড বসানো বাধ্যতামূলক রাখা/তোলা: `app_config.password_required`
+  (1/0)। অচেনা ফোন থেকেও মেইল ছাড়া বসাতে দিতে চাইলে: `app_config.legacy_open_set = 1`
+  (নিরাপত্তার দিক থেকে সুপারিশ করি না)।
+* লাগামের টেবিল `pw_guard` — কেউ আটকে গেলে সারিটা মুছে দিলেই খুলে যায়:
+  `DELETE FROM pw_guard WHERE k = 'login:<email>'`।

@@ -1,6 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MovieHouse.Splash" parent="android:Theme.DeviceDefault.DayNight">
+    <!--
+      Android 12+ (API 31) স্প্ল্যাশ থিম।
+
+      ⚠️ যে ভুলটা এখানে হয়েছিল: parent ছিল `android:Theme.DeviceDefault.DayNight`,
+      আর ঐ থিমে ActionBar থাকে। ফলে Android 12 বা তার উপরের **সব ফোনে** অ্যাপের
+      প্রতিটি পর্দার মাথায় "MovieHouse" লেখা একটা বার বসে যেত — ফুলস্ক্রিনে
+      ভিডিও চালালেও ওটা জায়গা খেয়ে দাঁড়িয়ে থাকত, আর DayNight-এর কারণে দিনের
+      বেলায় সেটা সাদা দেখাত। Android 11 বা তার নিচে এই ফাইলটা লাগেই না, তাই
+      সমস্যাটা শুধু নতুন ফোনগুলোতেই দেখা যেত।
+
+      এখন parent = `Theme.MovieHouse` (Material.NoActionBar, সম্পূর্ণ কালো), আর
+      নিশ্চিত করার জন্য windowActionBar/windowNoTitle দুটোও স্পষ্ট করে দেওয়া হলো।
+      স্প্ল্যাশের `windowSplashScreen*` অ্যাট্রিবিউটগুলো যেকোনো parent-এর সাথেই চলে।
+      এই দুটো লাইন কখনো মুছবেন না, নইলে বারটা ফিরে আসবে।
+    -->
+    <style name="Theme.MovieHouse.Splash" parent="Theme.MovieHouse">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="android:windowSplashScreenBackground">@color/mh_black</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
         <item name="android:windowSplashScreenAnimationDuration">300</item>

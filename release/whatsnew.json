@@ -7,6 +7,33 @@
   },
   "releases": [
     {
+      "versionCode": 7,
+      "versionName": "1.0.5",
+      "date": "2026-09-08",
+      "highlights": [
+        {
+          "title": "One screen for signing in and signing up",
+          "body": "Type your email and MovieHouse takes you to the right step by itself. New here? Choose a password and confirm your email once. Coming back? Your password is all it takes."
+        },
+        {
+          "title": "See your password while you type it",
+          "body": "Tap the eye to show or hide it, watch each rule tick off as you type, and see how strong your password is before you save it."
+        },
+        {
+          "title": "Forgot your password?",
+          "body": "Ask for a 6-digit code, then choose a new password right there and you are back in."
+        },
+        {
+          "title": "No more waiting for email codes",
+          "body": "Your password gets you in on any phone, so a code is only ever needed to create your account or to reset your password."
+        },
+        {
+          "title": "Video fills the whole screen",
+          "body": "Nothing sits above the picture any more on Android 12 and newer — the frame runs edge to edge."
+        }
+      ]
+    },
+    {
       "versionCode": 6,
       "versionName": "1.0.4",
       "date": "2026-09-08",
