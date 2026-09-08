@@ -32,7 +32,16 @@ version.properties বদলাও ─▶ release/whatsnew.json এ এন্ট
 5. **main-এ নাও** (PR merge)। CI নিজে থেকেই:
    টেস্ট → debug APK → keystore secret দিয়ে **signed release APK** → apksigner যাচাই →
    artifact `MovieHouse-release-apk` → **স্থায়ী GitHub Release `v<name>+<code>`**।
-6. **APK নামাও ও যাচাই করো** (Release-এর asset থেকেই সবচেয়ে সহজ):
+6. **APK নামাও ও যাচাই করো।**
+   ব্রাউজারে থাকলে Release `v<name>+<code>`-এর asset-এ ক্লিক করলেই হয়।
+   **স্ক্রিপ্ট/AI দিয়ে করতে হলে** ঐ লিংক ৩০২ দেয় ও আলাদা টোকেন চায়, তাই:
+   Actions → **“Mirror signed APK to ci-apk branch”** → Run workflow (tag ফাঁকা রাখলে সবচেয়ে
+   নতুনটা) → তারপর `ci-apk` ব্রাঞ্চের `apk/current.apk` Git blob API দিয়ে নামাও,
+   `apk/current.sha256`-এর সাথে মিলিয়ে নাও, কাজ শেষে ব্রাঞ্চটা মুছে দাও।
+   যা প্রকাশ করলে, তার হুবহু কপি `sourov-cmd/moviehouse-releases` রিপোর `apk/` ফোল্ডারে
+   রেখে দাও (`apk/SHA256SUMS.txt` আপডেট করে) — private রিলিজের asset চিরকাল হাতে পাওয়া যায় না,
+   আর একই কমিট আবার বিল্ড করলে bytes বদলে যায়।
+   যাচাই করার কমান্ড:
    ```bash
    BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
    $BT/apksigner verify --print-certs MovieHouse-1.0.3-5.apk
