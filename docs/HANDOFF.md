@@ -34,7 +34,21 @@ Native Android app (Kotlin, Jetpack Compose, Media3), package `dev.sourovstore.m
 ফিরিয়ে আনতে হয়েছে। এখন থেকে:
 * প্রতিটি main build এর signed APK **GitHub Release** হিসেবে স্থায়ীভাবে থাকে (`v<name>+<code>` ট্যাগ)।
 * যা রিলিজ হলো, তার সোর্স আগে main-এ থাকতে হবে — CI ঐ কমিট থেকেই বানায়।
+* **যে ট্যাগ একবার তৈরি হয়েছে, CI আর সেটা বদলায় না।** একই কমিট আবার বিল্ড করলেও APK-র
+  bytes এক হয় না (সইয়ের ভেতরে নতুন সময় বসে)। তাই ফোনে যা গেছে, রেকর্ডে ঠিক তাই থাকতে হবে —
+  নতুন রেকর্ড চাইলে `version.properties` বাড়াও। (workflow-এ `Is this version already recorded?` ধাপটা এটাই আটকায়।)
+* **যে APK সত্যিই ফোনে গেছে, তার হুবহু কপি খোলা জায়গায় থাকে**:
+  `sourov-cmd/moviehouse-releases` রিপোর `apk/` ফোল্ডারে, `apk/SHA256SUMS.txt` সহ।
+  কারণ এই রিপো private, আর private রিলিজের asset টোকেন ছাড়া নামানো যায় না।
 * `ops/backup.py` D1 + কনফিগ + worker-এর সব binding ফাইলে নামিয়ে রাখে।
+
+### signed APK হাতে পাওয়ার নিয়ম (private রিপোর সমস্যা)
+Release asset-এর ডাউনলোড লিংক সবসময় **302** দেয় এবং যে হোস্টে পাঠায় সেটা আলাদা
+টোকেন চায় — তাই REST API দিয়ে সোজা নামানো যায় না। এর জন্য
+`.github/workflows/mirror-apk.yml` আছে: হাত দিয়ে চালাও (`workflow_dispatch`, ইচ্ছে করলে
+tag লেখো), এটা asset-টা নামিয়ে `ci-apk` নামের ব্রাঞ্চে `apk/current.apk` হিসেবে রাখে —
+সেখান থেকে Git blob API দিয়ে byte-to-byte পড়া যায় (`apk/current.sha256` মিলিয়ে দেখো)।
+কাজ শেষে ব্রাঞ্চটা মুছে দিতে হয়; ওটা শুধু বাহন, ইতিহাস নয়।
 
 ---
 
@@ -61,6 +75,16 @@ versionName=1.0.3
 * `app_config` (ফোন চালু হলেই যা পড়ে): `apk_key`, `apk_sha256`, `apk_size`,
   `latest_version`, `latest_name`, `min_app_version`, `update_mandatory`, `release_notes`।
   **কলামের নাম `k`, `v`, `updated_at`** — `key`/`value` নয়।
+* **v5 প্রকাশিত হয়েছে 2026-09-08 (UTC)।** এখন লাইভ মান:
+  `latest_version=5`, `latest_name=1.0.3`, `apk_key=current.apk`,
+  `apk_size=3642507`, `apk_sha256=4dd8bc4e5ea7b60d92375818634cb04a6bce4c36021d37e4998190a225243744`,
+  `min_app_version=4` (ইচ্ছে করেই বাড়ানো হয়নি — §৬), `update_mandatory=1`,
+  `release_notes` = বাংলা ৭ লাইন। যাচাই: `GET https://account.sourovstore.dev/v1/app/latest`
+  → `versionCode 5`, আর `/download` থেকে নামানো ফাইলের sha256 ঠিক ঐ মান।
+  ফোনে-যাওয়া APK-র খোলা কপি:
+  `https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.3-5.apk`
+  (Release-এ যে asset ঝুলছে সেটা পরে একবার rebuild হয়ে গেছে, তাই তার bytes আলাদা — রেকর্ড হিসেবে
+  খোলা মিররটাই ধরতে হবে; CI-তে এখন সেই rebuild আটকে দেওয়া আছে)। [d1+live, 2026-09-08]
 * মেইল: Brevo **ফ্রি প্ল্যান, দিনে ৩০০**। 2026-09-07-এ ১৩৯টা লগইন মেইল গেছে।
   এর মধ্যে **২৬ জন একই ফোনে আবার লগইন করেছে** — কারণ v4-এর `refresh()` যেকোনো
   এরর (এমনকি `update_required` = 426) পেলেই সেশন মুছে দিত। v5-এ সেটা সারানো হয়েছে।
