@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -1110,8 +1112,7 @@ fun PlayerScreen(
                             }
                         }
                         Text(
-                            "Applies to this film and the next one. Press and hold anywhere on the picture " +
-                                "for " + Settings.holdSpeed + " while you hold.",
+                            "Kept for the next film. Hold the picture for " + Settings.holdSpeed + ".",
                             color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                         )
                     }
@@ -1343,9 +1344,14 @@ internal fun Pill(label: String, onClick: () -> Unit) {
 @Composable
 internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { onClose() }) {
+        // A phone held sideways gives the panel about 360 dp of height, and a full speed or
+        // audio list is taller than that. Without this the last row and the line explaining
+        // the sheet were simply cut off with no way to reach them, so the panel scrolls.
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
-                .background(Color(0xF2101010)).padding(18.dp),
+                .background(Color(0xF2101010))
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
             content = content
         )
     }

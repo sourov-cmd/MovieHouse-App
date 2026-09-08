@@ -73,7 +73,7 @@ class AudioSpeedSheetScreenshotTest {
                     SheetTitle("Playback speed")
                     SPEED_STEPS.forEach { v -> SheetRow(speedRowLabel(v), v == 1.5f) {} }
                     Text(
-                        "Applies to this film and the next one. Press and hold anywhere on the picture for 2x while you hold.",
+                        "Kept for the next film. Hold the picture for 2x.",
                         color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                     )
                 }
