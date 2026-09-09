@@ -227,8 +227,17 @@ class MainActivity : ComponentActivity() {
                     return@MovieHouseTheme
                 }
 
-                // ২) বাধ্যতামূলক আপডেট — পুরনো ভার্সন এখানেই আটকে যায়, ব্রাউজার ছাড়াই
-                val optionalUpdate = Updater.updateAvailable() && Updater.latest?.mandatory == true && !updateSkipped
+                // ২) আপডেট — বাধ্যতামূলক হলে এখানেই আটকে যায়, ব্রাউজার ছাড়াই।
+                //
+                // ১.০.৯ পর্যন্ত শর্ত ছিল `mandatory == true`, অর্থাৎ নতুন ভার্সন থাকলেও
+                // সেটা বাধ্যতামূলক ঘোষণা না করলে ইউজার কিছুই দেখত না — মালিক নিজেই
+                // ১.০.৮-এ বসে থেকে ধরেছেন। এখন নিয়মটা বড় প্লাটফর্মের মতো: নতুন ভার্সন
+                // থাকলেই একবার দেখানো হয়, "Later" চাপলে ওই ভার্সনের জন্য আর জ্বালানো
+                // হয় না (ফোনেই মনে থাকে), আর Settings-এ সারিটা থেকে যায় যাতে যেকোনো
+                // সময় নিজে থেকে আপডেট করা যায়।
+                val newVersion = Updater.latest?.versionCode ?: 0
+                val optionalUpdate = Updater.updateAvailable() && !updateSkipped &&
+                    newVersion > Settings.skippedUpdate
                 if (startupDone && (forceUpdate || optionalUpdate)) {
                     UpdateScreen(
                         topInset = topInset,
