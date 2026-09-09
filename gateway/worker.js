@@ -239,7 +239,8 @@ const langRow = (code, type = "movie") => async (e, f, p, c) => {
 };
 
 const ROWS = {
-  top10:      { title: "Top 10 Trending Today", numbered: true, get: async (e, f, p, c) => f
+  // Netflix-এর মতো: "Top 10" মানে ঠিক দশটাই — এই একটা শেলফ swipe করে বাড়ে না।
+  top10:      { title: "Top 10 Trending Today", numbered: true, limit: 10, get: async (e, f, p, c) => f
     ? disc("movie", { "primary_release_date.gte": daysAgo(120) })(e, f, p, c)
     : (await tmdb(e, "/trending/movie/day", { page: p })).results },
   country_films: {
@@ -439,10 +440,12 @@ async function buildRow(env, id, family, page = 1, country = null) {
   // it should honestly be called. "Just Released in Bangladesh" must not be the heading over
   // films that were released in India.
   const raw = Array.isArray(got) ? got : (got && got.items) || [];
-  const items = dropAdult(cards(raw, ROW_PAGE), family);
+  // একটা শেলফ নিজের সংখ্যা ঠিক করে দিতে পারে (`limit`) — যেমন Top 10। বাকিরা প্রতি পাতায় ২০টা।
+  const cap = def.limit || ROW_PAGE;
+  const items = dropAdult(cards(raw, cap), family);
   const title = (got && !Array.isArray(got) && got.title)
     || (typeof def.title === "function" ? def.title(country) : def.title);
-  const hasMore = raw.length >= ROW_PAGE && items.length > 0 && page < ROW_MAX_PAGE;
+  const hasMore = !def.limit && raw.length >= ROW_PAGE && items.length > 0 && page < ROW_MAX_PAGE;
   return { id, title, numbered: !!def.numbered, items, hasMore, nextPage: hasMore ? page + 1 : null };
 }
 

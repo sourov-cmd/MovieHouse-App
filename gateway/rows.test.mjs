@@ -109,6 +109,7 @@ test("the home feed carries the signal on its eager shelves too", async () => {
   const home = await row("/v1/home");
   assert.ok(home.rows.length > 0, "home should have shelves");
   for (const r of home.rows) {
+    if (r.id === "top10") continue; // ঠিক দশটাই — নিচে আলাদা টেস্ট
     assert.equal(r.hasMore, true, r.id + " should be swipeable");
     assert.equal(r.nextPage, 2, r.id + " should point at page two");
   }
@@ -124,4 +125,19 @@ test("an unknown shelf is still a 404, not an empty pageable row", async () => {
     { waitUntil() {} },
   );
   assert.equal(res.status, 404);
+});
+
+test("\"Top 10\" means ten, and it does not swipe on forever", async () => {
+  serve(20);
+  const home = await row("/v1/home");
+  const top = home.rows.find((r) => r.id === "top10");
+  assert.ok(top, "the home feed should still open with Top 10");
+  assert.equal(top.items.length, 10);
+  assert.equal(top.numbered, true);
+  assert.equal(top.hasMore, false);
+  assert.equal(top.nextPage, null);
+  // সরাসরি চাইলেও একই — পুরোনো অ্যাপ যদি page=2 চায়, শেলফ বাড়ে না
+  const direct = await row("/v1/row/top10?page=2");
+  assert.equal(direct.items.length, 10);
+  assert.equal(direct.hasMore, false);
 });
