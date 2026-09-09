@@ -212,3 +212,20 @@ JDK **21** লাগে (17 দিয়ে AGP 8.13 চলবে না)। `lo
 * **কোডের purpose** এখন আলাদা: সাইন-ইনের কোড (`login`) দিয়ে রিসেট (`reset`) বা
   পাসওয়ার্ড-সেট (`set`) হবে না। কোনো ফ্লোতে "wrong_code" পেলে আগে দেখুন কোনটা চাওয়া
   হয়েছিল: `SELECT purpose, created, used FROM auth_codes WHERE email = '<mail>' ORDER BY created DESC LIMIT 5;`
+
+
+## CI-এর artifact স্টোরেজ (২০২৬-০৯-০৯-এ ধরা পড়েছে)
+
+GitHub-এর ফ্রি অ্যাকাউন্টে Actions artifact-এর সীমা ৫০০ MB। ৯ সেপ্টেম্বর সেটা ভরে গিয়েছিল —
+১৪৭টা debug APK (১৮.৩ MB করে, ২.৬ GB) + ৬৩টা release APK (২১০ MB)। ফল: বিল্ড ও সাইনিং ঠিকঠাক
+হলেও `Upload debug APK` ধাপে `Failed to CreateArtifact: Artifact storage quota has been hit`
+এসে পুরো জব লাল হয়ে যেত, আর তার পরের ধাপ — **"Keep this build forever as a release"** — চলতই না।
+অর্থাৎ নতুন ভার্সন বানালে তার স্থায়ী কপিটাই থাকত না।
+
+নিয়ম এখন:
+- debug APK শুধু pull request-এ ওঠে, ৩ দিনের জন্য; main-এ ওঠে না।
+- দুটো আপলোড ধাপেই `continue-on-error: true` — artifact নিয়ে গোলমাল হলেও Release ঠিকই তৈরি হবে।
+- artifact কখনোই আর্কাইভ নয়। শিপ করা APK-র স্থায়ী কপি = প্রাইভেট রিপোর Release `v<name>+<code>`
+  (v1.0.3+5 … v1.0.8+10 সবগুলোরই asset আছে) এবং প্রাইভেট `MovieHouse` রিপোর `apk/` ফোল্ডার।
+- জায়গা আবার ভরলে পুরনো artifact মুছতে হবে:
+  `GET /repos/sourov-cmd/MovieHouse-App/actions/artifacts` → `DELETE .../actions/artifacts/{id}`।
