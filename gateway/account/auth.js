@@ -1182,6 +1182,33 @@ async function ahPwReset(request, env) {
 }
 
 /* --------------------------------------------------------------- dispatch */
+/**
+ * POST /v1/internal/session-check — moviehouse-api-র একটাই প্রশ্ন: "এই টোকেনটা সত্যি?"
+ * =============================================================================
+ * api worker (api.sourovstore.dev) এখন play/title/search ইত্যাদির জন্য অ্যাকাউন্ট
+ * চায়। কিন্তু সেশন টোকেন কী করে হ্যাশ হয় সেটা একমাত্র এই worker জানে (AUTH_SALT
+ * শুধু এখানেই থাকে, এবং এখানেই থাকা উচিত)। তাই api worker হেডারটা হুবহু এখানে
+ * পাঠায় আর হ্যাঁ/না উত্তর নেয়।
+ *
+ * কোনো শেয়ার করা চাবি লাগে না, ইচ্ছে করেই: যে এই এন্ডপয়েন্টে টোকেন পাঠাতে পারে
+ * তার হাতে টোকেনটা আগেই আছে — কাজেই এখান থেকে নতুন কিছু ফাঁস হওয়ার নেই। টোকেন
+ * ৬৪ হেক্স অক্ষরের র‍্যান্ডম, তাই অনুমান করে বের করাও অসম্ভব।
+ *
+ * ভার্সন গেটের বাইরে রাখা হয়েছে (account-worker.js দেখুন), নইলে পুরনো ভার্সনের
+ * টোকেন যাচাই করতে গিয়েই ৪২৬ আসত।
+ */
+export async function mhSessionCheck(request, env) {
+  if (request.method !== "POST") return ahJson({ ok: false, error: "post_only" }, 405);
+  if (!env.STORE) return ahJson({ ok: false, error: "store_unavailable" }, 503);
+  const s = await ahSession(env, request);
+  if (!s) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  const u = await env.STORE.prepare("SELECT id, status FROM users WHERE id = ?").bind(s.user_id).first();
+  if (!u) return ahJson({ ok: false, error: "unauthorized" }, 401);
+  if (u.status === "banned") return ahJson({ ok: false, error: "banned" }, 403);
+  if (u.status === "deleted") return ahJson({ ok: false, error: "unauthorized" }, 401);
+  return ahJson({ ok: true, userId: u.id, deviceId: s.device_id || null });
+}
+
 export async function authRoute(request, env, ctx, p) {
   // OFF-by-default — ফ্ল্যাগ না থাকলে আগের মতোই 404, অ্যাপে কোনো পরিবর্তন নেই
   if (env.USE_AUTH !== "1") return ahJson({ error: "not_found" }, 404);

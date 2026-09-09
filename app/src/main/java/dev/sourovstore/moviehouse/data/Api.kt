@@ -48,6 +48,16 @@ object Api {
             val req = Request.Builder()
                 .url(BuildConfig.API_BASE + path)
                 .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
+                .header("X-App-Version", BuildConfig.VERSION_CODE.toString())
+                .apply {
+                    // The gateway used to trust the User-Agent alone, which anybody can
+                    // type. From versionCode 13 the phone proves it is a real account by
+                    // sending the session token it already holds, and the gateway asks the
+                    // account worker whether that token is real. Signed out there is no
+                    // token and no header — /v1/home and /v1/config stay open, which is
+                    // all the Welcome screen needs.
+                    sessionToken()?.let { header("Authorization", "Bearer $it") }
+                }
                 .build()
             try {
                 client.newCall(req).execute().use { res ->
@@ -64,6 +74,15 @@ object Api {
         }
         throw last ?: IllegalStateException("request failed")
     }
+
+    /**
+     * The account's own token, or null when nobody is signed in.
+     * Wrapped, because a background download service can reach this before
+     * MainActivity has had a chance to open the account's storage — and a
+     * missing token must never be an exception, only "signed out".
+     */
+    private fun sessionToken(): String? =
+        runCatching { dev.sourovstore.moviehouse.account.Account.token }.getOrNull()
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 

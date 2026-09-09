@@ -33,6 +33,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.account.AuthScreen
 import dev.sourovstore.moviehouse.account.CodeGuard
+import dev.sourovstore.moviehouse.account.PendingCode
 import dev.sourovstore.moviehouse.account.SetPasswordDialog
 import dev.sourovstore.moviehouse.account.SetPasswordScreen
 import dev.sourovstore.moviehouse.admin.AdminApi
@@ -84,6 +85,8 @@ class MainActivity : ComponentActivity() {
         Settings.init(applicationContext)
         Account.init(applicationContext)
         CodeGuard.init(applicationContext)
+        // কোড চাওয়ার পর অ্যাপ বন্ধ হলেও ইউজার যেন ঐ ধাপেই ফেরে (মেইল বাঁচে)
+        PendingCode.init(applicationContext)
         // অ্যাডমিন প্যানেলের টোকেন এখন ফোনে টেকে (৩০ দিন) — অ্যাপ বন্ধ করলেই
         // আর নতুন OTP মেইল লাগে না।
         AdminApi.init(applicationContext)

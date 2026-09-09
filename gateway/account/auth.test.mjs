@@ -5,7 +5,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { authRoute } from "./auth.js";
+import { authRoute, mhSessionCheck } from "./auth.js";
 
 /* ---- D1 shim ------------------------------------------------------------ */
 const db = new DatabaseSync(":memory:");
@@ -516,6 +516,42 @@ check("পাসওয়ার্ড বসানো ইমেইল → next=p
   const setCode = lastCode;
   const asVerify = await (await call("POST", "/v1/auth/verify", { email: "purpose@example.com", code: setCode })).json();
   check("পাসওয়ার্ড সেটের কোড দিয়ে সাইন-ইন হয় না", asVerify.ok !== true);
+}
+
+/* ---- /v1/internal/session-check — api worker-এর একটাই প্রশ্ন ------------- */
+{
+  /* একটা সত্যিকারের সেশন বানাই: ইমেইল → কোড → verify */
+  db.prepare("DELETE FROM auth_codes").run();
+  db.prepare("DELETE FROM pw_guard").run();
+  await call("POST", "/v1/auth/request-code", { email: "checker@example.com" });
+  const sess = await (await call("POST", "/v1/auth/verify", {
+    email: "checker@example.com", code: lastCode, device: { id: "check-phone" },
+  })).json();
+  check("যাচাইয়ের জন্য একটা সেশন পাওয়া গেল", sess.ok === true && !!sess.token, sess.error || "");
+
+  const sc = (token) =>
+    mhSessionCheck(new Request("https://account.sourovstore.dev/v1/internal/session-check", {
+      method: "POST",
+      headers: token ? { authorization: "Bearer " + token } : {},
+    }), env);
+
+  const good = await sc(sess.token);
+  const goodBody = await good.json();
+  check("সত্যিকারের টোকেন → 200 + userId", good.status === 200 && goodBody.ok === true && !!goodBody.userId);
+  check("টোকেনটা উত্তরে ফেরত আসে না", !JSON.stringify(goodBody).includes(sess.token));
+  check("বানানো টোকেন → 401", (await sc("c".repeat(64))).status === 401);
+  check("টোকেন ছাড়া → 401", (await sc(null)).status === 401);
+  check("GET চলবে না (POST-only)",
+    (await mhSessionCheck(new Request("https://account.sourovstore.dev/v1/internal/session-check", {
+      headers: { authorization: "Bearer " + sess.token },
+    }), env)).status === 405);
+
+  db.prepare("UPDATE users SET status = 'banned' WHERE email = 'checker@example.com'").run();
+  check("ব্যান করা ইউজারের টোকেনে api-ও খোলে না", (await sc(sess.token)).status === 403);
+  db.prepare("UPDATE users SET status = 'active' WHERE email = 'checker@example.com'").run();
+
+  await call("POST", "/v1/auth/logout", {}, sess.token);
+  check("লগআউটের পর ঐ টোকেনে আর কিছুই খোলে না", (await sc(sess.token)).status === 401);
 }
 
 check("অজানা রুট 404", (await call("GET", "/v1/auth/nope")).status === 404);

@@ -24,11 +24,13 @@ import java.util.concurrent.TimeUnit
  *   ২. অ্যাডমিন লগইনের কোড শুধু সার্ভারে রাখা তালিকার ইমেইলেই যায়। অন্য ঠিকানা
  *      দিলে সার্ভার হুবহু একই উত্তর দেয় কিন্তু কোনো মেইল পাঠায় না — তাই কেউ
  *      অনুমান করেও বুঝবে না কারা অ্যাডমিন।
- *   ৩. প্যানেলে ঢোকার তিনটে পথ, কোনোটিতেই মেইল খরচ হয় না (মালিকের নিয়ম):
+ *   ৩. প্যানেলে ঢোকার দুটো পথ, কোনোটিতেই মেইল খরচ হয় না (মালিকের নিয়ম):
  *        ক) [loginWithPassword] — প্যানেলের নিজের পাসওয়ার্ড (সার্ভারে হ্যাশ করা
  *           secret `ADMIN_PASSWORD_HASH`; APK-তে পাসওয়ার্ডের চিহ্নও নেই)।
- *        খ) [loginFromSession] — অ্যাপে সাইন-ইন করা অ্যাডমিন হলে সেশন টোকেনই প্রমাণ।
- *        গ) [requestCode] + [verify] — ইমেইলের কোড, শুধু শেষ ভরসা হিসেবে।
+ *        খ) [requestCode] + [verify] — ইমেইলের কোড, শুধু পাসওয়ার্ড হারালে।
+ *      "শুধু সাইন-ইন থাকলেই প্যানেল" — এই পথটা ২০২৬-০৯-০৯ এ বন্ধ করা হয়েছে:
+ *      একটা সেশন টোকেন চুরি হলেই ব্যান/পাসওয়ার্ড/প্ল্যান/কনফিগ সব কারো হাতে
+ *      চলে যেত। সার্ভার এখন ঐ অনুরোধে `password_required` বলে।
  *   ৪. সেশন ৩০ দিন, আর টোকেনটা এই ফোনের প্রাইভেট prefs-এ থাকে — তাই অ্যাপ বন্ধ
  *      করলেই প্যানেল আবার লগইন চায় না (আগে টোকেন শুধু মেমোরিতে থাকত, ফলে প্রতিবার
  *      অ্যাপ চালু করলে আরেকটা OTP মেইল খরচ হতো — মালিকের আসল অভিযোগ ছিল এটাই)।
@@ -89,14 +91,6 @@ object AdminApi {
         else adminError(r.error, r.left)
     }.getOrElse { "Could not reach the server." }
 
-    /** অ্যাপে সাইন-ইন করা অ্যাডমিন — কিছু না লিখেই প্যানেল খোলে, কোনো মেইল নয়। */
-    suspend fun loginFromSession(): String? = runCatching {
-        if (Account.token == null) return "Sign in to MovieHouse first."
-        val r = json.decodeFromString<LoginRes>(call("/v1/admin/login/session", "{}", appAuth = true))
-        if (r.ok && r.token != null) { keep(r.token, Account.email, r.expiresAt); null }
-        else adminError(r.error, r.left)
-    }.getOrElse { "Could not reach the server." }
-
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private suspend fun call(path: String, body: String? = null, appAuth: Boolean = false): String = withContext(Dispatchers.IO) {
@@ -149,6 +143,8 @@ object AdminApi {
             "That password is not right." +
                 (left?.let { " (" + it + " " + (if (it == 1) "try" else "tries") + " left)" } ?: "")
         "not_configured" -> "No panel password is set on the server yet."
+        // সার্ভার ২০২৬-০৯-০৯ থেকে অ্যাপ-সেশন একা মানে না — প্যানেলের পাসওয়ার্ড লাগে
+        "password_required" -> "Type the panel password — being signed in is not enough."
         "bad_input" -> "Type the panel password."
         "store_unavailable" -> "The server is busy. Try again in a minute."
         else -> "Could not reach the server."

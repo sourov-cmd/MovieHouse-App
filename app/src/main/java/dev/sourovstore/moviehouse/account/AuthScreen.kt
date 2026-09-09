@@ -56,12 +56,31 @@ internal enum class AuthStage {
 
 @Composable
 fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
-    var email by remember { mutableStateOf("") }
+    /**
+     * ফিরে আসা ইউজার (v13)। কোড চাওয়ার পর অ্যাপ বন্ধ করে ইমেইল দেখতে গেলে আগে
+     * সব হারিয়ে যেত আর আরেকটা মেইল খরচ হতো। এখন ঐ ধাপটাই ফিরে আসে — কোনো নতুন
+     * কোড পাঠানো হয় না, আগের কোডটাই কাজে লাগে।
+     *   CODE / RESET_CODE  → সোজা কোডের ঘরে (পাসওয়ার্ড সার্ভারে আগেই আছে)
+     *   SET_CODE           → পাসওয়ার্ডের পাতায়, কারণ পাসওয়ার্ড ও কোড একসাথে যায়;
+     *                        Continue চাপলে **মেইল ছাড়াই** কোডের ঘরে নামে
+     */
+    val resumed = remember { PendingCode.load() }
+    var email by remember { mutableStateOf(resumed?.email ?: "") }
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var showPw by remember { mutableStateOf(false) }
-    var stage by remember { mutableStateOf(AuthStage.EMAIL) }
+    var codeAlreadySent by remember { mutableStateOf(resumed?.stage == AuthStage.SET_CODE.name) }
+    var stage by remember {
+        mutableStateOf(
+            when (resumed?.stage) {
+                AuthStage.CODE.name -> AuthStage.CODE
+                AuthStage.RESET_CODE.name -> AuthStage.RESET_CODE
+                AuthStage.SET_CODE.name -> AuthStage.SET
+                else -> AuthStage.EMAIL
+            }
+        )
+    }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -73,6 +92,21 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(cooldown) { if (cooldown > 0) { delay(1000); cooldown -= 1 } }
+
+    /* ফিরে আসার সময় সত্যি কথাটা বলা, আর "Resend" ঘড়িটা যেখানে ছিল সেখান থেকেই */
+    LaunchedEffect(Unit) {
+        if (resumed != null && stage != AuthStage.EMAIL) {
+            cooldown = CodeGuard.waitSeconds(resumed.email)
+            info = when {
+                stage == AuthStage.SET ->
+                    "We already emailed a code to ${resumed.email}. Type your password again and the code comes next — no new email is sent."
+                resumed.fresh ->
+                    "You were here already — the code we emailed to ${resumed.email} still works. No new email was sent."
+                else ->
+                    "That code has probably expired by now. Try it, or ask for a new one below."
+            }
+        }
+    }
 
     fun clearMsg() { error = null; info = null }
 
@@ -94,6 +128,9 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     fun continueWithEmail() {
         val mail = email.trim()
         if (!MhEmail.looksReal(mail)) { error = "Enter a valid email address."; return }
+        if (resumed != null && !mail.equals(resumed.email, ignoreCase = true)) {
+            PendingCode.clear(); codeAlreadySent = false
+        }
         busy = true; clearMsg()
         scope.launch {
             val r = Account.start(mail)
@@ -118,6 +155,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 r.ok -> {
                     stage = AuthStage.CODE
                     code = ""
+                    PendingCode.save(email, AuthStage.CODE.name)
                     info = "We emailed a 6-digit code to ${email.trim()}."
                     cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
                 }
@@ -138,7 +176,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             val r = Account.passwordLogin(email, pw)
             busy = false
             when {
-                r.ok -> onSignedIn()
+                r.ok -> { PendingCode.clear(); onSignedIn() }
                 handleLimit(r, AuthStage.LOGIN) -> {}
                 r.errorCode == "no_password" -> { stage = AuthStage.SET; pw = ""; pw2 = ""; info = "Set a password for this account to continue." }
                 r.errorCode == "otp_required" -> { stage = AuthStage.CREATE; info = "Finish creating your account first." }
@@ -155,7 +193,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         scope.launch {
             val r = Account.setPasswordFor(email, pw, withCode)
             when {
-                r.ok -> { busy = false; onSignedIn() }
+                r.ok -> { busy = false; PendingCode.clear(); onSignedIn() }
                 handleLimit(r, AuthStage.SET) -> busy = false
                 /* এই ফোনটা ঐ অ্যাকাউন্টের চেনা ফোন নয় — এখন (পাসওয়ার্ড লেখা শেষ
                    হওয়ার পরেই) কোড পাঠিয়ে আলাদা পাতায় সেটা চাওয়া হয়। */
@@ -165,6 +203,8 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     if (sent.ok) {
                         stage = AuthStage.SET_CODE
                         code = ""
+                        codeAlreadySent = true
+                        PendingCode.save(email, AuthStage.SET_CODE.name)
                         info = "This phone is new for that account, so we emailed a 6-digit code to ${email.trim()} to be safe."
                         cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
                     } else error = authError(sent.errorCode ?: sent.error, null, sent.retryInMs)
@@ -186,7 +226,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             val r = Account.verify(email, code)
             busy = false
             when {
-                r.ok -> onSignedIn()
+                r.ok -> { PendingCode.clear(); onSignedIn() }
                 handleLimit(r, AuthStage.CODE) -> {}
                 r.errorCode == "wrong_code" ->
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
@@ -212,6 +252,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             busy = false
             if (r.ok) {
                 info = "A new code is on its way."
+                PendingCode.save(email, kind.name)
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
             } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
         }
@@ -226,6 +267,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             if (r.ok) {
                 stage = AuthStage.RESET_CODE
                 pw = ""; pw2 = ""; code = ""
+                PendingCode.save(email, AuthStage.RESET_CODE.name)
                 info = "We emailed a 6-digit code to ${email.trim()}."
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
             } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
@@ -252,7 +294,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             val r = Account.resetPassword(email, code, pw)
             busy = false
             when {
-                r.ok -> onSignedIn()
+                r.ok -> { PendingCode.clear(); onSignedIn() }
                 handleLimit(r, AuthStage.RESET_PW) -> {}
                 r.errorCode == "wrong_code" -> {
                     stage = AuthStage.RESET_CODE
@@ -366,7 +408,11 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 ) {
                     when (stage) {
                         AuthStage.CREATE -> createAccount()
-                        AuthStage.SET -> setForLegacy()
+                        // আগের কোডটা এখনো ইউজারের ইনবক্সে — নতুন মেইল নয়,
+                        // সোজা কোডের ঘরে।
+                        AuthStage.SET -> if (codeAlreadySent) {
+                            clearMsg(); code = ""; stage = AuthStage.SET_CODE
+                        } else setForLegacy()
                         else -> submitReset()
                     }
                 }
@@ -425,6 +471,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 "Use a different email",
                 color = MhTextSecondary, fontSize = 13.sp,
                 modifier = Modifier.clickable(enabled = !busy) {
+                    PendingCode.clear(); codeAlreadySent = false
                     stage = AuthStage.EMAIL; pw = ""; pw2 = ""; code = ""; devices = emptyList(); clearMsg()
                 },
             )

@@ -173,10 +173,10 @@ check("ADMIN_EMAILS থেকে বাদ দিলে সেশন অচল",
 await admin("/v1/admin/logout", { method: "POST", token: TOK });
 check("লগআউটের পর টোকেন অচল", (await admin("/v1/admin/overview", { token: TOK })).status === 401);
 
-/* --------------------------- মেইল ছাড়া অ্যাডমিন প্যানেল (মালিকের অভিযোগ) ----
- * অ্যাডমিন প্যানেল খুলতে বারবার ইমেইলে OTP লাগত — অথচ মালিক অ্যাপে আগেই
- * সাইন-ইন করা। এখন অ্যাপের সেশন টোকেনটাই প্রমাণ: ADMIN_EMAILS-এ থাকলে
- * অ্যাডমিন সেশন তৈরি হয়, একটাও মেইল যায় না।
+/* ------------------- অ্যাডমিন প্যানেল: সেশন একা যথেষ্ট নয় (step-up) --------
+ * আগে অ্যাপের সেশন টোকেনই পুরো প্যানেল খুলে দিত। অর্থাৎ একটা টোকেন চুরি হলেই
+ * ব্যান/পাসওয়ার্ড/প্ল্যান/কনফিগ সব কারো হাতে। ২০২৬-০৯-০৯ থেকে ঐ পথটা বন্ধ:
+ * প্যানেলে ঢুকতে প্যানেলের নিজের পাসওয়ার্ড লাগে (মেইল তখনো খরচ হয় না)।
  */
 {
   db.prepare("UPDATE auth_codes SET created = created - 200000").run();
@@ -189,11 +189,23 @@ check("লগআউটের পর টোকেন অচল", (await admin("/v
   check("মালিক অ্যাপে সাইন-ইন করতে পারে", owner.ok === true && owner.user.admin === true, owner.error || "");
 
   const mailBefore = JSON.stringify(lastMail);
-  const elevated = await (await admin("/v1/admin/login/session", { method: "POST", token: owner.token })).json();
-  check("অ্যাপ সেশন দিয়ে অ্যাডমিন প্যানেল খোলে", elevated.ok === true && /^[a-f0-9]{64}$/.test(elevated.token || ""), elevated.error || "");
+  const elevatedRes = await admin("/v1/admin/login/session", { method: "POST", token: owner.token });
+  const elevated = await elevatedRes.json();
+  check("অ্যাডমিন হলেও শুধু অ্যাপ-সেশনে প্যানেল খোলে না",
+    elevatedRes.status === 401 && elevated.ok === false && elevated.error === "password_required",
+    JSON.stringify(elevated));
+  check("কোনো অ্যাডমিন টোকেনও দেওয়া হয় না", !elevated.token);
   check("এতে কোনো ইমেইল খরচ হয় না", JSON.stringify(lastMail) === mailBefore);
-  check("অ্যাডমিন সেশন ৩০ দিন টেকে", elevated.expiresAt - Date.now() > 29 * 24 * 3600 * 1000);
-  check("ঐ টোকেনে overview খোলে", (await admin("/v1/admin/overview", { token: elevated.token })).status === 200);
+  check("চেষ্টাটা অডিটে লেখা থাকে",
+    !!db.prepare("SELECT 1 FROM admin_audit WHERE action = 'admin_login_session_blocked'").get());
+
+  /* একই মালিক প্যানেলের পাসওয়ার্ড দিলে ঢোকে — এটাই এখন একমাত্র সহজ পথ */
+  const stepUp = await (await admin("/v1/admin/login/password", {
+    method: "POST", body: { password: "Panel#Test-1" }, token: owner.token,
+  })).json();
+  check("প্যানেল-পাসওয়ার্ড দিলে ঐ অ্যাডমিনই ঢোকে", stepUp.ok === true && /^[a-f0-9]{64}$/.test(stepUp.token || ""), stepUp.error || "");
+  check("অ্যাডমিন সেশন ৩০ দিন টেকে", stepUp.expiresAt - Date.now() > 29 * 24 * 3600 * 1000);
+  check("ঐ টোকেনে overview খোলে", (await admin("/v1/admin/overview", { token: stepUp.token })).status === 200);
 
   db.prepare("UPDATE auth_codes SET created = created - 200000").run();
   await auth("/v1/auth/request-code", { method: "POST", body: { email: "nobody@example.com" }, ip: "6.6.6.6" });
@@ -204,7 +216,8 @@ check("লগআউটের পর টোকেন অচল", (await admin("/v
   })).json();
   check("সাধারণ ইউজার অ্যাডমিন হতে পারে না",
     nonAdmin.ok === true &&
-    (await admin("/v1/admin/login/session", { method: "POST", token: nonAdmin.token })).status === 401);
+    (await admin("/v1/admin/login/session", { method: "POST", token: nonAdmin.token })).status === 401 &&
+    (await admin("/v1/admin/login/password", { method: "POST", body: { password: "Panel#Test-1" }, token: nonAdmin.token })).status === 401);
 }
 
 /* ================= প্যানেলের পাসওয়ার্ড — শূন্য মেইলে ঢোকা ================= */

@@ -32,6 +32,12 @@ export const MH_CONFIG_DEFAULTS = {
                            //     এতে নতুন রিলিজ দিলেই সেটা নিজে থেকেই বাধ্যতামূলক;
                            //     হাতে করে min_app_version বসাতে হয় না।
                            //     0 করলে শুধু min_app_version-ই কার্যকর।
+
+  // --- api.sourovstore.dev-এ অ্যাকাউন্ট বাধ্যতামূলক কি না (moviehouse-api পড়ে) ---
+  // "off"  = আগের মতোই শুধু User-Agent দেখা হয়
+  // "soft" = টোকেন যাচাই হয় কিন্তু কাউকে ফেরানো হয় না (নতুন APK ছড়ানোর সময়)
+  // "on"   = টোকেন ছাড়া play/title/search ইত্যাদি ৪০১
+  api_auth: "off",
 };
 
 let mhCfgCache = null;

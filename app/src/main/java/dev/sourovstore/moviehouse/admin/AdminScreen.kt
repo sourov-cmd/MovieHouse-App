@@ -114,7 +114,9 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text(
             if (useCode) "A one-time code is emailed to authorised addresses only."
-            else "Enter the panel password. Nothing is emailed.",
+            // ২০২৬-০৯-০৯: শুধু সাইন-ইন থাকা আর যথেষ্ট নয় — টোকেন চুরি হলেও যেন
+            // কেউ প্যানেলে ঢুকতে না পারে, তাই এখানে দ্বিতীয় প্রমাণ বাধ্যতামূলক।
+            else "Enter the panel password. Being signed in is not enough, and nothing is emailed.",
             color = MhTextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
@@ -130,15 +132,6 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
                     if (error != null) password = ""
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Open with my signed-in admin account",
-                color = MhTextSecondary, fontSize = 13.sp,
-                modifier = Modifier.clickable(enabled = !busy) {
-                    busy = true; error = null
-                    scope.launch { error = AdminApi.loginFromSession(); busy = false }
-                },
-            )
             Spacer(Modifier.height(12.dp))
             Text(
                 "Use an email code instead",

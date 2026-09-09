@@ -15,14 +15,14 @@
  *   /v1/account/health— স্ট্যাটাস (কোন ফ্ল্যাগ চালু, D1 ঠিক আছে কিনা)
  */
 
-import { authRoute } from "./auth.js";
+import { authRoute, mhSessionCheck } from "./auth.js";
 import { downloadsRoute } from "./downloads.js";
 import { mhLogoResponse, MH_BRAND } from "./brand-assets.js";
 import { mhSecret } from "./secrets.js";
 import { adminRoute, adAdminList } from "./admin.js";
 import { appRoute, mhVersionGate } from "./app.js";
 
-const BUILD = "mh-account-2026-09-09a";
+const BUILD = "mh-account-2026-09-09b";
 
 export default {
   async fetch(request, env, ctx) {
@@ -81,6 +81,10 @@ export default {
     // আপডেটের খবরই জানতে পারত না)
     const appRes = appRoute(request, env, p);
     if (appRes) return appRes;
+
+    // moviehouse-api জিজ্ঞেস করে "এই সেশনটা সত্যি?" — ভার্সন গেটের বাইরে,
+    // নইলে পুরনো ভার্সনের বৈধ টোকেনও যাচাই করা যেত না।
+    if (p === "/v1/internal/session-check") return mhSessionCheck(request, env);
 
     // অ্যাডমিন প্যানেল এখন সম্পূর্ণ অ্যাপের ভেতরে — এখানে শুধু JSON API।
     if (p.startsWith("/v1/admin")) return adminRoute(request, env, ctx, p);

@@ -72,6 +72,90 @@ function isOurs(request, env, url) {
   return APP_UA.test(request.headers.get("user-agent") || "") || hasOpsKey(request, env, url);
 }
 
+/* ==================== THE SECOND GATE: A REAL ACCOUNT (2026-09-09) ========
+ * The User-Agent gate above stops browsers and hotlinks, and its own comment
+ * admitted the rest: anyone who reads one line of it can copy the header and
+ * help themselves to the resolver, on our TMDB quota and our bees.
+ *
+ * So the paths that cost us money now ask for something a stranger cannot
+ * copy: the account session token the phone already holds. The token is not
+ * verified here — this worker has no AUTH_SALT and must never hold one — it is
+ * handed to the account worker, which is the only place that knows how session
+ * tokens are hashed. That answer is remembered for two minutes per isolate, so
+ * a viewer bingeing episodes costs one extra request, not one per tap.
+ *
+ * Deliberately still open to a signed-out phone, because the app itself needs
+ * them before anybody has typed an email:
+ *   /v1/home     the posters behind the Welcome screen
+ *   /v1/config   the flags the app reads at startup
+ * plus everything in PUBLIC_PATHS (trailer WebView, Media3 subtitles, report).
+ * Everything else — play, title, season, subtitles, row, browse, search,
+ * genres, searches, artwork, hosts — is for signed-in phones only.
+ *
+ * Three modes, from D1 `app_config.api_auth`, so the rule can be softened
+ * without a deploy:
+ *   "off"   nothing is checked (what shipped before today)
+ *   "soft"  checked, never refused — for the window where the new APK is out
+ *           but a phone may still be on the old one
+ *   "on"    refused with 401 when there is no valid session
+ * It is set to "on" in the same breath as publishing the release that teaches
+ * the app to send its token, because `force_all_updates` makes that release
+ * mandatory the moment it exists — no later flip by hand, ever.
+ *
+ * If the account worker cannot be reached at all, the request is ALLOWED. A
+ * viewer must never lose playback because a second service is having a bad
+ * minute; a scraper gets a few minutes of luck instead.
+ * ========================================================================= */
+const ACCOUNT_BASE = "https://account.sourovstore.dev";
+const AUTH_FREE_PATHS = new Set([...PUBLIC_PATHS, "/v1/home", "/v1/config", "/mbtest"]);
+const SESS_OK_TTL_MS = 120000;   // a good token is re-checked every 2 minutes
+const SESS_NO_TTL_MS = 20000;    // a bad one is not cached long, so signing in feels instant
+const SESS_CACHE_MAX = 400;
+const sessCache = new Map();     // token -> { ok, until }
+let authModeAt = 0;
+let authModeVal = "off";
+
+/** D1 `app_config.api_auth`, cached 30 s per isolate. Unreadable D1 = "off". */
+async function apiAuthMode(env) {
+  const now = Date.now();
+  if (now < authModeAt) return authModeVal;
+  authModeAt = now + 30000;
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'api_auth'").first();
+    const v = String((r && r.v) || "off").toLowerCase();
+    authModeVal = v === "on" || v === "soft" ? v : "off";
+  } catch {
+    authModeVal = "off";
+  }
+  return authModeVal;
+}
+
+/** Ask the account worker once, then remember. Returns true when signed in. */
+async function hasAccount(request, env) {
+  const h = request.headers.get("authorization") || "";
+  const m = h.match(/^Bearer\s+([a-f0-9]{64})$/i);
+  if (!m) return false;
+  const tok = m[1].toLowerCase();
+  const now = Date.now();
+  const hit = sessCache.get(tok);
+  if (hit && now < hit.until) return hit.ok;
+  let ok = false;
+  try {
+    const r = await fetch(ACCOUNT_BASE + "/v1/internal/session-check", {
+      method: "POST",
+      headers: { authorization: "Bearer " + tok, "content-type": "application/json" },
+      body: "{}",
+    });
+    if (r.status >= 500) return true;          // verifier unwell -> never punish the viewer
+    ok = r.status === 200;
+  } catch {
+    return true;                               // unreachable -> same
+  }
+  if (sessCache.size > SESS_CACHE_MAX) sessCache.clear();
+  sessCache.set(tok, { ok, until: now + (ok ? SESS_OK_TTL_MS : SESS_NO_TTL_MS) });
+  return ok;
+}
+
 // ---------- TMDB with key rotation + edge cache ----------
 async function tmdb(env, path, params = {}, ttl = 900) {
   const keys = [env.TMDB_API_KEY, env.TMDB_API_KEY_2].filter(Boolean);
@@ -4542,6 +4626,13 @@ export default {
     // THE GATE. See the block next to APP_UA at the top of this file.
     if (!PUBLIC_PATHS.has(p) && !isOurs(request, env, url)) {
       return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
+    }
+    // THE SECOND GATE: the paths that cost us money want a real account.
+    if (!AUTH_FREE_PATHS.has(p) && !hasOpsKey(request, env, url)) {
+      const mode = await apiAuthMode(env);
+      if (mode !== "off" && !(await hasAccount(request, env)) && mode === "on") {
+        return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
+      }
     }
     try {
       if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 5, build: "play-engine-2026-08-22-quota" });
