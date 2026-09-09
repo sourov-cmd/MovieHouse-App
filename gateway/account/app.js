@@ -14,7 +14,25 @@
  * অ্যাডমিন প্যানেল থেকেই সংখ্যা আর লিংক বদলে দিলেই সব ফোনে কার্যকর।
  */
 
-import { mhConfig, mhCfgNum } from "./config.js";
+import { mhConfig, mhCfgNum, mhCfgOn } from "./config.js";
+
+/**
+ * এই মুহূর্তে সবচেয়ে কম যে versionCode চলতে দেওয়া হবে।
+ * =============================================================================
+ * মালিকের নিয়ম (২০২৬-০৯-০৯): "কখনোই আপডেট করা ছাড়া চালাতে দিবো না — পরে এড বা
+ * প্ল্যান যুক্ত করলে কেউ আর আপডেট করবে না।" তাই `force_all_updates = 1` থাকলে
+ * সীমাটা সবসময় সর্বশেষ রিলিজের সমান ধরা হয়। ফলে নতুন APK প্রকাশ করলে সেটা
+ * নিজে থেকেই বাধ্যতামূলক হয়ে যায় — কাউকে হাতে করে `min_app_version` বসাতে হয় না,
+ * কেউ ভুলেও যেতে পারে না।
+ *
+ * `min_app_version` তাও কাজ করে: কোনো কারণে সর্বশেষ রিলিজের চেয়েও উঁচু সীমা
+ * দরকার হলে (যেমন মাঝের কোনো বিল্ড নষ্ট), দুটোর মধ্যে বড়টাই কার্যকর।
+ */
+export function mhMinVersion(cfg) {
+  const min = mhCfgNum(cfg, "min_app_version");
+  if (!mhCfgOn(cfg, "force_all_updates")) return min;
+  return Math.max(min, mhCfgNum(cfg, "latest_version"));
+}
 
 const J = (o, s = 200) =>
   new Response(JSON.stringify(o), {
@@ -36,7 +54,7 @@ export function mhAppVersion(request) {
  */
 export async function mhVersionGate(request, env) {
   const cfg = await mhConfig(env);
-  const min = mhCfgNum(cfg, "min_app_version");
+  const min = mhMinVersion(cfg);
   if (min <= 0) return null;
   const v = mhAppVersion(request);
   if (v >= min) return null;
@@ -60,7 +78,7 @@ export async function mhVersionGate(request, env) {
 export async function appLatest(request, env) {
   const cfg = await mhConfig(env);
   const latest = mhCfgNum(cfg, "latest_version");
-  const min = mhCfgNum(cfg, "min_app_version");
+  const min = mhMinVersion(cfg);
   const mine = mhAppVersion(request);
   return J({
     ok: true,
@@ -129,4 +147,4 @@ export function appRoute(request, env, p) {
   return null;
 }
 
-export default { appRoute, appLatest, appDownload, appImport, mhVersionGate, mhAppVersion };
+export default { appRoute, appLatest, appDownload, appImport, mhVersionGate, mhAppVersion, mhMinVersion };

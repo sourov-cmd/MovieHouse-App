@@ -27,7 +27,11 @@ export const MH_CONFIG_DEFAULTS = {
   apk_sha256: "",          // নামানো ফাইল যাচাইয়ের হ্যাশ
   apk_size: "0",
   release_notes: "",
-  update_mandatory: "0",   // 1 = নতুন ভার্সন না নিলে অ্যাপ চলবে না
+  update_mandatory: "0",   // 1 = নতুন ভার্সন এলে সব ফোনে নোটিশ দেখাবে
+  force_all_updates: "1",  // 1 = সর্বশেষ ভার্সনের নিচের সবকিছু বন্ধ (মালিকের নিয়ম)
+                           //     এতে নতুন রিলিজ দিলেই সেটা নিজে থেকেই বাধ্যতামূলক;
+                           //     হাতে করে min_app_version বসাতে হয় না।
+                           //     0 করলে শুধু min_app_version-ই কার্যকর।
 };
 
 let mhCfgCache = null;
@@ -57,6 +61,15 @@ export async function mhConfig(env, force = false) {
   mhCfgCache = out;
   mhCfgAt = now;
   return out;
+}
+
+/**
+ * শুধু টেস্টের জন্য: ১৫ সেকেন্ডের ক্যাশ ফেলে দেয়, যাতে এক রানে পরপর কয়েকটা ভিন্ন
+ * কনফিগ পরীক্ষা করা যায়। প্রোডাকশনে কেউ ডাকে না।
+ */
+export function mhConfigResetCache() {
+  mhCfgCache = null;
+  mhCfgAt = 0;
 }
 
 export const mhCfgOn = (cfg, key) => String(cfg?.[key] ?? MH_CONFIG_DEFAULTS[key]) === "1";

@@ -409,6 +409,27 @@ const HOME_ORDER = [
 ];
 const EAGER = 8; // rows sent with the first payload; the app lazy-loads the rest
 
+/**
+ * How far a shelf can be swiped.
+ * =============================================================================
+ * The app has always been able to keep a shelf going: `PagedRail` asks for the next page
+ * once the finger is a few posters from the end. It reads two fields off the row —
+ * `hasMore` and `nextPage` — and this function never sent them, so `nextPage` was null on
+ * every shelf and every shelf stopped dead at twenty. The paging itself was never broken;
+ * `/v1/row/action?page=2` has always returned the second twenty. Only the signal was missing.
+ *
+ * The signal is measured, never assumed:
+ *  - a page that came back FULL (twenty raw results, TMDB's own page size) means the source
+ *    had a full page to give, so there is another one to ask for,
+ *  - a short page is the end of that source, and says so,
+ *  - a page that yields no cards at all ends the shelf even if the raw list was full. This
+ *    matters: the app appends what it gets and then asks again, so a row that answered
+ *    "more, but nothing to show" forever would spin the phone against the gateway.
+ *  - TMDB refuses page numbers above 500, so the shelf stops there rather than 400ing.
+ */
+const ROW_PAGE = 20;
+const ROW_MAX_PAGE = 500;
+
 async function buildRow(env, id, family, page = 1, country = null) {
   const def = ROWS[id];
   if (!def) return null;
@@ -418,10 +439,11 @@ async function buildRow(env, id, family, page = 1, country = null) {
   // it should honestly be called. "Just Released in Bangladesh" must not be the heading over
   // films that were released in India.
   const raw = Array.isArray(got) ? got : (got && got.items) || [];
-  const items = dropAdult(cards(raw, 20), family);
+  const items = dropAdult(cards(raw, ROW_PAGE), family);
   const title = (got && !Array.isArray(got) && got.title)
     || (typeof def.title === "function" ? def.title(country) : def.title);
-  return { id, title, numbered: !!def.numbered, items };
+  const hasMore = raw.length >= ROW_PAGE && items.length > 0 && page < ROW_MAX_PAGE;
+  return { id, title, numbered: !!def.numbered, items, hasMore, nextPage: hasMore ? page + 1 : null };
 }
 
 // ---------- routes ----------

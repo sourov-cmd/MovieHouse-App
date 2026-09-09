@@ -46,6 +46,7 @@
 import { MH_BRAND } from "./brand-assets.js";
 import { mhSecret } from "./secrets.js";
 import { mhConfig, mhCfgOn, mhCfgNum } from "./config.js";
+import { mhMinVersion } from "./app.js";
 
 const AH_CODE_TTL_MS    = 10 * 60 * 1000;        // OTP ১০ মিনিট
 const AH_SESSION_TTL_MS  = 90 * 24 * 60 * 60 * 1000; // সেশন ৯০ দিন
@@ -688,7 +689,7 @@ async function ahMe(request, env) {
     entitlement: ahEntOut(await ahEntitlement(env, user.id)),
     deviceId: s.device_id,
     notice: cfg.notice || null,
-    minAppVersion: mhCfgNum(cfg, "min_app_version"),
+    minAppVersion: mhMinVersion(cfg),
     /* অ্যাপ এই দুটো দেখেই বোঝে পুরনো ইউজারকে পাসওয়ার্ড বসানোর পর্দা দেখাতে হবে
        কি না — তাই নিয়ম বদলাতে নতুন APK লাগে না, D1-র একটা সুইচই যথেষ্ট। */
     passwordRequired: mhCfgOn(cfg, "password_required"),
