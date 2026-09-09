@@ -1,0 +1,18 @@
+# fly launch --no-deploy --name mh-egress-1   then   fly deploy
+# fly secrets set EGRESS_KEY=<the same value the Worker has>
+app = "mh-egress-1"
+primary_region = "sin"          # Singapore: closest ordinary-host region to BD users
+
+[build]
+  dockerfile = "Dockerfile"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"  # free tier friendly: sleeps when idle, wakes in ~200ms
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

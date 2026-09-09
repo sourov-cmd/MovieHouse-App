@@ -12,8 +12,16 @@ const ADULT_CERTS = new Set(["R", "NC-17", "X", "TV-MA", "18", "18+", "A", "R18+
 const FAMILY_MAX_MOVIE = "PG-13";
 const FAMILY_MAX_TV = "TV-14";
 
+/**
+ * CORS, deliberately narrow (2026-09-09).
+ * =============================================================================
+ * This used to be `access-control-allow-origin: *`, which meant any web page on
+ * the internet could read /v1/play out of a viewer's browser and build a site on
+ * our gateway. MovieHouse is a native app: OkHttp does not enforce CORS at all,
+ * so removing the wildcard costs the app nothing and takes the browser path away.
+ * Methods and headers stay so a preflight still answers cleanly.
+ */
 const cors = {
-  "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
   "access-control-allow-headers": "content-type,authorization",
 };
@@ -22,6 +30,47 @@ const json = (data, status = 200, extra = {}) =>
     status,
     headers: { "content-type": "application/json; charset=utf-8", ...cors, ...extra },
   });
+
+/* ============================ THE GATE (2026-09-09) ========================
+ * Measured on 2026-09-09, before this existed: `curl https://api.sourovstore.dev/v1/play/movie/550`
+ * from an ordinary shell, no header of any kind, returned 39 resolved sources.
+ * Anyone who learned the hostname had our whole resolver for free, on our quota.
+ *
+ * What this can and cannot be, honestly. Every shipped app version (1.0.0 .. 1.0.8)
+ * sends exactly one thing that identifies it: `User-Agent: MovieHouse-Android/<version>`.
+ * It sends no token, so a *real* token check cannot be added without a new app
+ * release, and a release would lock out every phone that has not updated. So this
+ * is the strongest gate that breaks nobody: the app's own User-Agent, or our ops
+ * key. It stops browsers, hotlinking web pages and casual scrapers; it does not
+ * stop someone who reads this file and copies the header. The token version needs
+ * an app release and belongs with the next `minVersion` bump.
+ *
+ * Kept deliberately public:
+ *   /            /v1              a service banner, so the owner can see it is up
+ *   /v1/trailer  loaded by a WebView, which sends a browser User-Agent
+ *   /v1/subtitle.vtt  fetched by Media3, which sends the *stream's* User-Agent, not ours
+ *   /v1/report   posted by the app WITHOUT the User-Agent header (Api.report)
+ *   /v1/health   answers {ok:true} to the world, the full detail only with the key
+ *   /v1/bee/*    already guarded by BEE_KEY, and it is how the fleet talks
+ * Everything else — play, home, row, browse, search, title, season, subtitles,
+ * config, hosts, artwork, tamil, mb-recipe — is app-or-key only.
+ * ========================================================================== */
+const APP_UA = /^MovieHouse-Android\/[0-9]/;
+const PUBLIC_PATHS = new Set([
+  "/", "/v1", "/v1/trailer", "/v1/subtitle.vtt", "/v1/report", "/v1/health",
+  "/v1/bee/probe", "/v1/bee/cin",
+]);
+/** Our own tooling: `?key=` or `x-mh-key`, checked against the BEE_KEY secret. */
+function hasOpsKey(request, env, url) {
+  const k = url.searchParams.get("key") || request.headers.get("x-mh-key") || "";
+  if (!k) return false;
+  // OPS_KEY is the key for looking at the system; BEE_KEY still works so nothing that
+  // already carries it has to change.
+  return (!!env.OPS_KEY && k === env.OPS_KEY) || (!!env.BEE_KEY && k === env.BEE_KEY);
+}
+function isOurs(request, env, url) {
+  return APP_UA.test(request.headers.get("user-agent") || "") || hasOpsKey(request, env, url);
+}
 
 // ---------- TMDB with key rotation + edge cache ----------
 async function tmdb(env, path, params = {}, ttl = 900) {
@@ -1679,6 +1728,48 @@ async function ownRelayUrl(env, target, headers) {
   } catch { return null; }
 }
 
+/**
+ * ---------- The egress box (added 2026-09-09) ----------
+ *
+ * EGRESS-2026-08-24.md measured the one wall this project has: vidnest, vidfast,
+ * hanerix/premilkyway answer 403 and h5-api.aoneroom.com answers 429 to a Cloudflare
+ * Worker, and 200 to an ordinary host, same URL, same headers, minutes apart. The
+ * resolvers were written and then left switched off because they had nowhere to run.
+ *
+ * `egress/server.mjs` is that place: a signed fetcher on a non-Cloudflare box, speaking
+ * exactly the relay's `?url=&headers=&s=` schema so the signing code below is the same
+ * recipe as ownRelayUrl().
+ *
+ * Nothing here changes anything until BOTH `EGRESS_URLS` and `EGRESS_KEY` exist. With
+ * them unset, hasEgress() is false, egressUrl() returns null, and every caller falls
+ * back to the exact fetch it does today.
+ */
+function egressBases(env) {
+  return String(env.EGRESS_URLS || "").split(",").map((x) => x.trim()).filter(Boolean);
+}
+
+function hasEgress(env) {
+  return !!(env && env.EGRESS_KEY && egressBases(env).length);
+}
+
+/** Signed URL for the box, or null when there is no box — never throws. */
+async function egressUrl(env, target, headers) {
+  const bases = egressBases(env);
+  if (!bases.length || !env.EGRESS_KEY) return null;
+  // Same target -> same box, so an upstream sees one caller rather than a crowd.
+  const base = bases[Math.abs(hashStr(target)) % bases.length].replace(/\/$/, "");
+  const hj = headers && Object.keys(headers).length ? JSON.stringify(headers) : "";
+  try {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.EGRESS_KEY),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(target + "|" + hj));
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(sig)))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return base + "/?url=" + encodeURIComponent(target) +
+      (hj ? "&headers=" + encodeURIComponent(hj) : "") + "&s=" + b64;
+  } catch { return null; }
+}
+
 function publicName(i) { return "Server " + (i + 1); }
 
 function normalise(src, base) {
@@ -3139,15 +3230,16 @@ function vidnestDecode(cipher) {
   return JSON.parse(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
 }
 
-async function vidnestOne(provider, type, id, season, episode, signal, onSource, q, seen) {
+async function vidnestOne(provider, type, id, season, episode, signal, onSource, q, seen, env) {
   const path = type === "tv"
     ? `/${provider}/tv/${id}/${season || 1}/${episode || 1}`
     : `/${provider}/movie/${id}`;
+  const vnHeaders = { "user-agent": UA, accept: "application/json", referer: "https://vidnest.fun/" };
+  // Through the box when there is one; straight out when there is not, exactly as before.
+  const via = env ? await egressUrl(env, VN_BASE + path, vnHeaders) : null;
   let r;
   try {
-    r = await qfetch(q, VN_BASE + path, {
-      signal, headers: { "user-agent": UA, accept: "application/json", referer: "https://vidnest.fun/" },
-    });
+    r = await qfetch(q, via || (VN_BASE + path), via ? { signal } : { signal, headers: vnHeaders });
   } catch { return []; }
   if (!r.ok) return [];
   let body; try { body = await r.json(); } catch { return []; }
@@ -3177,11 +3269,11 @@ async function vidnestOne(provider, type, id, season, episode, signal, onSource,
 }
 
 /** All three vidnest providers, feeding the same streaming pipeline as everything else. */
-async function vidnestGather(type, id, season, episode, signal, onSource, q, list) {
+async function vidnestGather(type, id, season, episode, signal, onSource, q, list, env) {
   const seen = new Set();
   const providers = list || VN_PROVIDERS;
   const results = await Promise.all(providers.map((pv) =>
-    vidnestOne(pv, type, id, season, episode, signal, onSource, q, seen).catch(() => [])));
+    vidnestOne(pv, type, id, season, episode, signal, onSource, q, seen, env).catch(() => [])));
   return results.flat();
 }
 
@@ -3536,10 +3628,14 @@ async function gather(env, type, id, season, episode, imdb, title, year, budgetM
   // we have an egress that is not a Worker. Flip USE_VIDNEST=1 the day we do.
   // This is also why cinemaos's `vn` scraper is still worth having: cinemaos runs on an
   // ordinary server and can make the call we cannot.
-  if (env.USE_VIDNEST === "1") {
+  //
+  // UPDATE 2026-09-09: the egress box exists (egress/server.mjs), so this family now runs
+  // by itself the moment EGRESS_URLS + EGRESS_KEY are set — no redeploy, no flag to
+  // remember. USE_VIDNEST=1 still forces it on for a direct-from-Worker measurement.
+  if (env.USE_VIDNEST === "1" || hasEgress(env)) {
     const vnSignal = AbortSignal.timeout(Math.max(budgetMs, deep ? 12000 : 9000));
     fast.push(
-      vidnestGather(type, id, season, episode, vnSignal, onSource, q, deep ? VN_PROVIDERS : VN_PROVIDERS.slice(0, 2))
+      vidnestGather(type, id, season, episode, vnSignal, onSource, q, deep ? VN_PROVIDERS : VN_PROVIDERS.slice(0, 2), env)
         .then((v) => { if (v && v.length) usedBy.set("vidnest-direct", VN_BASE); return v; })
         .catch(() => [])
     );
@@ -4380,6 +4476,10 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    // THE GATE. See the block next to APP_UA at the top of this file.
+    if (!PUBLIC_PATHS.has(p) && !isOurs(request, env, url)) {
+      return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
+    }
     try {
       if (p === "/" || p === "/v1") return json({ service: "MovieHouse API", version: 5, build: "play-engine-2026-08-22-quota" });
       if (p === "/v1/bee/probe" || p === "/v1/bee/cin") {
@@ -4400,17 +4500,55 @@ export default {
       if (p === "/v1/config") return routeConfig(env);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
+      // ---- /v1/egress/probe (ops key only) --------------------------------------
+      // The one honest way to answer "is the box working and is it worth it": ask the
+      // same wall twice, once from here and once through the box, and print both.
+      if (p === "/v1/egress/probe") {
+        if (!hasOpsKey(request, env, url)) return json({ error: "forbidden" }, 403);
+        const want = url.searchParams.get("target");
+        const targets = want ? [want] : [
+          "https://new.vidnest.fun/hollymoviehd/movie/550",
+          "https://vidfast.vc/",
+          "https://hanerix.com/",
+          "https://h5-api.aoneroom.com/wefeed-h5api-bff/country-code",
+        ];
+        const hdrs = { "user-agent": UA, accept: "*/*" };
+        const one = async (t) => {
+          const shot = async (u, init) => {
+            const t0 = Date.now();
+            try {
+              const r = await fetch(u, { ...init, signal: AbortSignal.timeout(12000) });
+              const body = await r.text();
+              return { status: r.status, ms: Date.now() - t0, bytes: body.length };
+            } catch (e) { return { status: 0, ms: Date.now() - t0, error: String(e && e.name) }; }
+          };
+          const via = await egressUrl(env, t, hdrs);
+          return {
+            target: t,
+            fromWorker: await shot(t, { headers: hdrs }),
+            throughBox: via ? await shot(via, {}) : { skipped: "no EGRESS_URLS/EGRESS_KEY" },
+          };
+        };
+        const results = [];
+        for (const t of targets) results.push(await one(t));
+        return json({ boxes: egressBases(env), keyed: !!env.EGRESS_KEY, results });
+      }
+
       if (p === "/v1/health") {
+        // The world gets a heartbeat. Which resolvers we use, what is switched on and
+        // whether the FebBox key is loaded is a map of the system, and that is ours.
+        if (!hasOpsKey(request, env, url)) return json({ ok: true });
         return json({
-          build: "febbox-4k-devaudio-2026-08-29",
+          build: "app-gate-2026-09-09",
           store: await storeStatus(env),
           resolvers: RESOLVER_HOSTS,
           subrequestCap: SUBREQUEST_CAP,
           usePvrplay: env.USE_PVRPLAY !== "0",
-        useVidnest: env.USE_VIDNEST === "1",
+          useVidnest: env.USE_VIDNEST === "1" || hasEgress(env),
           useCinemaos: env.USE_CINEMAOS !== "0",
           useFebbox: env.USE_FEBBOX === "1",
           febboxKeyed: !!env.FEBBOX_UI,
+          egress: { boxes: egressBases(env).length, keyed: !!env.EGRESS_KEY, on: hasEgress(env) },
         });
       }
       if (p === "/v1/home") return routeHome(env, url, countryOf(request, url), ctx);
@@ -4437,7 +4575,12 @@ export default {
         try {
           return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));
         } catch (e) {
-          return json({ error: "play_failed", name: String(e && e.name), detail: String(e && e.message).slice(0, 300), stack: String(e && e.stack).slice(0, 900) }, 500);
+          // The stack names our own functions and resolvers, so it goes to us only.
+          // With the ops key it is unchanged; without it, the caller gets the verdict.
+          if (hasOpsKey(request, env, url)) {
+            return json({ error: "play_failed", name: String(e && e.name), detail: String(e && e.message).slice(0, 300), stack: String(e && e.stack).slice(0, 900) }, 500);
+          }
+          return json({ error: "play_failed" }, 500);
         }
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
