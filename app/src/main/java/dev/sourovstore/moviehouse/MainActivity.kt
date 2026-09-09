@@ -58,6 +58,7 @@ import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.DownloadShelf
+import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
@@ -117,6 +118,10 @@ class MainActivity : ComponentActivity() {
                     Updater.check()
                     forceUpdate = Updater.mustUpdate(Account.minAppVersion)
                     startupDone = true
+                    // The account's shelf: tell the server what this phone holds (which also
+                    // restarts the 30 days) and learn what the account's other phones hold.
+                    // Signed out or offline, this does nothing at all.
+                    runCatching { DownloadSync.sync(applicationContext) }
                 }
                 var tab by remember { mutableStateOf(Tab.HOME) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
@@ -225,7 +230,14 @@ class MainActivity : ComponentActivity() {
                 // ২) বাধ্যতামূলক আপডেট — পুরনো ভার্সন এখানেই আটকে যায়, ব্রাউজার ছাড়াই
                 val optionalUpdate = Updater.updateAvailable() && Updater.latest?.mandatory == true && !updateSkipped
                 if (startupDone && (forceUpdate || optionalUpdate)) {
-                    UpdateScreen(topInset = topInset, mandatory = forceUpdate, onSkip = { updateSkipped = true })
+                    UpdateScreen(
+                        topInset = topInset,
+                        mandatory = forceUpdate,
+                        onSkip = {
+                            updateSkipped = true
+                            if (newVersion > 0) Settings.updateSkippedUpdate(newVersion)
+                        },
+                    )
                     return@MovieHouseTheme
                 }
 
@@ -311,6 +323,10 @@ class MainActivity : ComponentActivity() {
                                 onPlay = { downloadId ->
                                     push(Screen.PlayOffline(downloadId, ""))
                                 },
+                                // A row that sits on another phone of this account: the file
+                                // cannot travel, so the tap goes to the title's own page where
+                                // Download works exactly as it always has.
+                                onOpenTitle = { type, id -> push(Screen.Detail(type, id)) },
                             )
                             Tab.PROFILE -> ProfileScreen(
                                 topInset = topInset,
@@ -347,6 +363,12 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onWhatsNew = { push(Screen.WhatsNewPage) },
                         onSetPassword = { push(Screen.SetPassword) },
+                        // "Later" is remembered per version; asking for the update from
+                        // Settings simply forgets that answer, and the update page opens.
+                        onUpdate = {
+                            Settings.updateSkippedUpdate(0)
+                            updateSkipped = false
+                        },
                     )
 
                     Screen.History -> HistoryScreen(

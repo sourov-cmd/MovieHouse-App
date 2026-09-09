@@ -26,12 +26,16 @@ import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.DownloadShelf
+import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.ShelfRow
+import dev.sourovstore.moviehouse.download.SyncRules
 import dev.sourovstore.moviehouse.download.TransferRate
 import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.ui.common.IconDownloads
 import dev.sourovstore.moviehouse.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The shelf: what is really on this phone, with real numbers.
@@ -48,8 +52,10 @@ fun DownloadsScreen(
     topInset: Dp,
     bottomInset: Dp,
     onPlay: (String) -> Unit = {},
+    onOpenTitle: (String, Int) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         Downloads.init(context)
         DownloadShelf.init(context)
@@ -57,6 +63,9 @@ fun DownloadsScreen(
         // anything whose time is up — the same housekeeping the app does on startup.
         runCatching { DownloadShelf.sync(context) }
         Downloads.resumeAll(context)
+        // …and it is the moment to tell the account what this phone holds, and to ask what
+        // its other phones hold. Offline or signed out, this changes nothing.
+        runCatching { DownloadSync.sync(context) }
     }
 
     // The engine reports changes, but a download in flight also needs a ticking clock for
@@ -94,7 +103,8 @@ fun DownloadsScreen(
             )
         }
 
-        if (items.isEmpty()) {
+        val remote = DownloadSync.elsewhere
+        if (items.isEmpty() && remote.isEmpty()) {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 34.dp).padding(bottom = bottomInset + 90.dp),
                 verticalArrangement = Arrangement.Center,
@@ -137,7 +147,15 @@ fun DownloadsScreen(
                         onPlay = { onPlay(items[i].request.id) },
                         onPause = { Downloads.pause(context, items[i].request.id) },
                         onResume = { Downloads.resumeWithFreshUrl(context, items[i].request.id) },
-                        onDelete = { Downloads.remove(context, items[i].request.id) },
+                        onDelete = {
+                            val meta = DownloadMeta.fromBytes(items[i].request.data)
+                            Downloads.remove(context, items[i].request.id)
+                            // The shelf on the account's other phones should not keep offering
+                            // something this phone no longer has.
+                            if (meta != null) scope.launch {
+                                runCatching { DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode) }
+                            }
+                        },
                         onUseMobileData = {
                             // One tap where the waiting happens, so nobody has to hunt
                             // through Settings to spend their own data on purpose.
@@ -147,8 +165,76 @@ fun DownloadsScreen(
                         },
                     )
                 }
+
+                // ---- The same account on another phone. The file cannot travel; the row can.
+                if (remote.isNotEmpty()) {
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp)) {
+                            Text(
+                                "On your other phones",
+                                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "These are downloaded on another phone of yours. A film cannot move from " +
+                                    "one phone to another, so tap to download it here as well.",
+                                color = MhTextSecondary, fontSize = 11.sp, lineHeight = 16.sp
+                            )
+                        }
+                    }
+                    items(remote.size) { i -> RemoteRow(remote[i]) { onOpenTitle(remote[i].type, remote[i].tmdb_id) } }
+                }
             }
         }
+    }
+}
+
+/**
+ * One row that lives on another phone of the same account.
+ * It never pretends to be playable here — the only thing offered is downloading it here too.
+ */
+@Composable
+private fun RemoteRow(row: ShelfRow, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!row.poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = row.poster,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 48.dp, height = 68.dp).clip(RoundedCornerShape(6.dp))
+                )
+            } else {
+                Box(
+                    Modifier.size(width = 48.dp, height = 68.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF1E1E1E))
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(SyncRules.titleText(row), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                val detail = SyncRules.detailText(row)
+                if (detail.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(detail, color = MhTextSecondary, fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    listOfNotNull(
+                        SyncRules.whereText(row),
+                        row.daysLeft?.let { if (it <= 1) "expires today" else "$it days left" },
+                    ).joinToString("  ·  "),
+                    color = MhTextDim, fontSize = 10.sp
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            SmallAction("Download here", primary = false, onClick = onOpen)
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1C1C1C)))
     }
 }
 

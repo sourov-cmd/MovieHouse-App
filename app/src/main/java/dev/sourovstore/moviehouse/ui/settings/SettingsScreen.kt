@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.BuildConfig
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -35,6 +36,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onWhatsNew: () -> Unit = {},
     onSetPassword: () -> Unit = {},
+    onUpdate: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
         item {
@@ -125,6 +127,17 @@ fun SettingsScreen(
                 "What's new",
                 "What changed in this version, and how to reach us on Telegram or Facebook.",
             ) { onWhatsNew() }
+        }
+        // A viewer who tapped "Later" — or who simply wants to check — must have a way back
+        // to the update without waiting for a prompt. It only appears when there really is a
+        // newer version, and it installs from inside the app as it always has.
+        if (Updater.updateAvailable()) {
+            item {
+                Nav(
+                    "Update to " + (Updater.latest?.versionName ?: ""),
+                    "A newer version of MovieHouse is ready. It installs from inside the app.",
+                ) { onUpdate() }
+            }
         }
 
         item { Section("About") }

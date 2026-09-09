@@ -32,6 +32,7 @@ object Settings {
         autoplayNext = sp.getBoolean(K_AUTONEXT, true)
         autoplayPreviews = sp.getBoolean(K_AUTOPREV, true)
         wifiOnlyDownloads = sp.getBoolean(K_WIFIDL, true)
+        skippedUpdate = sp.getInt(K_SKIPUPD, 0)
         wifiOnlyStreaming = sp.getBoolean(K_WIFIST, false)
         dataSaver = sp.getBoolean(K_DATASAVER, false)
         downloadQuality = sp.getString(K_DLQ, "Standard") ?: "Standard"
@@ -65,6 +66,7 @@ object Settings {
     private const val K_AUTONEXT = "autoplay_next"
     private const val K_AUTOPREV = "autoplay_previews"
     private const val K_WIFIDL = "wifi_only_downloads"
+    private const val K_SKIPUPD = "skipped_update"
     private const val K_WIFIST = "wifi_only_streaming"
     private const val K_DATASAVER = "data_saver"
     private const val K_DLQ = "download_quality"
@@ -97,6 +99,9 @@ object Settings {
     var autoplayNext by mutableStateOf(true); private set
     var autoplayPreviews by mutableStateOf(true); private set
     var wifiOnlyDownloads by mutableStateOf(true); private set
+
+    /** The newest version the viewer said "Later" to, so the card is not shown twice. */
+    var skippedUpdate by mutableStateOf(0); private set
     var wifiOnlyStreaming by mutableStateOf(false); private set
     var dataSaver by mutableStateOf(false); private set
     var downloadQuality by mutableStateOf("Standard"); private set
@@ -131,6 +136,7 @@ object Settings {
     fun updateAutoplayNext(v: Boolean) { autoplayNext = v; put(K_AUTONEXT, v) }
     fun updateAutoplayPreviews(v: Boolean) { autoplayPreviews = v; put(K_AUTOPREV, v) }
     fun updateWifiOnlyDownloads(v: Boolean) { wifiOnlyDownloads = v; put(K_WIFIDL, v) }
+    fun updateSkippedUpdate(v: Int) { skippedUpdate = v; sp.edit().putInt(K_SKIPUPD, v).apply() }
     fun updateWifiOnlyStreaming(v: Boolean) { wifiOnlyStreaming = v; put(K_WIFIST, v) }
     fun updateDataSaver(v: Boolean) { dataSaver = v; put(K_DATASAVER, v) }
     fun updateDownloadQuality(v: String) { downloadQuality = v; put(K_DLQ, v) }

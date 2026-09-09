@@ -13,12 +13,23 @@
  *   POST /v1/downloads/complete   { downloadId, sizeBytes? }
  *   POST /v1/downloads/delete     { downloadId }
  *   POST /v1/downloads/refresh    { downloadId }   ← লিংক এক্সপায়ার হলে নতুন লিংক
+ *   POST /v1/downloads/register   { items:[…] }    ← ফোনে যা আছে তার তালিকা (যেকোনো ধরনের ফাইল)
+ *   POST /v1/downloads/renew      { ids?:[…] }     ← অ্যাপ খোলা হলো, ৩০ দিন আবার শুরু
+ *   POST /v1/downloads/forget     { type,id,… }    ← এই ফোন থেকে মুছে ফেলা হয়েছে
+ *
+ * register/renew/forget কেন আলাদা: authorize শুধু single-file (mp4/mkv) সোর্স
+ * বাছে, কারণ ওটা লিংকও দেয়। কিন্তু আমাদের বেশিরভাগ সোর্স dash/hls, আর ফোন
+ * Media3 দিয়ে সেগুলোই নামায় — তাই "কে কী নামিয়েছে" হিসাবটা লিংক বাছাই থেকে
+ * আলাদা রাখা হয়েছে। এতে অ্যাকাউন্টের ডাউনলোড তালিকা সব ফোনে এক থাকে, অথচ
+ * ভিডিওর একটা বাইটও আমাদের সার্ভার দিয়ে যায় না।
  *
  * সব রুটে Authorization: Bearer <session token> লাগে।
  */
 
 const DL_DAILY_STARTS = 40;          // দিনে সর্বোচ্চ ৪০টা ডাউনলোড শুরু (abuse গার্ড)
 const DL_LINK_TTL_MS  = 6 * 60 * 60 * 1000;
+/* অ্যাপের ShelfRules.KEEP_DAYS-এর সাথে হুবহু মিল — ফোন আর সার্ভার একই নিয়ম মানে */
+const DL_KEEP_MS      = 30 * 24 * 60 * 60 * 1000;
 
 /* ডাউনলোডের জন্য শুধু single-file সোর্স — dash/hls সেগমেন্টেড, অফলাইনে ভঙ্গুর */
 const DL_OK_TYPES = new Set(["mp4", "mkv", "file", "direct"]);
@@ -197,20 +208,52 @@ async function dlAuthorize(request, env) {
   });
 }
 
+/**
+ * GET /v1/downloads — এই অ্যাকাউন্টের ডাউনলোড তালিকা, সব ফোনের।
+ * =============================================================================
+ * প্রতিটা সারিতে বলা থাকে সেটা কোন ফোনের (`mine` = এই ফোনেরই কি না) আর কবে
+ * মেয়াদ শেষ। মেয়াদ পেরোনো সারি তালিকায় আসে না এবং একই সাথে 'expired' লেখা
+ * হয়ে যায় — আলাদা কোনো cron লাগে না।
+ *
+ * ভিডিওর ফাইল কখনো এক ফোন থেকে আরেক ফোনে যায় না (সেটা সম্ভবও নয়, আইনতও নয়)।
+ * অন্য ফোনের সারিটা তালিকায় থাকে যাতে অ্যাপ বলতে পারে "এটা আপনার আরেক ফোনে
+ * আছে — এখানেও নামিয়ে নিন", ঠিক বড় প্লাটফর্মগুলোর মতো।
+ */
 async function dlList(request, env) {
   const s = await dlSession(env, request);
   if (!s) return dlJson({ ok: false, error: "unauthorized" }, 401);
+  const now = dlNow();
+
+  await env.STORE.prepare(
+    "UPDATE downloads SET status = 'expired' WHERE user_id = ? AND status = 'active' AND expires IS NOT NULL AND expires <= ?"
+  ).bind(s.user_id, now).run();
+
   const r = await env.STORE.prepare(
-    `SELECT id,type,tmdb_id,season,episode,quality,size_bytes,status,created
-       FROM downloads WHERE user_id = ? AND status = 'active' ORDER BY created DESC`
+    `SELECT d.id, d.type, d.tmdb_id, d.season, d.episode, d.quality, d.container, d.title,
+            d.poster, d.size_bytes, d.status, d.created, d.completed, d.expires,
+            d.device_id, v.name AS device_name
+       FROM downloads d LEFT JOIN devices v ON v.id = d.device_id
+      WHERE d.user_id = ? AND d.status = 'active'
+      ORDER BY COALESCE(d.completed, d.created) DESC`
   )
     .bind(s.user_id)
     .all();
+
+  const rows = (r.results || []).map((x) => ({
+    ...x,
+    device_name: x.device_name || null,
+    mine: String(x.device_id || "") === String(s.device_id || ""),
+    daysLeft: x.expires ? Math.max(0, Math.ceil((x.expires - now) / 86400000)) : null,
+  }));
+
   const ent = await dlEntitlement(env, s.user_id);
-  const rows = r.results || [];
   return dlJson({
     ok: true,
+    deviceId: s.device_id || null,
+    keepDays: Math.round(DL_KEEP_MS / 86400000),
     downloads: rows,
+    here: rows.filter((x) => x.mine).length,
+    elsewhere: rows.filter((x) => !x.mine).length,
     used: rows.length,
     max: Number(ent.max_downloads || 0),
     totalBytes: rows.reduce((a, x) => a + (x.size_bytes || 0), 0),
@@ -268,6 +311,157 @@ async function dlRefresh(request, env) {
   });
 }
 
+
+/* ------------------------------------------------------- তালিকা মেলানো (sync) */
+
+/** ফোন যা পাঠায় তার একটা সারি — অচেনা বা এলোমেলো ইনপুট এখানেই ছাঁটা হয় */
+function dlCleanItem(x) {
+  const type = String(x?.type || "").toLowerCase();
+  const tmdb = Number(x?.id ?? x?.tmdbId ?? 0);
+  if (!["movie", "tv"].includes(type) || !Number.isFinite(tmdb) || tmdb <= 0) return null;
+  const num = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+  };
+  const str = (v, n) => (v == null ? null : String(v).slice(0, n));
+  return {
+    type,
+    tmdb: Math.floor(tmdb),
+    season: type === "tv" ? num(x.season) : null,
+    episode: type === "tv" ? num(x.episode) : null,
+    quality: str(x.quality, 16),
+    container: str(x.container, 16),
+    title: str(x.title, 200),
+    poster: str(x.poster, 400),
+    sizeBytes: num(x.sizeBytes),
+    completedAt: num(x.completedAt),
+    localId: str(x.localId, 120),
+  };
+}
+
+/**
+ * POST /v1/downloads/register — "এই ফোনে এখন এইগুলো আছে"
+ * =============================================================================
+ * এটাই cross-device তালিকার মূল কাজ। ফোন তার নিজের ডাউনলোডগুলোর তালিকা পাঠায়,
+ * সার্ভার সেগুলো এই অ্যাকাউন্টের নামে লিখে রাখে (কোন ফোনে আছে, সেটাও)। ফলে
+ * একই অ্যাকাউন্টে অন্য ফোনে ঢুকলে তালিকাটা দেখা যায়।
+ *
+ * তিনটি নিয়ম মানা হয়:
+ *   ১. একই জিনিস দুইবার লেখা হয় না (user+type+id+season+episode+device)।
+ *   ২. কোটা এখানে আটকায় না — পুরনো ডাউনলোড sync করতে গিয়ে কেউ যেন "limit"
+ *      দেখে আটকে না যায়। কোটার পাহারা authorize-এ আগের মতোই আছে।
+ *   ৩. প্রতিবার register করলেই মেয়াদ ৩০ দিন আবার শুরু (অ্যাপ খোলা মানেই যত্ন)।
+ */
+async function dlRegister(request, env) {
+  const s = await dlSession(env, request);
+  if (!s) return dlJson({ ok: false, error: "unauthorized" }, 401);
+
+  const b = await dlBody(request);
+  const raw = Array.isArray(b.items) ? b.items : b.item ? [b.item] : [];
+  if (!raw.length) return dlJson({ ok: false, error: "bad_input" }, 400);
+  if (raw.length > 200) return dlJson({ ok: false, error: "too_many", max: 200 }, 413);
+
+  const now = dlNow();
+  const expires = now + DL_KEEP_MS;
+  let saved = 0, added = 0;
+
+  for (const x of raw.slice(0, 200)) {
+    const it = dlCleanItem(x);
+    if (!it) continue;
+    const dup = await env.STORE.prepare(
+      `SELECT id FROM downloads WHERE user_id = ? AND type = ? AND tmdb_id = ?
+         AND COALESCE(season,0) = ? AND COALESCE(episode,0) = ?
+         AND COALESCE(device_id,'') = ? AND status != 'deleted' LIMIT 1`
+    )
+      .bind(s.user_id, it.type, it.tmdb, it.season || 0, it.episode || 0, s.device_id || "")
+      .first();
+
+    if (dup) {
+      await env.STORE.prepare(
+        `UPDATE downloads SET status = 'active', quality = COALESCE(?, quality),
+           container = COALESCE(?, container), title = COALESCE(?, title),
+           poster = COALESCE(?, poster), size_bytes = COALESCE(?, size_bytes),
+           completed = COALESCE(?, completed), expires = ? WHERE id = ?`
+      )
+        .bind(it.quality, it.container, it.title, it.poster, it.sizeBytes, it.completedAt, expires, dup.id)
+        .run();
+    } else {
+      await env.STORE.prepare(
+        `INSERT INTO downloads
+           (id,user_id,device_id,type,tmdb_id,season,episode,quality,container,title,poster,
+            size_bytes,status,created,completed,expires)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?,?,?)`
+      )
+        .bind(
+          dlUuid(), s.user_id, s.device_id, it.type, it.tmdb, it.season, it.episode,
+          it.quality, it.container, it.title, it.poster, it.sizeBytes,
+          it.completedAt || now, it.completedAt, expires
+        )
+        .run();
+      added++;
+    }
+    saved++;
+  }
+
+  return dlJson({ ok: true, saved, added, keepDays: Math.round(DL_KEEP_MS / 86400000), expiresAt: expires });
+}
+
+/**
+ * POST /v1/downloads/renew — অ্যাপ খোলা হয়েছে, তাই এই ফোনের ডাউনলোডগুলোর
+ * ৩০ দিন আবার শুরু। ids দিলে শুধু সেগুলো, নইলে এই ফোনের সবগুলো।
+ */
+async function dlRenew(request, env) {
+  const s = await dlSession(env, request);
+  if (!s) return dlJson({ ok: false, error: "unauthorized" }, 401);
+  const b = await dlBody(request);
+  const now = dlNow();
+  const expires = now + DL_KEEP_MS;
+  const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === "string").slice(0, 200) : [];
+
+  if (ids.length) {
+    for (const id of ids) {
+      await env.STORE.prepare(
+        "UPDATE downloads SET expires = ?, status = 'active' WHERE id = ? AND user_id = ? AND status != 'deleted'"
+      ).bind(expires, id, s.user_id).run();
+    }
+  } else {
+    await env.STORE.prepare(
+      `UPDATE downloads SET expires = ?, status = 'active'
+         WHERE user_id = ? AND COALESCE(device_id,'') = ? AND status != 'deleted'`
+    ).bind(expires, s.user_id, s.device_id || "").run();
+  }
+  return dlJson({ ok: true, expiresAt: expires, keepDays: Math.round(DL_KEEP_MS / 86400000) });
+}
+
+/**
+ * POST /v1/downloads/forget — ফোন থেকে ডাউনলোড মুছে ফেলা হয়েছে, তাই তালিকা
+ * থেকেও যাক। downloadId জানা থাকলে সেটা, নইলে জিনিসটার পরিচয় দিয়েই।
+ * allDevices = true হলে এই অ্যাকাউন্টের সব ফোনের সারি (ইউজার নিজের জিনিস)।
+ */
+async function dlForget(request, env) {
+  const s = await dlSession(env, request);
+  if (!s) return dlJson({ ok: false, error: "unauthorized" }, 401);
+  const b = await dlBody(request);
+
+  if (b.downloadId) {
+    await env.STORE.prepare("UPDATE downloads SET status = 'deleted' WHERE id = ? AND user_id = ?")
+      .bind(String(b.downloadId), s.user_id).run();
+    return dlJson({ ok: true, by: "id" });
+  }
+  const it = dlCleanItem(b);
+  if (!it) return dlJson({ ok: false, error: "bad_input" }, 400);
+  const all = b.allDevices === true;
+  await env.STORE.prepare(
+    `UPDATE downloads SET status = 'deleted'
+       WHERE user_id = ? AND type = ? AND tmdb_id = ?
+         AND COALESCE(season,0) = ? AND COALESCE(episode,0) = ?
+         AND (? = 1 OR COALESCE(device_id,'') = ?)`
+  )
+    .bind(s.user_id, it.type, it.tmdb, it.season || 0, it.episode || 0, all ? 1 : 0, s.device_id || "")
+    .run();
+  return dlJson({ ok: true, by: "item", allDevices: all });
+}
+
 /* --------------------------------------------------------------- dispatch */
 export async function downloadsRoute(request, env, ctx, p) {
   if (env.USE_DOWNLOADS !== "1") return dlJson({ error: "not_found" }, 404);
@@ -289,6 +483,9 @@ export async function downloadsRoute(request, env, ctx, p) {
   if (p === "/v1/downloads/complete" && POST) return dlComplete(request, env);
   if (p === "/v1/downloads/delete" && POST) return dlDelete(request, env);
   if (p === "/v1/downloads/refresh" && POST) return dlRefresh(request, env);
+  if (p === "/v1/downloads/register" && POST) return dlRegister(request, env);
+  if (p === "/v1/downloads/renew" && POST) return dlRenew(request, env);
+  if (p === "/v1/downloads/forget" && POST) return dlForget(request, env);
   return dlJson({ error: "not_found" }, 404);
 }
 
