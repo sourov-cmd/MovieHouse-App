@@ -82,20 +82,30 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs out/MovieHouse-release.apk || true
 
+      # Artifacts are a convenience, never the archive: the permanent copy of a
+      # shipped APK is the GitHub Release below. On 2026-09-09 the account's
+      # artifact storage quota filled up (147 debug APKs, 2.6 GB) and the failing
+      # upload took the whole job down with it, so the release step never ran and
+      # a build would have shipped with no permanent record. Two rules now:
+      #   * the 18 MB debug APK is kept only for pull requests, for 3 days;
+      #   * an upload that fails must not stop the release from being recorded.
       - name: Upload debug APK
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: MovieHouse-debug-apk
           path: out/MovieHouse-debug.apk
-          retention-days: 30
+          retention-days: 3
 
       - name: Upload release APK
         if: steps.keystore.outputs.have_keystore == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: MovieHouse-release-apk
           path: out/MovieHouse-release.apk
-          retention-days: 90
+          retention-days: 30
 
       # Every signed APK built from main is kept forever as a GitHub Release
       # asset. This exists because version 4 was once the only copy of its own
