@@ -41,9 +41,11 @@ Native Android app (Kotlin, Jetpack Compose, Media3), package `dev.sourovstore.m
 * **যে ট্যাগ একবার তৈরি হয়েছে, CI আর সেটা বদলায় না।** একই কমিট আবার বিল্ড করলেও APK-র
   bytes এক হয় না (সইয়ের ভেতরে নতুন সময় বসে)। তাই ফোনে যা গেছে, রেকর্ডে ঠিক তাই থাকতে হবে —
   নতুন রেকর্ড চাইলে `version.properties` বাড়াও। (workflow-এ `Is this version already recorded?` ধাপটা এটাই আটকায়।)
-* **যে APK সত্যিই ফোনে গেছে, তার হুবহু কপি খোলা জায়গায় থাকে**:
-  `sourov-cmd/moviehouse-releases` রিপোর `apk/` ফোল্ডারে, `apk/SHA256SUMS.txt` সহ।
-  কারণ এই রিপো private, আর private রিলিজের asset টোকেন ছাড়া নামানো যায় না।
+* **যে APK সত্যিই ফোনে গেছে, তার হুবহু কপি প্রাইভেট আর্কাইভে থাকে**:
+  `sourov-cmd/MovieHouse` (private) রিপোর `apk/` ফোল্ডারে, `apk/SHA256SUMS.txt` সহ।
+  ২০২৬-০৯-০৯ পর্যন্ত এই কপিটা পাবলিক `moviehouse-releases` রিপোতে ছিল — টোকেন ছাড়াই
+  যে কেউ অ্যাপ নামাতে পারত, তাই মালিকের নির্দেশে ওখান থেকে (ইতিহাসসহ) মুছে ফেলা হয়েছে।
+  ফোনে APK যাওয়ার একমাত্র বৈধ পথ `https://account.sourovstore.dev/download`।
 * `ops/backup.py` D1 + কনফিগ + worker-এর সব binding ফাইলে নামিয়ে রাখে।
 
 ### signed APK হাতে পাওয়ার নিয়ম (private রিপোর সমস্যা)
@@ -86,9 +88,8 @@ versionName=1.0.4
   `release_notes` = **ইংরেজি** ৪ লাইন (ইউজারের ভাষা — বাংলা রিপোর্ট-স্টাইল আর নয়)।
   যাচাই: `GET https://account.sourovstore.dev/v1/app/latest` → `versionCode 6`, আর
   `/download` থেকে নামানো ফাইলের sha256 ঠিক ঐ মান (২০২৬-০৯-০৮-এ মিলিয়ে দেখা হয়েছে)।
-  ফোনে-যাওয়া APK-র খোলা কপি:
-  `https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.4-6.apk`
-  (আগের v5-টাও পাশে আছে: `apk/MovieHouse-1.0.3-5.apk`)
+  ফোনে-যাওয়া APK-র প্রাইভেট আর্কাইভ:
+  `sourov-cmd/MovieHouse` রিপোর `apk/MovieHouse-1.0.4-6.apk` (v5..v10 সবগুলোই পাশে আছে)
   (Release-এ যে asset ঝুলছে সেটা পরে একবার rebuild হয়ে গেছে, তাই তার bytes আলাদা — রেকর্ড হিসেবে
   খোলা মিররটাই ধরতে হবে; CI-তে এখন সেই rebuild আটকে দেওয়া আছে)। [d1+live, 2026-09-08]
 * মেইল: Brevo **ফ্রি প্ল্যান, দিনে ৩০০**। 2026-09-07-এ ১৩৯টা লগইন মেইল গেছে।
@@ -184,8 +185,11 @@ resend **একদম ফ্লাট ৬০ সেকেন্ড**, ঘণ্�
 
 ## ৮. যা এখনো বাকি (গুরুত্ব অনুসারে)
 
-1. **ডাউনলোড ইঞ্জিন** — Netflix-এর মতো অফলাইন। `DetailScreen.kt:227` এখনো খালি lambda;
-   সার্ভারের `/v1/downloads/*` তৈরি আছে। Media3 `DownloadManager` + foreground service লাগবে।
+1. ~~**ডাউনলোড ইঞ্জিন**~~ — **v9/v10-এ শেষ** (`download/Downloads.kt`, `MhDownloadService.kt`,
+   `DownloadStarter.kt`, `TransferRate.kt`): কোয়ালিটি ও অডিও বেছে ডাউনলোড, পর্ব-ভিত্তিক,
+   গতি/বাকি সময়/খালি জায়গা, pause-resume-delete, `NoOpCacheEvictor` তাই মেয়াদ নেই।
+   বাকি শুধু **অ্যাকাউন্ট-ভিত্তিক হিসাব**: সার্ভারের `/v1/downloads/*` তৈরি ও `USE_DOWNLOADS=1`,
+   কিন্তু অ্যাপ ওই পথে কোনো কল করে না — ডাউনলোড এখন সম্পূর্ণ ডিভাইস-লোকাল।
 2. `api.sourovstore.dev`-এ সার্ভার-সাইড auth (§৪ শেষ অংশ)।
 3. অ্যাডমিন step-up ও সার্ভার-সাইড পাসওয়ার্ড (§৭)। **v6-এ পাসওয়ার্ড ও কোডের সিঁড়ি
    ক্লায়েন্টে হয়ে গেছে** (`account/AppLock.kt`, `account/CodeGuard.kt`) — সার্ভারে
@@ -201,6 +205,13 @@ resend **একদম ফ্লাট ৬০ সেকেন্ড**, ঘণ্�
    **যে সুবিধা একবার ফ্রি দেওয়া হয়েছে তা কেড়ে নেওয়া যাবে না**।
 8. মরা VPS-এর বদলি (MovieBox গবেষণার স্ক্রিপ্টগুলো ওখানে চলত)।
 9. Firebase / Google OAuth / SSLCommerz — কোড তৈরি, credential নেই।
+
+**২০২৬-০৯-০৯-এ বন্ধ হয়েছে** (আর খুলবে না, টেস্ট পাহারায়):
+* পাবলিক `moviehouse-releases/apk/` — ছয়টা signed APK টোকেন ছাড়াই নামানো যেত; ইতিহাসসহ
+  মুছে ফেলা হয়েছে, প্রাইভেট আর্কাইভ `sourov-cmd/MovieHouse` → `apk/` (sha256 মিলিয়ে দেখা)।
+* `PUT /v1/app/import` — `IMPORT_TOKEN` জানা থাকলে `{"parts":[]}` পাঠিয়েই লাইভ APK শূন্য
+  বাইট করে দেওয়া যেত। রাউট তুলে দেওয়া হয়েছে, `gateway/account/app.test.mjs` পাহারা দেয়।
+  প্রকাশের আসল পথ `ops/publish_release.py` (Cloudflare API → KV), ওটা এই টোকেন ব্যবহারই করে না।
 
 ---
 

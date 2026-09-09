@@ -41,9 +41,11 @@ version.properties বদলাও ─▶ release/whatsnew.json এ এন্ট
    Actions → **“Mirror signed APK to ci-apk branch”** → Run workflow (tag ফাঁকা রাখলে সবচেয়ে
    নতুনটা) → তারপর `ci-apk` ব্রাঞ্চের `apk/current.apk` Git blob API দিয়ে নামাও,
    `apk/current.sha256`-এর সাথে মিলিয়ে নাও, কাজ শেষে ব্রাঞ্চটা মুছে দাও।
-   যা প্রকাশ করলে, তার হুবহু কপি `sourov-cmd/moviehouse-releases` রিপোর `apk/` ফোল্ডারে
-   রেখে দাও (`apk/SHA256SUMS.txt` আপডেট করে) — private রিলিজের asset চিরকাল হাতে পাওয়া যায় না,
-   আর একই কমিট আবার বিল্ড করলে bytes বদলে যায়।
+   যা প্রকাশ করলে, তার হুবহু কপি **প্রাইভেট** `sourov-cmd/MovieHouse` রিপোর `apk/`
+   ফোল্ডারে রেখে দাও (`apk/SHA256SUMS.txt` আপডেট করে) — private রিলিজের asset চিরকাল
+   হাতে পাওয়া যায় না, আর একই কমিট আবার বিল্ড করলে bytes বদলে যায়।
+   **পাবলিক `moviehouse-releases` রিপোতে APK রাখা নিষেধ** (২০২৬-০৯-০৯, মালিকের নিয়ম:
+   অ্যাকাউন্ট ছাড়া কেউ অ্যাপ পাবে না)। ওখানে শুধু `whatsnew.json` আর `shots/` থাকে।
    যাচাই করার কমান্ড:
    ```bash
    BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
@@ -98,7 +100,7 @@ python3 ops/backup.py          # backups/<UTC সময়>/ এ সব না�
    (`User-Agent` হেডার দিতে হবে, নইলে 403)। রিপোর কোড ঠিক এই উত্তরগুলোই দেবে কি না ভাবো।
 3. আপলোডে অবশ্যই
    `keep_bindings: ["secret_text","kv_namespace","d1","plain_text"]` —
-   নইলে `AUTH_SALT`, `OPS_TOKEN`, `IMPORT_TOKEN`, `SETUP_TOKEN` মুছে যাবে এবং
+   নইলে `AUTH_SALT`, `OPS_TOKEN`, `SETUP_TOKEN` মুছে যাবে এবং
    **সব ইউজারের সেশন বাতিল হয়ে ১৫৬টা OTP মেইল লাগবে** (দিনে ৩০০-র কোটায়)।
    পুরনো নমুনা: `gateway/deploy-4k-fix.sh`।
 4. ডিপ্লয়ের পর সঙ্গে সঙ্গে ঐ চারটে endpoint আবার মেপে দেখো। খারাপ হলে
@@ -106,7 +108,8 @@ python3 ops/backup.py          # backups/<UTC সময়>/ এ সব না�
 
 `mh-account`-এর binding (ফেরাতে হলে): plain_text `ADMIN_EMAILS`, `API_BASE`, `MAIL_FROM`,
 `MAIL_FROM_NAME`, `PUBLIC_BASE`, `USE_ADMIN=1`, `USE_AUTH=1`, `USE_DOWNLOADS=1`;
-kv `APK`; d1 `STORE`; secret `AUTH_SALT`, `IMPORT_TOKEN`, `OPS_TOKEN`, `SETUP_TOKEN`;
+kv `APK`; d1 `STORE`; secret `AUTH_SALT`, `OPS_TOKEN`, `SETUP_TOKEN`
+(`IMPORT_TOKEN` আর লাগে না — `/v1/app/import` ২০২৬-০৯-০৯-এ বন্ধ, বাইন্ডিংটাও তুলে দেওয়ার নিয়ম);
 compatibility_date `2025-04-01`। পুরো তালিকা `ops/backup.py`-র `workers.json`-এ।
 
 ## ৫. মাপজোক (D1-এ সরাসরি প্রশ্ন)

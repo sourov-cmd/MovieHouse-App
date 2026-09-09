@@ -106,39 +106,23 @@ export async function appDownload(request, env) {
 }
 
 /**
- * PUT /v1/app/import — base64 করে KV-তে তোলা APK-কে আসল বাইনারিতে বসানো।
- * শুধু IMPORT_TOKEN জানা থাকলে চলে; রিলিজের পর বাইন্ডিংটা তুলে দিলেই মরে যায়।
+ * PUT /v1/app/import — বন্ধ (২০২৬-০৯-০৯, মালিকের সিদ্ধান্ত)।
+ * =============================================================================
+ * এটা একসময় KV-তে base64 টুকরো জোড়া দিয়ে APK বসাত, শুধু `IMPORT_TOKEN` জানা
+ * থাকলেই। কিন্তু টোকেনটা জানা থাকলে `{"parts":[],"key":"current.apk"}` পাঠিয়েই
+ * লাইভ APK-টা শূন্য বাইট করে দেওয়া যেত — তখন `/download` ভাঙত, কোনো ফোন আর
+ * আপডেট নিতে পারত না। রিলিজ প্রকাশের আসল পথ এটা কখনোই ছিল না; সেটা
+ * `ops/publish_release.py`, যা Cloudflare API দিয়ে সরাসরি KV-তে তোলে।
+ *
+ * তাই রাউটটা তুলে দেওয়া হলো এবং ফাংশনটা সবসময় 404 দেয়। `IMPORT_TOKEN`
+ * বাইন্ডিংটাও mh-account থেকে মুছে ফেলাই নিয়ম — কোড আর ওটা পড়ে না।
  */
-export async function appImport(request, env) {
-  const token = env.IMPORT_TOKEN || "";
-  const given = request.headers.get("x-import-token") || "";
-  if (!token || given !== token) return new Response("Not found", { status: 404 });
-  if (!env.APK) return J({ ok: false, error: "no_kv" }, 500);
-  const { parts = [], key = "current.apk" } = await request.json();
-  let total = 0;
-  const chunks = [];
-  for (const p of parts) {
-    const b64 = await env.APK.get(p, "text");
-    if (!b64) return J({ ok: false, error: "missing_part", part: p }, 400);
-    const bin = atob(b64);
-    const arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    chunks.push(arr);
-    total += arr.length;
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) { out.set(c, at); at += c.length; }
-  await env.APK.put(key, out);
-  const digest = await crypto.subtle.digest("SHA-256", out);
-  const sha = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("");
-  for (const p of parts) await env.APK.delete(p);
-  return J({ ok: true, bytes: total, sha256: sha, key });
+export async function appImport() {
+  return new Response("Not found", { status: 404 });
 }
 
 export function appRoute(request, env, p) {
   if (p === "/v1/app/latest" && request.method === "GET") return appLatest(request, env);
-  if (p === "/v1/app/import" && request.method === "PUT") return appImport(request, env);
   if ((p === "/download" || p === "/download/") && (request.method === "GET" || request.method === "HEAD")) {
     return appDownload(request, env);
   }

@@ -3,9 +3,9 @@
 প্রতিটি প্রকাশের পর এখানে একটা সারি যোগ করতে হবে। এই ফাইলটাই বলে দেয় কোন bytes
 সত্যিই ইউজারের ফোনে গেছে — Release-এর asset নয়, কারণ rebuild হলে asset-এর bytes বদলায়।
 
-| তারিখ (UTC) | ভার্সন | sha256 | সাইজ | min_app_version | ফোনে-যাওয়া APK-র খোলা কপি |
+| তারিখ (UTC) | ভার্সন | sha256 | সাইজ | min_app_version | APK-র প্রাইভেট আর্কাইভ |
 |---|---|---|---|---|---|
-| 2026-09-08 | 5 / 1.0.3 | `4dd8bc4e5ea7b60d92375818634cb04a6bce4c36021d37e4998190a225243744` | 3,642,507 | 4 (বাড়ানো হয়নি) | [MovieHouse-1.0.3-5.apk](https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.3-5.apk) |
+| 2026-09-08 | 5 / 1.0.3 | `4dd8bc4e5ea7b60d92375818634cb04a6bce4c36021d37e4998190a225243744` | 3,642,507 | 4 (বাড়ানো হয়নি) | `sourov-cmd/MovieHouse` → `apk/MovieHouse-1.0.3-5.apk` |
 | 2026-08-xx | 4 / 1.0.2 | `006dac0bc5e639eca194b41535d572189d7b2177bc3036c6e2fa16f1d7665de5` | 3,626,111 | 4 | (সোর্স push করা হয়নি — শুধু decompile করা কপি আছে) |
 
 ## v5 প্রকাশের সময় যা যা যাচাই করা হয়েছে
@@ -37,7 +37,7 @@
 | signing cert sha256 | `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577` (v3/v4/v5-এর সাথে একই) |
 | `min_app_version` | **4** (৫ করা হয়েছিল, সাথে সাথেই ৪-এ ফিরিয়ে আনা হয়েছে) |
 | `update_mandatory` | 1 |
-| পাবলিক মিরর | `https://github.com/sourov-cmd/moviehouse-releases/raw/main/apk/MovieHouse-1.0.4-6.apk` |
+| প্রাইভেট আর্কাইভ | `sourov-cmd/MovieHouse` → `apk/MovieHouse-1.0.4-6.apk` (২০২৬-০৯-০৯: পাবলিক মিরর মুছে ফেলা হয়েছে) |
 
 কী যোগ হলো: পাসওয়ার্ড দিয়ে এই ফোনে ঢোকা (`account/AppLock.kt`), তালা খোলার ও
 পাসওয়ার্ড বসানোর পর্দা (`account/LockScreens.kt`), Settings → Sign-in, আর কোড
