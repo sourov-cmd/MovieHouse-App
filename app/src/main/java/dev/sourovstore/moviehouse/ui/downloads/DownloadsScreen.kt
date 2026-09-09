@@ -25,6 +25,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.TransferRate
 import dev.sourovstore.moviehouse.download.sizeText
@@ -51,6 +52,10 @@ fun DownloadsScreen(
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         Downloads.init(context)
+        DownloadShelf.init(context)
+        // Opening the shelf is also what renews a download's 30 days and lets go of
+        // anything whose time is up — the same housekeeping the app does on startup.
+        runCatching { DownloadShelf.sync(context) }
         Downloads.resumeAll(context)
     }
 
@@ -58,7 +63,15 @@ fun DownloadsScreen(
     // its percentage, so the list is re-read every second while anything is moving.
     var tick by remember { mutableIntStateOf(0) }
     val revision = Downloads.revision
-    val items = remember(tick, revision) { if (Downloads.ready) Downloads.all() else emptyList() }
+    val shelfRevision = DownloadShelf.revision
+    // The shelf is this account's shelf: a download taken by another account stays on the
+    // phone, untouched, but it is not shown to somebody who does not own it.
+    val onPhone = remember(tick, revision, shelfRevision) {
+        if (Downloads.ready) Downloads.all() else emptyList()
+    }
+    val viewer = DownloadShelf.viewer()
+    val items = remember(onPhone, viewer, shelfRevision) { DownloadShelf.mine(onPhone, viewer) }
+    val othersHere = remember(onPhone, viewer, shelfRevision) { DownloadShelf.hasOthers(onPhone, viewer) }
     val active = items.any { it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED }
     LaunchedEffect(active) {
         while (active) { delay(1000); tick += 1 }
@@ -90,13 +103,22 @@ fun DownloadsScreen(
                 IconDownloads(44.dp, MhTextDim)
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    if (Connectivity.online) "Nothing downloaded yet" else "You are offline",
+                    when {
+                        othersHere -> "Nothing downloaded on this account"
+                        Connectivity.online -> "Nothing downloaded yet"
+                        else -> "You are offline"
+                    },
                     color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Open a film or an episode and press Download. It keeps going while you use the rest of " +
-                        "the app, and it plays with no connection at all.",
+                    if (othersHere) {
+                        "This phone holds downloads that belong to another account. They are safe and " +
+                            "untouched — sign in with that account to see and play them."
+                    } else {
+                        "Open a film or an episode and press Download. It keeps going while you use the rest of " +
+                            "the app, and it plays with no connection at all."
+                    },
                     color = MhTextSecondary, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(18.dp))
@@ -111,10 +133,18 @@ fun DownloadsScreen(
                 items(items.size) { i ->
                     DownloadRow(
                         download = items[i],
+                        expiry = DownloadShelf.expiryText(items[i].request.id),
                         onPlay = { onPlay(items[i].request.id) },
                         onPause = { Downloads.pause(context, items[i].request.id) },
                         onResume = { Downloads.resumeWithFreshUrl(context, items[i].request.id) },
                         onDelete = { Downloads.remove(context, items[i].request.id) },
+                        onUseMobileData = {
+                            // One tap where the waiting happens, so nobody has to hunt
+                            // through Settings to spend their own data on purpose.
+                            Settings.updateWifiOnlyDownloads(false)
+                            runCatching { Downloads.applySettings() }
+                            Downloads.resume(context, items[i].request.id)
+                        },
                     )
                 }
             }
@@ -130,6 +160,8 @@ internal fun DownloadRow(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDelete: () -> Unit,
+    expiry: String? = null,
+    onUseMobileData: (() -> Unit)? = null,
 ) {
     val meta = remember(download.request.id) { DownloadMeta.fromBytes(download.request.data) }
     val done = download.state == Download.STATE_COMPLETED
@@ -185,6 +217,15 @@ internal fun DownloadRow(
                     color = if (download.state == Download.STATE_FAILED) MhRed else MhTextDim,
                     fontSize = 11.sp
                 )
+                // How long this file may stay. It says the truth and nothing more: the
+                // clock starts again every time the owner opens the app.
+                if (done && expiry != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "$expiry  ·  opening the app keeps it",
+                        color = MhTextDim, fontSize = 10.sp
+                    )
+                }
                 if (!done) {
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
@@ -207,6 +248,12 @@ internal fun DownloadRow(
             }
             Spacer(Modifier.width(8.dp))
             SmallAction("Delete", primary = false, onClick = onDelete)
+            if (!done && Settings.wifiOnlyDownloads && onUseMobileData != null &&
+                (download.state == Download.STATE_QUEUED || download.state == Download.STATE_STOPPED)
+            ) {
+                Spacer(Modifier.width(8.dp))
+                SmallAction("Use mobile data", primary = false, onClick = onUseMobileData)
+            }
         }
         Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1C1C1C)))

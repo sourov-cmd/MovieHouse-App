@@ -24,6 +24,7 @@ import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.download.AudioChoice
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.QualityChoice
@@ -194,9 +195,19 @@ fun DownloadSheet(
                         buildString {
                             append(if (sizeLine != null) "About $sizeLine on this phone" else "Saved on this phone")
                             TransferRate.freeText(free)?.let { append("  ·  ").append(it) }
-                            append(if (dev.sourovstore.moviehouse.data.Settings.wifiOnlyDownloads) "  ·  Wi-Fi only" else "  ·  Wi-Fi or mobile data")
                         },
                         color = MhTextDim, fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    // Wi-Fi only stays the default, because nobody should spend their own
+                    // data by surprise. But the switch is here, next to the button that
+                    // starts the download, and not buried in Settings.
+                    DataSwitch(
+                        wifiOnly = dev.sourovstore.moviehouse.data.Settings.wifiOnlyDownloads,
+                        onChange = { wifiOnly ->
+                            dev.sourovstore.moviehouse.data.Settings.updateWifiOnlyDownloads(wifiOnly)
+                            runCatching { Downloads.applySettings() }
+                        },
                     )
                     if (!fits) {
                         Spacer(Modifier.height(8.dp))
@@ -235,6 +246,9 @@ fun DownloadSheet(
                             )
                             val id = DownloadStarter.idFor(meta, quality?.height ?: 0, audio?.lang.orEmpty())
                             started = true
+                            // Stamped with its owner before the first byte arrives, so the
+                            // shelf can be this account's shelf and nobody else's.
+                            DownloadShelf.claim(context, id)
                             scope.launch { DownloadStarter.start(context, p, quality, audio, meta, id) }
                         }
                     }
@@ -262,6 +276,37 @@ private fun PickRow(label: String, on: Boolean, onClick: () -> Unit) {
         )
         Spacer(Modifier.width(10.dp))
         Text(label, color = Color.White, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+/**
+ * Where the viewer decides whose data pays for this download.
+ * Wi-Fi only is the default and stays the default; this is the switch, not a new rule.
+ */
+@Composable
+private fun DataSwitch(wifiOnly: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        DataChip("Wi-Fi only", on = wifiOnly) { onChange(true) }
+        Spacer(Modifier.width(8.dp))
+        DataChip("Wi-Fi or mobile data", on = !wifiOnly) { onChange(false) }
+    }
+}
+
+@Composable
+private fun DataChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (on) MhRed else Color(0xFF232323))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }
 

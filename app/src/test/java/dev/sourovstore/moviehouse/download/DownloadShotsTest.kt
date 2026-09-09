@@ -142,8 +142,14 @@ class DownloadShotsTest {
                     // the update page cannot show a size the app would not show.
                     Text(
                         "About " + sizeText(planBytes(plan, plan.qualities[2], plan.audios[0])) +
-                            " on this phone  ·  " + TransferRate.freeText(13_314_000_000) + "  ·  Wi-Fi only",
+                            " on this phone  ·  " + TransferRate.freeText(13_314_000_000),
                         color = MhTextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp)
+                    )
+                    // 1.0.9: the Wi-Fi line is a switch now, sitting next to the button that
+                    // starts the download, so the picture has to show a switch too.
+                    Text(
+                        "Wi-Fi only   /   Wi-Fi or mobile data",
+                        color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
                     )
                 }
             }

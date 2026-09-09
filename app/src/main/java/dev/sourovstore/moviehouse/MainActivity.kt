@@ -57,6 +57,7 @@ import dev.sourovstore.moviehouse.ui.history.HistoryScreen
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.Downloads
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
@@ -90,6 +91,11 @@ class MainActivity : ComponentActivity() {
         // নিজে থেকেই আবার চলতে শুরু করে, আর শেল্ফ সঙ্গে সঙ্গে সত্যিকারের তালিকা দেখায়।
         runCatching {
             Downloads.init(applicationContext)
+            // ডাউনলোডের হিসাব: কোন ফাইল কার, আর কোনটার মেয়াদ শেষ। অ্যাপ খোলা মানেই
+            // নিজের ডাউনলোডের ৩০ দিন আবার নতুন করে শুরু (YouTube যেভাবে করে), আর
+            // মেয়াদ শেষ হওয়া ফাইল মুছে গিয়ে জায়গাটা ফেরত পাওয়া।
+            DownloadShelf.init(applicationContext)
+            DownloadShelf.sync(applicationContext)
             Downloads.resumeAll(applicationContext)
         }
         enableEdgeToEdge()
