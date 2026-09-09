@@ -22,7 +22,7 @@ import { mhSecret } from "./secrets.js";
 import { adminRoute, adAdminList } from "./admin.js";
 import { appRoute, mhVersionGate } from "./app.js";
 
-const BUILD = "mh-account-2026-09-08g";
+const BUILD = "mh-account-2026-09-09a";
 
 export default {
   async fetch(request, env, ctx) {
