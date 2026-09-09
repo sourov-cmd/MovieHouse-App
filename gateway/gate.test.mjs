@@ -138,3 +138,52 @@ test("a refusal carries no wildcard either", async () => {
   assert.equal(res.status, 403);
   assert.equal(res.headers.get("access-control-allow-origin"), null);
 });
+
+/**
+ * The captions proxy is not a general purpose fetcher (added 2026-09-09).
+ *
+ * These cases answer before any network call: a refused host is refused by the guard,
+ * and an allowed host proves it passed the guard by trying to reach the internet and
+ * failing in this offline test (either a 502 from the route's own catch, or a throw).
+ */
+test("subtitle.vtt refuses a host that is not a caption provider", async () => {
+  for (const src of [
+    "https://example.com/",
+    "https://api.ipify.org/",
+    "http://169.254.169.254/latest/meta-data/",
+    "https://subdl.com.evil.example/x.srt",
+    "file:///etc/passwd",
+  ]) {
+    const res = await call("/v1/subtitle.vtt?src=" + encodeURIComponent(src));
+    assert.equal(res.status, 403, src + " should be refused");
+    assert.match(res.body, /subtitle source not allowed/);
+  }
+});
+
+test("subtitle.vtt still accepts the real caption sources", async () => {
+  for (const src of [
+    "/subtitle/3596019-8513353.zip",             // SubDL's own site-relative form
+    "https://dl.subdl.com/subtitle/1-2.zip",
+    "https://sub.wyzie.ru/anything.srt",
+    "https://dl.opensubtitles.org/x/y.srt",
+  ]) {
+    const res = await call("/v1/subtitle.vtt?src=" + encodeURIComponent(src));
+    assert.notEqual(res.status, 403, src + " must not be refused");
+  }
+});
+
+test("an ops key can still test any caption URL", async () => {
+  const res = await call(
+    "/v1/subtitle.vtt?key=" + ENV.BEE_KEY + "&src=" + encodeURIComponent("https://example.com/x.srt"),
+  );
+  assert.notEqual(res.status, 403);
+});
+
+test("the egress probe will not be pointed at a private address", async () => {
+  for (const t of ["http://127.0.0.1/", "http://169.254.169.254/", "http://10.0.0.1/",
+                   "http://192.168.1.1/", "http://localhost:8080/", "gopher://x/"]) {
+    const res = await call("/v1/egress/probe?key=" + ENV.BEE_KEY + "&target=" + encodeURIComponent(t));
+    assert.equal(res.status, 400, t + " should be refused");
+    assert.match(res.body, /bad_target/);
+  }
+});

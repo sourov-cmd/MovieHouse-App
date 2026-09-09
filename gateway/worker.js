@@ -4301,11 +4301,49 @@ function srtToVtt(srt) {
   return "WEBVTT\n\n" + body.replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
-async function routeSubtitleFile(env, url, ctx) {
+/**
+ * Which hosts this proxy is allowed to fetch from (added 2026-09-09).
+ *
+ * `/v1/subtitle.vtt` has to stay reachable without the app's User-Agent, because Media3
+ * fetches captions with the *stream's* UA, not ours. That left it as a general purpose
+ * fetcher: `?src=https://anything/` was fetched on our account and answered through the
+ * VTT parser. Measured on 2026-09-09, before this existed, `?src=https://example.com/`
+ * came back 422 "subtitle has no cues" — proof the fetch had really happened.
+ *
+ * Captions only ever come from the two providers routeSubtitles() talks to. Measured the
+ * same day: 118 of 118 caption files offered across four titles (including a television
+ * episode) were on dl.subdl.com. Wyzie is the never-yet-used fallback, so its own domains
+ * are allowed too, and if it should ever serve files from somewhere else the phone still
+ * has the direct `src` path (see routeSubtitles) — captions degrade, they do not break.
+ */
+const SUBTITLE_HOSTS = [
+  /(^|\.)subdl\.com$/i,
+  /(^|\.)wyzie\.(ru|io)$/i,
+  /(^|\.)opensubtitles\.(org|com)$/i,
+];
+
+function subtitleHostAllowed(target) {
+  try {
+    const u = new URL(target);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    return SUBTITLE_HOSTS.some((re) => re.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
+async function routeSubtitleFile(env, url, ctx, request) {
   const src = url.searchParams.get("src");
   if (!src) return new Response("missing src", { status: 400, headers: cors });
   const bare = publicSubtitleSrc(src);
   const target = bare.startsWith("http") ? bare : "https://dl.subdl.com" + bare;
+
+  // Not a caption host -> this is somebody using us as a proxy, not a viewer turning
+  // subtitles on. An ops key still gets through, so we can test any URL ourselves.
+  if (!subtitleHostAllowed(target) && !(request && hasOpsKey(request, env, url))) {
+    return new Response(JSON.stringify({ error: "forbidden", detail: "subtitle source not allowed" }),
+      { status: 403, headers: { ...cors, "content-type": "application/json; charset=utf-8" } });
+  }
 
   // A converted caption is the same for everybody and never changes, so it is worth
   // remembering: the app asks for it the instant the viewer turns subtitles on, and a
@@ -4506,6 +4544,21 @@ export default {
       if (p === "/v1/egress/probe") {
         if (!hasOpsKey(request, env, url)) return json({ error: "forbidden" }, 403);
         const want = url.searchParams.get("target");
+        // Even with the key in hand, this route is not a way into anybody's private
+        // network: only http(s), and never a local or link-local address.
+        if (want) {
+          let bad = "";
+          try {
+            const t = new URL(want);
+            if (t.protocol !== "https:" && t.protocol !== "http:") bad = "scheme";
+            const h = t.hostname.toLowerCase();
+            if (h === "localhost" || h.endsWith(".localhost") || h === "0.0.0.0" ||
+                /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
+                /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+                h === "[::1]" || h === "::1" || h.endsWith(".internal")) bad = "local address";
+          } catch { bad = "not a url"; }
+          if (bad) return json({ error: "bad_target", detail: bad }, 400);
+        }
         const targets = want ? [want] : [
           "https://new.vidnest.fun/hollymoviehd/movie/550",
           "https://vidfast.vc/",
@@ -4585,7 +4638,7 @@ export default {
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
       if (m) return routeSubtitles(env, url, m[1], m[2]);
-      if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx);
+      if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx, request);
       if (p === "/v1/trailer") return routeTrailer(url);
       if (p === "/mbtest") return new Response(MBTEST_HTML, {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
