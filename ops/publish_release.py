@@ -90,7 +90,17 @@ def cert_sha256(apk: str) -> str:
                 m = re.search(r"SHA-256 digest:\s*([0-9a-fA-F]{64})", out)
                 if m:
                     return m.group(1).lower()
-    # Fallback: hash the DER certificate inside META-INF/*.RSA.
+    # Fallback 1: read the certificate out of the APK v2/v3 signing block.
+    # (A Gradle release build is v2/v3-signed only — there is no META-INF/*.RSA
+    # in it at all, so the ZIP fallback below finds nothing and returns "".)
+    try:
+        import apkcert  # same folder
+        found = apkcert.certs(apk)
+        if found:
+            return found[0]
+    except Exception:
+        pass
+    # Fallback 2: hash the DER certificate inside META-INF/*.RSA (v1-signed APKs).
     with zipfile.ZipFile(apk) as z:
         for n in z.namelist():
             if n.upper().startswith("META-INF/") and n.upper().endswith((".RSA", ".EC", ".DSA")):

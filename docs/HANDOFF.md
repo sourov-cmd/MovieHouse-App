@@ -553,3 +553,31 @@ DetailScreen-এর Download বোতামের `onClick` একেবার�
    কোনো কোয়ালিটি-সীমা মানে না (যা মাপা যায় সবই দেওয়া হয়) — দুটোর একটা ঠিক করতে হবে।
 4. কিছু সিরিজে (যেমন Naruto Shippuden) `/v1/play` এ **শুধু hls আসে আর working=0**,
    তাই ঐ পর্বগুলো চলেও না, ডাউনলোডও হয় না — resolver-এর কাজ, অ্যাপের নয়।
+
+### ১৬.১ v15 লাইভ করা (2026-09-10) — আর প্রকাশ করার সময় যে দুটো ফাঁদ আছে
+
+লাইভ অবস্থা মাপা (2026-09-10 17:2x UTC): `app_config.latest_version=15`,
+`latest_name=1.1.3`, `apk_sha256=589bb54efc4878db4c0377f08d881c75d5291aeba3b6b0ef81a08568604843cc`,
+`apk_size=3790855`; `https://account.sourovstore.dev/download` ঠিক ঐ বাইটগুলোই দেয়
+(sha মিলিয়ে দেখা হয়েছে), আর `/v1/app/latest` → `versionCode 15, minVersion 15,
+mandatory true` (`force_all_updates=1` থাকায় min সবসময় latest-এর সমান হয়ে যায়)।
+`whatsnew.json`-এর পাবলিক কপিতেও v15 আছে।
+
+দুটো ফাঁদ, যাতে পরের বার সময় নষ্ট না হয়:
+
+1. **সই যাচাই** — Gradle-এর release APK শুধু v2/v3 স্কিমে সই করা, ভেতরে
+   `META-INF/*.RSA` নেই। তাই ZIP থেকে সার্টিফিকেট খোঁজা খালি ফেরত দেয় আর মনে হয়
+   "সই নেই"। `ops/apkcert.py` APK Signing Block (id `0x7109871A` = v2,
+   `0xF05368C0` = v3) পড়ে আসল সার্টিফিকেট বের করে; `ops/publish_release.py`
+   এখন apksigner না পেলে ওটাই ব্যবহার করে। মালিকের কী-র SHA-256
+   `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577` — না মিললে
+   কোনো ফোনে আপডেট বসবে না, তাই ওখানেই থেমে যেতে হবে।
+2. **`app_config`-এ লেখার সময় `updated_at` বাধ্যতামূলক** — টেবিলটা
+   `(k TEXT PRIMARY KEY, v TEXT NOT NULL, updated_at INTEGER NOT NULL)`, তাই
+   `INSERT ... VALUES (?,?)` করলে D1 `NOT NULL constraint failed:
+   app_config.updated_at` দিয়ে ফেরত দেয়। সবসময় `ops/cfapi.py`-এর মতো
+   `INSERT INTO app_config (k,v,updated_at) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE
+   SET v=excluded.v, updated_at=excluded.updated_at` লিখতে হবে (ms epoch)।
+   **ক্রম গুরুত্বপূর্ণ:** আগে KV-তে বাইট, তারপর `apk_sha256`, `apk_size`,
+   `release_notes`, `latest_name`, আর **সবার শেষে** `latest_version` — মাঝপথে
+   থেমে গেলেও কোনো ফোন ভুল sha নিয়ে ডাউনলোড শুরু করে না।
