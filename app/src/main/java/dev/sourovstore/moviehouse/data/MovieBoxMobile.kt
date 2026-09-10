@@ -171,6 +171,26 @@ object MovieBoxMobile {
     fun clientToken(tsMs: Long): String = "$tsMs,${md5Hex(tsMs.toString().reversed())}"
 
     /**
+     * CloudFront signed cookies are not plain base64 and not URL-safe base64 either:
+     * AWS swaps '+' for '-', '=' for '_' and '/' for '~'. Decoding them with any other
+     * alphabet quietly corrupts the policy, and only the few policies that happen to
+     * contain no '~' and no '_' survive — which is exactly why some titles played and
+     * most did not. Verified against the live API on 2026-09-11.
+     */
+    fun cloudFrontDecode(raw: String): ByteArray = B64.decode(
+        buildString(raw.length) {
+            for (c in raw) append(
+                when (c) {
+                    '-' -> '+'
+                    '_' -> '='
+                    '~' -> '/'
+                    else -> c
+                }
+            )
+        }
+    )
+
+    /**
      * The folder the real stream lives in, read out of the CloudFront policy.
      * Returns null for anything that is not a signed policy we understand.
      */
@@ -181,8 +201,12 @@ object MovieBoxMobile {
                 if (i <= 0) null else part.substring(0, i).trim() to part.substring(i + 1)
             }
             .firstOrNull { it.first == "CloudFront-Policy" }?.second ?: return null
-        val policy = JSONObject(String(B64.decode(raw)))
-        val res = policy.getJSONArray("Statement").getJSONObject(0).getString("Resource")
+        val text = String(cloudFrontDecode(raw))
+        val res = runCatching {
+            JSONObject(text).getJSONArray("Statement").getJSONObject(0).getString("Resource")
+        }.getOrNull()
+            ?: Regex("\"Resource\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+            ?: return null
         if (!res.startsWith("http")) null else res.removeSuffix("*")
     }.getOrNull()
 

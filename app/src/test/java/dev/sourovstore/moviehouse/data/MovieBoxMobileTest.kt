@@ -96,6 +96,34 @@ class MovieBoxMobileTest {
     }
 
     @Test
+    fun `policies that end in CloudFront padding still decode`() {
+        // Captured live on 2026-09-11. CloudFront writes '=' as '_', so a policy whose
+        // length is not a multiple of four ends in '_' or '__'. Reading '_' as '/' — the
+        // URL-safe rule — corrupts the tail and the whole title stops playing.
+        val one = "CloudFront-Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9zYWNkbi5oYWt1" +
+            "bmF5bWF0YXRhLmNvbS9kYXNoLzIzNjYxMjY1MDY2MTIwMDMwNF8xXzFfMTA4MF9oMjY1XzY0OS8qIiwiQ29uZGl0aW9u" +
+            "Ijp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzg5Njc3MzE5fX19XX0_;CloudFront-Signature=x;"
+        assertEquals(
+            "https://sacdn.hakunaymatata.com/dash/236612650661200304_1_1_1080_h265_649/",
+            MovieBoxMobile.policyFolder(one),
+        )
+        val two = "CloudFront-Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9zYWNkbi5oYWt1" +
+            "bmF5bWF0YXRhLmNvbS9kYXNoLzU0MDcxOTcxNTgzODQ4Mjk0MTZfMF8wXzcyMF9oMjY1XzUwLyoiLCJDb25kaXRpb24i" +
+            "OnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3ODk2NzUyNTR9fX1dfQ__;CloudFront-Signature=x;"
+        assertEquals(
+            "https://sacdn.hakunaymatata.com/dash/5407197158384829416_0_0_720_h265_50/",
+            MovieBoxMobile.policyFolder(two),
+        )
+    }
+
+    @Test
+    fun `the CloudFront alphabet is not the URL-safe alphabet`() {
+        // '-' is '+', '_' is '=', '~' is '/'.
+        // "PDw~Pj4-" is plain base64 "PDw/Pj4+", which is the six bytes below.
+        assertEquals("<<?>>>", String(MovieBoxMobile.cloudFrontDecode("PDw~Pj4-")))
+    }
+
+    @Test
     fun `a cookie without a policy yields nothing rather than a guessed url`() {
         assertNull(MovieBoxMobile.policyFolder("CloudFront-Signature=abc;CloudFront-Key-Pair-Id=X;"))
         assertNull(MovieBoxMobile.policyFolder(""))
