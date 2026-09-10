@@ -581,3 +581,45 @@ mandatory true` (`force_all_updates=1` থাকায় min সবসময়
    **ক্রম গুরুত্বপূর্ণ:** আগে KV-তে বাইট, তারপর `apk_sha256`, `apk_size`,
    `release_notes`, `latest_name`, আর **সবার শেষে** `latest_version` — মাঝপথে
    থেমে গেলেও কোনো ফোন ভুল sha নিয়ে ডাউনলোড শুরু করে না।
+
+## ১৭. ২০২৬-০৯-১১ — MovieBox ফিরে এলো, প্ল্যানের সব সীমা উঠে গেলো
+
+### ১৭.১ যে বাগটা MovieBox পুরোপুরি মেরে ফেলেছিল
+অ্যাপের `MovieBoxClient` কিছু করার আগে `GET /v1/mb-recipe` ডাকে — host/path/referer/
+header সব ওখান থেকেই নেয় (APK-তে কিছু কম্পাইল করা নেই, এটা ইচ্ছাকৃত)। **লাইভ gateway-এ
+ঐ রুটটাই ছিল না → 404 → recipe null → MovieBox-এর ক্যাটালগ সার্চ ও MovieBox সার্ভার দুটোই
+মৃত।** কারণ: রুটটা `gateway/worker.js`-এ কখনো commit হয়নি (আগের কোনো AI সরাসরি লাইভে
+ডিপ্লয় করেছিল), আর ২০২৬-০৯-০৯ এর deploy রিপো থেকে হওয়ায় ওটা মুছে গেছে। এখন রুটটা
+`routeMbRecipe()` হিসেবে **রিপোতেই** আছে, আর D1 `app_config.mb_recipe`-তে JSON রাখলে
+deploy ছাড়াও recipe বদলানো যাবে।
+
+মাপা (২০২৬-০৯-১১, Cloudflare নয় এমন IP থেকে): JWT mint 200 (`set-cookie: token=` +
+`x-user`), `/subject/search` 200 এবং cover সহ কার্ড — `movie-box.co` ও
+`h5-api.aoneroom.com` দুটোতেই। recipe-তে `movie-box.co` রাখা হয়েছে, কারণ অ্যাপের cookie
+jar ঐ host-এ JWT রাখে। `/subject/play` datacenter IP থেকে `hasResource:false` দেয় —
+এটা পুরনো ও জানা কথা (residential/এজ IP লাগে), তাই **play শুধু আসল ফোনেই যাচাই হবে**।
+গেট (8c9f40f) লাইভ হলে recipe যেন আবার না মরে সেজন্য `/v1/mb-recipe` এখন
+`AUTH_FREE_PATHS`-এ — অ্যাপ ওটা কোনো Authorization হেডার ছাড়াই আনে।
+
+### ১৭.২ প্ল্যান সিস্টেম আপাতত নেই (মালিকের সিদ্ধান্ত)
+এখন লক্ষ্য ইউজার বাড়ানো; এড ও প্ল্যান পরে বসবে। তাই:
+- D1 `plans` (এটাই আসল enforcement, `v_entitlement` ভিউ দিয়ে): তিনটে প্ল্যানেই
+  `max_devices=5`, `max_downloads=0` (= সীমা নেই), `download_quality='max'`,
+  `stream_quality='max'`, `ads=0`, `background=1`, `pip=1`। ২০০ জন ইউজারেই সঙ্গে সঙ্গে লাগু।
+- `/v1/config`-এ `features.plans=false` আর তিনটে প্ল্যানই max — আগে `free` লেখা ছিল
+  `downloadQuality:"480p"`, যা অ্যাপ কখনো মানতো না, শুধু পরের পাঠককে ভুল বোঝাতো।
+- এখনো যা টিকে আছে (abuse গার্ড, ইচ্ছাকৃত): `DL_DAILY_STARTS = 40` (দিনে ৪০টা ডাউনলোড শুরু)।
+
+### ১৭.৩ সার্চের কার্ড
+`/v1/search` এখন যে কার্ডের poster ও backdrop **দুটোই** নেই সেগুলোকে শেষে পাঠায় (কিছুই
+বাদ দেয় না)। মাপা: সাধারণ ২১টা কোয়েরিতে ওরকম কার্ড ১২১টার মধ্যে ১টা। **আসল সমস্যা
+আলাদা**: ১২১টার ২৭টা (২২%) কার্ডে TMDB-র backdrop নেই (`/v1/artwork` দিয়েও পাওয়া যায় না,
+TMDB-তেই নেই), আর সার্চ/ডিটেইল ব্যানারের জায়গায় portrait poster টেনে বসায় — ওটা
+অ্যাপের কার্ড ঠিক করে সারাতে হবে, সার্ভার দিয়ে নয়।
+
+### ১৭.৪ লাইভ ডিপ্লয় সম্পর্কে যা ভুলে গেলে ক্ষতি
+লাইভ `moviehouse-api` = রিপোর **a4829b7** (version 133, 2026-09-09 14:12)। main-এ
+8c9f40f (session gate) আছে যা এখনো লাইভ নয় — তাই main থেকে সোজা deploy করলে গেটও চলে
+যাবে। `/work/temp/mh/patch_worker.py` ধরনের প্যাচ base-এর উপর বসিয়ে deploy করতে হবে,
+আর deploy স্ক্রিপ্ট আগে-পরে fingerprint (config/home/search/title/play/mb-recipe) মিলিয়ে
+দেখে; না মিললে পুরনো বাইট ফেরত দেয়। `keep_bindings` ছাড়া PUT করলে সব secret/KV/D1 মুছে যায়।

@@ -107,7 +107,11 @@ function isOurs(request, env, url) {
  * minute; a scraper gets a few minutes of luck instead.
  * ========================================================================= */
 const ACCOUNT_BASE = "https://account.sourovstore.dev";
-const AUTH_FREE_PATHS = new Set([...PUBLIC_PATHS, "/v1/home", "/v1/config", "/mbtest"]);
+const AUTH_FREE_PATHS = new Set([...PUBLIC_PATHS, "/v1/home", "/v1/config", "/mbtest",
+  // The recipe is fetched by MovieBoxClient, which sends no Authorization header
+  // (it runs before, and independently of, anything the account knows). Gating it
+  // on a session token would take MovieBox away from every phone again.
+  "/v1/mb-recipe"]);
 const SESS_OK_TTL_MS = 120000;   // a good token is re-checked every 2 minutes
 const SESS_NO_TTL_MS = 20000;    // a bad one is not cached long, so signing in feels instant
 const SESS_CACHE_MAX = 400;
@@ -534,18 +538,84 @@ async function buildRow(env, id, family, page = 1, country = null) {
 }
 
 // ---------- routes ----------
+
+/* ---------- MovieBox recipe (the app resolves MovieBox on the handset) ----------
+ *
+ * Why this route exists at all: MovieBox answers a Cloudflare Worker 429 on the
+ * JWT mint itself, from every colo, so this gateway cannot fetch MovieBox for
+ * anybody. The phone can, and does — but every host, path, referer and header it
+ * uses is served from here, never compiled into the APK, so MovieBox changing
+ * something is a Worker deploy instead of a release half the installed base
+ * would never take. `enabled: false` switches the whole path off the same way.
+ *
+ * It went missing: the app has fetched /v1/mb-recipe since versionCode 9, and a
+ * gateway deploy on 2026-09-09 did not carry the route, so every phone got 404,
+ * MovieBoxClient returned no sources and MovieBox disappeared from search and
+ * from the server list. Restored 2026-09-11 with values measured the same day
+ * against the live API from a non-Cloudflare address: JWT mint 200 with
+ * `set-cookie: token=` and `x-user`, /subject/search 200 with covers on
+ * movie-box.co and on h5-api.aoneroom.com both.
+ *
+ * D1 `app_config.mb_recipe` overrides the whole object when it holds JSON, so
+ * the next MovieBox change can be answered without touching this file.
+ */
+const MB_RECIPE = {
+  version: 3,
+  enabled: true,
+  // The SSR proxy, not h5-api.aoneroom.com: the app's cookie jar keeps the guest
+  // JWT under host movie-box.co and reads it back from there when MovieBox stops
+  // sending set-cookie (it only sends it to a caller that has no token yet).
+  base: "https://movie-box.co/wefeed-h5api-bff",
+  userAgent:
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+  maxVariants: 12,
+  auth: {
+    path: "/country-code?host=movie-box.co",
+    referer: "https://movie-box.co/",
+    cookieName: "token",
+  },
+  search: { path: "/subject/search" },
+  play: {
+    path: "/subject/play",
+    // The referer must be the full detail page; the site root answers 200 with
+    // hasResource:false and no streams.
+    refererTemplate: "https://movie-box.co/detail/{detailPath}?id={subjectId}",
+  },
+  hd: { header: "X-MB-Token" },
+};
+
+async function routeMbRecipe(env) {
+  let recipe = MB_RECIPE;
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_recipe'").first();
+    if (r && r.v) {
+      const o = JSON.parse(r.v);
+      // A stored recipe the app would refuse (version > 3) is ignored, not served.
+      if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+    }
+  } catch {}
+  return json(recipe, 200, { "cache-control": "public, max-age=600" });
+}
+
 async function routeConfig(env) {
   return json({
     minAppVersion: 1,
     forceUpdate: false,
     resolverHosts: RESOLVER_HOSTS,
     imageBase: IMG,
-    features: { downloads: true, plans: true, notifications: true, googleSignIn: false, familyMode: true },
+    features: { downloads: true, plans: false, notifications: true, googleSignIn: false, familyMode: true },
     familyMode: { defaultOn: false, maxMovieCert: FAMILY_MAX_MOVIE, maxTvCert: FAMILY_MAX_TV, adultCerts: [...ADULT_CERTS] },
+    /* No plan gating while the app is growing (owner's decision, 2026-09-11).
+     * Nothing is held back from anybody: every plan streams and downloads at the
+     * highest quality a source actually offers. This block used to advertise
+     * `free: downloadQuality "480p"`, which nothing in the app enforced and which
+     * therefore only ever misled whoever read it next. The numbers that are truly
+     * enforced live in D1 `plans` (max_devices, max_downloads) — free is
+     * max_devices 5 and max_downloads 0 = unlimited as of the same day. */
     plans: {
-      free:    { streamQuality: "max", downloadQuality: "480p", ads: true,  background: false, pip: false, devices: 1 },
-      plus:    { streamQuality: "max", downloadQuality: "1080p", ads: false, background: true,  pip: true,  devices: 2 },
-      premium: { streamQuality: "max", downloadQuality: "max",   ads: false, background: true,  pip: true,  devices: 4 },
+      free:    { streamQuality: "max", downloadQuality: "max", ads: false, background: true, pip: true, devices: 5 },
+      plus:    { streamQuality: "max", downloadQuality: "max", ads: false, background: true, pip: true, devices: 5 },
+      premium: { streamQuality: "max", downloadQuality: "max", ads: false, background: true, pip: true, devices: 5 },
     },
     announcement: null,
   }, 200, { "cache-control": "public, max-age=300" });
@@ -1174,6 +1244,16 @@ async function routeSearch(env, url, country, ctx) {
       results = [...results, ...extra];
     }
   }
+  // A card with neither a poster nor a backdrop cannot be drawn: the search grid
+  // ends up with an empty grey box, and 22% of the rows for ordinary queries were
+  // exactly that when this was measured on 2026-09-11 ("Toofan" 8 of 12). They are
+  // NOT dropped — a title we hold is never hidden — they simply go last, so what a
+  // viewer can see and recognise comes first. Stable: TMDB's own order is kept
+  // inside each group.
+  results = [
+    ...results.filter((c) => c && (c.poster || c.backdrop)),
+    ...results.filter((c) => c && !c.poster && !c.backdrop),
+  ];
   await withCerts(env, [results], country, ctx);
   // Only a search that found something is counted. Half-typed words on the way to a real
   // query would otherwise become the most popular searches in the app.
@@ -4652,6 +4732,7 @@ export default {
         return json(out);
       }
       if (p === "/v1/config") return routeConfig(env);
+      if (p === "/v1/mb-recipe") return routeMbRecipe(env);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
       // ---- /v1/egress/probe (ops key only) --------------------------------------
