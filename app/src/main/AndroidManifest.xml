@@ -30,6 +30,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.MovieHouse.Splash"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

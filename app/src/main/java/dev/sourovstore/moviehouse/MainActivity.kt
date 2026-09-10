@@ -58,6 +58,7 @@ import dev.sourovstore.moviehouse.ui.history.HistoryScreen
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.DownloadNav
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
@@ -79,9 +80,28 @@ import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : ComponentActivity() {
+
+    /**
+     * The download notification asks for the shelf. Read here for a cold start and in
+     * [onNewIntent] for the far commoner case: the app is already open behind the shade.
+     */
+    private fun readIntent(intent: android.content.Intent?) {
+        if (intent == null) return
+        if (DownloadNav.wantsShelf(intent.action, intent.getStringExtra(DownloadNav.EXTRA_OPEN))) {
+            DownloadNav.openShelf = true
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        readIntent(intent)
         Settings.init(applicationContext)
         Account.init(applicationContext)
         CodeGuard.init(applicationContext)
@@ -146,6 +166,18 @@ class MainActivity : ComponentActivity() {
                     } else if (Connectivity.wasOffline) {
                         Connectivity.acknowledgeReturn()
                         if (feed == null) reload += 1
+                    }
+                }
+
+                // Tapped the download notification: land on the shelf, not on whatever page
+                // the app happened to be left on. Consumed once, so coming back later does
+                // not drag the viewer here again.
+                LaunchedEffect(DownloadNav.openShelf) {
+                    if (DownloadNav.openShelf) {
+                        stack.clear()
+                        stack.add(Screen.Shell)
+                        tab = Tab.DOWNLOADS
+                        DownloadNav.openShelf = false
                     }
                 }
 

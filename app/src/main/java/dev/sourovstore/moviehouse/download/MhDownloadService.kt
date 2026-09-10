@@ -67,8 +67,19 @@ class MhDownloadService : DownloadService(
             else -> "${active.size} downloads"
         }
 
+        // Tapping this goes to the shelf, which is where the download the viewer is being
+        // told about actually lives. `singleTop` + CLEAR_TOP means the app is not started a
+        // second time: the running one is brought forward and given this intent.
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this, 0,
+            Intent(this, MainActivity::class.java)
+                .setAction(DownloadNav.ACTION_OPEN_SHELF)
+                .putExtra(DownloadNav.EXTRA_OPEN, DownloadNav.OPEN_DOWNLOADS)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

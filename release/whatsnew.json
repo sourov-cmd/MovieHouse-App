@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 14,
+   "versionName": "1.1.2",
+   "date": "2026-09-10",
+   "highlights": [
+    {
+     "title": "The download notification takes you to your downloads",
+     "body": "Tap the progress notification while something is saving and MovieHouse opens on Downloads, with the film you were told about right there."
+    },
+    {
+     "title": "Choosing a download starts sooner",
+     "body": "The Download panel names the server it is reading and how many it has, and it moves on quickly from one that will not answer instead of leaving you with a spinner."
+    }
+   ]
+  },
+  {
    "versionCode": 13,
    "versionName": "1.1.1",
    "date": "2026-09-09",
