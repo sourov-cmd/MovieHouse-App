@@ -42,6 +42,7 @@ import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.search.relevance
+import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
