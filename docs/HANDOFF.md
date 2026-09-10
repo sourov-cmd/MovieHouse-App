@@ -726,3 +726,70 @@ Fight Club `displayResolutions: 1080,720,480`, size 1.98 GB, codec hevc;
   টাইটেল + TMDB সার্টিফিকেট (R/NC-17/TV-MA) দুই দিক থেকেই ভরবে।
 - `resource` রেসপন্সে প্রতিটা ফাইলের `size`, `resolution`, `codecName`, `duration` আছে →
   ডাউনলোড শিটে "কত MB, কত সময় লাগবে" দেখানো সহজ হবে।
+
+## ২০. ২০২৬-০৯-১১ (রাত ২টা) — v1.1.4 লাইভ, তারপর v1.1.5-এর এক লাইনের আসল বাগ
+
+### ২০.১ v1.1.4 (16) প্রকাশিত
+`993b718` মার্জ → CI signed APK → Release `v1.1.4+16`
+(`d00faac9a5524af3a3f917fdf62480d2c34d1df6cd1e1c335a908fb97644b7d4`, 3 790 855 B, সই
+`05ca9aac…f577`) → KV `current.apk` → `app_config`। `/v1/app/latest` = 16 / 1.1.5-পূর্ব
+নোটসহ, `/download` ঠিক ওই বাইটই দেয় (sha মিলিয়ে দেখা হয়েছে)।
+
+**ফাঁদ (নতুন)**: `app_config`-এর স্কিমা এখন
+`CREATE TABLE app_config (k TEXT PRIMARY KEY, v TEXT NOT NULL, updated_at INTEGER NOT NULL)` —
+`updated_at` ছাড়া INSERT করলে `SQLITE_CONSTRAINT_NOTNULL`, অর্থাৎ **KV-তে নতুন APK উঠে যায়
+কিন্তু app_config পুরনোই থাকে** (তখন ফোন পুরনো sha চেয়ে নতুন বাইট পায়)। `publish_apk.py`
+এখন `updated_at` লেখে; স্ক্রিপ্টটা এখন `version.properties` থেকে কোড/নাম পড়ে।
+
+### ২০.২ MovieBox: decoy-র পাশে আসল DASH — এবং যে এক লাইনের ভুল সব নষ্ট করছিল
+§১৯.৩-এর সিদ্ধান্ত অর্ধেক ভুল ছিল: `streams[].url` নকল, কিন্তু **`signCookie`-র ভেতরের
+CloudFront policy আসল ফোল্ডারের নাম বলে দেয়**, আর সেই ফোল্ডার ডেটাসেন্টার IP থেকেও খোলে।
+তাই স্যান্ডবক্স থেকেই যাচাই করা যায় (আর ভবিষ্যতে গেটওয়ে/egress থেকেও পরিবেশন করা যাবে):
+
+```
+play-info/v2 → streams[].signCookie → CloudFront-Policy → Statement[0].Resource
+  → https://sacdn.hakunaymatata.com/dash/{subjectId}_{se}_{ep}_{height}_{codec}_{n}/index.mpd
+  (একই cookie manifest ও প্রতিটা segment-এ লাগে; ফোল্ডারে শুধু index.mpd আছে)
+```
+
+**আসল বাগ**: CloudFront signed cookie সাধারণ base64 নয়, URL-safe base64-ও নয় —
+`+`→`-`, `=`→`_`, `/`→`~`। `policyFolder()` `_`-কে `/` ধরত, তাই padding লাগে এমন প্রতিটা
+policy (মানে প্রায় সবগুলো) ভাঙা JSON দিত → ফোল্ডার null → টাইটেল "Could not reach
+MovieHouse"। Fight Club শুধু ভাগ্যক্রমে চলত (ওর policy-র দৈর্ঘ্য ৪-এর গুণিতক, padding নেই)।
+
+মাপা (২০২৬-০৯-১১, স্যান্ডবক্স): ফিক্সের পর Fight Club, Stranger Things S1E1,
+Sister In Law, **Anupamaa S1E1**, Squid Game — সবগুলোতে mpd 200 + `init-stream0.m4s` 200,
+ভিডিও 1080/720/480 (hev1) + অডিও mp4a। অর্থাৎ §১৮-এ "কোনো সোর্স নেই" বলা দৈনিক সিরিয়ালেরও
+সোর্স আছে। v1.1.5 (17) = `cloudFrontDecode()` + Resource-এর regex fallback + দুটো আসল
+policy দিয়ে টেস্ট।
+
+### ২০.৩ MovieBox সার্চের আসল আকৃতি
+`search/v2` → `data.results[]` (টপিক গ্রুপ) → প্রতিটা গ্রুপের `subjects[]`।
+`data.items` পড়লে **সবসময় খালি** আসে (অ্যাপের Kotlin ঠিক ছিল, স্যান্ডবক্সের হেল্পার ভুল ছিল
+— `scripts/mb_mobile_api.py` ঠিক করা হয়েছে)।
+
+### ২০.৪ 18+ ক্যাটাগরি: সোর্স নিজেই ফ্ল্যাগ দেয়
+`subject-api/get` ও সার্চের প্রতিটা subject-এ আছে **`restrictKid`** (প্রাপ্তবয়স্ক টাইটেলে `1`),
+`restrictLevel`, আর `genre`-এ `Adult` / `Erotic` / `Hot`। মানে অনুমান করতে হবে না — ওদের
+নিজের ফ্ল্যাগেই আলাদা ক্যাটাগরি, ব্লার ব্যানার, 18+ ব্যাজ আর Family Mode বানানো যাবে।
+নমুনা: Sister In Law `restrictKid=1, genre="Erotic, Hot, Romance"`; সার্চ "xxx" → ১৭টা হিট,
+প্রায় সবই `genre: Adult`।
+
+### ২০.৫ mh-account ডিপ্লয় (ডাউনলোড authorize)
+লাইভ মডিউলগুলো `GET /workers/scripts/mh-account/content/v2` (multipart) দিয়ে নামিয়ে
+**লাইভ বাইটেই** প্যাচ করা হয়েছে (repo-র `main` এগিয়ে আছে — v13 session gate এখনো লাইভ নয়,
+তাই repo push করা যাবে না): `dlPickSource`-এর UA এখন `MovieHouse-Android/1.1.5 (downloads)`
+(আগের `MovieHouse-Downloads/1` গেট 403 দিত → `play_403`), আর `DL_DAILY_STARTS` ৪০ → ২০০
+(মালিকের সিদ্ধান্ত: এখন কোনো সীমা নয়)। `keep_bindings` সহ আপলোড, আগে-পরে ৫টা endpoint মেপে
+দেখা হয়েছে — কোনো পরিবর্তন নেই। স্ক্রিপ্ট: `skills/moviehouse_ops/scripts/deploy_account_worker.py`
+(+ `pull_worker_modules.py`)।
+
+### ২০.৬ যা এখনো বাকি (পরের সেশনের জন্য)
+- **MovieBox ডাউনলোড**: DASH ফোল্ডারে একটাই `index.mpd`, আর `resource`-এর প্রতিটা
+  progressive লিঙ্ক decoy। তাই MovieBox টাইটেল **চলবে কিন্তু নামবে না** যতক্ষণ Media3
+  DownloadManager দিয়ে অফলাইন-DASH (init + segment, ExoPlayer cache) যোগ না করা হয়।
+- MovieBox হোম/ব্রাউজ rails: ওদের feed endpoint-এর নাম এখনো জানা নেই (`home`, `discover`,
+  `ranking-list`, `tab-list` সব 404)। জানার রাস্তা: MovieBox APK নামিয়ে
+  `wefeed-mobile-bff/...` স্ট্রিং grep করা।
+- egress (Vercel) — Workers থেকে MovieBox API 440 দেয়, তাই পুরনো ভার্সনের ফোন ও VidNest-এর
+  জন্য এখনো দরকার; ড্রাফট মালিকের অনুমোদনের অপেক্ষায়।
