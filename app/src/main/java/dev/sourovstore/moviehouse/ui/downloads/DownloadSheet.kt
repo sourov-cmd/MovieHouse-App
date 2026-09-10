@@ -113,9 +113,15 @@ fun DownloadSheet(
         val src = candidates.getOrNull(candidateIndex) ?: return@LaunchedEffect
         prepared?.release()
         prepared = null
-        status = "Reading " + src.provider.ifBlank { "the server" }
+        // The viewer is told which server is being read and how many there are, because a
+        // spinner that says nothing for half a minute reads as a broken app. Twelve seconds
+        // is the allowance per server: measured against live sources, one that has not
+        // answered by then is a server that is not going to answer, and moving on is faster
+        // than waiting on it.
+        status = "Reading " + src.provider.ifBlank { "the server" } +
+            (if (candidates.size > 1) "  (${candidateIndex + 1} of ${candidates.size})" else "")
         val runtimeSec = (runtimeMin ?: 0) * 60
-        val p = DownloadStarter.open(context, src, runtimeSec)
+        val p = DownloadStarter.open(context, src, runtimeSec, timeoutMs = 12_000)
         if (p == null) {
             if (candidateIndex + 1 < candidates.size) candidateIndex += 1
             else failure = "None of the servers answered for a download. Try again in a minute."

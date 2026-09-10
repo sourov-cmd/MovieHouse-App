@@ -500,3 +500,51 @@ DetailScreen-এর Download বোতামের `onClick` একেবার�
 (আসল Media3 `Tracks`), `DownloadHeadersTest`, `OfflineCacheTest` (`CacheWriter` দিয়ে
 সত্যিকারের বাইট লেখা → upstream সরিয়ে read-only পড়া → resume-এ শুধু বাকি অংশ),
 `DownloadShotsTest` (What's new পাতার আসল স্ক্রিনশট তৈরি করে)।
+
+---
+
+## ১৬. v10–v14 (1.0.8 → 1.1.2) — এক নজরে, আর কোন কোড কোথায়
+
+> এই অংশটা ইচ্ছে করেই যোগ করা হয়েছে, কারণ মালিকের অভিযোগ বারবার একই:
+> *"নতুন AI কোড খুঁজে না পেয়ে ভুল করে।"* §১–§১৫ v9 পর্যন্ত লেখা ছিল, অথচ কোড
+> v13 পর্যন্ত এগিয়ে গিয়েছিল। **নতুন কিছু করার আগে এই টেবিলটা পড়ো — যা খুঁজছো
+> তা আছে কি না, আর থাকলে কোথায়, দুটোই এখানে।**
+
+| ভার্সন | কী এলো | কোথায় |
+|---|---|---|
+| v10 / 1.0.8 | ডাউনলোডের গতি, **কত সময় বাকি**, **কত জায়গা খালি**, পর্ব-ভিত্তিক ডাউনলোড, হোম নিজের জায়গা মনে রাখে | `download/TransferRate.kt`, `ui/downloads/DownloadsScreen.kt`, `ui/detail/DetailScreen.kt` (EpisodeRow), `MainActivity.kt` (`rememberSaveableStateHolder`) |
+| v11 / 1.0.9 | ডাউনলোড **অ্যাকাউন্টের**, ৩০ দিনের মেয়াদ (YouTube-নিয়ম), মোবাইল ডেটাও চলবে | `download/DownloadShelf.kt` (`ShelfRules`), `ui/downloads/DownloadSheet.kt` (DataSwitch) |
+| v12 / 1.1.0 | শেল্ফ **সব ফোনে এক** (register/renew/forget), আপডেট আর লুকায় না | `download/DownloadSync.kt`, `gateway/account/downloads.js`, `MainActivity.kt` (update gate) |
+| v13 / 1.1.1 | প্লে করতে **অ্যাকাউন্ট** লাগে (UA নয়), প্যানেলে পাসওয়ার্ড, **কোডের ধাপ ছেড়ে গেলেও ফিরে আসা যায়** | `gateway/worker.js` (`AUTH_FREE_PATHS`, `/v1/internal/session-check`), `account/PendingCode.kt` |
+| v14 / 1.1.2 | ডাউনলোডের **নোটিফিকেশনে চাপ দিলে সোজা Downloads**, ডাউনলোড প্যানেল দ্রুত ও সৎ | `download/DownloadNav.kt`, `download/MhDownloadService.kt`, `MainActivity.kt` (`onNewIntent`), `ui/downloads/DownloadSheet.kt` |
+
+### "এটা কি আছে?" — উত্তর এক জায়গায় (2026-09-10 এ কোড পড়ে যাচাই)
+
+| জিনিস | আছে? | কোথায় |
+|---|---|---|
+| ডাউনলোড ইঞ্জিন (আসল বাইট, ক্যাশ, resume) | ✅ | `download/Downloads.kt` (Media3 `DownloadManager` + `SimpleCache`, `NoOpCacheEvictor`) |
+| যে কোয়ালিটি/অডিও বাছা হলো ঠিক সেটাই নামে | ✅ | `download/DownloadStarter.kt` (StreamKeys override) |
+| লাইভ %, গতি, বাকি সময়, খালি জায়গা | ✅ | `download/TransferRate.kt` + `DownloadsScreen.stateLine()` |
+| Pause / Resume / Delete | ✅ | `DownloadsScreen.DownloadRow` → `Downloads.pause/resumeWithFreshUrl/remove` |
+| টোকেন মরে গেলে নিজে থেকে নতুন লিংক | ✅ | `download/DownloadRefresher.kt` |
+| অ্যাপ বন্ধ থাকলেও ডাউনলোড চলে | ✅ | `download/MhDownloadService.kt` (foreground `dataSync` + `PlatformScheduler`) |
+| ডাউনলোড কার (অ্যাকাউন্ট), ৩০ দিনের মেয়াদ | ✅ | `download/DownloadShelf.kt` |
+| অন্য ফোনে লগইন করলে শেল্ফ দেখা যায় | ✅ | `download/DownloadSync.kt` + `gateway/account/downloads.js` (`USE_DOWNLOADS=1`) |
+| অডিও ট্র্যাকের আসল তালিকা (ম্যানিফেস্ট থেকে মাপা) | ✅ | `data/StreamShape.kt`, `ui/player/AudioMenu.kt` |
+| পর্ব-ভিত্তিক ডাউনলোড | ✅ | `ui/detail/DetailScreen.kt` → `DownloadTarget(season, e.number, …)` |
+| আপডেটের পরে পাসওয়ার্ড বসানোর পপ-আপ (পেছনে ঝাপসা) | ✅ | `MainActivity.kt` (`mustSetPassword` + `Modifier.blur(18)`) + `account/SetPasswordScreen.kt` (`SetPasswordDialog`) |
+| কোড চাওয়ার ধাপ ছেড়ে গেলে ফিরে আসা | ✅ | `account/PendingCode.kt` (ইমেইল+ধাপ রাখে, কোড/পাসওয়ার্ড **কখনো** নয়) |
+| নোটিফিকেশন → Downloads | ✅ (v14) | `download/DownloadNav.kt` |
+| ডাউনলোড ফাইল কোথায় থাকে | অ্যাপের **ভেতরের** স্টোরেজ | `Downloads.init()` → `File(ctx.filesDir, "downloads")` — তাই অনুমতি লাগে না, গ্যালারিতে দেখা যায় না, আর "Clear data"/uninstall করলে চলে যায় |
+
+### যা এখনো বাকি (এই ক্রমেই ধরতে হবে)
+1. **v13-এর গেট লাইভ করা বাকি** — `worker.js`-এ session-token গেট আর `mh-account`-এ
+   `/v1/internal/session-check` কোডে আছে, **কিন্তু ডিপ্লয় করা হয়নি**। v12-এর ফোন
+   টোকেন পাঠায় না, তাই v13 সবার ফোনে না যাওয়া পর্যন্ত ডিপ্লয় করলে ওরা প্লে করতে পারবে না।
+   **নিয়ম: আগে APK ছড়াও, তারপর গেট।**
+2. হোমের একটা রেল-এ পেজ ২/৩ লোড করে ডিটেইলে গিয়ে ফিরলে **ঐ রেলটা আবার পেজ ১** থেকে
+   শুরু করে (উল্লম্ব স্ক্রল ঠিকই থাকে)। কারণ `PagedRail`-এ `remember`, `rememberSaveable` নয়।
+3. `/v1/config`-এ free প্ল্যানের `downloadQuality: "480p"` লেখা, কিন্তু অ্যাপ ডাউনলোডে
+   কোনো কোয়ালিটি-সীমা মানে না (যা মাপা যায় সবই দেওয়া হয়) — দুটোর একটা ঠিক করতে হবে।
+4. কিছু সিরিজে (যেমন Naruto Shippuden) `/v1/play` এ **শুধু hls আসে আর working=0**,
+   তাই ঐ পর্বগুলো চলেও না, ডাউনলোডও হয় না — resolver-এর কাজ, অ্যাপের নয়।
