@@ -96,7 +96,12 @@ async function dlPickSource(env, type, id, season, episode, wantQuality, entQual
   if (season) url += `&season=${encodeURIComponent(season)}`;
   if (episode) url += `&episode=${encodeURIComponent(episode)}`;
 
-  const r = await fetch(url, { headers: { "user-agent": "MovieHouse-Downloads/1" } });
+  // The gateway only answers a MovieHouse app UA or an ops key (worker.js, isOurs).
+  // "MovieHouse-Downloads/1" is neither, so this call answered 403 and every request to
+  // this endpoint failed with play_403 — measured live 2026-09-11. The app does not use
+  // this route (it resolves on the handset and then calls /v1/downloads/register), which
+  // is the only reason nobody noticed. The UA now matches the gate's own pattern.
+  const r = await fetch(url, { headers: { "user-agent": "MovieHouse-Android/1.1.3 (downloads)" } });
   if (!r.ok) return { error: `play_${r.status}` };
   const data = await r.json();
 

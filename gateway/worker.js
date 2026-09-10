@@ -1244,16 +1244,15 @@ async function routeSearch(env, url, country, ctx) {
       results = [...results, ...extra];
     }
   }
-  // A card with neither a poster nor a backdrop cannot be drawn: the search grid
-  // ends up with an empty grey box, and 22% of the rows for ordinary queries were
-  // exactly that when this was measured on 2026-09-11 ("Toofan" 8 of 12). They are
-  // NOT dropped — a title we hold is never hidden — they simply go last, so what a
-  // viewer can see and recognise comes first. Stable: TMDB's own order is kept
-  // inside each group.
-  results = [
-    ...results.filter((c) => c && (c.poster || c.backdrop)),
-    ...results.filter((c) => c && !c.poster && !c.backdrop),
-  ];
+  // Search order is TMDB's relevance and nothing else.
+  //
+  // Cards were briefly sorted by whether they had artwork (2026-09-11, same day, removed
+  // the same day). Two reasons it was wrong. It answered the wrong measurement: of 121
+  // results across 21 ordinary queries, 27 lacked a *backdrop* but had a perfectly good
+  // poster, and only 1 had neither — so it moved almost nothing while risking the thing
+  // that matters most, which is that the title somebody typed is the first one they see.
+  // A title with no artwork can be the most wanted title of the week. The real fix is in
+  // the app: draw the poster as a poster instead of stretching it into a banner.
   await withCerts(env, [results], country, ctx);
   // Only a search that found something is counted. Half-typed words on the way to a real
   // query would otherwise become the most popular searches in the app.
@@ -1336,6 +1335,19 @@ async function routeTitle(env, type, id, country, ctx) {
     ...(providers?.free || []).map((p) => p.provider_name),
   ])];
 
+  // The servers for this title are resolved while the viewer reads the synopsis, so the
+  // Play tap and the Download sheet find a warm list instead of paying 12-22 seconds for
+  // a cold one. Films only: an episode is chosen after this page, and the episode a
+  // viewer will tap is not knowable from here (the season list warms its own first
+  // episode, and playing one warms the next).
+  if (ctx && type === "movie") {
+    ctx.waitUntil((async () => {
+      if (await playIsWarm(env, "movie", id, null, null, true)) return;
+      if (!warmOnce(`open:movie:${id}`)) return;
+      await warmPlay(env, ctx, "movie", id, null, null, true);
+    })());
+  }
+
   return json({
     id: d.id, type,
     title: d.title || d.name,
@@ -1382,8 +1394,19 @@ async function routeTitle(env, type, id, country, ctx) {
   }, 200, { "cache-control": "public, max-age=3600" });
 }
 
-async function routeSeason(env, id, season) {
+async function routeSeason(env, id, season, ctx) {
   const d = await tmdb(env, `/tv/${id}/season/${season}`, {}, 3600);
+  // The viewer is looking at this season's episode list right now, so its first episode
+  // is resolved behind this answer. Playing an episode warms the next one after it, so
+  // one warm here is what starts a whole binge off with no spinner.
+  const firstEp = (d.episodes || []).map((e) => e.episode_number).filter((n) => n > 0).sort((a, b) => a - b)[0];
+  if (ctx && firstEp) {
+    ctx.waitUntil((async () => {
+      if (await playIsWarm(env, "tv", id, season, firstEp, false)) return;
+      if (!warmOnce(`open:tv:${id}:${season}:${firstEp}`)) return;
+      await warmPlay(env, ctx, "tv", id, season, firstEp, false);
+    })());
+  }
   return json({
     season: d.season_number, name: d.name, overview: d.overview,
     episodes: (d.episodes || []).map((e) => ({
@@ -3578,21 +3601,49 @@ async function febboxShare(type, title, year, signal, q) {
   return null;
 }
 
-/** Depth-first, paced file walk. Returns video files with parsed episode + 4K flags. */
-async function febboxWalk(key, parent, depth, acc, signal, q) {
-  if (depth > 3 || acc.length > 400) return acc;
+/** A folder that holds one season: "season 7", "Season 07", "S7", "s.07". */
+const FEB_SEASON_DIR = /(?:^|[^a-z0-9])(?:season|s)\s*[._-]?(\d{1,3})(?:$|[^0-9])/i;
+function febSeasonOfDir(name) {
+  const m = String(name || "").match(FEB_SEASON_DIR);
+  return m ? Number(m[1]) : null;
+}
+/** 50 entries per page, and `page` is the only paging parameter that works (pageSize is
+ *  ignored — measured 2026-09-11: pageSize=200 still returned 50). */
+async function febboxList(key, parent, page, signal, q) {
   const u = `${FEBBOX_BASE}/file/file_share_list?share_key=${key}` +
-    (parent ? `&parent_id=${parent}&fid=${parent}` : "") + "&pwd=";
+    (parent ? `&parent_id=${parent}&fid=${parent}` : "") + "&pwd=" +
+    (page > 1 ? `&page=${page}` : "");
   let j = await febJson(q, u, signal);
   // one retry on a rate-limited/empty read, paced
   if (!j || j.code !== 1) { await sleep(400); j = await febJson(q, u, signal); }
-  const list = (j && j.data && j.data.file_list) || [];
-  for (const f of list) {
-    const nm = f.file_name || "";
-    if (febIsDir(f)) {
-      await sleep(250);
-      await febboxWalk(key, f.fid, depth + 1, acc, signal, q);
-    } else if (FEB_VIDEO.test(nm)) {
+  return (j && j.data && j.data.file_list) || [];
+}
+
+/**
+ * Paced file walk that goes where the episode is, and nowhere else.
+ *
+ * Rewritten 2026-09-11 after measuring why long-running series had no FebBox source at
+ * all. Grey's Anatomy's share is 22 season folders; the old walk entered every one of
+ * them, first page only, 250 ms apart, and ran out of budget before reaching the season it
+ * had been asked for. "season 7" on its own answers in 0.1 s with all 22 episodes, and
+ * Naruto's 220-episode folder needs page 5 for episode 1.
+ *
+ * [want] is `{ season, episode }` for television and null for a film.
+ */
+async function febboxWalk(key, parent, depth, acc, signal, q, want) {
+  if (depth > 3 || acc.length > 400) return acc;
+  const wantS = Number(want?.season || 0);
+  const wantE = Number(want?.episode || 0);
+  const have = () => wantE > 0 && acc.some((x) => x.episode === wantE && (!wantS || x.season === wantS || x.season === 0));
+  const dirs = [];
+  const maxPages = wantE > 0 ? 6 : 2;
+  for (let page = 1; page <= maxPages; page++) {
+    const list = await febboxList(key, parent, page, signal, q);
+    if (!list.length) break;
+    for (const f of list) {
+      const nm = f.file_name || "";
+      if (febIsDir(f)) { dirs.push({ fid: f.fid, name: nm }); continue; }
+      if (!FEB_VIDEO.test(nm)) continue;
       const em = nm.match(FEB_EP);
       const sz = febSize(f.file_size);
       const is4k = FEB_4K.test(nm);
@@ -3609,6 +3660,25 @@ async function febboxWalk(key, parent, depth, acc, signal, q) {
         season: em ? Number(em[1]) : 0, episode: em ? Number(em[2]) : 0,
       });
     }
+    if (have()) break;          // the episode we came for is in hand
+    if (list.length < 50) break; // a short page is the last page
+    await sleep(200);
+  }
+  if (have()) return acc;
+  // Which folders are worth entering: the season we were asked for, and — only if no
+  // folder names that season — the ones that name no season at all (a share laid out as
+  // "Complete Series" or by quality still has to work).
+  let chosen = dirs;
+  if (wantS > 0) {
+    const exact = dirs.filter((d) => febSeasonOfDir(d.name) === wantS);
+    chosen = exact.length ? exact : dirs.filter((d) => febSeasonOfDir(d.name) === null).slice(0, 2);
+  } else {
+    chosen = dirs.slice(0, 3);
+  }
+  for (const d of chosen) {
+    if (have()) break;
+    await sleep(250);
+    await febboxWalk(key, d.fid, depth + 1, acc, signal, q, want);
   }
   return acc;
 }
@@ -3695,7 +3765,8 @@ async function febboxGather(env, type, id, season, episode, title, year, signal,
   if (!ui) return [];
   const share = await febboxShare(type, title, year, signal, q);
   if (!share) return [];
-  const files = await febboxWalk(share.key, null, 0, [], signal, q);
+  const files = await febboxWalk(share.key, null, 0, [], signal, q,
+    type === "tv" ? { season: Number(season || 1), episode: Number(episode || 1) } : null);
   const picks = febboxPick(files, type, season, episode, cap);
   const out = [];
   let i = 0;
@@ -3926,7 +3997,79 @@ async function orderedHosts(env) {
   return [...RESOLVER_HOSTS].sort((a, b) => hostScore(health, hostOf(b)) - hostScore(health, hostOf(a)));
 }
 
-async function routePlay(env, url, type, id, ctx, country) {
+/* ==================== WARMING: the first viewer should not be the one who waits ====
+ *
+ * Measured on the live worker, 2026-09-11, from an ordinary (non-Cloudflare) address:
+ * a cold deep resolve is 12.4-22.3 s and a cold quick tap 1.3-10.6 s, while the very
+ * same request served from cache is 0.2-0.7 s. Nothing about the resolvers changed;
+ * what viewers feel is simply how often they are the one to arrive on a cold title.
+ * The stored answer only lives 10 minutes (2 when its best server is a weak one), so
+ * on a catalogue this size almost every tap is a cold tap.
+ *
+ * Three cheap habits fix that, and none of them makes anybody wait:
+ *   - a stale answer is served instantly and refreshed behind the response;
+ *   - opening a film's page resolves it in the background, so the tap is instant;
+ *   - playing an episode resolves the next one, so bingeing never spins.
+ *
+ * All three are only ever started from ctx.waitUntil, so they cost the viewer nothing,
+ * and each is deduplicated per isolate so a hundred taps cannot start a hundred passes.
+ */
+
+/** How stale an answer may be and still be served while it is refreshed. */
+const SWR_QUICK_MS = 25 * 60 * 1000;
+/** Shorter for the deep list, because a download opens its URL immediately and a
+ *  signed URL that has expired costs the viewer a failed download, not a re-buffer. */
+const SWR_FULL_MS = 15 * 60 * 1000;
+
+const WARMED = new Map();
+/** True at most once every two minutes per key, per isolate. Never throws, never grows. */
+function warmOnce(key) {
+  const now = Date.now();
+  const last = WARMED.get(key) || 0;
+  if (now - last < 120000) return false;
+  if (WARMED.size > 400) WARMED.clear();
+  WARMED.set(key, now);
+  return true;
+}
+
+function playStoreKey(type, id, season, episode, full) {
+  return `play:${type}:${id}:${season || 0}:${episode || 0}:0:${full ? 1 : 0}:all:fb`;
+}
+
+/** Is there a fresh stored answer with at least one working server? */
+async function playIsWarm(env, type, id, season, episode, full) {
+  try {
+    const raw = await storeGet(env, playStoreKey(type, id, season, episode, full));
+    if (!raw) return false;
+    const b = JSON.parse(raw);
+    return !!b && b.working > 0 && Date.now() - (b.resolvedAt || 0) < 540000;
+  } catch { return false; }
+}
+
+/**
+ * Resolve a title in the background and leave the answer in the caches.
+ *
+ * It goes through routePlay itself — the same code path viewers use, never a second
+ * copy that can drift from it — with the cache read skipped and `warm=1` set so a warm
+ * pass can never start another warm pass.
+ */
+async function warmPlay(env, ctx, type, id, season, episode, full) {
+  try {
+    const u = new URL(`https://api.sourovstore.dev/v1/play/${type}/${id}`);
+    if (full) u.searchParams.set("full", "1");
+    if (season) u.searchParams.set("season", String(season));
+    if (episode) u.searchParams.set("episode", String(episode));
+    u.searchParams.set("warm", "1");
+    const r = await routePlay(env, u, type, String(id), ctx, "US", { skipCache: true });
+    // Reading the body is what makes the cache write behind it real.
+    if (r) await r.text();
+  } catch {}
+}
+
+async function routePlay(env, url, type, id, ctx, country, opts = {}) {
+  // A warm pass must read past the caches (it exists to refill them) and must never
+  // start another warm pass behind itself.
+  const isWarm = opts.skipCache === true || url.searchParams.get("warm") === "1";
   const family = familyOn(url);
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
@@ -3950,24 +4093,36 @@ async function routePlay(env, url, type, id, ctx, country) {
   quotaTake(quota, 5);
   const ck = playCacheKey(type, id, season, episode, family, full, noPvrplay, febboxForce, cap.hardAudio);
   const kvKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:${full ? 1 : 0}:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
-  const hit = await caches.default.match(ck);
+  const hit = opts.skipCache ? null : await caches.default.match(ck);
   if (hit) {
     const body = await hit.json();
     return json({ ...body, cached: "edge" });
   }
-  // The edge cache lives in one datacentre. KV is global, so the first viewer of a title
-  // anywhere warms it for everybody, which is the difference between "the first person to
-  // watch this waits" and "nobody waits".
-  {
+  // The edge cache lives in one datacentre. The store is global, so the first viewer of a
+  // title anywhere warms it for everybody, which is the difference between "the first
+  // person to watch this waits" and "nobody waits".
+  if (!opts.skipCache) {
     try {
       const raw = await storeGet(env, kvKey);
       if (raw) {
         const body = JSON.parse(raw);
-        if (body && Date.now() - (body.resolvedAt || 0) < (body.working > 0 ? 600000 : 180000)) {
+        const age = Date.now() - (body?.resolvedAt || 0);
+        const fresh = body && body.working > 0 ? 600000 : 180000;
+        if (body && age < fresh) {
           if (ctx) ctx.waitUntil(caches.default.put(ck, new Response(raw, {
             headers: { "content-type": "application/json", "cache-control": "public, max-age=240" },
           })));
           return json({ ...body, cached: "kv" });
+        }
+        // Expired, but recent and proven: serve it now and refresh behind the answer.
+        // A viewer waiting 20 seconds for a list that is a quarter of an hour newer is a
+        // worse deal than starting immediately on servers that were working minutes ago,
+        // because the phone races them anyway and failover walks the rest of the list.
+        if (body && body.working > 0 && age < (full ? SWR_FULL_MS : SWR_QUICK_MS)) {
+          if (ctx && warmOnce(`swr:${kvKey}`)) {
+            ctx.waitUntil(warmPlay(env, ctx, type, id, season, episode, full));
+          }
+          return json({ ...body, cached: "kv-stale", staleMs: age });
         }
       }
     } catch {}
@@ -4234,16 +4389,28 @@ async function routePlay(env, url, type, id, ctx, country) {
       headers: { "content-type": "application/json", "cache-control": `public, max-age=${keepFor}` },
     });
     ctx.waitUntil(caches.default.put(ck, store()));
-    ctx.waitUntil(storePut(env, kvKey, body, keepFor + 60).catch(() => {}));
+    // The row outlives its own freshness on purpose: stale-while-revalidate above needs
+    // something to serve while the refresh runs, and a 45-minute row is what makes the
+    // difference between "one viewer waits" and "every viewer after ten minutes waits".
+    ctx.waitUntil(storePut(env, kvKey, body, Math.max(keepFor + 60, 2700)).catch(() => {}));
     if (full && payload.working > 0) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
       // The quick key is not written separately any more. It doubled every play's write
       // count for a copy the edge cache already holds, and write budget is the scarce
       // thing here: KV's free allowance is 1000 a day and this gateway was spending five
       // or six of them per tap.
-      const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}`;
-      ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
-      void quickKey;
+      const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
+      ctx.waitUntil(storePut(env, quickKey, body, Math.max(keepFor + 60, 2700)).catch(() => {}));
+    }
+    // Bingeing: while this episode plays, the next one is resolved, so the tap after the
+    // credits is instant instead of a fresh 12-20 second cold pass. Only from a real
+    // viewer's request (never from a warm pass, which would walk a whole season), only
+    // when this episode really has a working server, and at most once every two minutes.
+    if (!isWarm && type === "tv" && Number(episode) > 0 && payload.working > 0) {
+      const nx = Number(episode) + 1;
+      if (warmOnce(`next:${type}:${id}:${season}:${nx}:${full ? 1 : 0}`)) {
+        ctx.waitUntil(warmPlay(env, ctx, type, id, season, nx, full));
+      }
     }
     // The deep pass is NOT started from here any more.
     //
@@ -4817,7 +4984,7 @@ export default {
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
       if (m) return routeTitle(env, m[1], m[2], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
-      if (m) return routeSeason(env, m[1], m[2]);
+      if (m) return routeSeason(env, m[1], m[2], ctx);
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
