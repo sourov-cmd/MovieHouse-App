@@ -9,6 +9,14 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -229,6 +237,20 @@ fun PlayerScreen(
     var flashSeq by remember { mutableIntStateOf(0) }
     var gauge by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var gaugeSeq by remember { mutableIntStateOf(0) }
+    /* A double tap now reads like it does everywhere else: the seconds accumulate while
+     * the viewer keeps tapping, and the burst is drawn on the side they tapped instead of
+     * a bare "+10s" appearing and vanishing. */
+    var skipSide by remember { mutableIntStateOf(0) }
+    var skipTotal by remember { mutableIntStateOf(0) }
+    var skipSeq by remember { mutableIntStateOf(0) }
+    var skipAt by remember { mutableLongStateOf(0L) }
+    /* Swipe across the picture to move through the film. Null while no scrub is running;
+     * the seek is committed when the finger lifts, so a drag can be taken back. */
+    var scrubFrom by remember { mutableLongStateOf(-1L) }
+    var scrubTo by remember { mutableStateOf<Long?>(null) }
+    /* The fraction of gain the player applies under the system volume step, so the volume
+     * can move in fractions of a step instead of whole ones. */
+    var volumeGain by remember { mutableFloatStateOf(1f) }
 
     var coachStep by remember { mutableIntStateOf(if (Settings.coachDone) -1 else 0) }
 
@@ -817,6 +839,7 @@ fun PlayerScreen(
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
     LaunchedEffect(flashSeq) { if (flash != null) { delay(650); flash = null } }
+    LaunchedEffect(skipSeq) { if (skipSide != 0) { delay(750); skipSide = 0; skipTotal = 0 } }
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(750); gauge = null } }
 
     BackHandler {
@@ -879,21 +902,28 @@ fun PlayerScreen(
         }
 
         if (!locked) {
-            val volume = remember { VolumeAccumulator(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) }
+            val volumeSteps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val volume = remember {
+                FineVolume(
+                    volumeSteps,
+                    audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / volumeSteps,
+                )
+            }
             Box(
                 Modifier.fillMaxSize().playerGestures(
                     enabled = Settings.gesturesEnabled,
                     onVerticalDrag = { side, upPx, heightPx ->
                         if (side == DragSide.RIGHT) {
-                            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                            val move = volume.consume(upPx, heightPx)
-                            if (move != 0) {
-                                val v = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + move).coerceIn(0, max)
-                                audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                                muted = v == 0
-                            }
-                            val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                            gauge = "Volume" to now.toFloat() / max.coerceAtLeast(1)
+                            // The level is continuous; the device gets the nearest step and
+                            // the player makes up the difference, so a slow drag is heard as
+                            // a slow change instead of five notches at once.
+                            val level = volume.drag(upPx, heightPx)
+                            val (systemStep, gain) = volume.split()
+                            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, systemStep, 0) }
+                            volumeGain = gain
+                            player.volume = gain
+                            muted = level <= 0f
+                            gauge = "Volume" to level
                             gaugeSeq += 1
                         } else {
                             val w = activity?.window
@@ -915,14 +945,16 @@ fun PlayerScreen(
                     },
                     onDoubleTap = { forward ->
                         val secs = Settings.doubleTapSeconds
-                        if (forward) {
-                            player.seekTo(player.currentPosition + secs * 1000L)
-                            flashSide = 1; flash = "+" + secs + "s"
-                        } else {
-                            player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
-                            flashSide = -1; flash = "-" + secs + "s"
-                        }
-                        flashSeq += 1
+                        val side = if (forward) 1 else -1
+                        val now = System.currentTimeMillis()
+                        // Keep tapping and the numbers add up, as they do on every big
+                        // platform; tap the other side and the count starts again.
+                        skipTotal = if (skipSide == side && now - skipAt < 900) skipTotal + secs else secs
+                        skipSide = side
+                        skipAt = now
+                        skipSeq += 1
+                        if (forward) player.seekTo(player.currentPosition + secs * 1000L)
+                        else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
                     },
                     onSingleTap = { if (coachStep < 0) controls = !controls },
                     onHold = { on ->
@@ -932,8 +964,20 @@ fun PlayerScreen(
                         )
                     },
                     onGestureEnd = {
-                        volume.reset()
+                        scrubTo?.let { target ->
+                            player.seekTo(target)
+                            flash = fmt(target); flashSide = 0; flashSeq += 1
+                        }
+                        scrubTo = null
+                        scrubFrom = -1L
                         if (gauge != null) gaugeSeq += 1
+                    },
+                    onHorizontalDrag = { dx, widthPx ->
+                        val duration = player.duration.takeIf { it > 0 } ?: 0L
+                        if (duration > 0L) {
+                            if (scrubFrom < 0L) scrubFrom = player.currentPosition
+                            scrubTo = seekTargetMs(scrubFrom, dx, widthPx, duration)
+                        }
                     },
                 )
             )
@@ -970,16 +1014,16 @@ fun PlayerScreen(
 
         if (speedHeld) {
             Box(Modifier.fillMaxSize().padding(top = 28.dp), Alignment.TopCenter) {
-                Text(
-                    "${Settings.holdSpeed} speed",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.65f))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                )
+                HoldSpeedPill(Settings.holdSpeed)
             }
+        }
+
+        if (skipSide != 0) {
+            SkipBurst(skipSide, skipTotal, skipSeq)
+        }
+
+        scrubTo?.let { target ->
+            ScrubPreview(target, target - scrubFrom.coerceAtLeast(0L), player.duration)
         }
 
         flash?.let { f ->
@@ -1060,7 +1104,7 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else 1f }) {
+                    IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else volumeGain }) {
                         IconMute(19.dp, Color.White, muted)
                     }
                     IconButtonBox({
@@ -1632,6 +1676,131 @@ internal fun CoachOverlayContent(
                     if (step >= total - 1) "Got it" else "Next",
                     color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
+            }
+        }
+    }
+}
+
+/**
+ * What the picture does when the viewer double taps.
+ *
+ * The complaint was fair: a "+10s" that simply appeared and disappeared looks unfinished
+ * next to the arc of light every big platform draws. So this grows out of the side that
+ * was tapped, counts up while the tapping continues, and fades — and because it is keyed
+ * on the tap sequence, a second tap restarts the animation instead of freezing it.
+ */
+@Composable
+fun SkipBurst(side: Int, seconds: Int, seq: Int) {
+    val grow = remember(seq) { Animatable(0f) }
+    LaunchedEffect(seq) { grow.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+    val p = grow.value
+    Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = if (side < 0) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(0.42f)
+                .fillMaxHeight()
+                .graphicsLayer { alpha = (1f - p) * 0.85f }
+                .background(Color.White.copy(alpha = 0.10f + 0.06f * (1f - p))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row {
+                    // Three chevrons, each one catching up a beat after the last, so the
+                    // burst reads as movement in a direction rather than a static badge.
+                    for (i in 0..2) {
+                        val lag = (p * 3f - i).coerceIn(0f, 1f)
+                        Text(
+                            if (side < 0) "\u25C0" else "\u25B6",
+                            color = Color.White.copy(alpha = 0.35f + 0.65f * lag),
+                            fontSize = 15.sp,
+                            modifier = Modifier.graphicsLayer { alpha = 1f },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    (if (side < 0) "-" else "+") + seconds + "s",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+/** The 2x pill, with the arrows actually moving while the finger is held down. */
+@Composable
+fun HoldSpeedPill(label: String) {
+    val pulse = rememberInfiniteTransition(label = "hold")
+    val t by pulse.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing), RepeatMode.Restart),
+        label = "holdPulse",
+    )
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.68f))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(7.dp))
+        for (i in 0..1) {
+            val on = ((t * 2f).toInt() % 2) == i
+            Text(
+                "\u25B6",
+                color = Color.White.copy(alpha = if (on) 1f else 0.35f),
+                fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+/**
+ * Where a sideways drag would land, shown before it lands there.
+ *
+ * A scrub that seeks as the finger moves is unusable on a long film — every step costs a
+ * buffer — so the drag only draws this, and the seek happens once, when the finger lifts.
+ */
+@Composable
+fun ScrubPreview(targetMs: Long, deltaMs: Long, durationMs: Long) {
+    Box(Modifier.fillMaxSize(), Alignment.Center) {
+        Column(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fmt(targetMs), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (durationMs > 0L) {
+                    Text(
+                        "  /  " + fmt(durationMs),
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                (if (deltaMs >= 0) "+" else "-") + fmt(kotlin.math.abs(deltaMs)),
+                color = if (deltaMs >= 0) MhRed else Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (durationMs > 0L) {
+                Spacer(Modifier.height(9.dp))
+                Box(
+                    Modifier.width(180.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth((targetMs.toFloat() / durationMs).coerceIn(0f, 1f))
+                            .fillMaxHeight().background(MhRed)
+                    )
+                }
             }
         }
     }

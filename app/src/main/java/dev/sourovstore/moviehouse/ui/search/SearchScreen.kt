@@ -42,6 +42,7 @@ import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.search.relevance
+import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
@@ -279,12 +280,12 @@ private fun ResultRow(c: Card, query: String, onOpen: () -> Unit) {
         Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(
-            model = c.backdrop ?: c.poster,
+        WideArtwork(
+            backdrop = c.backdrop,
+            poster = c.poster,
             contentDescription = c.title,
-            contentScale = ContentScale.Crop,
             modifier = Modifier.width(122.dp).aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(2.dp)).background(MhCard)
+                .clip(RoundedCornerShape(2.dp)),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

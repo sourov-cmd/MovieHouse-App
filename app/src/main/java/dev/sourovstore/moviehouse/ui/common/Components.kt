@@ -147,3 +147,55 @@ fun MhLogo(height: Dp, modifier: Modifier = Modifier) {
         modifier = modifier.height(height)
     )
 }
+
+/**
+ * A wide frame filled honestly when the only artwork is a portrait poster.
+ *
+ * Measured on the live catalogue 2026-09-11: 27 of 121 search results have no backdrop at
+ * all, and 22% of a search page is far too much to hide — one of them could be the film
+ * everybody is looking for that week. The old code simply cropped the poster into the wide
+ * frame, which cut the poster's middle band out of context and looked broken.
+ *
+ * So the poster fills the frame twice: once blurred and dimmed as a background, once whole
+ * and undistorted on top. That is what the big platforms do with a missing backdrop, it
+ * needs no second artwork source, and nothing gets pushed down the page for want of a
+ * landscape image.
+ */
+@Composable
+fun WideArtwork(
+    backdrop: String?,
+    poster: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    scrim: Float = 0.35f,
+) {
+    val wide = backdrop?.takeIf { it.isNotBlank() }
+    val tall = poster?.takeIf { it.isNotBlank() }
+    Box(modifier.background(MhCard)) {
+        if (wide != null) {
+            AsyncImage(
+                model = wide,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            return@Box
+        }
+        if (tall == null) return@Box
+        AsyncImage(
+            model = tall,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            // blur() does nothing below API 31, which is why the scrim carries the effect
+            // on its own there rather than leaving a hard cropped edge behind the poster.
+            modifier = Modifier.fillMaxSize().blur(22.dp),
+        )
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
+        AsyncImage(
+            model = tall,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}

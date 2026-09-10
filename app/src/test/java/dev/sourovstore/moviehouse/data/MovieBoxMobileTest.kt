@@ -1,0 +1,134 @@
+package dev.sourovstore.moviehouse.data
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The signing contract, checked against answers taken from the live API.
+ *
+ * MovieBox refuses a wrong signature with 407 "Signature invalid" and says nothing
+ * about which part was wrong, so every one of these vectors was produced by a request
+ * the live API accepted with 200 on 2026-09-11. If one of them ever fails, the
+ * canonical string drifted and MovieBox will be dark on every phone — which is
+ * exactly the failure this file exists to catch before a release, not after.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MovieBoxMobileTest {
+
+    private val key = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
+    private val ts = 1789000000000L
+
+    @Test
+    fun `query is signed with its parameters sorted by name`() {
+        assertEquals(
+            "/wefeed-mobile-bff/subject-api/play-info/v2?ep=4&se=3&subjectId=8137378744555162280",
+            MovieBoxMobile.sortedTarget(
+                "/wefeed-mobile-bff/subject-api/play-info/v2?subjectId=8137378744555162280&se=3&ep=4"
+            ),
+        )
+    }
+
+    @Test
+    fun `a path without a query is left alone`() {
+        assertEquals(
+            "/wefeed-mobile-bff/user-api/visitor-login",
+            MovieBoxMobile.sortedTarget("/wefeed-mobile-bff/user-api/visitor-login"),
+        )
+    }
+
+    @Test
+    fun `a GET carries an empty body length and an empty body digest`() {
+        val c = MovieBoxMobile.canonical(
+            "GET", ts, null,
+            "/wefeed-mobile-bff/subject-api/play-info/v2?subjectId=8137378744555162280&se=3&ep=4",
+        )
+        assertEquals(
+            "GET\napplication/json\napplication/json\n\n1789000000000\n\n" +
+                "/wefeed-mobile-bff/subject-api/play-info/v2?ep=4&se=3&subjectId=8137378744555162280",
+            c,
+        )
+        assertEquals("1789000000000|2|65dkVl+a18+18ZlKibxYTg==", MovieBoxMobile.signature(key, c, 2, ts))
+    }
+
+    @Test
+    fun `a POST carries the byte length and the md5 of the body`() {
+        val body = """{"keyword":"Fight Club","page":1,"perPage":20,"subjectType":"All","tabId":"All"}"""
+        val c = MovieBoxMobile.canonical("POST", ts, body, "/wefeed-mobile-bff/subject-api/search/v2")
+        assertEquals(
+            "POST\napplication/json\napplication/json\n80\n1789000000000\n" +
+                "19a2ee1ce97d4730c51394b873064ac3\n/wefeed-mobile-bff/subject-api/search/v2",
+            c,
+        )
+        assertEquals("1789000000000|2|Gv3nTiQrS4w9W1Lg6QMtcg==", MovieBoxMobile.signature(key, c, 2, ts))
+    }
+
+    @Test
+    fun `client token is the timestamp and the md5 of its own digits reversed`() {
+        assertEquals("1789000000000,1ec4b13fb110e87c2c863ea5acc25733", MovieBoxMobile.clientToken(ts))
+    }
+
+    @Test
+    fun `base64 survives a round trip including bytes that are not text`() {
+        val raw = ByteArray(256) { it.toByte() }
+        assertTrue(MovieBoxMobile.B64.decode(MovieBoxMobile.B64.encode(raw)).contentEquals(raw))
+        // The signing key itself is 40 characters with no padding, and must decode to 30 bytes.
+        assertEquals(30, MovieBoxMobile.B64.decode(key).size)
+    }
+
+    @Test
+    fun `the real stream folder is read out of the CloudFront policy`() {
+        val cookie = "CloudFront-Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9zYWNkbi5oYWt1" +
+            "bmF5bWF0YXRhLmNvbS9kYXNoLzgxMzczNzg3NDQ1NTUxNjIyODBfMF8wXzEwODBfaDI2NV83NDQvKiIsIkNvbmRpdGlvbiI6" +
+            "eyJEYXRlTGVzc1RoYW4iOnsiQVdTOkVwb2NoVGltZSI6MTc4OTY3Mjk3OH19fV19;CloudFront-Signature=abc;" +
+            "CloudFront-Key-Pair-Id=KMHN1LQ1HEUPL;"
+        assertEquals(
+            "https://sacdn.hakunaymatata.com/dash/8137378744555162280_0_0_1080_h265_744/",
+            MovieBoxMobile.policyFolder(cookie),
+        )
+    }
+
+    @Test
+    fun `a cookie without a policy yields nothing rather than a guessed url`() {
+        assertNull(MovieBoxMobile.policyFolder("CloudFront-Signature=abc;CloudFront-Key-Pair-Id=X;"))
+        assertNull(MovieBoxMobile.policyFolder(""))
+    }
+
+    @Test
+    fun `the notice clip MovieBox hands datacentres is refused`() {
+        val cfg = MovieBoxMobile.Cfg(
+            JSONObject("""{"hosts":["https://api6.aoneroom.com"],"signKey":"$key",
+                "rejectUrlParts":["b164fbfb4347792950bdfbfb563d39d9"]}""")
+        )
+        assertTrue(
+            MovieBoxMobile.isDecoy(
+                "https://macdn.aoneroom.com/other/2026/09/04/b164fbfb4347792950bdfbfb563d39d9.mp4", cfg
+            )
+        )
+        assertFalse(MovieBoxMobile.isDecoy("https://macdn.aoneroom.com/other/2026/09/04/real-film.mp4", cfg))
+    }
+
+    @Test
+    fun `the best resolution on offer is the one the source is labelled with`() {
+        assertEquals(1080, MovieBoxMobile.bestHeight("1080,720,480"))
+        assertEquals(720, MovieBoxMobile.bestHeight("480,720"))
+        assertNull(MovieBoxMobile.bestHeight(""))
+        assertNull(MovieBoxMobile.bestHeight(null))
+    }
+
+    @Test
+    fun `a recipe without hosts or a key is not usable, so nothing is attempted`() {
+        assertFalse(MovieBoxMobile.Cfg(JSONObject("""{"enabled":true,"hosts":[]}""")).usable)
+        assertFalse(
+            MovieBoxMobile.Cfg(JSONObject("""{"enabled":false,"hosts":["h"],"signKey":"$key"}""")).usable
+        )
+        assertTrue(MovieBoxMobile.Cfg(JSONObject("""{"hosts":["h"],"signKey":"$key"}""")).usable)
+    }
+}

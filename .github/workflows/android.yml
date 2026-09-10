@@ -37,7 +37,38 @@ jobs:
           packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
 
       - name: Unit tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --stacktrace 2>&1 | tee build-tests.log
+
+      # A failed build used to be a dead end for anyone without a browser: the REST API
+      # answers the job-log endpoint with a redirect whose body and Location never arrive
+      # through an API client, so "why did it fail" could not be read at all. The log and
+      # the test reports are therefore pushed to a branch, exactly as the signed APK is,
+      # and can then be read as ordinary files.
+      - name: Publish the failure log to the ci-logs branch
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=$(mktemp -d)
+          cp build-tests.log "$out/" 2>/dev/null || true
+          if [ -d app/build/test-results ]; then cp -r app/build/test-results "$out/test-results"; fi
+          if [ -d app/build/reports/tests ]; then cp -r app/build/reports/tests "$out/reports"; fi
+          # Keep it small: the XML and the log are what carry the reason.
+          find "$out" -name '*.png' -delete 2>/dev/null || true
+          cd "$out"
+          git init -q
+          git checkout -qb ci-logs
+          git config user.email "ci@moviehouse.local"
+          git config user.name "MovieHouse CI"
+          echo "run ${GITHUB_RUN_ID} on ${GITHUB_SHA} (${GITHUB_REF_NAME})" > RUN.txt
+          git add -A
+          git commit -qm "CI failure ${GITHUB_RUN_ID} on ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs
+          echo "pushed to branch ci-logs"
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
