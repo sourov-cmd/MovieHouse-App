@@ -335,11 +335,13 @@ private fun BackChip(onBack: () -> Unit) {
 @Composable
 private fun Hero(d: TitleDetail, onPlayHere: () -> Unit) {
     Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clickable { onPlayHere() }) {
-        AsyncImage(
-            model = d.backdrop ?: d.posterOrNull(),
+        WideArtwork(
+            backdrop = d.backdrop,
+            poster = d.posterOrNull(),
             contentDescription = d.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            // The hero already carries two gradients over it, so its own scrim is lighter.
+            scrim = 0.22f,
         )
         Box(
             Modifier.fillMaxSize().background(
