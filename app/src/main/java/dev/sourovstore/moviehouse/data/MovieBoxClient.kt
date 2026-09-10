@@ -78,6 +78,14 @@ object MovieBoxClient {
         val playPath get() = json.optJSONObject("play")?.optString("path").orEmpty()
         val refererTemplate get() = json.optJSONObject("play")?.optString("refererTemplate").orEmpty()
         val hdHeader get() = json.optJSONObject("hd")?.optString("header") ?: "X-MB-Token"
+
+        /**
+         * MovieBox's own app API, which is the only path that still carries video.
+         * Absent on an older recipe, in which case nothing changes and the web path
+         * below is all there is.
+         */
+        val mobile: MovieBoxMobile.Cfg?
+            get() = json.optJSONObject("mobile")?.let { MovieBoxMobile.Cfg(it) }?.takeIf { it.usable }
     }
 
     @Volatile private var cached: Recipe? = null
@@ -201,9 +209,111 @@ object MovieBoxClient {
         knownSubjectId: String? = null,
         knownDetailPath: String? = null,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        if (!r.enabled) return@withContext emptyList()
+
+        // MovieBox's app API first, because the web one below no longer returns any
+        // video at all (measured 2026-09-11: hasResource:false on every title, and
+        // their own web bundle has no play route left). The web path stays exactly
+        // where it was, as the fallback: if MovieBox ever restores it, or if the app
+        // API changes shape, the viewer still gets whatever the other one can find.
+        val mob = r.mobile
+        if (mob != null) {
+            val viaApp = runCatching {
+                resolveViaAppApi(mob, type, title, year, season, episode, startIndex, knownSubjectId)
+            }.getOrElse { emptyList() }
+            if (viaApp.isNotEmpty()) return@withContext viaApp
+        }
+        resolveViaWeb(r, type, title, year, season, episode, startIndex, knownSubjectId, knownDetailPath)
+    }
+
+    /**
+     * The app-API path: find the subject, then turn its signed answer into sources.
+     *
+     * Each edition is asked for in turn and the walk stops as soon as there is enough
+     * to play, which keeps a title with seven language editions from making seven
+     * round trips before the Play button does anything.
+     */
+    private suspend fun resolveViaAppApi(
+        cfg: MovieBoxMobile.Cfg, type: String, title: String, year: String?,
+        season: Int?, episode: Int?, startIndex: Int, knownSubjectId: String?,
+    ): List<PlaySource> {
+        val started = System.currentTimeMillis()
         val out = mutableListOf<PlaySource>()
-        val r = recipe() ?: return@withContext out
-        if (!r.enabled || r.base.isBlank()) return@withContext out
+        val targets = mutableListOf<Pair<String, String>>()      // subjectId to label
+
+        if (!knownSubjectId.isNullOrBlank()) {
+            targets.add(knownSubjectId to (langTag(title) ?: "Original"))
+        } else if (title.isNotBlank()) {
+            val items = MovieBoxMobile.searchItems(cfg, cleanTitle(title))
+            if (items.length() == 0) {
+                diag("search", "app", null, title, season, episode, 0, started, "no rows")
+                return out
+            }
+            for (v in variants(items, title, year, type).take(cfg.maxVariants)) {
+                targets.add(v.subjectId to (v.lang ?: "Original"))
+            }
+        }
+        if (targets.isEmpty()) {
+            diag("match", "app", null, title, season, episode, 0, started, "no candidate subject")
+            return out
+        }
+
+        val isSeries = type == "tv"
+        // A series row needs a real season and episode: se=0 answers with nothing.
+        val se = if (isSeries) (season ?: seasonFromTitle(title) ?: 1) else 0
+        val ep = if (isSeries) (episode ?: 1) else 0
+        var n = startIndex
+        for ((sid, label) in targets) {
+            val got = MovieBoxMobile.sources(cfg, sid, se, ep, label, n)
+            n += got.size
+            out.addAll(got)
+            if (out.size >= 4) break
+        }
+        diag(
+            if (out.isEmpty()) "play" else "ok", "app", targets.first().first, title,
+            season, episode, out.size, started, if (out.isEmpty()) "no streams" else "",
+        )
+        return out
+    }
+
+    private fun seasonFromTitle(title: String): Int? =
+        Regex("\\bS(\\d+)\\b", RegexOption.IGNORE_CASE).find(title)?.groupValues?.get(1)?.toIntOrNull()
+
+    /**
+     * What a handset really got back from MovieBox, posted to the gateway.
+     *
+     * Nobody can see a phone's answer from the outside — from a datacentre MovieBox
+     * returns a decoy for every title — so without this line the only evidence we
+     * would ever have is a viewer saying "it does not play". Fire and forget, capped
+     * to one report per resolve, and it carries no account, no token and no IP.
+     */
+    private fun diag(
+        step: String, path: String, subjectId: String?, title: String,
+        se: Int?, ep: Int?, streams: Int, startedAt: Long, detail: String,
+    ) {
+        runCatching {
+            val body = JSONObject()
+                .put("step", step).put("path", path).put("subjectId", subjectId ?: "")
+                .put("title", title.take(80)).put("se", se ?: 0).put("ep", ep ?: 0)
+                .put("streams", streams).put("ms", System.currentTimeMillis() - startedAt)
+                .put("detail", detail).put("model", android.os.Build.MODEL ?: "")
+                .toString()
+            client.newCall(
+                Request.Builder().url(BuildConfig.API_BASE + "/v1/mb-diag")
+                    .post(body.toRequestBody("application/json".toMediaType()))
+                    .header("X-App-Version", BuildConfig.VERSION_CODE.toString())
+                    .build()
+            ).execute().close()
+        }
+    }
+
+    private suspend fun resolveViaWeb(
+        r: Recipe, type: String, title: String, year: String?, season: Int?, episode: Int?,
+        startIndex: Int, knownSubjectId: String?, knownDetailPath: String?,
+    ): List<PlaySource> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<PlaySource>()
+        if (r.base.isBlank()) return@withContext out
         val haveIdentity = !knownSubjectId.isNullOrBlank() && !knownDetailPath.isNullOrBlank()
         if (title.isBlank() && !haveIdentity) return@withContext out
 
@@ -347,6 +457,14 @@ object MovieBoxClient {
             if (!r.enabled || r.base.isBlank() || query.isBlank()) return@withContext out
 
             runCatching {
+                // The app API answers search as well, and it is the one MovieBox keeps
+                // current, so it is asked first and the web path is the fallback.
+                val mob = r.mobile
+                val appItems = if (mob != null) MovieBoxMobile.searchItems(mob, query, perPage) else null
+                if (appItems != null && appItems.length() > 0) {
+                    out.addAll(hitsFrom(appItems))
+                    return@runCatching
+                }
                 val jwt = guestJwt(r) ?: return@runCatching
                 val tok = clientToken()
                 val body = JSONObject().put("keyword", query).put("page", 1)
@@ -360,34 +478,41 @@ object MovieBoxClient {
                 ).execute().use { res ->
                     JSONObject(res.body?.string().orEmpty()).optJSONObject("data")?.optJSONArray("items")
                 }
-                for (i in 0 until (items?.length() ?: 0)) {
-                    val o = items!!.optJSONObject(i) ?: continue
-                    // subjectType 6 is OST/music: never a playable video.
-                    val st = o.optInt("subjectType", 1)
-                    if (st == 6) continue
-                    val cover = o.optJSONObject("cover")?.optString("url").orEmpty()
-                    if (cover.isBlank()) continue
-                    val title = o.optString("title")
-                    if (title.isBlank()) continue
-                    out.add(
-                        MbHit(
-                            subjectId = o.optString("subjectId"),
-                            detailPath = o.optString("detailPath"),
-                            title = title,
-                            year = o.optString("releaseDate").take(4).ifBlank { null },
-                            poster = cover,
-                            type = if (st == 2) "tv" else "movie",
-                            rating = o.optString("imdbRatingValue").toDoubleOrNull(),
-                            overview = o.optString("description").ifBlank { null },
-                            genres = o.optString("genre").split(",")
-                                .map { g -> g.trim() }.filter { g -> g.isNotEmpty() },
-                            country = o.optString("countryName").ifBlank { null },
-                        )
-                    )
-                }
+                out.addAll(hitsFrom(items))
             }
             out
         }
+
+    /** One shape of search row, whichever MovieBox tier answered. */
+    private fun hitsFrom(items: org.json.JSONArray?): List<MbHit> {
+        val out = mutableListOf<MbHit>()
+        for (i in 0 until (items?.length() ?: 0)) {
+            val o = items!!.optJSONObject(i) ?: continue
+            // subjectType 6 is OST/music: never a playable video.
+            val st = o.optInt("subjectType", 1)
+            if (st == 6) continue
+            val cover = o.optJSONObject("cover")?.optString("url").orEmpty()
+            if (cover.isBlank()) continue
+            val title = o.optString("title")
+            if (title.isBlank()) continue
+            out.add(
+                MbHit(
+                    subjectId = o.optString("subjectId"),
+                    detailPath = o.optString("detailPath"),
+                    title = title,
+                    year = o.optString("releaseDate").take(4).ifBlank { null },
+                    poster = cover,
+                    type = if (st == 2) "tv" else "movie",
+                    rating = o.optString("imdbRatingValue").toDoubleOrNull(),
+                    overview = o.optString("description").ifBlank { null },
+                    genres = o.optString("genre").split(",")
+                        .map { g -> g.trim() }.filter { g -> g.isNotEmpty() },
+                    country = o.optString("countryName").ifBlank { null },
+                )
+            )
+        }
+        return out
+    }
 
     /** One catalogue row from MovieBox's own library. */
     data class MbHit(

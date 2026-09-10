@@ -59,6 +59,11 @@ const APP_UA = /^MovieHouse-Android\/[0-9]/;
 const PUBLIC_PATHS = new Set([
   "/", "/v1", "/v1/trailer", "/v1/subtitle.vtt", "/v1/report", "/v1/health",
   "/v1/bee/probe", "/v1/bee/cin",
+  // Phone-side MovieBox diagnostics. It is written by the app before anybody has
+  // signed in and it is the only window we have into what a handset really gets
+  // back from MovieBox, so it must never be gated (writes are POST-only, capped
+  // and expire on their own).
+  "/v1/mb-diag",
 ]);
 /** Our own tooling: `?key=` or `x-mh-key`, checked against the BEE_KEY secret. */
 function hasOpsKey(request, env, url) {
@@ -582,6 +587,83 @@ const MB_RECIPE = {
     refererTemplate: "https://movie-box.co/detail/{detailPath}?id={subjectId}",
   },
   hd: { header: "X-MB-Token" },
+
+  /*
+   * MovieBox's own Android API — the path that still carries streams.
+   *
+   * Measured 2026-09-11: the h5 block above finds titles but can no longer play
+   * them. `/subject/play` answers `hasResource:false` for every title on both
+   * movie-box.co and h5-api.aoneroom.com, and MovieBox's own web bundle no longer
+   * contains a play route at all (search, filter and share-unlock are all that is
+   * left of it). So the free web player is gone, not throttled.
+   *
+   * Their mobile API does still serve resources, and every request to it is signed:
+   *   x-tr-signature: {ts_ms}|{sigVersion}|{base64(HMAC-MD5(canonical, base64(signKey)))}
+   *   canonical = METHOD \n accept \n contentType \n bodyLen \n ts \n md5(body) \n path?sorted-query
+   * A wrong or missing signature is refused with 407 "Signature invalid" (verified
+   * both ways from the sandbox), so this is the contract, not a guess.
+   *
+   * It lives here, in the recipe, for the same reason the h5 block does: when
+   * MovieBox rotates a host, a path or the key, the fix is a worker deploy rather
+   * than an app release that half the installed base would never take. Nothing
+   * below is compiled into the APK. `version` deliberately stays 3: this is an
+   * additive block, and 1.1.3 phones — which refuse any recipe above 3 — must keep
+   * getting their working search while they wait to update.
+   *
+   * The gateway can never verify a MovieBox stream itself: from a datacentre IP
+   * every title answers with the same 952 KB notice clip, whatever region header is
+   * sent. `rejectUrlParts` is how the handset spots that decoy if MovieBox ever
+   * serves it to a phone, so the app falls through to its other sources instead of
+   * playing a one-minute clip.
+   */
+  mobile: {
+    enabled: true,
+    hosts: [
+      "https://api6.aoneroom.com",
+      "https://api5.aoneroom.com",
+      "https://api4.aoneroom.com",
+      "https://api4sg.aoneroom.com",
+      "https://api3.aoneroom.com",
+      "https://api6sg.aoneroom.com",
+      "https://api.inmoviebox.com",
+    ],
+    // Rotate to the next host on these, they are per-host, not per-request faults.
+    rotateOn: [403, 406, 407, 429, 500, 502, 503, 504],
+    signKey: "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O",
+    sigVersion: 2,
+    userAgent:
+      "com.community.oneroom/50020120 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)",
+    clientInfo: {
+      package_name: "com.community.oneroom",
+      version_name: "4.0.01.0813.03",
+      version_code: 50020120,
+      os: "android",
+      os_version: "13",
+      install_ch: "ps",
+      install_store: "ps",
+      brand: "Redmi",
+      model: "23078RKD5C",
+      system_language: "en",
+      net: "NETWORK_WIFI",
+      region: "US",
+      timezone: "America/New_York",
+      sp_code: "40401",
+      "X-Play-Mode": "2",
+    },
+    paths: {
+      login: "/wefeed-mobile-bff/user-api/visitor-login",
+      search: "/wefeed-mobile-bff/subject-api/search/v2",
+      playInfo: "/wefeed-mobile-bff/subject-api/play-info/v2",
+      resource: "/wefeed-mobile-bff/subject-api/resource",
+      seasonInfo: "/wefeed-mobile-bff/subject-api/season-info",
+      subject: "/wefeed-mobile-bff/subject-api/get",
+      captions: "/wefeed-mobile-bff/subject-api/get-ext-captions",
+    },
+    // Files this small are never a feature film or an episode.
+    minBytes: 3000000,
+    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
+    maxVariants: 12,
+  },
 };
 
 async function routeMbRecipe(env) {
@@ -595,6 +677,65 @@ async function routeMbRecipe(env) {
     }
   } catch {}
   return json(recipe, 200, { "cache-control": "public, max-age=600" });
+}
+
+/**
+ * What a real handset got back from MovieBox.
+ *
+ * The gateway cannot answer this question for itself and never will: from a
+ * datacentre IP MovieBox hands out the same 952 KB notice clip for every title,
+ * whatever region header is sent. So the phone tells us instead — one small row per
+ * resolve attempt, with the step that failed, the HTTP code, how many streams came
+ * back and whether the decoy appeared. That is how "MovieBox does not play" stops
+ * being a guess.
+ *
+ * Rows expire by themselves (7 days) and carry nothing about the viewer: no
+ * account, no token, no IP, only the device model and app version already in every
+ * request. Reading them back needs the ops key.
+ */
+async function routeMbDiag(env, request, url, ctx) {
+  if (request.method === "GET") {
+    if (!hasOpsKey(request, env, url)) return json({ error: "forbidden" }, 403);
+    const limit = Math.min(Number(url.searchParams.get("limit") || 100) || 100, 500);
+    try {
+      const rs = await env.STORE.prepare(
+        `SELECT k, v FROM ${STORE_TABLE} WHERE k LIKE 'mbdiag:%' ORDER BY k DESC LIMIT ?1`)
+        .bind(limit).all();
+      const rows = (rs.results || []).map((r) => {
+        try { return JSON.parse(r.v); } catch { return null; }
+      }).filter(Boolean);
+      // A flat count per step is what actually answers "is it working now".
+      const byStep = {};
+      for (const r of rows) byStep[r.step || "?"] = (byStep[r.step || "?"] || 0) + 1;
+      return json({ ok: true, count: rows.length, byStep, rows });
+    } catch (e) {
+      return json({ ok: false, error: String(e && e.message).slice(0, 120) }, 500);
+    }
+  }
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  let b = null;
+  try { b = await request.json(); } catch {}
+  if (!b || typeof b !== "object") return json({ ok: false, error: "bad_request" }, 400);
+  const row = {
+    ts: new Date().toISOString(),
+    step: String(b.step || "").slice(0, 24),          // login | search | play | resource | ok | decoy
+    path: String(b.path || "").slice(0, 16),          // mobile | h5
+    http: Number(b.http || 0) || null,
+    subjectId: String(b.subjectId || "").slice(0, 32),
+    title: String(b.title || "").slice(0, 80),
+    se: Number(b.se || 0) || null,
+    ep: Number(b.ep || 0) || null,
+    streams: Number(b.streams || 0) || 0,
+    ms: Number(b.ms || 0) || null,
+    detail: String(b.detail || "").slice(0, 120),
+    app: String(request.headers.get("x-app-version") || "").slice(0, 8),
+    model: String(b.model || "").slice(0, 40),
+    country: (request.cf && request.cf.country) || null,
+  };
+  const key = `mbdiag:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+  const write = storePut(env, key, JSON.stringify(row), 7 * 86400);
+  if (ctx) ctx.waitUntil(write); else await write;
+  return json({ ok: true });
 }
 
 async function routeConfig(env) {
@@ -4900,6 +5041,7 @@ export default {
       }
       if (p === "/v1/config") return routeConfig(env);
       if (p === "/v1/mb-recipe") return routeMbRecipe(env);
+      if (p === "/v1/mb-diag") return routeMbDiag(env, request, url, ctx);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
       // ---- /v1/egress/probe (ops key only) --------------------------------------

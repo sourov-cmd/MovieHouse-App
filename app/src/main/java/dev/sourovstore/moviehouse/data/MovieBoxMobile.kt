@@ -1,0 +1,382 @@
+package dev.sourovstore.moviehouse.data
+
+import android.os.Build
+import dev.sourovstore.moviehouse.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * MovieBox, through the API their own Android app uses.
+ *
+ * The web path this app shipped with does not carry video any more. Measured on
+ * 2026-09-11 against both movie-box.co and h5-api.aoneroom.com: `/subject/play`
+ * answers `hasResource:false` with empty `streams` and `dash` for every title tried,
+ * and MovieBox's own web bundle no longer contains a play route at all — only
+ * search, filter and share-unlock. Nothing is throttling us; the free web player is
+ * gone. That is exactly what the viewer sees as "Could not reach MovieHouse".
+ *
+ * Their mobile API still serves resources, and it wants three things:
+ *
+ *  1. an anonymous visitor token (`user-api/visitor-login`, empty JSON body),
+ *  2. an HMAC-MD5 signature over a canonical description of the request. A wrong or
+ *     missing signature is refused with 407 "Signature invalid" — verified both
+ *     ways, so this is a contract rather than a guess,
+ *  3. the client headers their app sends (client token, client info, status).
+ *
+ * And then it lies about the URL. Every title answers with the same 952 KB notice
+ * clip in `streams[].url` when the caller is not a phone on an ordinary network. But
+ * the CloudFront cookie next to it is real, and its policy names the folder the true
+ * DASH manifest sits in:
+ *
+ *     https://sacdn.hakunaymatata.com/dash/{subjectId}_{se}_{ep}_{height}_{codec}_{n}/index.mpd
+ *
+ * That manifest carries every resolution MovieBox has for the title (1080/720/480 on
+ * Fight Club, with audio) and CloudFront serves it to anyone holding the cookie. So
+ * the honest stream is one hop from the answer, and this class takes that hop.
+ *
+ * Everything variable — hosts, paths, the signing key, the decoy list — arrives in
+ * the recipe from the gateway (`/v1/mb-recipe`, `mobile` block). Nothing is compiled
+ * into the APK, so when MovieBox rotates any of it the fix is a worker deploy rather
+ * than a release the installed base has to take.
+ */
+object MovieBoxMobile {
+
+    // ------------------------------------------------------------------ config
+
+    class Cfg(val json: JSONObject) {
+        val enabled: Boolean get() = json.optBoolean("enabled", true)
+        val hosts: List<String> get() = json.optJSONArray("hosts").toStringList()
+        val rotateOn: Set<Int>
+            get() = json.optJSONArray("rotateOn").let { a ->
+                val s = mutableSetOf<Int>()
+                for (i in 0 until (a?.length() ?: 0)) s.add(a!!.optInt(i))
+                if (s.isEmpty()) setOf(403, 406, 407, 429, 440, 500, 502, 503, 504) else s
+            }
+        val signKey: String get() = json.optString("signKey")
+        val sigVersion: Int get() = json.optInt("sigVersion", 2)
+        val userAgent: String get() = json.optString("userAgent")
+        val clientInfo: JSONObject get() = json.optJSONObject("clientInfo") ?: JSONObject()
+        val minBytes: Long get() = json.optLong("minBytes", 3_000_000L)
+        val maxVariants: Int get() = json.optInt("maxVariants", 12)
+        val rejectUrlParts: List<String> get() = json.optJSONArray("rejectUrlParts").toStringList()
+        fun path(name: String, fallback: String = ""): String =
+            json.optJSONObject("paths")?.optString(name).orEmpty().ifBlank { fallback }
+
+        val usable: Boolean get() = enabled && hosts.isNotEmpty() && signKey.isNotBlank()
+    }
+
+    private fun JSONArray?.toStringList(): List<String> {
+        val out = mutableListOf<String>()
+        for (i in 0 until (this?.length() ?: 0)) this!!.optString(i).takeIf { it.isNotBlank() }?.let(out::add)
+        return out
+    }
+
+    // -------------------------------------------------- pure, testable pieces
+
+    /** Base64 without android.util or java.util.Base64: minSdk is 24 and tests run on the JVM. */
+    object B64 {
+        private const val A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+        fun encode(bytes: ByteArray): String {
+            val sb = StringBuilder((bytes.size + 2) / 3 * 4)
+            var i = 0
+            while (i < bytes.size) {
+                val b0 = bytes[i].toInt() and 0xff
+                val b1 = if (i + 1 < bytes.size) bytes[i + 1].toInt() and 0xff else 0
+                val b2 = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xff else 0
+                sb.append(A[b0 shr 2])
+                sb.append(A[((b0 and 0x03) shl 4) or (b1 shr 4)])
+                sb.append(if (i + 1 < bytes.size) A[((b1 and 0x0f) shl 2) or (b2 shr 6)] else '=')
+                sb.append(if (i + 2 < bytes.size) A[b2 and 0x3f] else '=')
+                i += 3
+            }
+            return sb.toString()
+        }
+
+        /** Tolerates missing padding and URL-safe alphabets, both of which appear upstream. */
+        fun decode(s: String): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            var buf = 0
+            var bits = 0
+            for (ch in s) {
+                val c = when (ch) {
+                    '-' -> '+'
+                    '_' -> '/'
+                    else -> ch
+                }
+                if (c == '=' || c == '\n' || c == '\r' || c == ' ') continue
+                val v = A.indexOf(c)
+                if (v < 0) continue
+                buf = (buf shl 6) or v
+                bits += 6
+                if (bits >= 8) {
+                    bits -= 8
+                    out.write((buf shr bits) and 0xff)
+                }
+            }
+            return out.toByteArray()
+        }
+    }
+
+    fun md5Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    fun md5Hex(s: String): String = md5Hex(s.toByteArray())
+
+    /** MovieBox signs the query with its parameters sorted by name, so we must too. */
+    fun sortedTarget(pathWithQuery: String): String {
+        val q = pathWithQuery.indexOf('?')
+        if (q < 0) return pathWithQuery
+        val path = pathWithQuery.substring(0, q)
+        val pairs = pathWithQuery.substring(q + 1).split("&").filter { it.isNotEmpty() }
+            .map {
+                val e = it.indexOf('=')
+                if (e < 0) it to "" else it.substring(0, e) to it.substring(e + 1)
+            }
+            .sortedBy { it.first }
+        return path + "?" + pairs.joinToString("&") { "${it.first}=${it.second}" }
+    }
+
+    /**
+     * The exact string MovieBox signs. GET carries no body, and both the length and
+     * the body digest are then empty strings rather than "0" and the md5 of nothing —
+     * getting that wrong is a 407 with no hint as to why.
+     */
+    fun canonical(method: String, tsMs: Long, body: String?, pathWithQuery: String): String {
+        val bodyLen = body?.toByteArray()?.size?.toString().orEmpty()
+        val bodyMd5 = body?.let { md5Hex(it.toByteArray().let { b -> if (b.size > 102400) b.copyOf(102400) else b }) }.orEmpty()
+        return listOf(
+            method.uppercase(), "application/json", "application/json",
+            bodyLen, tsMs.toString(), bodyMd5, sortedTarget(pathWithQuery),
+        ).joinToString("\n")
+    }
+
+    fun signature(signKey: String, canonical: String, sigVersion: Int, tsMs: Long): String {
+        val mac = Mac.getInstance("HmacMD5")
+        mac.init(SecretKeySpec(B64.decode(signKey), "HmacMD5"))
+        return "$tsMs|$sigVersion|" + B64.encode(mac.doFinal(canonical.toByteArray()))
+    }
+
+    /** Their second header: the timestamp and the md5 of its own digits reversed. */
+    fun clientToken(tsMs: Long): String = "$tsMs,${md5Hex(tsMs.toString().reversed())}"
+
+    /**
+     * The folder the real stream lives in, read out of the CloudFront policy.
+     * Returns null for anything that is not a signed policy we understand.
+     */
+    fun policyFolder(signCookie: String): String? = runCatching {
+        val raw = signCookie.split(";")
+            .mapNotNull { part ->
+                val i = part.indexOf('=')
+                if (i <= 0) null else part.substring(0, i).trim() to part.substring(i + 1)
+            }
+            .firstOrNull { it.first == "CloudFront-Policy" }?.second ?: return null
+        val policy = JSONObject(String(B64.decode(raw)))
+        val res = policy.getJSONArray("Statement").getJSONObject(0).getString("Resource")
+        if (!res.startsWith("http")) null else res.removeSuffix("*")
+    }.getOrNull()
+
+    /** True for the notice clip MovieBox hands to callers it does not trust. */
+    fun isDecoy(url: String, cfg: Cfg): Boolean =
+        cfg.rejectUrlParts.any { it.isNotBlank() && url.contains(it) }
+
+    /** "1080,720,480" -> 1080. The first entry is always the best one on offer. */
+    fun bestHeight(resolutions: String?): Int? =
+        resolutions?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.maxOrNull()
+
+    // ---------------------------------------------------------------- network
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    @Volatile private var token: String? = null
+    @Volatile private var tokenAt = 0L
+    @Volatile private var goodHost: String? = null
+    private const val TOKEN_TTL = 6 * 60 * 60 * 1000L
+
+    private fun clientInfoHeader(cfg: Cfg): String {
+        val j = JSONObject(cfg.clientInfo.toString())
+        // A device id is required, must be stable and must say nothing about the viewer.
+        if (!j.has("device_id")) j.put("device_id", md5Hex(BuildConfig.APPLICATION_ID + Build.MODEL))
+        return j.toString()
+    }
+
+    private class Answer(val code: Int, val body: String?)
+
+    private fun call(cfg: Cfg, host: String, pathWithQuery: String, method: String, body: String?): Answer {
+        val ts = System.currentTimeMillis()
+        val sig = signature(cfg.signKey, canonical(method, ts, body, pathWithQuery), cfg.sigVersion, ts)
+        val b = Request.Builder()
+            .url(host + pathWithQuery)
+            .header("User-Agent", cfg.userAgent)
+            .header("Accept", "application/json")
+            .header("x-client-token", clientToken(ts))
+            .header("x-tr-signature", sig)
+            .header("x-client-info", clientInfoHeader(cfg))
+            .header("x-client-status", "0")
+        token?.let { b.header("Authorization", "Bearer $it") }
+        if (method == "POST") b.post((body ?: "{}").toRequestBody("application/json".toMediaType()))
+        return runCatching {
+            client.newCall(b.build()).execute().use { r -> Answer(r.code, r.body?.string()) }
+        }.getOrElse { Answer(-1, null) }
+    }
+
+    /** Tries the host that worked last, then the rest of the pool. */
+    private fun rotate(cfg: Cfg, pathWithQuery: String, method: String, body: String?): Pair<String, JSONObject>? {
+        val order = (listOfNotNull(goodHost) + cfg.hosts).distinct()
+        for (host in order) {
+            val a = call(cfg, host, pathWithQuery, method, body)
+            if (a.code == 200 && a.body != null) {
+                val j = runCatching { JSONObject(a.body) }.getOrNull() ?: continue
+                if (j.optInt("code", 0) == 0) {
+                    goodHost = host
+                    return host to j
+                }
+            }
+            if (a.code !in cfg.rotateOn && a.code != -1) return null   // a real answer, just not a good one
+        }
+        return null
+    }
+
+    private fun ensureToken(cfg: Cfg): Boolean {
+        val now = System.currentTimeMillis()
+        token?.let { if (now - tokenAt < TOKEN_TTL) return true }
+        token = null
+        val r = rotate(cfg, cfg.path("login", "/wefeed-mobile-bff/user-api/visitor-login"), "POST", "{}") ?: return false
+        val t = r.second.optJSONObject("data")?.optString("token").orEmpty()
+        if (t.isBlank()) return false
+        token = t
+        tokenAt = now
+        return true
+    }
+
+    // ---------------------------------------------------------------- queries
+
+    /**
+     * Search rows in the same shape the h5 path produced, so the existing matching and
+     * card-building code needs no second implementation. `data.results[]` groups the
+     * hits by topic, and every group's `subjects[]` is what we want.
+     */
+    suspend fun searchItems(cfg: Cfg, keyword: String, perPage: Int = 20): JSONArray =
+        withContext(Dispatchers.IO) {
+            val out = JSONArray()
+            if (!cfg.usable || keyword.isBlank() || !ensureToken(cfg)) return@withContext out
+            val body = JSONObject()
+                .put("keyword", keyword).put("page", 1).put("perPage", perPage)
+                .put("subjectType", "All").put("tabId", "All").toString()
+            val r = rotate(cfg, cfg.path("search", "/wefeed-mobile-bff/subject-api/search/v2"), "POST", body)
+                ?: return@withContext out
+            val groups = r.second.optJSONObject("data")?.optJSONArray("results")
+            for (i in 0 until (groups?.length() ?: 0)) {
+                val subs = groups!!.optJSONObject(i)?.optJSONArray("subjects") ?: continue
+                for (k in 0 until subs.length()) subs.optJSONObject(k)?.let { out.put(it) }
+            }
+            out
+        }
+
+    /** Which seasons exist and how many episodes each has, straight from MovieBox. */
+    suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
+        val out = mutableMapOf<Int, Int>()
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext out
+        val p = cfg.path("seasonInfo", "/wefeed-mobile-bff/subject-api/season-info") + "?subjectId=$subjectId"
+        val r = rotate(cfg, p, "GET", null) ?: return@withContext out
+        val arr = r.second.optJSONObject("data")?.optJSONArray("seasons")
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val s = arr!!.optJSONObject(i) ?: continue
+            val se = s.optInt("se")
+            if (se > 0) out[se] = s.optInt("maxEp")
+        }
+        out
+    }
+
+    /**
+     * Everything playable MovieBox has for one subject and one episode.
+     *
+     * The DASH manifest recovered from the signed cookie comes first: it is adaptive,
+     * so the viewer gets 1080p where the line allows it and 480p where it does not,
+     * from one URL. The progressive files from `resource` follow, because a download
+     * needs a single file rather than a manifest — and they are the only MovieBox
+     * copies our downloader can take. Anything matching the gateway's decoy list is
+     * dropped rather than played.
+     */
+    suspend fun sources(
+        cfg: Cfg, subjectId: String, se: Int, ep: Int, label: String, startIndex: Int,
+    ): List<PlaySource> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<PlaySource>()
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext out
+        var n = startIndex
+
+        var p = cfg.path("playInfo", "/wefeed-mobile-bff/subject-api/play-info/v2") + "?subjectId=$subjectId"
+        if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
+        val play = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        val display = play?.optString("displayResolutions").orEmpty()
+        val streams = play?.optJSONArray("streams")
+        for (i in 0 until (streams?.length() ?: 0)) {
+            val st = streams!!.optJSONObject(i) ?: continue
+            val cookie = st.optString("signCookie")
+            val folder = policyFolder(cookie) ?: continue
+            val height = bestHeight(st.optString("resolutions").ifBlank { display })
+            out.add(
+                PlaySource(
+                    id = "moviebox-mb:$subjectId:$se:$ep:dash",
+                    provider = "Server ${n++}",
+                    label = label,
+                    quality = height?.let { "${it}p" } ?: "Auto",
+                    type = "dash",
+                    url = folder + "index.mpd",
+                    // CloudFront checks the cookie on the manifest AND on every segment,
+                    // so it has to travel with the source, not with one request.
+                    headers = mapOf("Cookie" to cookie, "User-Agent" to cfg.userAgent),
+                    codec = st.optString("codecName").ifBlank { "hevc" },
+                    height = height,
+                    why = label,
+                    bytes = st.optString("size").toLongOrNull() ?: 0L,
+                    edgeBlind = true,
+                )
+            )
+        }
+
+        var rp = cfg.path("resource", "/wefeed-mobile-bff/subject-api/resource") + "?subjectId=$subjectId"
+        if (se > 0 || ep > 0) rp += "&se=$se&ep=$ep"
+        rp += "&page=1&perPage=20"
+        val list = rotate(cfg, rp, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")
+        for (i in 0 until (list?.length() ?: 0)) {
+            val f = list!!.optJSONObject(i) ?: continue
+            val url = f.optString("resourceLink")
+            if (url.isBlank() || isDecoy(url, cfg)) continue
+            val size = f.optString("size").toLongOrNull() ?: 0L
+            if (size in 1 until cfg.minBytes) continue          // never a film or an episode
+            val height = f.optInt("resolution").takeIf { it > 0 }
+            out.add(
+                PlaySource(
+                    id = "moviebox-mb:$subjectId:$se:$ep:file:${f.optString("resourceId")}",
+                    provider = "Server ${n++}",
+                    label = label,
+                    quality = height?.let { "${it}p" } ?: "Auto",
+                    type = "mp4",
+                    url = url,
+                    headers = mapOf("User-Agent" to cfg.userAgent),
+                    codec = f.optString("codecName").ifBlank { "h264" },
+                    height = height,
+                    why = label,
+                    bytes = size,
+                    edgeBlind = true,
+                )
+            )
+        }
+        out
+    }
+}

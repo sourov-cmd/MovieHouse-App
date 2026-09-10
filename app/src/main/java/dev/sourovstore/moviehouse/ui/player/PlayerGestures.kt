@@ -39,6 +39,16 @@ fun Modifier.playerGestures(
     onSingleTap: () -> Unit,
     onHold: (Boolean) -> Unit,
     onGestureEnd: () -> Unit,
+    /**
+     * A sideways drag, reported as the total distance from where the finger went down.
+     * The player turns it into a seek preview and commits it when the finger lifts, which
+     * is why the total is sent rather than each step: a preview must be able to come back
+     * to where it started if the viewer changes their mind mid-drag.
+     *
+     * Defaulted so the existing tests and any caller that does not want scrubbing keep
+     * compiling untouched.
+     */
+    onHorizontalDrag: (totalDx: Float, widthPx: Float) -> Unit = { _, _ -> },
 ): Modifier = this.pointerInput(enabled) {
     val slop = viewConfiguration.touchSlop
     var lastTapAt = 0L
@@ -95,7 +105,12 @@ fun Modifier.playerGestures(
                 if (enabled && abs(dy) > slop && abs(dy) > abs(dx)) {
                     mode = 1; moved = true
                 } else if (abs(dx) > slop) {
+                    // A sideways drag is a scrub. Before today it was recorded as "moved"
+                    // and then thrown away, so the one gesture every other player has —
+                    // swipe across the picture to move through the film — did nothing at
+                    // all here.
                     moved = true
+                    if (enabled) mode = 4
                 } else if (System.currentTimeMillis() - downAt > HOLD_AFTER) {
                     mode = 2
                     if (enabled) { holding = true; onHold(true) }
@@ -105,6 +120,11 @@ fun Modifier.playerGestures(
             if (mode == 1) {
                 ch.consume()
                 onVerticalDrag(side, -step, size.height.toFloat())
+            }
+
+            if (mode == 4) {
+                ch.consume()
+                onHorizontalDrag(dx, size.width.toFloat())
             }
         }
 
@@ -122,6 +142,65 @@ fun Modifier.playerGestures(
                 lastTapX = startX
                 onSingleTap()
             }
+        }
+    }
+}
+
+/**
+ * How far a sideways drag moves through the film.
+ *
+ * Dragging the whole width covers a share of the running time rather than a fixed
+ * number of seconds, because a fixed number is wrong at both ends: 90 seconds is a
+ * crawl through a three-hour film and a leap across a 22-minute episode. It is clamped
+ * so that even a very long film stays controllable and a very short one still moves.
+ */
+fun seekSpanMs(durationMs: Long): Long =
+    (durationMs / 6).coerceIn(60_000L, 600_000L)
+
+/** Where a drag of [dxPx] from [fromMs] lands, never outside the film. */
+fun seekTargetMs(fromMs: Long, dxPx: Float, widthPx: Float, durationMs: Long): Long {
+    if (durationMs <= 0L) return fromMs.coerceAtLeast(0L)
+    val span = seekSpanMs(durationMs)
+    val delta = (dxPx / widthPx.coerceAtLeast(1f)) * span
+    return (fromMs + delta.toLong()).coerceIn(0L, durationMs)
+}
+
+/**
+ * Volume with the resolution the viewer expects, not the phone's step ladder.
+ *
+ * The complaint was exact: the volume moved five to seven notches at a time. It was
+ * doing what it was told — a handset publishes as few as 7 or 15 music steps, and one
+ * step is a large jump in loudness — but "the phone only has 15 steps" is not an answer
+ * a viewer accepts when every big platform is smooth.
+ *
+ * So the gesture keeps a continuous 0..1 level, and [split] turns that level into the
+ * pair the device actually needs: the nearest system step at or above the target (so the
+ * hardware keys and the system panel still agree with us) and the fraction of gain the
+ * player itself applies underneath it. The product of the two is the level asked for, to
+ * within a fraction of a step, which is what makes a slow drag audible as a slow change.
+ */
+class FineVolume(private val steps: Int, start: Float = 0f) {
+    var level: Float = start.coerceIn(0f, 1f)
+        private set
+
+    /** Full screen height = the whole range; a slow drag moves it slowly. */
+    fun drag(upwardPx: Float, heightPx: Float): Float {
+        level = (level + upwardPx / (heightPx.coerceAtLeast(1f) * 0.8f)).coerceIn(0f, 1f)
+        return level
+    }
+
+    fun set(l: Float) { level = l.coerceIn(0f, 1f) }
+
+    fun split(): Pair<Int, Float> = split(level, steps)
+
+    companion object {
+        fun split(level: Float, steps: Int): Pair<Int, Float> {
+            val n = steps.coerceAtLeast(1)
+            val l = level.coerceIn(0f, 1f)
+            if (l <= 0f) return 0 to 0f
+            val system = kotlin.math.ceil(l * n).toInt().coerceIn(1, n)
+            val gain = (l * n / system).coerceIn(0f, 1f)
+            return system to gain
         }
     }
 }
