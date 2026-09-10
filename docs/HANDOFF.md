@@ -503,7 +503,7 @@ DetailScreen-এর Download বোতামের `onClick` একেবার�
 
 ---
 
-## ১৬. v10–v14 (1.0.8 → 1.1.2) — এক নজরে, আর কোন কোড কোথায়
+## ১৬. v10–v15 (1.0.8 → 1.1.3) — এক নজরে, আর কোন কোড কোথায়
 
 > এই অংশটা ইচ্ছে করেই যোগ করা হয়েছে, কারণ মালিকের অভিযোগ বারবার একই:
 > *"নতুন AI কোড খুঁজে না পেয়ে ভুল করে।"* §১–§১৫ v9 পর্যন্ত লেখা ছিল, অথচ কোড
@@ -517,11 +517,13 @@ DetailScreen-এর Download বোতামের `onClick` একেবার�
 | v12 / 1.1.0 | শেল্ফ **সব ফোনে এক** (register/renew/forget), আপডেট আর লুকায় না | `download/DownloadSync.kt`, `gateway/account/downloads.js`, `MainActivity.kt` (update gate) |
 | v13 / 1.1.1 | প্লে করতে **অ্যাকাউন্ট** লাগে (UA নয়), প্যানেলে পাসওয়ার্ড, **কোডের ধাপ ছেড়ে গেলেও ফিরে আসা যায়** | `gateway/worker.js` (`AUTH_FREE_PATHS`, `/v1/internal/session-check`), `account/PendingCode.kt` |
 | v14 / 1.1.2 | ডাউনলোডের **নোটিফিকেশনে চাপ দিলে সোজা Downloads**, ডাউনলোড প্যানেল দ্রুত ও সৎ | `download/DownloadNav.kt`, `download/MhDownloadService.kt`, `MainActivity.kt` (`onNewIntent`), `ui/downloads/DownloadSheet.kt` |
+| v15 / 1.1.3 | **হোম ঠিক যেখানে ছিল সেখানেই ফেরে** — রেলের লোড করা পেজ আর নিচের রো-গুলো কম্পোজিশনের বাইরে জমা থাকে | `ui/home/HomeMemory.kt`, `ui/home/HomeScreen.kt` (`PagedRail`, `feed.more`) |
 
 ### "এটা কি আছে?" — উত্তর এক জায়গায় (2026-09-10 এ কোড পড়ে যাচাই)
 
 | জিনিস | আছে? | কোথায় |
 |---|---|---|
+| হোম নিজের জায়গায় ফেরে (রেলের পেজ সহ) | ✅ (v15) | `ui/home/HomeMemory.kt` |
 | ডাউনলোড ইঞ্জিন (আসল বাইট, ক্যাশ, resume) | ✅ | `download/Downloads.kt` (Media3 `DownloadManager` + `SimpleCache`, `NoOpCacheEvictor`) |
 | যে কোয়ালিটি/অডিও বাছা হলো ঠিক সেটাই নামে | ✅ | `download/DownloadStarter.kt` (StreamKeys override) |
 | লাইভ %, গতি, বাকি সময়, খালি জায়গা | ✅ | `download/TransferRate.kt` + `DownloadsScreen.stateLine()` |
@@ -542,8 +544,11 @@ DetailScreen-এর Download বোতামের `onClick` একেবার�
    `/v1/internal/session-check` কোডে আছে, **কিন্তু ডিপ্লয় করা হয়নি**। v12-এর ফোন
    টোকেন পাঠায় না, তাই v13 সবার ফোনে না যাওয়া পর্যন্ত ডিপ্লয় করলে ওরা প্লে করতে পারবে না।
    **নিয়ম: আগে APK ছড়াও, তারপর গেট।**
-2. হোমের একটা রেল-এ পেজ ২/৩ লোড করে ডিটেইলে গিয়ে ফিরলে **ঐ রেলটা আবার পেজ ১** থেকে
-   শুরু করে (উল্লম্ব স্ক্রল ঠিকই থাকে)। কারণ `PagedRail`-এ `remember`, `rememberSaveable` নয়।
+2. ~~হোমের রেল পেজ ১-এ ফিরে যায়~~ — **v15-এ ঠিক করা হয়েছে** (`ui/home/HomeMemory.kt`)।
+   মনে রাখার নিয়ম: হোমের **ফেচ করা** জিনিস (feed.more-এর রো, রেলের বাড়তি পেজ) কম্পোজিশনের
+   ভেতরে `remember` দিয়ে রাখা যাবে না — পর্দা বদলালেই হারায়, আর তখন LazyColumn-এর
+   আইটেমের উচ্চতা বদলে যাওয়ায় জমা থাকা স্ক্রল পজিশনও ভুল জায়গায় পড়ে। ওগুলো
+   `HomeMemory`-তে রাখো (প্রসেস-জুড়ে, Family mode বদলালে মুছে যায়)।
 3. `/v1/config`-এ free প্ল্যানের `downloadQuality: "480p"` লেখা, কিন্তু অ্যাপ ডাউনলোডে
    কোনো কোয়ালিটি-সীমা মানে না (যা মাপা যায় সবই দেওয়া হয়) — দুটোর একটা ঠিক করতে হবে।
 4. কিছু সিরিজে (যেমন Naruto Shippuden) `/v1/play` এ **শুধু hls আসে আর working=0**,

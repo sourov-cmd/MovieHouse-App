@@ -89,7 +89,11 @@ fun HomeScreen(
                         CircularProgressIndicator(color = MhRed)
                     }
                 } else {
-                    val loaded = remember { mutableStateMapOf<String, Row>() }
+                    // Rows already fetched survive leaving the page (see HomeMemory), so
+                    // coming back from a title lands on the same shelves at the same
+                    // height instead of a page of placeholders refilling itself.
+                    val loaded = HomeMemory.extraRows
+                    LaunchedEffect(Settings.familyMode) { HomeMemory.syncFamilyMode(Settings.familyMode) }
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                         item {
                             // The gateway sends twelve of these, half of them made in the
@@ -349,10 +353,13 @@ private fun Rail(title: String, items: List<Card>, numbered: Boolean, onOpen: (C
 @Composable
 private fun PagedRail(row: Row, onOpen: (Card) -> Unit) {
     if (row.items.isEmpty()) return
-    var pages by remember(row.id) { mutableStateOf(listOf(row.items)) }
-    var next by remember(row.id) { mutableStateOf(row.nextPage) }
+    // Pages appended earlier are remembered outside composition, so a shelf the reader
+    // had scrolled deep into is still that long when he comes back — and the position
+    // LazyRow restores still points at a real poster.
+    var pages by remember(row.id) { mutableStateOf(HomeMemory.extraPagesOf(row.id)) }
+    var next by remember(row.id) { mutableStateOf(HomeMemory.nextPageOf(row)) }
     var loading by remember(row.id) { mutableStateOf(false) }
-    val all = remember(pages) { pages.flatten() }
+    val all = remember(row.items, pages) { row.items + pages.flatten() }
     val state = rememberLazyListState()
 
     LaunchedEffect(row.id, state) {
@@ -365,6 +372,7 @@ private fun PagedRail(row: Row, onOpen: (Card) -> Unit) {
                         .onSuccess { more ->
                             if (more.items.isNotEmpty()) pages = pages + listOf(more.items)
                             next = more.nextPage.takeIf { more.hasMore }
+                            HomeMemory.remember(row.id, pages, next)
                         }
                     loading = false
                 }
