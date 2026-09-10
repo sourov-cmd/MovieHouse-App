@@ -100,21 +100,23 @@ class ScrubAndFineVolumeTest {
 
     @Test
     fun `dragging the full width covers a share of the running time, clamped at both ends`() {
-        // A 2-hour film: a sixth of it, so the whole width is 20 minutes.
-        assertEquals(20 * 60_000L, seekSpanMs(2 * 60 * 60_000L))
+        // A 30-minute episode: a sixth of it, so the whole width is 5 minutes.
+        assertEquals(5 * 60_000L, seekSpanMs(30 * 60_000L))
         // A 6-minute clip would give 1 minute exactly; the floor never lets it go below that.
         assertEquals(60_000L, seekSpanMs(6 * 60_000L))
-        // A 12-hour recording is capped at 10 minutes per screen width.
+        // Anything long is capped at 10 minutes per screen width, so a feature film stays
+        // controllable: a full drag moves ten minutes, not an hour.
+        assertEquals(600_000L, seekSpanMs(2 * 60 * 60_000L))
         assertEquals(600_000L, seekSpanMs(12 * 60 * 60_000L))
     }
 
     @Test
     fun `a scrub lands where the drag points and never outside the film`() {
-        val duration = 2 * 60 * 60_000L                  // 2 hours, span = 20 minutes
+        val duration = 2 * 60 * 60_000L                  // 2 hours, so the span is 10 minutes
         val from = 60 * 60_000L                          // an hour in
-        // Half the width forward = half the span = 10 minutes.
-        assertEquals(from + 10 * 60_000L, seekTargetMs(from, 500f, 1000f, duration))
-        assertEquals(from - 10 * 60_000L, seekTargetMs(from, -500f, 1000f, duration))
+        // Half the width forward = half the span = 5 minutes.
+        assertEquals(from + 5 * 60_000L, seekTargetMs(from, 500f, 1000f, duration))
+        assertEquals(from - 5 * 60_000L, seekTargetMs(from, -500f, 1000f, duration))
         // Dragging far past the end stops at the end, and past the start stops at zero.
         assertEquals(duration, seekTargetMs(duration - 1000L, 9000f, 1000f, duration))
         assertEquals(0L, seekTargetMs(1000L, -9000f, 1000f, duration))
