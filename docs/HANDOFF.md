@@ -670,3 +670,59 @@ account worker গেটওয়েকে `user-agent: MovieHouse-Downloads/1` 
 `MovieHouse-Android/*` বা ops key মানে → 403 → `play_403`। অ্যাপ এই রুট ব্যবহার করে না
 (ফোনেই রিসলভ করে, তারপর `/v1/downloads/register` ডাকে) তাই কেউ টের পায়নি। UA ঠিক করা
 হয়েছে; পরের account-worker deploy-এর সাথে লাইভ যাবে।
+
+## ১৯. ২০২৬-০৯-১১ (রাত) — MovieBox প্লে কেন বন্ধ, আর আসল রাস্তা কোনটা
+
+মালিক স্ক্রিনশট দিলেন: MovieBox-এর একটা টাইটেল খুললে প্লেয়ারে "Could not reach MovieHouse"।
+সার্চ ঠিক আছে (§১৭-এর recipe ফেরানোর পর), সমস্যা শুধু **play**-এ। যা মাপা হলো:
+
+### ১৯.১ ওয়েব (h5) API-তে প্লে আর নেই — সবার জন্যই
+`movie-box.co` ও `h5-api.aoneroom.com` — দুই হোস্টেই `/wefeed-h5api-bff/subject/play`
+এখন প্রতিটা টাইটেলে `code:0, message:"ok", hasResource:false, streams:[], dash:[]` দেয়
+(Inception, Mirzapur, Beauty in Black, Sister In Law — সব)। `vipLocked:false`,
+`limited:false`, `freeNum:999`, অর্থাৎ VIP-গেট বা রেট-লিমিট নয়।
+আর MovieBox-এর নিজের ওয়েব ক্লায়েন্টের JS bundle-এ **play এন্ডপয়েন্টই আর নেই** — সেখানে
+আছে `country-code`, `subject/search`, `subject/filter`, `subject/search-suggest`,
+`share`, `share-unlock`, `qrcode-unlock`। মানে ওরা ফ্রি ওয়েব-স্ট্রিমিং তুলে দিয়ে
+অ্যাপ/unlock-এ ঠেলে দিয়েছে। তাই আমাদের হ্যান্ডসেট recipe (§১৭) সার্চ পায়, স্ট্রিম পায় না।
+
+### ১৯.২ ওদের আসল অ্যাপ API — কাজ করে, contract যাচাই করা
+হোস্ট পুল: `api6/api5/api4/api4sg/api3/api6sg.aoneroom.com`, `api.inmoviebox.com`
+(403/406/429/5xx হলে পরের হোস্ট)। সব রিকোয়েস্ট সাইন করা:
+- `x-tr-signature: {ts_ms}|2|{base64(HMAC-MD5(canonical, base64decode(KEY)))}`,
+  KEY = `76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O`
+- canonical = `METHOD \n application/json \n application/json \n bodyLen \n ts \n md5(body) \n path?sorted-query`
+  (GET হলে bodyLen ও md5 খালি স্ট্রিং)
+- `x-client-token: {ts},{md5(reverse(ts))}`, `x-client-info` (package_name
+  `com.community.oneroom`), `x-client-status: 0`, `Authorization: Bearer <token>`
+- টোকেন: `POST /wefeed-mobile-bff/user-api/visitor-login` body `{}` → `data.token`
+
+রুট: `subject-api/search/v2` (POST, `{keyword,page,perPage,subjectType:"All",tabId:"All"}`),
+`subject-api/play-info/v2?subjectId=&se=&ep=`, `subject-api/resource?subjectId=&se=&ep=&page=&perPage=`,
+`subject-api/season-info`, `subject-api/get`, `subject-api/get-ext-captions?subjectId=&resourceId=`,
+`tab-operating?page=&tabId=` (হোমপেজ)। স্ক্রিপ্ট: `skills/moviehouse_ops/scripts/mb_mobile_api.py`।
+
+সবই স্যান্ডবক্স (ডেটাসেন্টার IP) থেকে **200** দেয় এবং মেটাডেটা আসল:
+Fight Club `displayResolutions: 1080,720,480`, size 1.98 GB, codec hevc;
+`resource` লিস্টে প্রতিটা আপলোড করা ফাইল সাইজসহ (Inception 675 MB 480p ইত্যাদি)।
+
+### ১৯.৩ কিন্তু ডেটাসেন্টার IP-কে ওরা নকল লিঙ্ক দেয়
+প্রতিটা টাইটেলের `streams[].url` **একই** ফাইল:
+`macdn.aoneroom.com/other/2026/09/04/b164fbfb4347792950bdfbfb563d39d9.mp4` — HEAD করলে
+**952 KB** video/mp4, অর্থাৎ একটা ছোট নোটিশ ক্লিপ (decoy)। `x-forwarded-for` বদলালেও
+(BD/IN/US, বা হেডার একদম বাদ) একই decoy — অর্থাৎ ওরা **আসল সোর্স IP** দেখে সিদ্ধান্ত নেয়।
+মেটাডেটা আসল, লিঙ্ক নকল। তাই গেটওয়ে থেকে MovieBox স্ট্রিম কখনো আসবে না, আর ফোন থেকেই
+আসতে হবে — ঠিক যেভাবে ওদের নিজের অ্যাপ পায়।
+
+**সিদ্ধান্ত (v1.1.4-এর কাজ)**: `MovieBoxClient` recipe v4 নেবে যাতে থাকবে হোস্ট পুল,
+সাইনিং কী ও পাথগুলো (কিছুই APK-তে হার্ডকোড নয়), ফোনেই signed অ্যাপ-API ডাকবে —
+`visitor-login → search/v2 → play-info/v2 → resource`; পুরনো h5 পথ **fallback হিসেবে
+থাকবে, মুছবে না**। সঙ্গে প্রতি ধাপের ফল `/v1/report`-এ পাঠাবে, যাতে ফোনে আসলে কী ঘটছে
+আমরা D1-এ দেখতে পারি — অনুমান বন্ধ।
+
+### ১৯.৪ পাশাপাশি যা প্রমাণ হলো
+- MovieBox-এর ক্যাটালগে প্রাপ্তবয়স্ক টাইটেল আছে (মালিকের স্ক্রিনশটের টাইটেলটিই, আর সার্চে
+  "Sister In Law" → 22টি subject)। তাই 18+ ক্যাটাগরি ফাঁকা থাকবে না — সেটা MovieBox
+  টাইটেল + TMDB সার্টিফিকেট (R/NC-17/TV-MA) দুই দিক থেকেই ভরবে।
+- `resource` রেসপন্সে প্রতিটা ফাইলের `size`, `resolution`, `codecName`, `duration` আছে →
+  ডাউনলোড শিটে "কত MB, কত সময় লাগবে" দেখানো সহজ হবে।
