@@ -276,9 +276,19 @@ object MovieBoxMobile {
      *     no Content-Type header                        -> 407 Signature invalid
      *     Content-Type: application/json; charset=utf-8 -> 407 Signature invalid
      *
-     * So it is set here for every method, and never with a charset. The POST body is
-     * given the same bare media type, because OkHttp would otherwise overwrite this
-     * header with one that carries a charset and earn the same 407.
+     * So it is set here for every method, and never with a charset. POST is signed the
+     * same way and is just as strict, measured live on the same day against
+     * subject-api/search with a valid visitor token:
+     *
+     *     Content-Type: application/json                -> 200, 5 rows
+     *     Content-Type: application/json; charset=utf-8 -> 407 Signature invalid
+     *     no Content-Type header                        -> 407 Signature invalid
+     *
+     * That charset was not written by hand anywhere: OkHttp's String.toRequestBody
+     * appends "; charset=utf-8" whenever the media type has no charset, so every POST
+     * -- including visitor-login, which every other call needs a token from -- was
+     * refused too. The body is therefore handed over as bytes, which OkHttp leaves
+     * alone. See [call] and MovieBoxWireHeaderTest, which reads both off a real socket.
      */
     internal fun headersFor(cfg: Cfg, ts: Long, sig: String, token: String?): Map<String, String> {
         val h = linkedMapOf(
@@ -304,7 +314,10 @@ object MovieBoxMobile {
         val sig = signature(cfg.signKey, canonical(method, ts, body, pathWithQuery), cfg.sigVersion, ts)
         val b = Request.Builder().url(host + pathWithQuery)
         for ((name, value) in headersFor(cfg, ts, sig, token)) b.header(name, value)
-        if (method == "POST") b.post((body ?: "{}").toRequestBody(CONTENT_TYPE.toMediaType()))
+        // Bytes, not String: String.toRequestBody would append "; charset=utf-8".
+        if (method == "POST") {
+            b.post((body ?: "{}").toByteArray().toRequestBody(CONTENT_TYPE.toMediaType()))
+        }
         val answer = runCatching {
             client.newCall(b.build()).execute().use { r -> Answer(r.code, r.body?.string()) }
         }.getOrElse { Answer(-1, null) }

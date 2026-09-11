@@ -65,10 +65,12 @@ class MovieBoxWireHeaderTest {
                         )
                         var line: String? = reader.readLine()
                         var length = 0
-                        while (!line.isNullOrEmpty()) {
-                            received.add(line!!)
-                            if (line!!.lowercase().startsWith("content-length:")) {
-                                length = line!!.substringAfter(':').trim().toIntOrNull() ?: 0
+                        while (true) {
+                            val header = line
+                            if (header.isNullOrEmpty()) break
+                            received.add(header)
+                            if (header.lowercase().startsWith("content-length:")) {
+                                length = header.substringAfter(':').trim().toIntOrNull() ?: 0
                             }
                             line = reader.readLine()
                         }
