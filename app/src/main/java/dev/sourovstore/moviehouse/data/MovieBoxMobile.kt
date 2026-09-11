@@ -243,7 +243,7 @@ object MovieBoxMobile {
     /** Signed, and therefore not negotiable: bare, no charset. See [headersFor]. */
     internal const val CONTENT_TYPE = "application/json"
 
-    private class Answer(val code: Int, val body: String?)
+    internal class Answer(val code: Int, val body: String?)
 
     /**
      * What the last call really got back, so a handset's failure can be read off the
@@ -294,7 +294,12 @@ object MovieBoxMobile {
         return h
     }
 
-    private fun call(cfg: Cfg, host: String, pathWithQuery: String, method: String, body: String?): Answer {
+    /**
+     * Visible to tests on purpose: a unit test points it at a local server and reads the
+     * headers off the wire, so "the Content-Type really arrives on a GET" is a checked
+     * fact rather than a belief about OkHttp. See MovieBoxWireHeaderTest.
+     */
+    internal fun call(cfg: Cfg, host: String, pathWithQuery: String, method: String, body: String?): Answer {
         val ts = System.currentTimeMillis()
         val sig = signature(cfg.signKey, canonical(method, ts, body, pathWithQuery), cfg.sigVersion, ts)
         val b = Request.Builder().url(host + pathWithQuery)
