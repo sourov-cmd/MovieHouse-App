@@ -232,7 +232,7 @@ private fun Chip(label: String, on: Boolean, arrow: Boolean = false, onClick: ()
         Text(label, color = if (on) Color.Black else Color.White, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
         if (arrow) {
             Spacer(Modifier.width(4.dp))
-            Text("\u25BE", color = if (on) Color.Black else Color.White, fontSize = 10.sp)
+            TriangleGlyph(TriangleDir.Down, 9.dp, if (on) Color.Black else Color.White)
         }
     }
 }

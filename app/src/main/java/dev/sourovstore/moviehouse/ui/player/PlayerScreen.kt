@@ -1712,11 +1712,10 @@ fun SkipBurst(side: Int, seconds: Int, seq: Int) {
                     // burst reads as movement in a direction rather than a static badge.
                     for (i in 0..2) {
                         val lag = (p * 3f - i).coerceIn(0f, 1f)
-                        Text(
-                            if (side < 0) "\u25C0" else "\u25B6",
-                            color = Color.White.copy(alpha = 0.35f + 0.65f * lag),
-                            fontSize = 15.sp,
-                            modifier = Modifier.graphicsLayer { alpha = 1f },
+                        TriangleGlyph(
+                            if (side < 0) TriangleDir.Left else TriangleDir.Right,
+                            13.dp,
+                            Color.White.copy(alpha = 0.35f + 0.65f * lag),
                         )
                     }
                 }
@@ -1750,10 +1749,9 @@ fun HoldSpeedPill(label: String) {
         Spacer(Modifier.width(7.dp))
         for (i in 0..1) {
             val on = ((t * 2f).toInt() % 2) == i
-            Text(
-                "\u25B6",
-                color = Color.White.copy(alpha = if (on) 1f else 0.35f),
-                fontSize = 11.sp,
+            TriangleGlyph(
+                TriangleDir.Right, 9.dp,
+                Color.White.copy(alpha = if (on) 1f else 0.35f),
             )
         }
     }
