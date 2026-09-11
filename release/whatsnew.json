@@ -7,6 +7,25 @@
   },
   "releases": [
     {
+      "versionCode": 19,
+      "versionName": "1.1.7",
+      "date": "2026-09-12",
+      "highlights": [
+        {
+          "title": "Thousands more films and series play",
+          "body": "Titles from our widest library now open, stream and download like everything else in the app, in the quality they were released in and with their own audio tracks."
+        },
+        {
+          "title": "Fewer dead ends",
+          "body": "When a title needs a second look, the app can go back and find it again instead of stopping at an error."
+        },
+        {
+          "title": "A cleaner player",
+          "body": "Skip and speed indicators are drawn to match the rest of the app, so the picture stays the focus while you jump forward, jump back or hold for double speed."
+        }
+      ]
+    },
+    {
       "versionCode": 18,
       "versionName": "1.1.6",
       "date": "2026-09-11",

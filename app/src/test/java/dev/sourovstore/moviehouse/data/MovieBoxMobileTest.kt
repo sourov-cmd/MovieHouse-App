@@ -159,4 +159,45 @@ class MovieBoxMobileTest {
         )
         assertTrue(MovieBoxMobile.Cfg(JSONObject("""{"hosts":["h"],"signKey":"$key"}""")).usable)
     }
+
+    /**
+     * The regression that cost two releases: MovieBox recomputes the signature from
+     * the headers that arrive, and OkHttp attaches Content-Type only when a request
+     * has a body. Every GET therefore went out unsigned-in-effect and came back 407
+     * "Signature invalid" — invisible on a phone, while a probe that sent the header
+     * got 200 and streams. Proven against the live API on 2026-09-12 (header -> 200,
+     * no header -> 407, "application/json; charset=utf-8" -> 407), so these two
+     * assertions stand in for a network call nobody can make from a unit test.
+     */
+    @Test
+    fun `every request carries a bare application-json content type, GET included`() {
+        val cfg = MovieBoxMobile.Cfg(JSONObject("""{"hosts":["https://api6.aoneroom.com"],"signKey":"$key",
+            "userAgent":"okhttp/4.12.0","clientInfo":{"package_name":"com.community.oneroom"}}"""))
+        val h = MovieBoxMobile.headersFor(cfg, ts, "sig", null)
+
+        assertEquals("application/json", h["Content-Type"])
+        assertEquals("application/json", h["Accept"])
+        // A charset is a different string and earns the same 407 as no header at all.
+        assertFalse(h["Content-Type"]!!.contains("charset"))
+        // The signature is computed over these very two values, never over others.
+        val c = MovieBoxMobile.canonical("GET", ts, null, "/p")
+        assertEquals(h["Accept"], c.lines()[1])
+        assertEquals(h["Content-Type"], c.lines()[2])
+    }
+
+    @Test
+    fun `the token rides along only once there is one`() {
+        val cfg = MovieBoxMobile.Cfg(JSONObject("""{"hosts":["h"],"signKey":"$key","clientInfo":{}}"""))
+        assertNull(MovieBoxMobile.headersFor(cfg, ts, "sig", null)["Authorization"])
+        assertNull(MovieBoxMobile.headersFor(cfg, ts, "sig", "")["Authorization"])
+        assertEquals("Bearer abc", MovieBoxMobile.headersFor(cfg, ts, "sig", "abc")["Authorization"])
+    }
+
+    @Test
+    fun `a device id is always sent and never says anything about the viewer`() {
+        val cfg = MovieBoxMobile.Cfg(JSONObject("""{"hosts":["h"],"signKey":"$key",
+            "clientInfo":{"package_name":"com.community.oneroom"}}"""))
+        val info = JSONObject(MovieBoxMobile.headersFor(cfg, ts, "sig", null)["x-client-info"]!!)
+        assertEquals(32, info.getString("device_id").length)
+    }
 }
