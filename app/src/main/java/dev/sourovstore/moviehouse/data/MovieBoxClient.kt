@@ -144,6 +144,29 @@ object MovieBoxClient {
     private fun langTag(t: String?) =
         Regex("\\[([^\\]]+)\\]").find(t ?: "")?.groupValues?.get(1)?.trim()
 
+    /**
+     * The detail path of one search hit, whichever MovieBox tier produced the row.
+     *
+     * The web tier published `detailPath`. The app tier does not have that field at
+     * all: it publishes a full `detailUrl`
+     * ("https://movie-box.co/detail/fight-club-hindi-sWQMJ5qh7H9"), verified against
+     * the live API on 2026-09-12 — every row carried detailUrl, none carried
+     * detailPath. Reading only the old name left the path blank on every MovieBox
+     * card, and MbRegistry.put drops a card whose path is blank, so the player and
+     * the download sheet could never ask MovieBox again about a row MovieBox itself
+     * had supplied. The viewer saw "Could not reach MovieHouse" instead.
+     */
+    internal fun detailPathOf(o: JSONObject): String {
+        val direct = o.optString("detailPath")
+        if (direct.isNotBlank()) return direct
+        val url = o.optString("detailUrl")
+        if (url.isBlank()) return ""
+        val scheme = url.indexOf("://")
+        if (scheme < 0) return if (url.startsWith("/")) url else "/$url"
+        val slash = url.indexOf('/', scheme + 3)
+        return if (slash < 0) "" else url.substring(slash)
+    }
+
     private class Variant(
         val subjectId: String, val detailPath: String, val title: String,
         val lang: String?, val subjectType: Int, val year: String,
@@ -174,7 +197,7 @@ object MovieBoxClient {
             if (cn != wn && !(cn.contains(wn) && cn.length - wn.length <= 2)) continue
             val sid = it.optString("subjectId")
             val v = map.getOrPut(sid) {
-                Variant(sid, it.optString("detailPath"), cleanTitle(it.optString("title")),
+                Variant(sid, detailPathOf(it), cleanTitle(it.optString("title")),
                     langTag(it.optString("title")), st, it.optString("releaseDate").take(4),
                     it.optString("subtitles").split(",").filter { s -> s.isNotBlank() })
             }
@@ -293,11 +316,22 @@ object MovieBoxClient {
         se: Int?, ep: Int?, streams: Int, startedAt: Long, detail: String,
     ) {
         runCatching {
+            // The transport code and the host that answered are the two facts that
+            // separate "MovieBox said no" from "we asked wrongly", and neither was
+            // ever reported: the 407 that kept MovieBox dark on every phone for two
+            // releases was invisible from here and had to be found by replaying the
+            // request from outside the app. The gateway already stores `http`.
+            val where = MovieBoxMobile.lastHost
             val body = JSONObject()
                 .put("step", step).put("path", path).put("subjectId", subjectId ?: "")
                 .put("title", title.take(80)).put("se", se ?: 0).put("ep", ep ?: 0)
                 .put("streams", streams).put("ms", System.currentTimeMillis() - startedAt)
-                .put("detail", detail).put("model", android.os.Build.MODEL ?: "")
+                .put("http", MovieBoxMobile.lastHttp)
+                .put(
+                    "detail",
+                    (if (where.isBlank()) detail else "$detail host=$where").trim().take(120),
+                )
+                .put("model", android.os.Build.MODEL ?: "")
                 .toString()
             client.newCall(
                 Request.Builder().url(BuildConfig.API_BASE + "/v1/mb-diag")
@@ -498,7 +532,7 @@ object MovieBoxClient {
             out.add(
                 MbHit(
                     subjectId = o.optString("subjectId"),
-                    detailPath = o.optString("detailPath"),
+                    detailPath = detailPathOf(o),
                     title = title,
                     year = o.optString("releaseDate").take(4).ifBlank { null },
                     poster = cover,

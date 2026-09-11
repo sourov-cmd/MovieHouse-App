@@ -155,8 +155,10 @@ object MovieBoxMobile {
     fun canonical(method: String, tsMs: Long, body: String?, pathWithQuery: String): String {
         val bodyLen = body?.toByteArray()?.size?.toString().orEmpty()
         val bodyMd5 = body?.let { md5Hex(it.toByteArray().let { b -> if (b.size > 102400) b.copyOf(102400) else b }) }.orEmpty()
+        // The same two strings the request must really carry as Accept and
+        // Content-Type; drift between the signature and the headers is a 407.
         return listOf(
-            method.uppercase(), "application/json", "application/json",
+            method.uppercase(), CONTENT_TYPE, CONTENT_TYPE,
             bodyLen, tsMs.toString(), bodyMd5, sortedTarget(pathWithQuery),
         ).joinToString("\n")
     }
@@ -238,24 +240,72 @@ object MovieBoxMobile {
         return j.toString()
     }
 
+    /** Signed, and therefore not negotiable: bare, no charset. See [headersFor]. */
+    internal const val CONTENT_TYPE = "application/json"
+
     private class Answer(val code: Int, val body: String?)
+
+    /**
+     * What the last call really got back, so a handset's failure can be read off the
+     * diagnostic line instead of guessed at. Before this existed the only evidence of
+     * the 407 below was "streams=0 in 0.6 s", which fits half a dozen causes.
+     */
+    @Volatile var lastHttp: Int = 0
+        private set
+
+    /** Short label of the host that answered last ("api6"), for the same reason. */
+    @Volatile var lastHost: String = ""
+        private set
+
+    private fun hostLabel(host: String): String =
+        host.removePrefix("https://").removePrefix("http://").substringBefore('.')
+
+    /**
+     * Every header MovieBox inspects, as data, so the contract can be asserted by a
+     * test instead of only by the live API.
+     *
+     * Content-Type is the one that mattered: the signature covers a content type of
+     * exactly "application/json" for EVERY method, and MovieBox recomputes it from
+     * the headers that actually arrive. OkHttp attaches Content-Type only when there
+     * is a request body, so every GET went out without it and was refused — which is
+     * why MovieBox was dark on real phones for two releases while a datacentre probe,
+     * which happened to send the header, kept working. Measured against the live API
+     * on 2026-09-12, the same play-info GET three ways:
+     *
+     *     Content-Type: application/json                -> 200, streams:1
+     *     no Content-Type header                        -> 407 Signature invalid
+     *     Content-Type: application/json; charset=utf-8 -> 407 Signature invalid
+     *
+     * So it is set here for every method, and never with a charset. The POST body is
+     * given the same bare media type, because OkHttp would otherwise overwrite this
+     * header with one that carries a charset and earn the same 407.
+     */
+    internal fun headersFor(cfg: Cfg, ts: Long, sig: String, token: String?): Map<String, String> {
+        val h = linkedMapOf(
+            "User-Agent" to cfg.userAgent,
+            "Accept" to CONTENT_TYPE,
+            "Content-Type" to CONTENT_TYPE,
+            "x-client-token" to clientToken(ts),
+            "x-tr-signature" to sig,
+            "x-client-info" to clientInfoHeader(cfg),
+            "x-client-status" to "0",
+        )
+        if (!token.isNullOrBlank()) h["Authorization"] = "Bearer $token"
+        return h
+    }
 
     private fun call(cfg: Cfg, host: String, pathWithQuery: String, method: String, body: String?): Answer {
         val ts = System.currentTimeMillis()
         val sig = signature(cfg.signKey, canonical(method, ts, body, pathWithQuery), cfg.sigVersion, ts)
-        val b = Request.Builder()
-            .url(host + pathWithQuery)
-            .header("User-Agent", cfg.userAgent)
-            .header("Accept", "application/json")
-            .header("x-client-token", clientToken(ts))
-            .header("x-tr-signature", sig)
-            .header("x-client-info", clientInfoHeader(cfg))
-            .header("x-client-status", "0")
-        token?.let { b.header("Authorization", "Bearer $it") }
-        if (method == "POST") b.post((body ?: "{}").toRequestBody("application/json".toMediaType()))
-        return runCatching {
+        val b = Request.Builder().url(host + pathWithQuery)
+        for ((name, value) in headersFor(cfg, ts, sig, token)) b.header(name, value)
+        if (method == "POST") b.post((body ?: "{}").toRequestBody(CONTENT_TYPE.toMediaType()))
+        val answer = runCatching {
             client.newCall(b.build()).execute().use { r -> Answer(r.code, r.body?.string()) }
         }.getOrElse { Answer(-1, null) }
+        lastHttp = answer.code
+        lastHost = hostLabel(host)
+        return answer
     }
 
     /** Tries the host that worked last, then the rest of the pool. */
