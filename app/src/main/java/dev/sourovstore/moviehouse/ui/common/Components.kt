@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.ui.common
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -197,5 +199,43 @@ fun WideArtwork(
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/** Which way a [TriangleGlyph] points. */
+enum class TriangleDir { Left, Right, Down }
+
+/**
+ * A triangle drawn as a shape, never as a character.
+ *
+ * U+25B6 / U+25C0 look like plain arrows in an editor, but Android's emoji font claims
+ * both, so on a handset they arrive as colour emoji inside the player overlay. The app
+ * shows no emoji anywhere, so every arrow the UI needs is painted here instead: same
+ * silhouette, tinted with the colour it is given, no font involved.
+ */
+@Composable
+fun TriangleGlyph(
+    direction: TriangleDir,
+    size: Dp,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val p = Path()
+        when (direction) {
+            TriangleDir.Right -> {
+                p.moveTo(w * 0.15f, 0f); p.lineTo(w * 0.9f, h / 2f); p.lineTo(w * 0.15f, h)
+            }
+            TriangleDir.Left -> {
+                p.moveTo(w * 0.85f, 0f); p.lineTo(w * 0.1f, h / 2f); p.lineTo(w * 0.85f, h)
+            }
+            TriangleDir.Down -> {
+                p.moveTo(0f, h * 0.2f); p.lineTo(w, h * 0.2f); p.lineTo(w / 2f, h * 0.85f)
+            }
+        }
+        p.close()
+        drawPath(p, color)
     }
 }

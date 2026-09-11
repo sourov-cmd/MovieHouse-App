@@ -532,7 +532,7 @@ private fun SeasonPicker(d: TitleDetail, season: Int, onPick: (Int) -> Unit) {
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text("\u25BE", color = Color.White, fontSize = 13.sp)
+            TriangleGlyph(TriangleDir.Down, 11.dp, Color.White)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(MhSurface)) {
             d.seasons.forEach { s ->
