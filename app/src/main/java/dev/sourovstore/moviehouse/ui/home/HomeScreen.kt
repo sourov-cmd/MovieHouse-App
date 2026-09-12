@@ -55,8 +55,9 @@ fun HomeScreen(
     var mode by remember { mutableStateOf<Mode>(Mode.Rails) }
     var categoriesOpen by remember { mutableStateOf(false) }
     var genres by remember { mutableStateOf<GenreList?>(null) }
-    // MovieBox's own shelves, defined by the gateway recipe. Empty when MovieBox is off or
-    // unreachable, and then the page is exactly what it was before them.
+    // The extra catalogue's slices, defined by the gateway recipe: which of our categories
+    // each one fills, and which of them are categories in their own right. Empty when the
+    // extra catalogue is off or unreachable, and then every page is what it was before it.
     var mbRails by remember { mutableStateOf<List<MovieBoxClient.Rail>>(emptyList()) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyListState()
@@ -130,18 +131,17 @@ fun HomeScreen(
                             val row = loaded[ref.id]
                             if (row == null) RailPlaceholder(ref.title) else PagedRail(row, onOpen)
                         }
-                        // MovieBox's shelves come after the gateway's own, so nothing that
-                        // was on this page before them moves, and an unreachable MovieBox
-                        // simply means the page ends where it used to.
-                        items(mbRails.filter { it.onHome && !it.adult }) { rail ->
-                            LaunchedEffect(Settings.familyMode) { MbMemory.syncFamilyMode(Settings.familyMode) }
-                            MovieBoxRail(rail, onOpen)
-                        }
+                        // Home is exactly the page it always was: the gateway's hero and
+                        // the gateway's rows, nothing else appended and nothing waiting on
+                        // a second catalogue before it can be drawn. The extra library is
+                        // reached through the categories, where it belongs.
                         item { Spacer(Modifier.height(bottomInset + 96.dp)) }
                     }
                 }
             }
-            is Mode.Browse -> BrowseGrid(m.type, m.genreId, m.label, gridState, topInset, bottomInset, onOpen)
+            is Mode.Browse -> BrowseGrid(
+                m.type, m.genreId, m.label, mbRails, gridState, topInset, bottomInset, onOpen
+            )
             is Mode.MbBrowse -> MovieBoxGrid(m.rail, gridState, topInset, bottomInset, onOpen)
         }
 
@@ -452,31 +452,67 @@ private fun RailPlaceholder(title: String) {
     }
 }
 
-/** Picking a category swaps what the page lists. The shell stays exactly as it is. */
+/**
+ * Picking a category swaps what the page lists. The shell stays exactly as it is.
+ *
+ * A category is our own catalogue plus what the extra one adds to it. Our page loads
+ * first, always, and each page of it is followed by one page of the matching slice with
+ * everything already on screen excluded — so a title we carry keeps its own record and its
+ * own genre, and a title only the other catalogue has still turns up in the category it
+ * belongs to instead of nowhere. When our own pages run out the category keeps going on
+ * the slice alone. An unreachable slice costs the category nothing: it is simply our page.
+ */
 @Composable
 private fun BrowseGrid(
     type: String,
     genreId: Int?,
     label: String,
+    mbRails: List<MovieBoxClient.Rail>,
     state: androidx.compose.foundation.lazy.LazyListState,
     topInset: Dp,
     bottomInset: Dp,
     onOpen: (Card) -> Unit,
 ) {
-    var items by remember(type, genreId) { mutableStateOf<List<Card>>(emptyList()) }
+    // Two lists, never mixed up: ours as the gateway sends it, and what the extra
+    // catalogue adds on top. The page shows ours first, in the gateway's own order.
+    var ours by remember(type, genreId) { mutableStateOf<List<Card>>(emptyList()) }
+    var extra by remember(type, genreId) { mutableStateOf<List<Card>>(emptyList()) }
     var page by remember(type, genreId) { mutableIntStateOf(1) }
     var totalPages by remember(type, genreId) { mutableIntStateOf(1) }
     var loading by remember(type, genreId) { mutableStateOf(false) }
+    // The slices that belong to this category. A genre we do not own has none, and its
+    // page comes from the extra catalogue alone (see Mode.MbBrowse).
+    val fills = remember(type, genreId, mbRails) {
+        // mapGenre 0 belongs to the "All Films" and "All Series" pages, which have no
+        // genre of their own and are still ours to fill.
+        mbRails.filter { !it.adult && it.mapType == type && it.mapGenre == (genreId ?: 0) }
+    }
+    var mbMore by remember(type, genreId) { mutableStateOf(true) }
+    val items = ours + extra
 
-    LaunchedEffect(type, genreId, page, Settings.familyMode) {
+    LaunchedEffect(type, genreId, page, Settings.familyMode, fills) {
         loading = true
-        runCatching { Api.browse(type, genreId, null, "popularity.desc", page) }
-            .onSuccess { r ->
-                items = if (page == 1) r.items else items + r.items
-                totalPages = r.totalPages
+        runCatching { Api.browse(type, genreId, null, "popularity.desc", page) }.onSuccess { r ->
+            ours = if (page == 1) r.items else ours + r.items
+            totalPages = r.totalPages
+        }
+        // One page of every matching slice, appended, never replacing. What we already
+        // show — ours and what earlier pages added — is excluded by plain title, so our
+        // own copy of a title is the one that stays.
+        if (fills.isNotEmpty() && mbMore) {
+            var any = false
+            for (rail in fills) {
+                val have = (ours + extra).map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
+                val (cards, more) = mbFill(rail, page, have)
+                if (cards.isNotEmpty()) extra = extra + cards
+                if (more) any = true
             }
+            mbMore = any
+        }
         loading = false
     }
+
+    val canGrow = page < totalPages || mbMore
 
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
         item { Spacer(Modifier.height(topInset + 92.dp)) }
@@ -490,7 +526,7 @@ private fun BrowseGrid(
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 3.dp)) }
             }
         }
-        if (page < totalPages) {
+        if (canGrow) {
             item {
                 LaunchedEffect(items.size) { if (!loading) page += 1 }
                 Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
@@ -526,17 +562,14 @@ private fun CategorySheet(
             }
             item { CatRow("All Films") { onPick("movie", null, "Films") } }
             item { CatRow("All Series") { onPick("tv", null, "Series") } }
-            // MovieBox's own sections. Under Family Mode the 18+ block is not listed at
-            // all: an entry a child can see is an entry a child can press.
-            val mbOpen = mbRails.filter { !it.adult }
+            // Categories we do not own ourselves — Anime is the one that matters, since
+            // TMDB has no such genre — are listed here as plain categories, with no
+            // mention of where their titles come from. Under Family Mode the 18+ block is
+            // not listed at all: an entry a child can see is an entry a child can press.
+            val mbExtra = mbRails.filter { !it.adult && it.extra }
             val mbAdult = if (Settings.familyMode) emptyList() else mbRails.filter { it.adult }
-            if (mbOpen.isNotEmpty()) {
-                item { SheetHeading("MOVIEBOX") }
-                items(mbOpen) { r -> CatRow(r.title) { onPickMb(r) } }
-            }
-            if (mbAdult.isNotEmpty()) {
-                item { SheetHeading("18+") }
-                items(mbAdult) { r -> CatRow(r.title) { onPickMb(r) } }
+            if (mbExtra.isNotEmpty()) {
+                items(mbExtra) { r -> CatRow(r.title) { onPickMb(r) } }
             }
             genres?.movie?.let { list ->
                 item {
@@ -563,6 +596,10 @@ private fun CategorySheet(
                     )
                 }
                 items(list) { g -> CatRow(g.name) { onPick("tv", g.id, g.name) } }
+            }
+            if (mbAdult.isNotEmpty()) {
+                item { SheetHeading("18+") }
+                items(mbAdult) { r -> CatRow(r.title) { onPickMb(r) } }
             }
             item { Spacer(Modifier.height(60.dp)) }
         }

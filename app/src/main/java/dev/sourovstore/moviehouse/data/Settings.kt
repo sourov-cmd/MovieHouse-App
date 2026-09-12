@@ -196,18 +196,33 @@ object Settings {
     fun clearHistory() { if (::sp.isInitialized) sp.edit().remove(K_HIST_LIST).apply() }
     private const val K_HIST_LIST = "history_v1"
 
-    fun progressKey(type: String, id: Int, season: Int?, episode: Int?) =
-        "pos_" + type + "_" + id + (if (season != null) "_s" + season + "e" + episode else "")
+    /**
+     * Where this exact title was left.
+     *
+     * [mbId] is MovieBox's own subject id and, when present, it — not the numeric id —
+     * names the key. This is not a nicety. A MovieBox card has no TMDB id, so the app
+     * hands it a local one, and up to 1.1.8 that local id was derived from the shelf and
+     * the page the card arrived on. Two different films could therefore be given the same
+     * id on two different days, and the second one opened at the first one's position: a
+     * title nobody had ever watched started in the middle. Keyed on the subject id that
+     * can no longer happen, and a resume position now follows the title itself.
+     */
+    fun progressKey(type: String, id: Int, season: Int?, episode: Int?, mbId: String? = null) =
+        "pos_" + type + "_" + (if (!mbId.isNullOrBlank()) "mb" + mbId else id.toString()) +
+            (if (season != null) "_s" + season + "e" + episode else "")
 
-    fun saveProgress(type: String, id: Int, season: Int?, episode: Int?, ms: Long, durationMs: Long) {
+    fun saveProgress(
+        type: String, id: Int, season: Int?, episode: Int?, ms: Long, durationMs: Long,
+        mbId: String? = null,
+    ) {
         if (!::sp.isInitialized || durationMs <= 0) return
         // Finished means finished: do not offer to resume the last few seconds.
         val v = if (ms > durationMs - 15_000) 0L else ms
-        sp.edit().putLong(progressKey(type, id, season, episode), v).apply()
+        sp.edit().putLong(progressKey(type, id, season, episode, mbId), v).apply()
     }
 
-    fun loadProgress(type: String, id: Int, season: Int?, episode: Int?): Long =
-        if (::sp.isInitialized) sp.getLong(progressKey(type, id, season, episode), 0L) else 0L
+    fun loadProgress(type: String, id: Int, season: Int?, episode: Int?, mbId: String? = null): Long =
+        if (::sp.isInitialized) sp.getLong(progressKey(type, id, season, episode, mbId), 0L) else 0L
 
     /** True when this item must be hidden or blurred for the current user. */
     /**

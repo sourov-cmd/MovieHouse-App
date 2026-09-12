@@ -102,6 +102,12 @@ fun PlayerScreen(
     posterHint: String?,
     preloaded: PlayResponse?,
     /**
+     * The extra catalogue's own id, when this title came from there. Only the resume
+     * position uses it, and that is the point: the numeric id of such a title is a local
+     * invention, and a position must belong to the title and not to the number.
+     */
+    mbId: String? = null,
+    /**
      * Set when the viewer pressed Play on the Downloads shelf. Everything then comes off
      * this phone: the cache is the only source, there is no sheet to fail over to, and the
      * tracks the player reports are the tracks that were really written to disk — which is
@@ -308,7 +314,7 @@ fun PlayerScreen(
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window?.attributes = window?.attributes?.apply { screenBrightness = -1f }
-            Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration)
+            Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration, mbId)
             player.release()
         }
     }
@@ -484,7 +490,7 @@ fun PlayerScreen(
             player.setMediaSource(factory.createMediaSource(item))
             player.prepare()
             val resume = if (seekTarget >= 0) seekTarget
-            else Settings.loadProgress(type, id, season, episode)
+            else Settings.loadProgress(type, id, season, episode, mbId)
             if (resume > 3000) player.seekTo(resume)
             seekTarget = -1L
             player.play()
@@ -525,7 +531,7 @@ fun PlayerScreen(
         val resume = when {
             seekTarget >= 0 -> seekTarget
             keep > 3000 -> keep
-            else -> Settings.loadProgress(type, id, season, episode)
+            else -> Settings.loadProgress(type, id, season, episode, mbId)
         }
         if (resume > 3000) player.seekTo(resume)
         seekTarget = -1L
@@ -777,7 +783,7 @@ fun PlayerScreen(
         while (true) {
             position = player.currentPosition
             if (player.duration > 0) duration = player.duration
-            Settings.saveProgress(type, id, season, episode, position, duration)
+            Settings.saveProgress(type, id, season, episode, position, duration, mbId)
             delay(1000)
         }
     }

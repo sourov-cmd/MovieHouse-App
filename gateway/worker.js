@@ -673,57 +673,85 @@ const MB_RECIPE = {
   },
 
   /*
-   * MovieBox's library as shelves in our app.
+   * The extra catalogue as part of our own catalogue.
    *
-   * `subjectType` is their own section number (1 movie, 2 tv, 4 anime, 5 kids, 7 short
-   * drama) and `genre` is a genre name they really filter on — every name below was
-   * checked against the live API on 2026-09-12 and returns a full page for that section;
-   * a name they do not know returns nothing, which is why none are invented here.
+   * Each entry is one slice of MovieBox's library plus the answer to one question: where
+   * does it belong in OUR app? `mapType` + `mapGenre` name one of our own category pages
+   * (`mapGenre` is the TMDB genre id, 0 for "All Films" / "All Series"), and that page
+   * lists our titles first and then the titles from this slice that we do not have — so a
+   * viewer never meets a section named after somebody else, and a title only they carry
+   * still turns up in the right category. `extra: true` is for a slice we own no category
+   * for at all (TMDB has no Anime, Biography or Sport genre): it is listed as a category of
+   * its own, named the way they name it. `adult: true` puts it behind the 18+ entry, which
+   * Family Mode does not show at all.
    *
-   * `home: false` means the shelf is reachable from Categories but is not on the main
-   * page. `adult: true` puts it behind the 18+ entry, which Family Mode does not show at
-   * all. Shelves live here rather than in the APK so one can be added, renamed or taken
-   * away for every installed phone at once.
+   * Two rules from measurement on 2026-09-12, both load-bearing:
+   *  • every `genre` string below was checked against the live API for that section and
+   *    returns a full page; a name they do not know returns zero rows, so none are invented
+   *    (their "Fantasy", "Superhero" and "Teen" return nothing and are therefore absent);
+   *  • their sections 4 and 5 are NOT anime and kids — 4 is audiobooks ("Biographies &
+   *    Memoirs", "Computers & Technology") and 5 is nursery rhymes, and neither publishes a
+   *    single playable file. They were on shelves in 1.1.8, nothing in them could play, and
+   *    they are gone. Real anime is sections 1 and 2 under the genre "Anime".
+   *
+   * `home: false` is spelled out on every entry rather than left to a default, because a
+   * phone still on 1.1.8 defaults a non-adult row to ON home — and home is now the
+   * gateway's own hero and rows and nothing else, on every version. `rails: []` remains the
+   * kill switch for the whole thing.
    */
   rails: [
-    { id: "mb-movie", title: "Films on MovieBox", subjectType: 1 },
-    { id: "mb-tv", title: "Series on MovieBox", subjectType: 2 },
-    { id: "mb-anime", title: "Anime on MovieBox", subjectType: 4 },
-    { id: "mb-kids", title: "Kids on MovieBox", subjectType: 5 },
-    { id: "mb-action", title: "Action", subjectType: 1, genre: "Action" },
-    { id: "mb-comedy", title: "Comedy", subjectType: 1, genre: "Comedy" },
-    { id: "mb-drama", title: "Drama", subjectType: 1, genre: "Drama" },
-    { id: "mb-horror", title: "Horror", subjectType: 1, genre: "Horror" },
-    { id: "mb-thriller", title: "Thriller", subjectType: 1, genre: "Thriller" },
-    { id: "mb-romance", title: "Romance", subjectType: 1, genre: "Romance" },
-    { id: "mb-crime", title: "Crime", subjectType: 1, genre: "Crime", home: false },
-    { id: "mb-scifi", title: "Science fiction", subjectType: 1, genre: "Sci-Fi", home: false },
-    { id: "mb-adventure", title: "Adventure", subjectType: 1, genre: "Adventure", home: false },
-    { id: "mb-family", title: "Family", subjectType: 1, genre: "Family", home: false },
-    { id: "mb-animation", title: "Animation", subjectType: 1, genre: "Animation", home: false },
-    { id: "mb-mystery", title: "Mystery", subjectType: 1, genre: "Mystery", home: false },
-    { id: "mb-documentary", title: "Documentary", subjectType: 1, genre: "Documentary", home: false },
-    { id: "mb-war", title: "War", subjectType: 1, genre: "War", home: false },
-    { id: "mb-western", title: "Western", subjectType: 1, genre: "Western", home: false },
-    { id: "mb-history", title: "History", subjectType: 1, genre: "History", home: false },
-    { id: "mb-sport", title: "Sport", subjectType: 1, genre: "Sport", home: false },
-    { id: "mb-biography", title: "Biography", subjectType: 1, genre: "Biography", home: false },
-    { id: "mb-tv-drama", title: "Drama series", subjectType: 2, genre: "Drama", home: false },
-    { id: "mb-tv-action", title: "Action series", subjectType: 2, genre: "Action", home: false },
-    { id: "mb-tv-comedy", title: "Comedy series", subjectType: 2, genre: "Comedy", home: false },
-    { id: "mb-tv-crime", title: "Crime series", subjectType: 2, genre: "Crime", home: false },
-    { id: "mb-tv-romance", title: "Romance series", subjectType: 2, genre: "Romance", home: false },
-    { id: "mb-tv-thriller", title: "Thriller series", subjectType: 2, genre: "Thriller", home: false },
-    { id: "mb-tv-animation", title: "Animated series", subjectType: 2, genre: "Animation", home: false },
-    { id: "mb-tv-doc", title: "Documentary series", subjectType: 2, genre: "Documentary", home: false },
-    { id: "mb-anime-action", title: "Anime: action", subjectType: 4, genre: "Action", home: false },
-    { id: "mb-anime-romance", title: "Anime: romance", subjectType: 4, genre: "Romance", home: false },
-    { id: "mb-erotic", title: "Erotic films", subjectType: 1, genre: "Erotic", adult: true },
-    { id: "mb-hot", title: "Hot", subjectType: 1, genre: "Hot", adult: true },
-    { id: "mb-adult", title: "Adult films", subjectType: 1, genre: "Adult", adult: true },
-    { id: "mb-erotic-tv", title: "Erotic series", subjectType: 2, genre: "Erotic", adult: true },
-    { id: "mb-adult-tv", title: "Adult series", subjectType: 2, genre: "Adult", adult: true },
-    { id: "mb-adult-anime", title: "Adult animation", subjectType: 4, genre: "Adult", adult: true },
+    // Our own pages, filled in: "All Films" and "All Series" have no genre of their own.
+    { id: "mb-all-movie", title: "Films", subjectType: 1, mapType: "movie", mapGenre: 0, home: false },
+    { id: "mb-all-tv", title: "Series", subjectType: 2, mapType: "tv", mapGenre: 0, home: false },
+    // One slice per film genre we own, matched to that genre by TMDB id.
+    { id: "mb-m-action", title: "Action", subjectType: 1, genre: "Action", mapType: "movie", mapGenre: 28, home: false },
+    { id: "mb-m-adventure", title: "Adventure", subjectType: 1, genre: "Adventure", mapType: "movie", mapGenre: 12, home: false },
+    { id: "mb-m-animation", title: "Animation", subjectType: 1, genre: "Animation", mapType: "movie", mapGenre: 16, home: false },
+    { id: "mb-m-comedy", title: "Comedy", subjectType: 1, genre: "Comedy", mapType: "movie", mapGenre: 35, home: false },
+    { id: "mb-m-crime", title: "Crime", subjectType: 1, genre: "Crime", mapType: "movie", mapGenre: 80, home: false },
+    { id: "mb-m-documentary", title: "Documentary", subjectType: 1, genre: "Documentary", mapType: "movie", mapGenre: 99, home: false },
+    { id: "mb-m-drama", title: "Drama", subjectType: 1, genre: "Drama", mapType: "movie", mapGenre: 18, home: false },
+    { id: "mb-m-family", title: "Family", subjectType: 1, genre: "Family", mapType: "movie", mapGenre: 10751, home: false },
+    { id: "mb-m-history", title: "History", subjectType: 1, genre: "History", mapType: "movie", mapGenre: 36, home: false },
+    { id: "mb-m-horror", title: "Horror", subjectType: 1, genre: "Horror", mapType: "movie", mapGenre: 27, home: false },
+    { id: "mb-m-music", title: "Music", subjectType: 1, genre: "Music", mapType: "movie", mapGenre: 10402, home: false },
+    { id: "mb-m-mystery", title: "Mystery", subjectType: 1, genre: "Mystery", mapType: "movie", mapGenre: 9648, home: false },
+    { id: "mb-m-romance", title: "Romance", subjectType: 1, genre: "Romance", mapType: "movie", mapGenre: 10749, home: false },
+    { id: "mb-m-science-fiction", title: "Science fiction", subjectType: 1, genre: "Sci-Fi", mapType: "movie", mapGenre: 878, home: false },
+    { id: "mb-m-thriller", title: "Thriller", subjectType: 1, genre: "Thriller", mapType: "movie", mapGenre: 53, home: false },
+    { id: "mb-m-war", title: "War", subjectType: 1, genre: "War", mapType: "movie", mapGenre: 10752, home: false },
+    { id: "mb-m-western", title: "Western", subjectType: 1, genre: "Western", mapType: "movie", mapGenre: 37, home: false },
+    // The same for the series genres we own.
+    { id: "mb-t-action-and-adventure", title: "Action and adventure", subjectType: 2, genre: "Action", mapType: "tv", mapGenre: 10759, home: false },
+    { id: "mb-t-animation", title: "Animation", subjectType: 2, genre: "Animation", mapType: "tv", mapGenre: 16, home: false },
+    { id: "mb-t-comedy", title: "Comedy", subjectType: 2, genre: "Comedy", mapType: "tv", mapGenre: 35, home: false },
+    { id: "mb-t-crime", title: "Crime", subjectType: 2, genre: "Crime", mapType: "tv", mapGenre: 80, home: false },
+    { id: "mb-t-documentary", title: "Documentary", subjectType: 2, genre: "Documentary", mapType: "tv", mapGenre: 99, home: false },
+    { id: "mb-t-drama", title: "Drama", subjectType: 2, genre: "Drama", mapType: "tv", mapGenre: 18, home: false },
+    { id: "mb-t-family", title: "Family", subjectType: 2, genre: "Family", mapType: "tv", mapGenre: 10751, home: false },
+    { id: "mb-t-kids", title: "Kids", subjectType: 2, genre: "Kids", mapType: "tv", mapGenre: 10762, home: false },
+    { id: "mb-t-mystery", title: "Mystery", subjectType: 2, genre: "Mystery", mapType: "tv", mapGenre: 9648, home: false },
+    { id: "mb-t-news", title: "News", subjectType: 2, genre: "News", mapType: "tv", mapGenre: 10763, home: false },
+    { id: "mb-t-reality", title: "Reality", subjectType: 2, genre: "Reality TV", mapType: "tv", mapGenre: 10764, home: false },
+    { id: "mb-t-sci-fi-and-fantasy", title: "Sci-fi and fantasy", subjectType: 2, genre: "Sci-Fi", mapType: "tv", mapGenre: 10765, home: false },
+    { id: "mb-t-soap", title: "Soap", subjectType: 2, genre: "Soap", mapType: "tv", mapGenre: 10766, home: false },
+    { id: "mb-t-talk", title: "Talk", subjectType: 2, genre: "Talk Show", mapType: "tv", mapGenre: 10767, home: false },
+    { id: "mb-t-war-and-politics", title: "War and politics", subjectType: 2, genre: "War", mapType: "tv", mapGenre: 10768, home: false },
+    { id: "mb-t-western", title: "Western", subjectType: 2, genre: "Western", mapType: "tv", mapGenre: 37, home: false },
+    // Categories we do not own at all, so they are listed on their own. TMDB has no
+    // Anime genre and no Biography or Sport genre; MovieBox filters on all three.
+    { id: "mb-anime", title: "Anime", subjectType: 1, genre: "Anime", extra: true, home: false },
+    { id: "mb-anime-tv", title: "Anime series", subjectType: 2, genre: "Anime", extra: true, home: false },
+    { id: "mb-biography", title: "Biography", subjectType: 1, genre: "Biography", extra: true, home: false },
+    { id: "mb-biography-tv", title: "Biography series", subjectType: 2, genre: "Biography", extra: true, home: false },
+    { id: "mb-sport", title: "Sport", subjectType: 1, genre: "Sport", extra: true, home: false },
+    { id: "mb-sport-tv", title: "Sport series", subjectType: 2, genre: "Sport", extra: true, home: false },
+    // 18+ : behind its own entry, never on a page a child can reach.
+    { id: "mb-erotic", title: "Erotic films", subjectType: 1, genre: "Erotic", adult: true, home: false },
+    { id: "mb-hot", title: "Hot", subjectType: 1, genre: "Hot", adult: true, home: false },
+    { id: "mb-adult", title: "Adult films", subjectType: 1, genre: "Adult", adult: true, home: false },
+    { id: "mb-erotic-tv", title: "Erotic series", subjectType: 2, genre: "Erotic", adult: true, home: false },
+    { id: "mb-adult-tv", title: "Adult series", subjectType: 2, genre: "Adult", adult: true, home: false },
   ],
 };
 

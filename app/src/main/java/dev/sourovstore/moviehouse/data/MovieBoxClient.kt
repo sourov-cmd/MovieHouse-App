@@ -632,18 +632,44 @@ object MovieBoxClient {
         val genre: String = "",
         /** Adult rows never appear on home; they live behind the 18+ entry. */
         val adult: Boolean = false,
-        val onHome: Boolean = true,
+        val onHome: Boolean = false,
+        /**
+         * Which of *our* categories this MovieBox slice belongs in: `"movie"` or `"tv"`
+         * plus the TMDB genre id of that category. A category page loads its own titles
+         * first and then fills in, from this slice, the ones we do not have. Null means
+         * the slice matches no category we own.
+         */
+        val mapType: String = "",
+        val mapGenre: Int = 0,
+        /**
+         * True when we have no category of our own for this slice, so it is listed as a
+         * category in its own right — named the way MovieBox names it.
+         */
+        val extra: Boolean = false,
     )
 
+    /**
+     * Only what an older or unreachable recipe falls back to. Two rules are baked in and
+     * both come from measurement on 2026-09-12: MovieBox's section 4 is audiobooks (genres
+     * "Biographies & Memoirs", "Computers & Technology") and section 5 is nursery rhymes
+     * and kids clips, and neither publishes a single playable file — no signed cookie, no
+     * resource, nothing. They are not listed here and must not be listed in a recipe. Real
+     * anime is section 1 and 2 under the genre "Anime" ("Bleach" = "Anime, Action,
+     * Adventure"), which is where these rows take it from.
+     */
     private val DEFAULT_RAILS = listOf(
-        Rail("mb-movie", "Films on MovieBox", 1),
-        Rail("mb-tv", "Series on MovieBox", 2),
-        Rail("mb-anime", "Anime", 4),
-        Rail("mb-kids", "Kids", 5),
-        Rail("mb-erotic", "Erotic", 1, "Erotic", adult = true, onHome = false),
-        Rail("mb-hot", "Hot", 1, "Hot", adult = true, onHome = false),
-        Rail("mb-adult", "Adult", 1, "Adult", adult = true, onHome = false),
-        Rail("mb-erotic-tv", "Erotic series", 2, "Erotic", adult = true, onHome = false),
+        Rail("mb-action", "Action", 1, "Action", mapType = "movie", mapGenre = 28),
+        Rail("mb-comedy", "Comedy", 1, "Comedy", mapType = "movie", mapGenre = 35),
+        Rail("mb-drama", "Drama", 1, "Drama", mapType = "movie", mapGenre = 18),
+        Rail("mb-horror", "Horror", 1, "Horror", mapType = "movie", mapGenre = 27),
+        Rail("mb-thriller", "Thriller", 1, "Thriller", mapType = "movie", mapGenre = 53),
+        Rail("mb-romance", "Romance", 1, "Romance", mapType = "movie", mapGenre = 10749),
+        Rail("mb-anime", "Anime", 1, "Anime", extra = true),
+        Rail("mb-anime-tv", "Anime series", 2, "Anime", extra = true),
+        Rail("mb-erotic", "Erotic", 1, "Erotic", adult = true),
+        Rail("mb-hot", "Hot", 1, "Hot", adult = true),
+        Rail("mb-adult", "Adult", 1, "Adult", adult = true),
+        Rail("mb-erotic-tv", "Erotic series", 2, "Erotic", adult = true),
     )
 
     /**
@@ -666,13 +692,19 @@ object MovieBoxClient {
             val title = o.optString("title").ifBlank { null } ?: continue
             val st = o.optInt("subjectType", 0)
             if (st <= 0) continue
+            // Sections 4 and 5 are audiobooks and nursery-rhyme clips with nothing
+            // playable behind them (measured 2026-09-12). A recipe that still lists them
+            // is an old recipe, and an old recipe must not put dead rows on the screen.
+            if (st == 4 || st == 5) continue
             out.add(
                 Rail(
                     id = id, title = title, subjectType = st,
                     genre = o.optString("genre"),
                     adult = o.optBoolean("adult", false),
-                    // An adult row defaults to off-home; anything else defaults to on.
-                    onHome = o.optBoolean("home", !o.optBoolean("adult", false)),
+                    onHome = o.optBoolean("home", false),
+                    mapType = o.optString("mapType"),
+                    mapGenre = o.optInt("mapGenre", 0),
+                    extra = o.optBoolean("extra", false),
                 )
             )
         }

@@ -48,6 +48,8 @@ fun InlinePlayer(
     id: Int,
     season: Int?,
     episode: Int?,
+    /** The extra catalogue's own id, when this title came from there; keys the resume. */
+    mbId: String? = null,
     onExpand: (positionMs: Long) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -106,7 +108,7 @@ fun InlinePlayer(
 
     DisposableEffect(Unit) {
         onDispose {
-            Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration)
+            Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration, mbId)
             player.release()
         }
     }
@@ -186,7 +188,7 @@ fun InlinePlayer(
         val resume = when {
             seekTarget >= 0 -> seekTarget
             keep > 3000 -> keep
-            else -> Settings.loadProgress(type, id, season, episode)
+            else -> Settings.loadProgress(type, id, season, episode, mbId)
         }
         if (resume > 3000) player.seekTo(resume)
         seekTarget = -1L

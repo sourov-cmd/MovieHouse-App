@@ -67,36 +67,70 @@ class MovieBoxCatalogueTest {
     fun railsFallBackWhenRecipeCarriesNone() {
         val rails = MovieBoxClient.railsOf(JSONObject("{}"))
         assertTrue(rails.isNotEmpty())
-        assertTrue(rails.any { it.subjectType == 1 && it.onHome })
-        // Adult rows exist but are never on home.
+        // Nothing from the extra catalogue is on home any more: home is the gateway's own.
+        assertTrue(rails.none { it.onHome })
         assertTrue(rails.any { it.adult })
-        assertTrue(rails.filter { it.adult }.none { it.onHome })
+        // Their sections 4 (audiobooks) and 5 (nursery rhymes) have nothing playable and
+        // must not be offered by any build, fallback included.
+        assertTrue(rails.none { it.subjectType == 4 || it.subjectType == 5 })
+        // Real anime is a genre on their film and series sections.
+        assertTrue(rails.any { it.genre == "Anime" && it.extra })
+    }
+
+    @Test
+    fun aSliceKnowsWhichOfOurCategoriesItFills() {
+        val rails = MovieBoxClient.railsOf(
+            JSONObject(
+                """{"rails":[{"id":"mb-m-action","title":"Action","subjectType":1,"genre":"Action",
+                   "mapType":"movie","mapGenre":28},{"id":"mb-anime","title":"Anime","subjectType":1,
+                   "genre":"Anime","extra":true}]}"""
+            )
+        )
+        assertEquals("movie", rails[0].mapType)
+        assertEquals(28, rails[0].mapGenre)
+        assertFalse(rails[0].extra)
+        // A slice we own no category for is a category of its own and maps to nothing.
+        assertTrue(rails[1].extra)
+        assertEquals("", rails[1].mapType)
+        assertEquals(0, rails[1].mapGenre)
+    }
+
+    @Test
+    fun deadSectionsAreDroppedEvenWhenARecipeStillListsThem() {
+        val rails = MovieBoxClient.railsOf(
+            JSONObject(
+                """{"rails":[{"id":"mb-anime","title":"Anime","subjectType":4},
+                   {"id":"mb-kids","title":"Kids","subjectType":5},
+                   {"id":"mb-m","title":"Films","subjectType":1}]}"""
+            )
+        )
+        assertEquals(listOf("mb-m"), rails.map { it.id })
     }
 
     @Test
     fun recipeRailsWin() {
         val rails = MovieBoxClient.railsOf(
-            JSONObject("""{"rails":[{"id":"mb-x","title":"Fresh","subjectType":4,"genre":"Action"}]}""")
+            JSONObject("""{"rails":[{"id":"mb-x","title":"Fresh","subjectType":2,"genre":"Action"}]}""")
         )
         assertEquals(1, rails.size)
         assertEquals("mb-x", rails[0].id)
         assertEquals("Fresh", rails[0].title)
-        assertEquals(4, rails[0].subjectType)
+        assertEquals(2, rails[0].subjectType)
         assertEquals("Action", rails[0].genre)
-        assertTrue(rails[0].onHome)
+        assertFalse(rails[0].onHome)
         assertFalse(rails[0].adult)
     }
 
     @Test
-    fun adultRailFromRecipeStaysOffHomeUnlessAsked() {
+    fun everySliceIsOffHomeUnlessTheRecipeAsksForIt() {
         val off = MovieBoxClient.railsOf(
             JSONObject("""{"rails":[{"id":"a","title":"Erotic","subjectType":1,"genre":"Erotic","adult":true}]}""")
         )
         assertFalse(off[0].onHome)
-        val on = MovieBoxClient.railsOf(
-            JSONObject("""{"rails":[{"id":"a","title":"E","subjectType":1,"adult":true,"home":true}]}""")
+        val plain = MovieBoxClient.railsOf(
+            JSONObject("""{"rails":[{"id":"b","title":"Action","subjectType":1,"genre":"Action"}]}""")
         )
-        assertTrue(on[0].onHome)
+        assertFalse(plain[0].onHome)
     }
 
     @Test
@@ -122,11 +156,16 @@ class MovieBoxCatalogueTest {
     }
 
     @Test
-    fun theirKidRestrictionAndCertificateCount() {
+    fun theirKidRestrictionCountsButACertificateIsNotPornography() {
         assertTrue(MovieBoxCards.isAdult(hit(restrictKid = true)))
-        assertTrue(MovieBoxCards.isAdult(hit(rating = "R")))
-        assertTrue(MovieBoxCards.isAdult(hit(rating = "tv-ma")))
+        // The owner reported this on 2026-09-12: ordinary series carrying TV-MA or R were
+        // being stamped 18+ and pushed into the 18+ category. An adults-only certificate
+        // means an adult audience, which is Family Mode's business, not the 18+ category's.
+        assertFalse(MovieBoxCards.isAdult(hit(rating = "R")))
+        assertFalse(MovieBoxCards.isAdult(hit(rating = "tv-ma")))
         assertFalse(MovieBoxCards.isAdult(hit(rating = "PG-13")))
+        assertTrue(MovieBoxCards.card(hit(rating = "R")).mature)
+        assertFalse(MovieBoxCards.card(hit(rating = "R")).adult)
     }
 
     @Test
@@ -140,8 +179,9 @@ class MovieBoxCatalogueTest {
 
     @Test
     fun cardCarriesMovieBoxIdentityAndNegativePlaceholder() {
-        val c = MovieBoxCards.card(hit(), -1_000_000)
-        assertEquals(-1_000_000, c.id)
+        val c = MovieBoxCards.card(hit())
+        assertEquals(MovieBoxCards.idFor("123"), c.id)
+        assertTrue(c.id < 0)
         assertTrue(c.isMovieBox)
         assertEquals("123", c.mbId)
         assertEquals("/detail/a", c.mbPath)
@@ -150,41 +190,58 @@ class MovieBoxCatalogueTest {
 
     @Test
     fun adultCardIsBlurredByFamilyMode() {
-        val c = MovieBoxCards.card(hit(genres = listOf("Erotic")), -5)
+        val c = MovieBoxCards.card(hit(genres = listOf("Erotic")))
         assertTrue(c.adult)
         assertTrue(c.mature)
     }
 
     @Test
     fun cleanCardIsNotMarked() {
-        val c = MovieBoxCards.card(hit(genres = listOf("Action")), -5)
+        val c = MovieBoxCards.card(hit(genres = listOf("Action")))
         assertFalse(c.adult)
         assertFalse(c.mature)
     }
 
     @Test
     fun theirCertificateIsPassedThroughUnchanged() {
-        assertEquals("R", MovieBoxCards.card(hit(rating = "R"), -5).cert)
+        assertEquals("R", MovieBoxCards.card(hit(rating = "R")).cert)
     }
 
     @Test
-    fun idsWalkDownwardsAndTitlesAlreadyOnScreenAreSkipped() {
+    fun titlesAlreadyOnScreenAreSkipped() {
         val hits = listOf(hit("Alpha"), hit("Beta"), hit("Gamma"))
-        val cards = MovieBoxCards.cards(hits, seed = -2_000, have = setOf(MovieBoxCards.norm("Beta")))
+        val cards = MovieBoxCards.cards(hits, have = setOf(MovieBoxCards.norm("Beta")))
         assertEquals(listOf("Alpha", "Gamma"), cards.map { it.title })
-        assertEquals(listOf(-2_000, -2_001), cards.map { it.id })
+    }
+
+    @Test
+    fun ourOwnCopyOfATitleWinsEvenWhenTheirsCarriesTheirTags() {
+        // "Mandaadi[CAM]" and "Mandaadi" are the same film; ours is the one on screen.
+        val cards = MovieBoxCards.cards(
+            listOf(hit("Mandaadi[CAM]")), have = setOf(MovieBoxCards.norm("Mandaadi"))
+        )
+        assertTrue(cards.isEmpty())
+    }
+
+    @Test
+    fun oneSubjectAlwaysGetsTheSameIdAndTwoSubjectsDoNotShareOne() {
+        assertEquals(MovieBoxCards.idFor("2237794012843369344"), MovieBoxCards.idFor("2237794012843369344"))
+        assertTrue(MovieBoxCards.idFor("2237794012843369344") != MovieBoxCards.idFor("2261339428897654528"))
+        val ids = (1..500).map { MovieBoxCards.idFor("22617394128976545" + it) }
+        assertEquals(500, ids.toSet().size)
+        assertTrue(ids.all { it < 0 })
     }
 
     @Test
     fun sameTitleAndYearTwiceCollapsesButADifferentYearDoesNot() {
         val hits = listOf(hit("Animal", year = "2023"), hit("Animal", year = "2023"), hit("Animal", year = "2014"))
-        val cards = MovieBoxCards.cards(hits, seed = -1)
+        val cards = MovieBoxCards.cards(hits)
         assertEquals(2, cards.size)
     }
 
     @Test
     fun everyTitleInAnAdultRowIsMarked() {
-        val cards = MovieBoxCards.cards(listOf(hit("X", genres = listOf("Romance"))), -1, fromAdultRail = true)
+        val cards = MovieBoxCards.cards(listOf(hit("X", genres = listOf("Romance"))), fromAdultRail = true)
         assertTrue(cards.single().adult)
     }
 }

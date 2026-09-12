@@ -40,7 +40,11 @@ object MovieBoxCards {
         if (MovieBoxAdult.cleared(hit.subjectId)) return false
         if (fromAdultRail) return true
         if (hit.restrictKid) return true
-        if (Settings.isAdultCert(hit.contentRating)) return true
+        // A certificate is deliberately NOT read here. "TV-MA", "R" and "A" mean an adult
+        // audience, not pornography, and up to 1.1.8 they were treated as the same thing:
+        // ordinary series carrying TV-MA were pushed into the 18+ category and stamped with
+        // an 18+ badge, which the owner reported on 2026-09-12 (Operation Safed Sagar).
+        // The certificate still decides [Card.mature], which is what Family Mode hides.
         return hit.genres.any { it.trim().lowercase() in ADULT_GENRES }
     }
 
@@ -58,13 +62,30 @@ object MovieBoxCards {
     }
 
     /**
-     * One MovieBox subject as a card.
+     * The local id for a MovieBox subject: always negative, always the same for the same
+     * subject, on every shelf and in every session.
      *
-     * [id] must be a negative placeholder supplied by the caller: MovieBox ids are 19-digit
-     * strings and TMDB ids are small integers, so the two can never share a namespace, and
-     * a MovieBox card must never be looked up by id against TMDB routes.
+     * MovieBox ids are 19-digit strings and TMDB ids are small positive integers, so a
+     * negative id can never be sent to a TMDB route by mistake. Until 1.1.8 this number
+     * was derived from the shelf and page a card arrived on, which meant the same film had
+     * a different id tomorrow and, worse, two films could share one — that is what made an
+     * unwatched title open at another title's resume position. FNV-1a over the subject id
+     * fixes both: one subject, one number, for good.
      */
-    fun card(hit: MovieBoxClient.MbHit, id: Int, fromAdultRail: Boolean = false): Card {
+    fun idFor(subjectId: String): Int {
+        var h = -0x7ee3623b            // FNV-1a 32-bit offset basis
+        for (c in subjectId) {
+            h = h xor c.code
+            h *= 16777619
+        }
+        val span = 2_145_000_000L
+        return (-1_000_000L - (h.toLong() and 0xffffffffL) % span).toInt()
+    }
+
+    /**
+     * One MovieBox subject as a card. Its id comes from [idFor], so it is stable.
+     */
+    fun card(hit: MovieBoxClient.MbHit, id: Int = idFor(hit.subjectId), fromAdultRail: Boolean = false): Card {
         val adult = isAdult(hit, fromAdultRail)
         return Card(
             id = id,
@@ -93,26 +114,24 @@ object MovieBoxCards {
     /**
      * A whole row of hits as cards.
      *
-     * [seed] is the first placeholder id to hand out and walks downwards. [have] holds
-     * normalised titles the screen is already showing, so a MovieBox row appended under
-     * TMDB results does not repeat what is already there; duplicates inside the row
-     * itself are dropped on title+year, which is how MovieBox lists the same film twice
-     * for two audio tracks.
+     * [have] holds normalised titles the screen is already showing, so MovieBox rows
+     * appended under our own results never repeat what is already there — and because our
+     * own row is the one that stays, a title we have keeps its TMDB record and its TMDB
+     * genre. Duplicates inside the MovieBox page itself are dropped on title+year, which
+     * is how MovieBox lists the same film twice for two audio tracks.
      */
     fun cards(
         hits: List<MovieBoxClient.MbHit>,
-        seed: Int,
         have: Set<String> = emptySet(),
         fromAdultRail: Boolean = false,
     ): List<Card> {
-        var next = seed
         val seen = mutableSetOf<String>()
         val out = mutableListOf<Card>()
         for (h in hits) {
-            val key = norm(h.title)
+            val key = norm(plainTitle(h.title))
             if (key.isEmpty() || key in have) continue
             if (!seen.add(key + "|" + (h.year ?: ""))) continue
-            out.add(card(h, next--, fromAdultRail))
+            out.add(card(h, idFor(h.subjectId), fromAdultRail))
         }
         return out
     }

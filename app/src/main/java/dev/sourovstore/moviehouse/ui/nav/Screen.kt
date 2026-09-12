@@ -63,6 +63,13 @@ internal sealed interface Screen {
         val season: Int?,
         val episode: Int?,
         val title: String,
+        /**
+         * The extra catalogue's own id for this title, when that is where it came from.
+         * It travels with the screen because the resume position is keyed on it: a local
+         * numeric id is ours to invent, and one invented id must never carry another
+         * title's position (see Settings.progressKey).
+         */
+        val mbId: String? = null,
     ) : Screen
 
     companion object {
