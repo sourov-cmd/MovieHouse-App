@@ -37,6 +37,8 @@ import dev.sourovstore.moviehouse.ui.theme.*
 private sealed interface Mode {
     data object Rails : Mode
     data class Browse(val type: String, val genreId: Int?, val label: String) : Mode
+    /** One of MovieBox's own shelves, listed in full. */
+    data class MbBrowse(val rail: MovieBoxClient.Rail) : Mode
 }
 
 @Composable
@@ -53,10 +55,14 @@ fun HomeScreen(
     var mode by remember { mutableStateOf<Mode>(Mode.Rails) }
     var categoriesOpen by remember { mutableStateOf(false) }
     var genres by remember { mutableStateOf<GenreList?>(null) }
+    // MovieBox's own shelves, defined by the gateway recipe. Empty when MovieBox is off or
+    // unreachable, and then the page is exactly what it was before them.
+    var mbRails by remember { mutableStateOf<List<MovieBoxClient.Rail>>(emptyList()) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyListState()
 
     LaunchedEffect(Unit) { runCatching { Api.genres() }.onSuccess { genres = it } }
+    LaunchedEffect(Unit) { runCatching { MovieBoxClient.rails() }.onSuccess { mbRails = it } }
 
     val active = if (mode is Mode.Rails) listState else gridState
 
@@ -124,11 +130,19 @@ fun HomeScreen(
                             val row = loaded[ref.id]
                             if (row == null) RailPlaceholder(ref.title) else PagedRail(row, onOpen)
                         }
+                        // MovieBox's shelves come after the gateway's own, so nothing that
+                        // was on this page before them moves, and an unreachable MovieBox
+                        // simply means the page ends where it used to.
+                        items(mbRails.filter { it.onHome && !it.adult }) { rail ->
+                            LaunchedEffect(Settings.familyMode) { MbMemory.syncFamilyMode(Settings.familyMode) }
+                            MovieBoxRail(rail, onOpen)
+                        }
                         item { Spacer(Modifier.height(bottomInset + 96.dp)) }
                     }
                 }
             }
             is Mode.Browse -> BrowseGrid(m.type, m.genreId, m.label, gridState, topInset, bottomInset, onOpen)
+            is Mode.MbBrowse -> MovieBoxGrid(m.rail, gridState, topInset, bottomInset, onOpen)
         }
 
         TopBar(
@@ -146,10 +160,16 @@ fun HomeScreen(
         if (categoriesOpen) {
             CategorySheet(
                 genres = genres,
+                mbRails = mbRails,
                 topInset = topInset,
                 onClose = { categoriesOpen = false },
                 onPick = { type, id, label ->
                     mode = Mode.Browse(type, id, label)
+                    categoriesOpen = false
+                    chipsVisible = true
+                },
+                onPickMb = { rail ->
+                    mode = Mode.MbBrowse(rail)
                     categoriesOpen = false
                     chipsVisible = true
                 }
@@ -187,9 +207,14 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             MhLogo(22.dp)
-            if (mode is Mode.Browse) {
+            val heading = when (val m = mode) {
+                is Mode.Browse -> m.label
+                is Mode.MbBrowse -> m.rail.title
+                else -> null
+            }
+            if (heading != null) {
                 Spacer(Modifier.width(10.dp))
-                Text(mode.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(heading, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
@@ -213,7 +238,11 @@ private fun TopBar(
                 Chip("Films", mode is Mode.Browse && mode.type == "movie" && mode.genreId == null) {
                     onPick(Mode.Browse("movie", null, "Films"))
                 }
-                Chip("Categories", mode is Mode.Browse && mode.genreId != null, arrow = true) { onCategories() }
+                Chip(
+                    "Categories",
+                    (mode is Mode.Browse && mode.genreId != null) || mode is Mode.MbBrowse,
+                    arrow = true
+                ) { onCategories() }
             }
         }
     }
@@ -476,9 +505,11 @@ private fun BrowseGrid(
 @Composable
 private fun CategorySheet(
     genres: GenreList?,
+    mbRails: List<MovieBoxClient.Rail>,
     topInset: Dp,
     onClose: () -> Unit,
     onPick: (String, Int?, String) -> Unit,
+    onPickMb: (MovieBoxClient.Rail) -> Unit,
 ) {
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.93f)).clickable { onClose() }
@@ -495,6 +526,18 @@ private fun CategorySheet(
             }
             item { CatRow("All Films") { onPick("movie", null, "Films") } }
             item { CatRow("All Series") { onPick("tv", null, "Series") } }
+            // MovieBox's own sections. Under Family Mode the 18+ block is not listed at
+            // all: an entry a child can see is an entry a child can press.
+            val mbOpen = mbRails.filter { !it.adult }
+            val mbAdult = if (Settings.familyMode) emptyList() else mbRails.filter { it.adult }
+            if (mbOpen.isNotEmpty()) {
+                item { SheetHeading("MOVIEBOX") }
+                items(mbOpen) { r -> CatRow(r.title) { onPickMb(r) } }
+            }
+            if (mbAdult.isNotEmpty()) {
+                item { SheetHeading("18+") }
+                items(mbAdult) { r -> CatRow(r.title) { onPickMb(r) } }
+            }
             genres?.movie?.let { list ->
                 item {
                     Text(
@@ -528,6 +571,18 @@ private fun CategorySheet(
                 .clickable { onClose() }.padding(8.dp)
         ) { IconClose(20.dp, Color.White) }
     }
+}
+
+@Composable
+private fun SheetHeading(text: String) {
+    Text(
+        text,
+        color = MhTextDim,
+        fontSize = 11.sp,
+        letterSpacing = 1.5.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)
+    )
 }
 
 @Composable

@@ -87,3 +87,28 @@ object MbRegistry {
 
     fun get(id: Int): Entry? = map[id]
 }
+
+/**
+ * A MovieBox-only title matched to its TMDB entry — used for captions and nothing else.
+ * =============================================================================
+ * MovieBox says which subtitle languages a title has (`subtitles: "English"`) but publishes
+ * no caption file anywhere the app can reach: their four caption endpoints all answer 404,
+ * `extCaptions` came back empty on all fifteen titles probed, and their DASH manifests carry
+ * video and one audio track with no text track (measured 2026-09-11/12). So a caption for a
+ * MovieBox title has to come from our own subtitle service, which is keyed on TMDB ids.
+ *
+ * This holds the match: MovieBox title to TMDB id, found through the gateway's own search.
+ * It is deliberately never used for playback or for the detail page — a wrong match would
+ * then mean the wrong film. A wrong caption is visible, correctable and costs nothing else,
+ * and the match itself is only accepted when the normalised titles are identical.
+ */
+object MbTmdb {
+    private val map = HashMap<Int, Int>()
+
+    fun put(placeholderId: Int, tmdbId: Int) {
+        if (tmdbId > 0) map[placeholderId] = tmdbId
+    }
+
+    /** The TMDB id to ask captions for, or null when no confident match was found. */
+    fun get(placeholderId: Int): Int? = map[placeholderId]
+}

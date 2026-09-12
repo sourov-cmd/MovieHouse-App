@@ -80,6 +80,12 @@ fun DetailScreen(
             MbRegistry.put(
                 id, mbCard.mbId.orEmpty(), mbCard.mbPath.orEmpty(), mbCard.title, mbCard.year,
             )
+            // Which seasons MovieBox actually has, and how many episodes are in each.
+            // Their own answer, never a guess: past a season's `maxEp` they return no
+            // stream at all, so an invented episode would be an episode that cannot play.
+            val seasonMap = if (mbCard.type == "tv") {
+                runCatching { MovieBoxClient.seasonsOf(mbCard.mbId.orEmpty()) }.getOrNull().orEmpty()
+            } else emptyMap()
             val synthetic = TitleDetail(
                 id = id,
                 type = mbCard.type,
@@ -91,9 +97,27 @@ fun DetailScreen(
                 backdrop = mbCard.backdrop,
                 genres = mbCard.mbGenres,
                 countries = listOfNotNull(mbCard.mbCountry),
+                certification = mbCard.cert,
+                mature = mbCard.mature,
+                adult = mbCard.adult,
+                seasons = seasonMap.keys.sorted().map { se ->
+                    SeasonRef(number = se, name = "Season $se", episodes = seasonMap[se] ?: 0)
+                },
             )
             detail = synthetic
+            if (synthetic.type == "tv") season = synthetic.seasons.firstOrNull()?.number ?: 1
             onDetailLoaded(synthetic)
+            // Captions only: the same film in TMDB, if the gateway's search is sure about
+            // it. Nothing on this page and nothing about playback uses this match.
+            runCatching {
+                val plain = MovieBoxCards.plainTitle(mbCard.title)
+                val hit = Api.search(plain).results.firstOrNull { c ->
+                    c.id > 0 && c.type == mbCard.type &&
+                        MovieBoxCards.norm(c.title) == MovieBoxCards.norm(plain) &&
+                        (mbCard.year == null || c.year == null || c.year == mbCard.year)
+                }
+                if (hit != null) MbTmdb.put(id, hit.id)
+            }
             return@LaunchedEffect
         }
         runCatching { Api.title(type, id) }
@@ -113,10 +137,12 @@ fun DetailScreen(
         // spinning for ever, so stand in a single episode for the season we are on
         // and let MovieBox resolve the actual stream for it.
         if (mbCard != null) {
-            val stand = SeasonDetail(
-                season = season,
-                episodes = listOf(Episode(number = 1, name = "Episode 1")),
-            )
+            // Every episode MovieBox lists for this season, so a long-running series is
+            // watchable to the end instead of stopping at the first one.
+            val count = d.seasons.firstOrNull { it.number == season }?.episodes ?: 0
+            val list = if (count > 0) (1..count).map { Episode(number = it, name = "Episode $it") }
+            else listOf(Episode(number = 1, name = "Episode 1"))
+            val stand = SeasonDetail(season = season, name = "Season $season", episodes = list)
             episodes = stand
             onEpisodesLoaded(stand.episodes)
             return@LaunchedEffect

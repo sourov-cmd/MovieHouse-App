@@ -40,6 +40,7 @@ import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
+import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.search.relevance
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
@@ -101,32 +102,10 @@ fun SearchScreen(
             runCatching { MovieBoxClient.catalogueSearch(q) }
                 .onSuccess { hits ->
                     if (query.trim() != q || hits.isEmpty()) return@onSuccess
-                    val norm = { s: String -> s.lowercase().filter { it.isLetterOrDigit() } }
-                    val have = results.map { norm(it.title) }.toSet()
-                    // Local placeholder ids: negative so they can never collide with a
-                    // TMDB id, and never sent to /v1/title.
-                    var seed = -1_000_000
-                    val extra = hits
-                        .filter { norm(it.title) !in have }
-                        .distinctBy { norm(it.title) + "|" + (it.year ?: "") }
-                        .map { h ->
-                            Card(
-                                id = seed--,
-                                type = h.type,
-                                title = h.title,
-                                year = h.year,
-                                poster = h.poster,
-                                posterHi = h.poster,
-                                backdrop = h.poster,
-                                score = h.rating?.takeIf { it > 0 },
-                                overview = h.overview,
-                                source = "moviebox",
-                                mbId = h.subjectId,
-                                mbPath = h.detailPath,
-                                mbGenres = h.genres,
-                                mbCountry = h.country,
-                            )
-                        }
+                    // Card mapping and the adult flags live in MovieBoxCards, so a
+                    // title cannot be adult in one screen and clean in another.
+                    val have = results.map { MovieBoxCards.norm(it.title) }.toSet()
+                    val extra = MovieBoxCards.cards(hits, seed = -1_000_000, have = have)
                     if (extra.isNotEmpty()) {
                         results = (results + extra).sortedBy { c -> relevance(c.title, q) }
                     }

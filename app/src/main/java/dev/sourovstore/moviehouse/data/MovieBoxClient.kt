@@ -2,6 +2,8 @@ package dev.sourovstore.moviehouse.data
 
 import dev.sourovstore.moviehouse.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -286,13 +288,44 @@ object MovieBoxClient {
         // A series row needs a real season and episode: se=0 answers with nothing.
         val se = if (isSeries) (season ?: seasonFromTitle(title) ?: 1) else 0
         val ep = if (isSeries) (episode ?: 1) else 0
-        var n = startIndex
-        for ((sid, label) in targets) {
-            val got = MovieBoxMobile.sources(cfg, sid, se, ep, label, n)
-            n += got.size
-            out.addAll(got)
-            if (out.size >= 4) break
+
+        // Every language edition, not just the one that was opened.
+        // ---------------------------------------------------------------------------
+        // MovieBox keeps each dubbed version as a separate subject (`dubs` on the detail
+        // answer), so a title opened from their catalogue would otherwise play in one
+        // language with no audio menu at all, while their own app offers several. The
+        // editions are asked for at the same time rather than one after another, so a film
+        // with seven languages still resolves in about the time one of them takes; the
+        // walk is capped by the recipe's own `maxVariants`, and MovieBox's order is kept,
+        // original audio first, so nothing about what the viewer gets changes.
+        val out2 = coroutineScope {
+            val primary = targets.first().first
+            val dubCall = async {
+                runCatching { MovieBoxMobile.dubs(cfg, primary) }.getOrElse { emptyList() }
+            }
+            val firstCall = async {
+                MovieBoxMobile.sources(cfg, primary, se, ep, targets.first().second, 1)
+            }
+            val dubs = dubCall.await()
+            for (d in dubs) {
+                if (targets.none { it.first == d.subjectId }) targets.add(d.subjectId to d.name)
+            }
+            // The label MovieBox itself gives the edition beats one guessed from a title.
+            dubs.firstOrNull { it.subjectId == primary }?.let { targets[0] = primary to it.name }
+            val rest = targets.drop(1).take((cfg.maxVariants - 1).coerceAtLeast(0))
+            val restCalls = rest.map { (sid, label) ->
+                async {
+                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1) }
+                        .getOrElse { emptyList() }
+                }
+            }
+            val all = mutableListOf<PlaySource>()
+            all.addAll(firstCall.await())
+            restCalls.forEach { all.addAll(it.await()) }
+            all
         }
+        var n = startIndex
+        for (src in out2) out.add(src.copy(provider = "Server ${n++}"))
         diag(
             if (out.isEmpty()) "play" else "ok", "app", targets.first().first, title,
             season, episode, out.size, started, if (out.isEmpty()) "no streams" else "",
@@ -542,6 +575,12 @@ object MovieBoxClient {
                     genres = o.optString("genre").split(",")
                         .map { g -> g.trim() }.filter { g -> g.isNotEmpty() },
                     country = o.optString("countryName").ifBlank { null },
+                    restrictKid = o.optInt("restrictKid", 0) == 1,
+                    contentRating = o.optString("contentRating").ifBlank { null },
+                    subjectType = st,
+                    seasons = o.optInt("seNum", 0),
+                    cam = o.optBoolean("isCam", false),
+                    durationSeconds = o.optInt("durationSeconds", 0),
                 )
             )
         }
@@ -561,7 +600,127 @@ object MovieBoxClient {
         /** MovieBox does publish these on a search hit, so the page need not go bare. */
         val genres: List<String> = emptyList(),
         val country: String? = null,
+        /**
+         * MovieBox's own audience flags, carried through untouched. `restrictKid` and
+         * `contentRating` are what an adult classification is allowed to rest on — a
+         * guess from the title text is not.
+         */
+        val restrictKid: Boolean = false,
+        val contentRating: String? = null,
+        /** Their section number (1 movie, 2 tv, 4 anime, 5 kids, 7 short drama). */
+        val subjectType: Int = 1,
+        /** Seasons they list; 0 when they publish none. */
+        val seasons: Int = 0,
+        val cam: Boolean = false,
+        val durationSeconds: Int = 0,
     )
+
+    /** One page of a catalogue row, with MovieBox's own word on whether more exist. */
+    data class MbPage(val hits: List<MbHit>, val hasMore: Boolean)
+
+    /**
+     * A row of MovieBox's catalogue as it should appear in our app.
+     *
+     * The definitions come from the gateway recipe, so a row can be added, renamed or
+     * withdrawn without an app release; [DEFAULT_RAILS] is only what an older or
+     * unreachable recipe falls back to, never the source of truth.
+     */
+    data class Rail(
+        val id: String,
+        val title: String,
+        val subjectType: Int,
+        val genre: String = "",
+        /** Adult rows never appear on home; they live behind the 18+ entry. */
+        val adult: Boolean = false,
+        val onHome: Boolean = true,
+    )
+
+    private val DEFAULT_RAILS = listOf(
+        Rail("mb-movie", "Films on MovieBox", 1),
+        Rail("mb-tv", "Series on MovieBox", 2),
+        Rail("mb-anime", "Anime", 4),
+        Rail("mb-kids", "Kids", 5),
+        Rail("mb-erotic", "Erotic", 1, "Erotic", adult = true, onHome = false),
+        Rail("mb-hot", "Hot", 1, "Hot", adult = true, onHome = false),
+        Rail("mb-adult", "Adult", 1, "Adult", adult = true, onHome = false),
+        Rail("mb-erotic-tv", "Erotic series", 2, "Erotic", adult = true, onHome = false),
+    )
+
+    /**
+     * Pure so it can be tested without a network: recipe JSON in, rows out.
+     *
+     * A recipe with no `rails` key at all falls back to [DEFAULT_RAILS] — that is an old
+     * gateway, not an instruction. A recipe that sends `rails: []` is an instruction, and it
+     * means no MovieBox shelves: that is the switch that takes them off every phone within
+     * the recipe's own six hours if one of them ever misbehaves, without an app release.
+     */
+    fun railsOf(json: JSONObject?): List<Rail> {
+        if (json != null && json.has("rails") && json.optJSONArray("rails")?.length() == 0) {
+            return emptyList()
+        }
+        val arr = json?.optJSONArray("rails") ?: return DEFAULT_RAILS
+        val out = mutableListOf<Rail>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").ifBlank { null } ?: continue
+            val title = o.optString("title").ifBlank { null } ?: continue
+            val st = o.optInt("subjectType", 0)
+            if (st <= 0) continue
+            out.add(
+                Rail(
+                    id = id, title = title, subjectType = st,
+                    genre = o.optString("genre"),
+                    adult = o.optBoolean("adult", false),
+                    // An adult row defaults to off-home; anything else defaults to on.
+                    onHome = o.optBoolean("home", !o.optBoolean("adult", false)),
+                )
+            )
+        }
+        return if (out.isEmpty()) DEFAULT_RAILS else out
+    }
+
+    /** The rows this build should show, from the live recipe. */
+    suspend fun rails(): List<Rail> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext DEFAULT_RAILS
+        if (!r.enabled) return@withContext emptyList()
+        // Loaded before any card exists, so no row can be drawn while the adult index is
+        // still on its way and then have to be taken back off the screen.
+        runCatching { MovieBoxAdult.ensure() }
+        railsOf(r.json)
+    }
+
+    /**
+     * Which seasons a MovieBox series has and how many episodes are in each.
+     *
+     * A MovieBox-only series has no TMDB record, so this is the only place the episode list
+     * can come from. MovieBox answers with nothing at all past a season's own `maxEp`
+     * (measured 2026-09-11), which is exactly why the list is taken from them rather than
+     * assumed: an invented episode is one that cannot play.
+     */
+    suspend fun seasonsOf(subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyMap()
+        val mob = r.mobile ?: return@withContext emptyMap()
+        if (!r.enabled) return@withContext emptyMap()
+        runCatching { MovieBoxMobile.seasons(mob, subjectId) }.getOrElse { emptyMap() }
+    }
+
+    /**
+     * One page of one catalogue row, straight from MovieBox's app API.
+     *
+     * Empty on any failure, exactly like [catalogueSearch]: a home screen that already
+     * has the gateway's own rows must never lose them because MovieBox was unreachable.
+     */
+    suspend fun cataloguePage(rail: Rail, page: Int = 1, perPage: Int = MovieBoxMobile.PER_PAGE_MAX): MbPage =
+        withContext(Dispatchers.IO) {
+            val r = recipe() ?: return@withContext MbPage(emptyList(), false)
+            val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
+            if (!r.enabled) return@withContext MbPage(emptyList(), false)
+            runCatching {
+                MovieBoxAdult.ensure()
+                val p = MovieBoxMobile.catalogue(mob, rail.subjectType, rail.genre, page, perPage)
+                MbPage(hitsFrom(p.items), p.hasMore)
+            }.getOrElse { MbPage(emptyList(), false) }
+        }
 
     /** Guest JWT, minted once a day and shared by resolve() and catalogueSearch(). */
     private fun guestJwt(r: Recipe): String? {

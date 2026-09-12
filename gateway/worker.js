@@ -116,7 +116,7 @@ const AUTH_FREE_PATHS = new Set([...PUBLIC_PATHS, "/v1/home", "/v1/config", "/mb
   // The recipe is fetched by MovieBoxClient, which sends no Authorization header
   // (it runs before, and independently of, anything the account knows). Gating it
   // on a session token would take MovieBox away from every phone again.
-  "/v1/mb-recipe"]);
+  "/v1/mb-recipe", "/v1/mb-adult"]);
 const SESS_OK_TTL_MS = 120000;   // a good token is re-checked every 2 minutes
 const SESS_NO_TTL_MS = 20000;    // a bad one is not cached long, so signing in feels instant
 const SESS_CACHE_MAX = 400;
@@ -657,6 +657,13 @@ const MB_RECIPE = {
       resource: "/wefeed-mobile-bff/subject-api/resource",
       seasonInfo: "/wefeed-mobile-bff/subject-api/season-info",
       subject: "/wefeed-mobile-bff/subject-api/get",
+      // The detail answer is where the real files and the dubbed editions live, so the
+      // app asks for it by name rather than by a constant compiled into the APK.
+      detail: "/wefeed-mobile-bff/subject-api/get",
+      // Browsing their library. Two limits measured 2026-09-12 and both are theirs:
+      // perPage above 20 is refused with 400 LIMIT_EXCEED, and a blank `genre` field
+      // returns zero rows with no error, so the app omits the field instead.
+      list: "/wefeed-mobile-bff/subject-api/list",
       captions: "/wefeed-mobile-bff/subject-api/get-ext-captions",
     },
     // Files this small are never a feature film or an episode.
@@ -664,7 +671,104 @@ const MB_RECIPE = {
     rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
     maxVariants: 12,
   },
+
+  /*
+   * MovieBox's library as shelves in our app.
+   *
+   * `subjectType` is their own section number (1 movie, 2 tv, 4 anime, 5 kids, 7 short
+   * drama) and `genre` is a genre name they really filter on — every name below was
+   * checked against the live API on 2026-09-12 and returns a full page for that section;
+   * a name they do not know returns nothing, which is why none are invented here.
+   *
+   * `home: false` means the shelf is reachable from Categories but is not on the main
+   * page. `adult: true` puts it behind the 18+ entry, which Family Mode does not show at
+   * all. Shelves live here rather than in the APK so one can be added, renamed or taken
+   * away for every installed phone at once.
+   */
+  rails: [
+    { id: "mb-movie", title: "Films on MovieBox", subjectType: 1 },
+    { id: "mb-tv", title: "Series on MovieBox", subjectType: 2 },
+    { id: "mb-anime", title: "Anime on MovieBox", subjectType: 4 },
+    { id: "mb-kids", title: "Kids on MovieBox", subjectType: 5 },
+    { id: "mb-action", title: "Action", subjectType: 1, genre: "Action" },
+    { id: "mb-comedy", title: "Comedy", subjectType: 1, genre: "Comedy" },
+    { id: "mb-drama", title: "Drama", subjectType: 1, genre: "Drama" },
+    { id: "mb-horror", title: "Horror", subjectType: 1, genre: "Horror" },
+    { id: "mb-thriller", title: "Thriller", subjectType: 1, genre: "Thriller" },
+    { id: "mb-romance", title: "Romance", subjectType: 1, genre: "Romance" },
+    { id: "mb-crime", title: "Crime", subjectType: 1, genre: "Crime", home: false },
+    { id: "mb-scifi", title: "Science fiction", subjectType: 1, genre: "Sci-Fi", home: false },
+    { id: "mb-adventure", title: "Adventure", subjectType: 1, genre: "Adventure", home: false },
+    { id: "mb-family", title: "Family", subjectType: 1, genre: "Family", home: false },
+    { id: "mb-animation", title: "Animation", subjectType: 1, genre: "Animation", home: false },
+    { id: "mb-mystery", title: "Mystery", subjectType: 1, genre: "Mystery", home: false },
+    { id: "mb-documentary", title: "Documentary", subjectType: 1, genre: "Documentary", home: false },
+    { id: "mb-war", title: "War", subjectType: 1, genre: "War", home: false },
+    { id: "mb-western", title: "Western", subjectType: 1, genre: "Western", home: false },
+    { id: "mb-history", title: "History", subjectType: 1, genre: "History", home: false },
+    { id: "mb-sport", title: "Sport", subjectType: 1, genre: "Sport", home: false },
+    { id: "mb-biography", title: "Biography", subjectType: 1, genre: "Biography", home: false },
+    { id: "mb-tv-drama", title: "Drama series", subjectType: 2, genre: "Drama", home: false },
+    { id: "mb-tv-action", title: "Action series", subjectType: 2, genre: "Action", home: false },
+    { id: "mb-tv-comedy", title: "Comedy series", subjectType: 2, genre: "Comedy", home: false },
+    { id: "mb-tv-crime", title: "Crime series", subjectType: 2, genre: "Crime", home: false },
+    { id: "mb-tv-romance", title: "Romance series", subjectType: 2, genre: "Romance", home: false },
+    { id: "mb-tv-thriller", title: "Thriller series", subjectType: 2, genre: "Thriller", home: false },
+    { id: "mb-tv-animation", title: "Animated series", subjectType: 2, genre: "Animation", home: false },
+    { id: "mb-tv-doc", title: "Documentary series", subjectType: 2, genre: "Documentary", home: false },
+    { id: "mb-anime-action", title: "Anime: action", subjectType: 4, genre: "Action", home: false },
+    { id: "mb-anime-romance", title: "Anime: romance", subjectType: 4, genre: "Romance", home: false },
+    { id: "mb-erotic", title: "Erotic films", subjectType: 1, genre: "Erotic", adult: true },
+    { id: "mb-hot", title: "Hot", subjectType: 1, genre: "Hot", adult: true },
+    { id: "mb-adult", title: "Adult films", subjectType: 1, genre: "Adult", adult: true },
+    { id: "mb-erotic-tv", title: "Erotic series", subjectType: 2, genre: "Erotic", adult: true },
+    { id: "mb-adult-tv", title: "Adult series", subjectType: 2, genre: "Adult", adult: true },
+    { id: "mb-adult-anime", title: "Adult animation", subjectType: 4, genre: "Adult", adult: true },
+  ],
 };
+
+/**
+ * The 18+ index the app asks for, and why the app cannot work this out for itself.
+ *
+ * MovieBox's own record does not classify its own library. On 2026-09-12 their adult
+ * listings were read to the end of what their API serves (movie and series, genres Erotic /
+ * Hot / Adult: 3,993 distinct subjects) and two titles that are plainly pornographic —
+ * 5026991383660348240 and 1443148487037812448 — are in none of them, while their fields say
+ * `restrictKid: 0`, no certificate, genre "Romance". A phone that trusted their flags would
+ * therefore put pornography on a home shelf.
+ *
+ * So the decision is published from here: `adult` is the list of subject ids to keep behind
+ * the 18+ door, `safe` is the list to clear when their own Hot listing carried an ordinary
+ * film. Both are stored in D1 (`app_config.mb_adult`) so a correction is a one-row update
+ * that every phone picks up within twelve hours — no app release, nothing to install.
+ *
+ * When D1 cannot be read the answer is an empty index rather than an error, and the app's
+ * own rule then holds the line: with Family Mode on it hides every MovieBox title that
+ * carries no verified rating, so a failure here costs coverage and never safety.
+ */
+let mbAdultCache = { at: 0, body: null };
+async function routeMbAdult(env) {
+  const now = Date.now();
+  if (mbAdultCache.body && now - mbAdultCache.at < 600000) {
+    return json(mbAdultCache.body, 200, { "cache-control": "public, max-age=21600" });
+  }
+  let out = { version: 0, adult: [], safe: [] };
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_adult'").first();
+    if (r && r.v) {
+      const o = JSON.parse(r.v);
+      if (o && Array.isArray(o.adult)) {
+        out = {
+          version: Number(o.version) || 1,
+          adult: o.adult.map(String),
+          safe: Array.isArray(o.safe) ? o.safe.map(String) : [],
+        };
+      }
+    }
+  } catch {}
+  mbAdultCache = { at: now, body: out };
+  return json(out, 200, { "cache-control": "public, max-age=21600" });
+}
 
 async function routeMbRecipe(env) {
   let recipe = MB_RECIPE;
@@ -5041,6 +5145,7 @@ export default {
       }
       if (p === "/v1/config") return routeConfig(env);
       if (p === "/v1/mb-recipe") return routeMbRecipe(env);
+      if (p === "/v1/mb-adult") return routeMbAdult(env);
       if (p === "/v1/mb-diag") return routeMbDiag(env, request, url, ctx);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.

@@ -22,6 +22,13 @@ data class DownloadMeta(
     val poster: String? = null,
     val type: String = "movie",
     val tmdbId: Int = 0,
+    /**
+     * MovieBox's own subject id, for a title that exists in their catalogue and not in
+     * TMDB's. Such a title's `tmdbId` is a negative placeholder handed out at run time, so
+     * it is different on the next app start — anything that has to survive a restart (the
+     * download's own id, and re-resolving a signed URL that has expired) uses this instead.
+     */
+    val mbId: String = "",
     val season: Int? = null,
     val episode: Int? = null,
     val episodeTitle: String? = null,

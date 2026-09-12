@@ -428,7 +428,12 @@ fun PlayerScreen(
                 if (chosen == null) { failed = true; status = "Could not reach MovieHouse" }
             }
         }
-        runCatching { Api.subtitles(type, id, season, episode) }.onSuccess { list ->
+        // A MovieBox-only title has a negative placeholder id, which no subtitle route
+        // knows. When the gateway's search matched it to a TMDB entry (see MbTmdb) the
+        // captions are asked for under that id instead; with no match, none are asked for
+        // at all rather than a wrong film's being fetched.
+        val subsId = if (id > 0) id else MbTmdb.get(id) ?: -1
+        if (subsId > 0) runCatching { Api.subtitles(type, subsId, season, episode) }.onSuccess { list ->
             subs = list.subtitles
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded

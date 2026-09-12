@@ -137,10 +137,19 @@ object DownloadStarter {
         }.getOrNull()
     }
 
-    /** The id a download is filed under: one per film, quality and language. */
+    /**
+     * The id a download is filed under: one per film, quality and language.
+     *
+     * A MovieBox-only title is keyed on MovieBox's own subject id, never on the placeholder
+     * that stands in for a TMDB id: the placeholder is minted per app start, so keying on it
+     * would file the same episode under a new id every session — the shelf would show
+     * duplicates and a half-finished film would start again from zero.
+     */
     fun idFor(meta: DownloadMeta, height: Int, lang: String): String =
         listOf(
-            "mh", meta.type, meta.tmdbId.toString(), (meta.season ?: 0).toString(),
+            "mh", meta.type,
+            if (meta.mbId.isNotBlank()) "mb" + meta.mbId else meta.tmdbId.toString(),
+            (meta.season ?: 0).toString(),
             (meta.episode ?: 0).toString(), height.toString(), lang.ifBlank { "def" },
         ).joinToString(":")
 }

@@ -235,6 +235,16 @@ object Settings {
 
     fun blocked(adult: Boolean) = familyMode && adult
 
+    /**
+     * What Family Mode hides. Adult titles, obviously — and MovieBox titles nobody has
+     * rated, because MovieBox files some pornography under ordinary genres with its kid
+     * flag clear (measured 2026-09-12), so an unrated MovieBox row is an unknown, not a
+     * safe one. With Family Mode off this returns false for everything: the mode is the
+     * only thing that hides a title.
+     */
+    fun hidden(adult: Boolean, mature: Boolean, unrated: Boolean) =
+        familyMode && (adult || mature || unrated)
+
     // The same list the gateway uses, so a title can never be adult on one side and not on
     // the other. Regional forms included: R18 and M18 (Singapore), MA15+ and R18+
     // (Australia), 21 (Malaysia), AO (US games-style rating some TMDB entries carry).
