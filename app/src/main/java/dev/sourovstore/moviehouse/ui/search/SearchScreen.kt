@@ -105,7 +105,7 @@ fun SearchScreen(
                     // Card mapping and the adult flags live in MovieBoxCards, so a
                     // title cannot be adult in one screen and clean in another.
                     val have = results.map { MovieBoxCards.norm(it.title) }.toSet()
-                    val extra = MovieBoxCards.cards(hits, seed = -1_000_000, have = have)
+                    val extra = MovieBoxCards.cards(hits, have = have)
                     if (extra.isNotEmpty()) {
                         results = (results + extra).sortedBy { c -> relevance(c.title, q) }
                     }

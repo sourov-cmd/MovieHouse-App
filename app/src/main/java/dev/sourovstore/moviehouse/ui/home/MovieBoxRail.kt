@@ -29,103 +29,46 @@ import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 
 /**
- * MovieBox's own library on our pages.
+ * The extra library on our own pages.
  * =============================================================================
- * Until now MovieBox was only reachable by typing a name into search. Everything it holds
- * that TMDB does not — and that is most of what the owner's viewers could not find, plus
- * the dubbed audio nobody else carries — was therefore invisible unless you already knew
- * it existed. These are the shelves and the grid that make it browsable, from the same
- * rows the gateway recipe defines (`MovieBoxClient.rails()`), so a shelf can be added or
- * renamed without an app release.
+ * A second catalogue (MovieBox's app API) holds a great deal that TMDB does not, and it
+ * plays where our older sources do not. It is not presented as a place of its own: there
+ * are no shelves named after it and its name appears nowhere on screen. What it does is
+ * fill in our own categories — a category page lists our titles first and then, from the
+ * matching slice of that catalogue, the titles we do not have — and, where we own no
+ * category for a slice at all, that slice is listed as a category in its own right, named
+ * the way that catalogue names it.
  *
- * Three rules hold here and are worth stating, because they are what the owner asked for:
+ * Rules that hold here, all of them the owner's:
  *
- *  • **Nothing is dropped to make a shelf look tidy.** A page comes back from MovieBox and
- *    every row in it becomes a card, minus only what Family Mode is hiding and what is
- *    already on the screen. No quality filter, no "cam" filter, no cap on how deep a shelf
- *    goes: it keeps loading while the finger keeps moving, exactly like the gateway's own.
+ *  • **Nothing is dropped to make a page look tidy.** Every row a page returns becomes a
+ *    card, minus only what Family Mode hides and what is already on the screen. No quality
+ *    filter, no "cam" filter, no cap on depth.
  *
- *  • **The 18+ shelves never appear here.** They exist (their Erotic, Hot and Adult
- *    listings are real and complete) but they live behind the 18+ entry in Categories,
- *    and with Family Mode on they are not offered at all.
+ *  • **Our own title wins a duplicate.** Deduplication is on the plain title, so a film we
+ *    already carry keeps its TMDB record and its TMDB genre, and the extra copy is dropped
+ *    rather than added beside it.
  *
- *  • **A shelf remembers itself.** Pages already fetched survive leaving the page, so
- *    coming back from a film lands where the finger left it instead of on a placeholder.
+ *  • **18+ lives behind its own entry** and is not offered at all under Family Mode.
+ *
+ *  • **A page remembers itself**, so coming back from a film lands where the finger left it.
  */
 
-/** Placeholder ids for MovieBox cards, one block per shelf so two shelves can never collide. */
-private fun seedFor(railId: String, page: Int): Int {
-    val base = -2_000_000 - (railId.hashCode().toLong() and 0x7fff).toInt() * 4_000
-    return base - page * 40
-}
-
-/** What Family Mode allows on a shelf. Adult and unrated MovieBox rows are held back. */
+/** What Family Mode allows on a page. Adult and unrated extra rows are held back. */
 private fun visible(cards: List<Card>): List<Card> =
     cards.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
 
-/** One horizontal MovieBox shelf that keeps loading while the finger moves. */
-@Composable
-fun MovieBoxRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
-    var cards by remember(rail.id) { mutableStateOf(MbMemory.cardsOf(rail.id)) }
-    var page by remember(rail.id) { mutableIntStateOf(MbMemory.pageOf(rail.id)) }
-    var more by remember(rail.id) { mutableStateOf(MbMemory.moreOf(rail.id)) }
-    var loading by remember(rail.id) { mutableStateOf(false) }
-    val state = rememberLazyListState()
-
-    suspend fun loadNext() {
-        if (loading || !more) return
-        loading = true
-        val next = page + 1
-        val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
-        if (got != null) {
-            val have = cards.map { MovieBoxCards.norm(it.title) }.toSet()
-            val fresh = visible(
-                MovieBoxCards.cards(got.hits, seedFor(rail.id, next), have, rail.adult)
-            )
-            cards = cards + fresh
-            page = next
-            more = got.hasMore
-            MbMemory.remember(rail.id, cards, page, more)
-        } else {
-            // MovieBox unreachable: keep what is on the shelf and try again on the next swipe.
-            more = false
-        }
-        loading = false
-    }
-
-    LaunchedEffect(rail.id, Settings.familyMode) {
-        if (cards.isEmpty() && page == 0) loadNext()
-    }
-    LaunchedEffect(rail.id, state) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .collect { last -> if (last >= cards.size - 6) loadNext() }
-    }
-
-    if (cards.isEmpty() && !loading) return
-
-    Column(Modifier.padding(top = 18.dp)) {
-        Text(
-            rail.title,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
-        )
-        LazyRow(
-            state = state,
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(cards) { _, c -> PosterCard(c, 106.dp, onOpen) }
-            if (loading) {
-                item {
-                    Box(Modifier.width(106.dp).aspectRatio(2f / 3f), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MhRed, modifier = Modifier.padding(20.dp))
-                    }
-                }
-            }
-        }
-    }
+/**
+ * One page of one slice, as cards, with everything already on the screen excluded.
+ *
+ * This is the whole of the merge: a category page calls it once per page it loads and
+ * appends what comes back. Empty on any failure — a category that already has our own
+ * titles must never lose them because the other catalogue was unreachable.
+ */
+suspend fun mbFill(rail: MovieBoxClient.Rail, page: Int, have: Set<String>): Pair<List<Card>, Boolean> {
+    val got = runCatching { MovieBoxClient.cataloguePage(rail, page) }.getOrNull()
+        ?: return emptyList<Card>() to false
+    return visible(MovieBoxCards.cards(got.hits, have, rail.adult)) to got.hasMore
 }
 
 /** The whole of one MovieBox shelf as a grid, for the Categories entry. */
@@ -148,10 +91,8 @@ fun MovieBoxGrid(
         val next = page + 1
         val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
-            val have = cards.map { MovieBoxCards.norm(it.title) }.toSet()
-            cards = cards + visible(
-                MovieBoxCards.cards(got.hits, seedFor(rail.id, next) - 1_000, have, rail.adult)
-            )
+            val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
+            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult))
             page = next
             more = got.hasMore
         } else more = false
@@ -191,27 +132,8 @@ fun MovieBoxGrid(
     }
 }
 
-/** A shelf whose first page has not arrived yet, so the page does not jump when it does. */
-@Composable
-fun MovieBoxRailPlaceholder(title: String) {
-    Column(Modifier.padding(top = 18.dp)) {
-        Text(
-            title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(6) {
-                Box(Modifier.width(106.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(MhCard))
-            }
-        }
-    }
-}
-
 /**
- * What the MovieBox shelves have already loaded, kept outside composition for the same
+ * What the extra-catalogue pages have already loaded, kept outside composition for the same
  * reason [HomeMemory] exists: leaving the page must not cost the reader his place.
  */
 internal object MbMemory {

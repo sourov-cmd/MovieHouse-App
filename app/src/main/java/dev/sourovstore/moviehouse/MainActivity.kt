@@ -50,6 +50,9 @@ import dev.sourovstore.moviehouse.data.Episode
 import dev.sourovstore.moviehouse.data.SeasonRef
 import dev.sourovstore.moviehouse.data.Handoff
 import dev.sourovstore.moviehouse.data.PlayCache
+import dev.sourovstore.moviehouse.data.PlayResponse
+import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
@@ -213,10 +216,28 @@ class MainActivity : ComponentActivity() {
                 // Resolving starts on the tap itself, so the servers are being measured
                 // while the detail page is still painting.
                 fun warm(c: Card) {
-                    // A MovieBox-only card has no TMDB id, so /v1/play has nothing to
-                    // look up: its servers are resolved on the handset by title instead.
-                    if (c.isMovieBox) return
                     val sn = if (c.type == "tv") 1 else null
+                    // A card from the extra catalogue has no TMDB id, so /v1/play has
+                    // nothing to look up and its servers can only be resolved on the
+                    // handset. Doing that here, on the tap, is what makes Play instant for
+                    // it too: up to 1.1.8 the work started when the detail page opened.
+                    if (c.isMovieBox) {
+                        val ep = if (c.type == "tv") 1 else null
+                        if (PlayCache.get(c.type, c.id, sn, ep) != null) return
+                        scope.launch {
+                            val mb = runCatching {
+                                MovieBoxClient.resolve(
+                                    c.type, c.title, c.year, sn, ep, startIndex = 1,
+                                    knownSubjectId = c.mbId, knownDetailPath = c.mbPath,
+                                )
+                            }.getOrNull().orEmpty()
+                            if (mb.isNotEmpty()) {
+                                val raced = runCatching { SourceRace.order(mb) }.getOrNull() ?: mb
+                                PlayCache.put(c.type, c.id, sn, ep, PlayResponse(sources = raced))
+                            }
+                        }
+                        return
+                    }
                     val ep = if (c.type == "tv") 1 else null
                     if (PlayCache.get(c.type, c.id, sn, ep) != null) return
                     scope.launch {
@@ -435,7 +456,7 @@ class MainActivity : ComponentActivity() {
                         onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                         onPlay = { d, s2, e ->
                             lastPoster = d.poster
-                            push(Screen.Play(d.type, d.id, s2, e, d.title))
+                            push(Screen.Play(d.type, d.id, s2, e, d.title, cur.mbCard?.mbId))
                         },
                         onEpisodesLoaded = { episodeList = it },
                         onDetailLoaded = { d ->
@@ -447,7 +468,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onFullscreen = { d, s2, e ->
                             lastPoster = d.poster
-                            push(Screen.Play(d.type, d.id, s2, e, d.title))
+                            push(Screen.Play(d.type, d.id, s2, e, d.title, cur.mbCard?.mbId))
                         }
                     )
 
@@ -487,17 +508,18 @@ class MainActivity : ComponentActivity() {
                             titleHint = cur.title,
                             posterHint = lastPoster,
                             preloaded = PlayCache.get(cur.type, cur.id, cur.season, cur.episode),
+                            mbId = cur.mbId,
                             seasons = if (cur.type == "tv") seasonList else emptyList(),
                             episodes = if (cur.type == "tv") episodeList else emptyList(),
                             nextUp = nextUp,
                             onEpisode = { sn, ep ->
                                 stack.removeAt(stack.lastIndex)
-                                stack.add(Screen.Play(cur.type, cur.id, sn, ep, cur.title))
+                                stack.add(Screen.Play(cur.type, cur.id, sn, ep, cur.title, cur.mbId))
                             },
                             onOpenTitle = { c ->
                                 warm(c)
                                 stack.removeAt(stack.lastIndex)
-                                stack.add(Screen.Detail(c.type, c.id))
+                                stack.add(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null))
                             },
                             onBack = { pop() }
                         )

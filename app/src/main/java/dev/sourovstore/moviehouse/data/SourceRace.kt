@@ -64,7 +64,9 @@ object SourceRace {
         if (sources.size < 2) return sources
         val head = sources.take(limit)
         val found = probeUntilWinner(head, budgetMs)
-        if (found.isEmpty()) return sources
+        // Nothing answered in the budget: the shape order still applies, because it is a
+        // preference and not a measurement, and it is all there is to go on here.
+        if (found.isEmpty()) return sources.sortedWith(compareBy({ shapeRank(it) }, { -(it.height ?: 0) }))
         val byUrl = found.associateBy { it.url }
         val rank = { s: PlaySource ->
             val v = byUrl[s.url]
@@ -75,9 +77,43 @@ object SourceRace {
             }
         }
         val index = sources.withIndex().associate { (i, s) -> s.url to i }
+        // Reachability decides first — a server this phone could not open is not a better
+        // pick for having a nicer shape. After that comes the owner's order (2026-09-12):
+        // DASH with HEVC, then DASH, then HLS, then MP4, and the taller picture ahead of
+        // the shorter one inside the same shape. That is why some titles used to open at
+        // their worst quality: the list was left in whatever order it arrived, so a 480p
+        // file that answered a few milliseconds sooner won the tap.
         return sources.sortedWith(
-            compareBy({ rank(it) }, { byUrl[it.url]?.ms ?: Int.MAX_VALUE }, { index[it.url] ?: 0 })
+            compareBy(
+                { rank(it) },
+                { shapeRank(it) },
+                { -(it.height ?: 0) },
+                { byUrl[it.url]?.ms ?: Int.MAX_VALUE },
+                { index[it.url] ?: 0 },
+            )
         )
+    }
+
+    /**
+     * The owner's preference between shapes, lowest first: adaptive HEVC over DASH, then
+     * any DASH, then HLS, then a progressive file.
+     *
+     * Measured reasons behind that order, not taste: DASH needs one round trip before the
+     * first byte where HLS needs three (master, variant, segment — 2.35 to 5.59 s on this
+     * app's own sources), an adaptive manifest can change rung mid-film where a file
+     * cannot, and HEVC carries the same picture in fewer bytes, which is what a phone on a
+     * mobile line runs out of first. A file still plays and still downloads, so it is kept
+     * — just not chosen while something better is reachable.
+     */
+    fun shapeRank(s: PlaySource): Int {
+        val t = s.type.lowercase()
+        val hevc = (s.codec ?: "").lowercase().let { it.contains("hev") || it.contains("h265") || it.contains("hvc") }
+        return when {
+            t == "dash" && hevc -> 0
+            t == "dash" -> 1
+            t == "hls" || t == "m3u8" -> 2
+            else -> 3
+        }
     }
 
     /**

@@ -118,10 +118,14 @@ class MovieBoxParityTest {
     }
 
     @Test
-    fun `their kid flag and their certificate are both honoured`() {
+    fun `their kid flag is honoured, and a certificate is a rating and not pornography`() {
         assertTrue(MovieBoxCards.isAdult(hit(kid = true)))
-        assertTrue(MovieBoxCards.isAdult(hit(rating = "TV-MA")))
+        // Changed on 2026-09-12 on the owner's report: "TV-MA" and "R" mean an adult
+        // audience. Treating them as 18+ put ordinary series into the 18+ category and
+        // stamped an 18+ badge on them. They set `mature`, which is Family Mode's business.
+        assertFalse(MovieBoxCards.isAdult(hit(rating = "TV-MA")))
         assertFalse(MovieBoxCards.isAdult(hit(rating = "PG-13")))
+        assertTrue(MovieBoxCards.card(hit(rating = "TV-MA")).mature)
     }
 
     // -------------------------------------------------------------- unrated rule

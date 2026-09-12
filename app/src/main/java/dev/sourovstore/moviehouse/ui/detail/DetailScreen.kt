@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.InlinePlayer
@@ -184,25 +186,38 @@ fun DetailScreen(
             }
             return@LaunchedEffect
         }
-        // Quick answer first so the artwork can start instantly, then the complete
-        // measured list replaces it while the user is still reading the page.
-        runCatching { Api.play(d.type, d.id, sn, ep) }
-            .onSuccess { PlayCache.put(d.type, d.id, sn, ep, it) }
-        runCatching { Api.play(d.type, d.id, sn, ep, full = true) }
-            .onSuccess { full ->
-                if (full.sources.isEmpty()) return@onSuccess
-                PlayCache.put(d.type, d.id, sn, ep, full)
-                // MovieBox is resolved on the handset (the gateway is Cloudflare-blocked
-                // by MovieBox itself, measured 2026-09-03) and merged in as extra servers,
-                // never in place of what the gateway already found. Nothing here decides
-                // for the viewer: SourceRace still races every candidate afterwards.
-                val mb = runCatching {
-                    MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = full.sources.size + 1)
+        // Three things at once, because they do not depend on one another: the gateway's
+        // quick answer, the gateway's complete measured sheet, and the extra catalogue
+        // resolved here on the handset (the gateway itself is blocked by it — measured
+        // 2026-09-03). Up to 1.1.8 the extra catalogue was only asked *after* the deep
+        // pass came back, which takes 13 to 26 seconds cold, so a title whose own sources
+        // were all dead sat there failing for that whole time even though a working server
+        // for it existed. Now whichever arrives first is playable, and every later arrival
+        // is merged in and raced. Nothing is ever replaced by less than it had.
+        coroutineScope {
+            val mbCall = async {
+                runCatching {
+                    MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = 900)
                 }.getOrNull().orEmpty()
-                val merged = if (mb.isEmpty()) full.sources else full.sources + mb
-                val raced = runCatching { SourceRace.order(merged) }.getOrNull() ?: return@onSuccess
+            }
+            val quick = async { runCatching { Api.play(d.type, d.id, sn, ep) }.getOrNull() }
+            val deep = async { runCatching { Api.play(d.type, d.id, sn, ep, full = true) }.getOrNull() }
+
+            quick.await()?.let { PlayCache.put(d.type, d.id, sn, ep, it) }
+            val mb = mbCall.await()
+            if (mb.isNotEmpty()) {
+                val soFar = PlayCache.get(d.type, d.id, sn, ep)?.sources.orEmpty()
+                val merged = soFar + mb.filter { m -> soFar.none { it.url == m.url } }
+                val raced = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+                PlayCache.put(d.type, d.id, sn, ep, PlayResponse(sources = raced))
+            }
+            val full = deep.await()
+            if (full != null && full.sources.isNotEmpty()) {
+                val merged = full.sources + mb.filter { m -> full.sources.none { it.url == m.url } }
+                val raced = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
                 PlayCache.put(d.type, d.id, sn, ep, full.copy(sources = raced))
             }
+        }
     }
 
     val d = detail
@@ -255,6 +270,7 @@ fun DetailScreen(
                             id = d.id,
                             season = sn,
                             episode = ep,
+                            mbId = mbCard?.mbId,
                             onExpand = { onFullscreen(d, sn, ep) },
                             onClose = { inline = false }
                         )
