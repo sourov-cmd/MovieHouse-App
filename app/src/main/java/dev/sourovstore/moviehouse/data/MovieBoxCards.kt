@@ -26,12 +26,35 @@ object MovieBoxCards {
      */
     private val ADULT_GENRES = setOf("erotic", "hot", "adult", "porn", "softcore", "xxx")
 
-    /** True when MovieBox's own record marks this title as adult. */
+    /**
+     * True when this title is adult.
+     *
+     * Order matters. Our own published index (see [MovieBoxAdult]) is asked first, in both
+     * directions: it can mark a title MovieBox files as ordinary, and it can clear one their
+     * Hot listing carried by mistake. Everything after it is MovieBox's own record — the row
+     * the title was fetched from, `restrictKid`, their certificate, the genres they file it
+     * under. The title text is never read.
+     */
     fun isAdult(hit: MovieBoxClient.MbHit, fromAdultRail: Boolean = false): Boolean {
+        if (MovieBoxAdult.marked(hit.subjectId)) return true
+        if (MovieBoxAdult.cleared(hit.subjectId)) return false
         if (fromAdultRail) return true
         if (hit.restrictKid) return true
         if (Settings.isAdultCert(hit.contentRating)) return true
         return hit.genres.any { it.trim().lowercase() in ADULT_GENRES }
+    }
+
+    /**
+     * True when no age rating for this title has been verified by anyone we trust: MovieBox
+     * publishes no certificate for it and it is not in our own index either way. Family Mode
+     * keeps these back — see [Card.unrated].
+     */
+    fun isUnrated(hit: MovieBoxClient.MbHit, fromAdultRail: Boolean = false): Boolean {
+        if (fromAdultRail || isAdult(hit, false)) return false
+        if (MovieBoxAdult.cleared(hit.subjectId)) return false
+        // Their kids section is a rating in itself, published by them for that purpose.
+        if (hit.subjectType == 5) return false
+        return hit.contentRating.isNullOrBlank()
     }
 
     /**
@@ -58,6 +81,7 @@ object MovieBoxCards {
             cert = hit.contentRating?.takeIf { it.isNotBlank() },
             mature = adult || Settings.isAdultCert(hit.contentRating),
             adult = adult,
+            unrated = isUnrated(hit, fromAdultRail),
             source = "moviebox",
             mbId = hit.subjectId,
             mbPath = hit.detailPath,
@@ -92,6 +116,17 @@ object MovieBoxCards {
         }
         return out
     }
+
+    /**
+     * A MovieBox title with their own tags taken off: "Mandaadi[CAM]",
+     * "Obsession [Hindi]", "Wednesday S2" all carry markers that belong to the edition
+     * rather than to the film, and nothing outside MovieBox knows them.
+     */
+    fun plainTitle(t: String): String =
+        t.replace(Regex("\\[[^\\]]*\\]"), " ")
+            .replace(Regex("\\((?i:cam|hdcam|hindi|tamil|telugu|dub|dubbed)\\)"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     /** Title comparison that ignores case, spacing and punctuation. */
     fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }

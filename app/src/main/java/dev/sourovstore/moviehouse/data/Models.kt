@@ -32,6 +32,14 @@ data class Card(
     val source: String? = null,
     val mbId: String? = null,
     val mbPath: String? = null,
+    /**
+     * True when nobody we trust has published an age rating for this title. Only MovieBox
+     * catalogue rows can be unrated: TMDB titles come with the gateway's resolved
+     * certificate. Family Mode treats an unrated MovieBox title as one to keep back, because
+     * MovieBox itself files some pornographic titles under ordinary genres with `restrictKid`
+     * clear (measured 2026-09-12), so "not marked adult" is not evidence of being safe.
+     */
+    val unrated: Boolean = false,
     /** Genre and country MovieBox publishes for its own catalogue rows. */
     val mbGenres: List<String> = emptyList(),
     val mbCountry: String? = null,

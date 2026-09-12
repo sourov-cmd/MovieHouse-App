@@ -7,6 +7,33 @@
   },
   "releases": [
     {
+      "versionCode": 20,
+      "versionName": "1.1.8",
+      "date": "2026-09-12",
+      "highlights": [
+        {
+          "title": "A much bigger library to browse, not just to search",
+          "body": "Our widest library now has its own shelves on the main page and its own sections under Categories, so thousands of films, series, anime and kids titles are there to scroll through instead of only being found by typing a name."
+        },
+        {
+          "title": "Series play to the end",
+          "body": "Every season and every episode a series really has is listed, including long-running shows and the newest episodes."
+        },
+        {
+          "title": "More audio languages",
+          "body": "Where a title exists in several languages, all of them are offered in the audio menu, original audio first."
+        },
+        {
+          "title": "Downloads keep their place",
+          "body": "A download of one of these titles stays the same download after you close the app, sign out or sign back in, and it picks up where it stopped instead of starting again."
+        },
+        {
+          "title": "18+ stays where it belongs",
+          "body": "Adult titles live behind their own entry, never on the main page, and Family Mode hides them along with anything that carries no age rating."
+        }
+      ]
+    },
+    {
       "versionCode": 19,
       "versionName": "1.1.7",
       "date": "2026-09-12",

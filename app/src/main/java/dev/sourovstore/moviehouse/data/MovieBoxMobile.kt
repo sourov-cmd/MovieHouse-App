@@ -526,6 +526,47 @@ object MovieBoxMobile {
         return j.toString()
     }
 
+    /**
+     * One language edition MovieBox publishes for a title.
+     *
+     * MovieBox does not put several audio tracks in one file: each dubbed version is its own
+     * subject with its own id, listed under `dubs` on the detail answer (measured 2026-09-12
+     * on Mandaadi: `[{subjectId, lanName:"Original Audio", lanCode:"ta", original:true},
+     * {subjectId, lanName:"Tamil dub", lanCode:"ta"}]`). So an audio menu for a MovieBox
+     * title means resolving those other subjects, which is what [dubs] is for.
+     */
+    class Dub(val subjectId: String, val name: String, val code: String, val original: Boolean)
+
+    /** Pure: the detail answer's `dubs` array as editions. Testable without a network. */
+    fun dubsFrom(data: JSONObject?): List<Dub> {
+        val arr = data?.optJSONArray("dubs") ?: return emptyList()
+        val out = mutableListOf<Dub>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val sid = o.optString("subjectId")
+            if (sid.isBlank() || !seen.add(sid)) continue
+            out.add(
+                Dub(
+                    subjectId = sid,
+                    name = o.optString("lanName").ifBlank { o.optString("lanCode") }.ifBlank { "Original" },
+                    code = o.optString("lanCode"),
+                    original = o.optBoolean("original", false),
+                )
+            )
+        }
+        // The original audio first, then the dubs in MovieBox's own order.
+        return out.sortedByDescending { it.original }
+    }
+
+    /** Every language edition of one subject, straight from MovieBox. */
+    suspend fun dubs(cfg: Cfg, subjectId: String): List<Dub> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        dubsFrom(data)
+    }
+
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
     suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
         val out = mutableMapOf<Int, Int>()

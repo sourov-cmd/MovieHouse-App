@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.ui.downloads
 
 import androidx.compose.foundation.background
+import dev.sourovstore.moviehouse.data.MbRegistry
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -236,6 +237,8 @@ fun DownloadSheet(
                                 poster = poster,
                                 type = type,
                                 tmdbId = tmdbId,
+                                // Set only for a MovieBox-only title; see DownloadMeta.mbId.
+                                mbId = MbRegistry.get(tmdbId)?.subjectId.orEmpty(),
                                 season = season,
                                 episode = episode,
                                 episodeTitle = episodeTitle,

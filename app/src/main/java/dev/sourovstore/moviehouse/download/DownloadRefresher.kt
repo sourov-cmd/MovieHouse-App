@@ -62,7 +62,14 @@ object DownloadRefresher {
         }
         if (fresh.none { matches(it, meta, prefix) }) {
             runCatching {
-                MovieBoxClient.resolve(meta.type, meta.title, null, meta.season, meta.episode, startIndex = 1)
+                // With MovieBox's own subject id, this asks for exactly the row the file came
+                // from. Searching by name instead used to be the only option and is wrong in
+                // both directions for their catalogue: their search does not always return
+                // the very title it served, and when it does it can be a different edition.
+                MovieBoxClient.resolve(
+                    meta.type, meta.title, null, meta.season, meta.episode, startIndex = 1,
+                    knownSubjectId = meta.mbId.ifBlank { null },
+                )
             }.onSuccess { fresh.addAll(it) }
         }
 

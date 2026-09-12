@@ -92,7 +92,7 @@ fun PosterCard(
     // which is why this blur and this badge have been sitting here doing nothing. `mature`
     // is the real age certificate the gateway now resolves, so an R or a TV-MA is finally
     // marked, and Family Mode finally hides it.
-    val blocked = Settings.blocked(card.mature || card.adult)
+    val blocked = Settings.hidden(card.adult, card.mature, card.unrated)
     Box(
         modifier
             .let { if (width != null) it.width(width) else it }
