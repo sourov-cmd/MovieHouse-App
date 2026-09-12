@@ -542,6 +542,12 @@ object MovieBoxClient {
                     genres = o.optString("genre").split(",")
                         .map { g -> g.trim() }.filter { g -> g.isNotEmpty() },
                     country = o.optString("countryName").ifBlank { null },
+                    restrictKid = o.optInt("restrictKid", 0) == 1,
+                    contentRating = o.optString("contentRating").ifBlank { null },
+                    subjectType = st,
+                    seasons = o.optInt("seNum", 0),
+                    cam = o.optBoolean("isCam", false),
+                    durationSeconds = o.optInt("durationSeconds", 0),
                 )
             )
         }
@@ -561,7 +567,98 @@ object MovieBoxClient {
         /** MovieBox does publish these on a search hit, so the page need not go bare. */
         val genres: List<String> = emptyList(),
         val country: String? = null,
+        /**
+         * MovieBox's own audience flags, carried through untouched. `restrictKid` and
+         * `contentRating` are what an adult classification is allowed to rest on — a
+         * guess from the title text is not.
+         */
+        val restrictKid: Boolean = false,
+        val contentRating: String? = null,
+        /** Their section number (1 movie, 2 tv, 4 anime, 5 kids, 7 short drama). */
+        val subjectType: Int = 1,
+        /** Seasons they list; 0 when they publish none. */
+        val seasons: Int = 0,
+        val cam: Boolean = false,
+        val durationSeconds: Int = 0,
     )
+
+    /** One page of a catalogue row, with MovieBox's own word on whether more exist. */
+    data class MbPage(val hits: List<MbHit>, val hasMore: Boolean)
+
+    /**
+     * A row of MovieBox's catalogue as it should appear in our app.
+     *
+     * The definitions come from the gateway recipe, so a row can be added, renamed or
+     * withdrawn without an app release; [DEFAULT_RAILS] is only what an older or
+     * unreachable recipe falls back to, never the source of truth.
+     */
+    data class Rail(
+        val id: String,
+        val title: String,
+        val subjectType: Int,
+        val genre: String = "",
+        /** Adult rows never appear on home; they live behind the 18+ entry. */
+        val adult: Boolean = false,
+        val onHome: Boolean = true,
+    )
+
+    private val DEFAULT_RAILS = listOf(
+        Rail("mb-movie", "Films on MovieBox", 1),
+        Rail("mb-tv", "Series on MovieBox", 2),
+        Rail("mb-anime", "Anime", 4),
+        Rail("mb-kids", "Kids", 5),
+        Rail("mb-erotic", "Erotic", 1, "Erotic", adult = true, onHome = false),
+        Rail("mb-hot", "Hot", 1, "Hot", adult = true, onHome = false),
+        Rail("mb-adult", "Adult", 1, "Adult", adult = true, onHome = false),
+        Rail("mb-erotic-tv", "Erotic series", 2, "Erotic", adult = true, onHome = false),
+    )
+
+    /** Pure so it can be tested without a network: recipe JSON in, rows out. */
+    fun railsOf(json: JSONObject?): List<Rail> {
+        val arr = json?.optJSONArray("rails") ?: return DEFAULT_RAILS
+        val out = mutableListOf<Rail>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").ifBlank { null } ?: continue
+            val title = o.optString("title").ifBlank { null } ?: continue
+            val st = o.optInt("subjectType", 0)
+            if (st <= 0) continue
+            out.add(
+                Rail(
+                    id = id, title = title, subjectType = st,
+                    genre = o.optString("genre"),
+                    adult = o.optBoolean("adult", false),
+                    // An adult row defaults to off-home; anything else defaults to on.
+                    onHome = o.optBoolean("home", !o.optBoolean("adult", false)),
+                )
+            )
+        }
+        return if (out.isEmpty()) DEFAULT_RAILS else out
+    }
+
+    /** The rows this build should show, from the live recipe. */
+    suspend fun rails(): List<Rail> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext DEFAULT_RAILS
+        if (!r.enabled) return@withContext emptyList()
+        railsOf(r.json)
+    }
+
+    /**
+     * One page of one catalogue row, straight from MovieBox's app API.
+     *
+     * Empty on any failure, exactly like [catalogueSearch]: a home screen that already
+     * has the gateway's own rows must never lose them because MovieBox was unreachable.
+     */
+    suspend fun cataloguePage(rail: Rail, page: Int = 1, perPage: Int = MovieBoxMobile.PER_PAGE_MAX): MbPage =
+        withContext(Dispatchers.IO) {
+            val r = recipe() ?: return@withContext MbPage(emptyList(), false)
+            val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
+            if (!r.enabled) return@withContext MbPage(emptyList(), false)
+            runCatching {
+                val p = MovieBoxMobile.catalogue(mob, rail.subjectType, rail.genre, page, perPage)
+                MbPage(hitsFrom(p.items), p.hasMore)
+            }.getOrElse { MbPage(emptyList(), false) }
+        }
 
     /** Guest JWT, minted once a day and shared by resolve() and catalogueSearch(). */
     private fun guestJwt(r: Recipe): String? {

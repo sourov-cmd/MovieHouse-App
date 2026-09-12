@@ -479,6 +479,53 @@ object MovieBoxMobile {
             out
         }
 
+    /**
+     * MovieBox's own catalogue, one page of one section — what their home tabs are made of.
+     *
+     * `subject-api/list` is the only browse endpoint they still answer (`tab-list`,
+     * `home-page`, `ranking-list`, `channel-list` and `filter/v2` are all 404, measured
+     * 2026-09-12), and it takes the section as a number: 1 movie, 2 tv, 4 anime, 5 kids,
+     * 7 short drama, 6 music, 8 games, 9 sports, 10 food. An empty or unknown `genre`
+     * simply returns the whole section; a genre they do publish (Action, Erotic, Hot...)
+     * filters it.
+     *
+     * `pager.totalCount` is a fiction — every section reports 1000000 — so paging must
+     * follow `pager.hasMore` and nothing else. That is what [Page.hasMore] carries.
+     *
+     * Two hard limits, both measured live rather than assumed:
+     *  - `perPage` above 20 is refused with HTTP 400 `LIMIT_EXCEED "up to 20"`, so it is
+     *    clamped here. Asking for 24 returned an empty screen with no error anywhere.
+     *  - a blank `genre` or `channelId` is not the same as leaving the field out: with
+     *    `"genre":""` the answer carries no items at all. Blank fields are therefore
+     *    omitted, never sent empty.
+     */
+    class Page(val items: JSONArray, val hasMore: Boolean)
+
+    const val PER_PAGE_MAX = 20
+
+    suspend fun catalogue(
+        cfg: Cfg, subjectType: Int, genre: String = "", page: Int = 1, perPage: Int = PER_PAGE_MAX,
+    ): Page = withContext(Dispatchers.IO) {
+        val empty = Page(JSONArray(), false)
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext empty
+        val r = rotate(cfg, cfg.path("list", "/wefeed-mobile-bff/subject-api/list"), "POST",
+            listBody(subjectType, genre, page, perPage)) ?: return@withContext empty
+        val data = r.second.optJSONObject("data") ?: return@withContext empty
+        val items = data.optJSONArray("items") ?: JSONArray()
+        val more = data.optJSONObject("pager")?.optBoolean("hasMore") ?: false
+        Page(items, more)
+    }
+
+    /** Pure and therefore testable: the exact body MovieBox accepts. See [catalogue]. */
+    fun listBody(subjectType: Int, genre: String, page: Int, perPage: Int): String {
+        val j = JSONObject()
+            .put("page", page.coerceAtLeast(1))
+            .put("perPage", perPage.coerceIn(1, PER_PAGE_MAX))
+            .put("subjectType", subjectType)
+        if (genre.isNotBlank()) j.put("genre", genre)
+        return j.toString()
+    }
+
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
     suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
         val out = mutableMapOf<Int, Int>()
