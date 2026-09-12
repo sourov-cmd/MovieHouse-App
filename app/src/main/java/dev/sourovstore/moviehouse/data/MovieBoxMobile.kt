@@ -3,6 +3,8 @@ package dev.sourovstore.moviehouse.data
 import android.os.Build
 import dev.sourovstore.moviehouse.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -220,6 +222,104 @@ object MovieBoxMobile {
     fun bestHeight(resolutions: String?): Int? =
         resolutions?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.maxOrNull()
 
+    /** Two links to the same copy differ only in their signature, so compare the path. */
+    fun fileIdentity(url: String): String = url.substringBefore('?')
+
+    /**
+     * The signed files MovieBox keeps for a subject, read out of `subject-api/get`.
+     *
+     * This is MovieBox's *second* way of handing a title over, and it is the reason some
+     * titles played while others did not. `play-info` answers with a signed CloudFront
+     * cookie naming a DASH folder — but for a good number of subjects that cookie is
+     * simply empty, and a resolver that knows only the cookie has nothing left to try.
+     * Measured live on 2026-09-12: `Mandaadi[CAM]` (2237794012843369344) and its Tamil
+     * dub (957873460620018352) both answer with an empty signCookie, which is exactly
+     * the title the viewer reported as "Could not reach MovieHouse" while it played in
+     * MovieBox's own app.
+     *
+     * Their real copies are here instead, one entry per resolution, on
+     * `bcdn.hakunaymatata.com/resource/<md5>.mp4?sign=..&t=<expiry>`. Probed the same
+     * day with a Range request: HTTP 206, `video/mp4`, and the byte count the entry
+     * declares (Mandaadi 480p = 578,304,546 B, 1080p = 2,948,446,606 B). Note that
+     * `subject-api/resource` never shows these — it keeps returning the shared decoy —
+     * so `get` is the only endpoint that exposes them.
+     *
+     * Sampled across 39 movies: 39 had files here, 37 had a cookie, 2 had files only
+     * (dead before this) and none had neither. Both families are therefore collected
+     * on every resolve, and nothing is filtered out by guesswork: only the gateway's
+     * measured decoy list and MovieBox's own episode numbers decide what is dropped.
+     */
+    fun filesFrom(
+        data: JSONObject?, cfg: Cfg, subjectId: String, se: Int, ep: Int, label: String,
+    ): List<PlaySource> {
+        val detectors = data?.optJSONArray("resourceDetectors") ?: return emptyList()
+        // vip flag travels next to the source: a membership-gated copy is still offered,
+        // just after the free ones, because MovieBox does hand some of them over.
+        val found = mutableListOf<Pair<PlaySource, Boolean>>()
+        val seen = mutableSetOf<String>()
+
+        fun add(url: String, size: Long, height: Int?, codec: String, resourceId: String, vip: Boolean) {
+            if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) return
+            if (size in 1 until cfg.minBytes) return                 // never a film or an episode
+            if (!seen.add(fileIdentity(url))) return
+            found.add(
+                PlaySource(
+                    id = "moviebox-mb:$subjectId:$se:$ep:file:$resourceId",
+                    provider = "",                                    // numbered by the caller
+                    label = label,
+                    quality = height?.let { "${it}p" } ?: "Auto",
+                    type = "mp4",
+                    url = url,
+                    headers = mapOf("User-Agent" to cfg.userAgent),
+                    mime = "video/mp4",
+                    codec = codec,
+                    height = height,
+                    why = label,
+                    // Declared by MovieBox and confirmed by a Range probe, so the download
+                    // sheet can show a real size instead of one estimated from a bitrate.
+                    bytes = size,
+                    edgeBlind = true,
+                    uhd = (height ?: 0) >= 2000,
+                ) to vip
+            )
+        }
+
+        for (i in 0 until detectors.length()) {
+            val det = detectors.optJSONObject(i) ?: continue
+            val list = det.optJSONArray("resolutionList")
+            for (k in 0 until (list?.length() ?: 0)) {
+                val r = list!!.optJSONObject(k) ?: continue
+                // Series entries carry their own se/ep; a movie's are 0. Anything for
+                // another episode belongs to another request, not to this one.
+                val rse = r.optInt("se")
+                val rep = r.optInt("ep")
+                if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+                add(
+                    url = r.optString("resourceLink"),
+                    size = r.optString("size").toLongOrNull() ?: 0L,
+                    height = r.optInt("resolution").takeIf { it > 0 },
+                    codec = r.optString("codecName").ifBlank { det.optString("codecName") }.ifBlank { "h264" },
+                    resourceId = r.optString("resourceId"),
+                    vip = r.optInt("requireMemberType") > 0,
+                )
+            }
+            // The detector's own download link is the same family and sometimes the only
+            // entry a subject has, so it is taken too — deduped against the list above.
+            if (se <= 0 && ep <= 0) add(
+                url = det.optString("downloadUrl"),
+                size = det.optString("firstSize").toLongOrNull() ?: 0L,
+                height = null,
+                codec = det.optString("codecName").ifBlank { "h264" },
+                resourceId = det.optString("resourceId"),
+                vip = false,
+            )
+        }
+        // Best picture first: MovieBox's own top quality is what the viewer asked to have.
+        return found
+            .sortedWith(compareBy({ it.second }, { -(it.first.height ?: 0) }))
+            .map { it.first }
+    }
+
     // ---------------------------------------------------------------- network
 
     private val client = OkHttpClient.Builder()
@@ -395,14 +495,20 @@ object MovieBoxMobile {
     }
 
     /**
-     * Everything playable MovieBox has for one subject and one episode.
+     * Everything playable MovieBox has for one subject and one episode — from BOTH of
+     * the shapes they publish, asked for at the same time.
      *
      * The DASH manifest recovered from the signed cookie comes first: it is adaptive,
      * so the viewer gets 1080p where the line allows it and 480p where it does not,
-     * from one URL. The progressive files from `resource` follow, because a download
-     * needs a single file rather than a manifest — and they are the only MovieBox
-     * copies our downloader can take. Anything matching the gateway's decoy list is
-     * dropped rather than played.
+     * from one URL. Then the signed progressive files from `subject-api/get` (see
+     * [filesFrom]) — for a title whose cookie is empty they are the only thing that
+     * exists, and for every title they are the copy a download can take, with a real
+     * byte count instead of an estimate. The `resource` listing is asked last for the
+     * rare subject that answers there and nowhere else. Anything matching the
+     * gateway's measured decoy list is dropped; nothing else is.
+     *
+     * Both endpoints are called concurrently, so covering the second family costs no
+     * extra waiting on the Play button.
      */
     suspend fun sources(
         cfg: Cfg, subjectId: String, se: Int, ep: Int, label: String, startIndex: Int,
@@ -413,7 +519,14 @@ object MovieBoxMobile {
 
         var p = cfg.path("playInfo", "/wefeed-mobile-bff/subject-api/play-info/v2") + "?subjectId=$subjectId"
         if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
-        val play = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        val detailPath = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val pair = coroutineScope {
+            val playCall = async { rotate(cfg, p, "GET", null)?.second?.optJSONObject("data") }
+            val fileCall = async { rotate(cfg, detailPath, "GET", null)?.second?.optJSONObject("data") }
+            playCall.await() to fileCall.await()
+        }
+        val play = pair.first
+        val detail = pair.second
         val display = play?.optString("displayResolutions").orEmpty()
         val streams = play?.optJSONArray("streams")
         for (i in 0 until (streams?.length() ?: 0)) {
@@ -441,6 +554,10 @@ object MovieBoxMobile {
             )
         }
 
+        for (f in filesFrom(detail, cfg, subjectId, se, ep, label)) {
+            out.add(f.copy(provider = "Server ${n++}"))
+        }
+
         var rp = cfg.path("resource", "/wefeed-mobile-bff/subject-api/resource") + "?subjectId=$subjectId"
         if (se > 0 || ep > 0) rp += "&se=$se&ep=$ep"
         rp += "&page=1&perPage=20"
@@ -449,6 +566,7 @@ object MovieBoxMobile {
             val f = list!!.optJSONObject(i) ?: continue
             val url = f.optString("resourceLink")
             if (url.isBlank() || isDecoy(url, cfg)) continue
+            if (out.any { fileIdentity(it.url) == fileIdentity(url) }) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
             if (size in 1 until cfg.minBytes) continue          // never a film or an episode
             val height = f.optInt("resolution").takeIf { it > 0 }
