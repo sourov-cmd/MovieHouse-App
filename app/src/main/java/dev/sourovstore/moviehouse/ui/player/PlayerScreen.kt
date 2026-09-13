@@ -70,6 +70,7 @@ import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -347,10 +348,59 @@ fun PlayerScreen(
             chosen = bestOf(sources) ?: sources.firstOrNull { it.usable }
             status = ""
         }
-        // A MovieBox-only title is unknown to the gateway by definition, so both calls
-        // below can only 404. They used to run anyway, and their two round trips were
-        // pure dead time before MovieBox was even asked. Skip straight to MovieBox.
-        val mbOnly = MbRegistry.get(id) != null
+        // The extra library is now asked for EVERY title and EVERY episode, at the same
+        // time as the gateway — not only for the cards that came out of its own catalogue.
+        // ---------------------------------------------------------------------------
+        // Up to 1.1.9 it was asked only when `MbRegistry` already held an entry for this
+        // id, which is true only of titles opened from that catalogue, and the detail page
+        // filled the registry for episode 1 alone. So every episode after the first of
+        // every TMDB series had exactly one chance of playing: the gateway. Measured on
+        // 2026-09-14 over twenty episodes of five series, six of them came back with no
+        // working server at all — Game of Thrones S1E1, Wednesday S2E1 and S1E8, The Last
+        // of Us S1E1, S1E4 and S2E1 — and all six had a live 1080p HEVC copy here. The
+        // gateway cannot close that gap itself: the library answers a Cloudflare Worker
+        // 429 from every colo, so only the handset can ask.
+        //
+        // It runs concurrently with the gateway rather than after it, because it is the
+        // quicker of the two by a wide margin (about 100 ms against 12-24 s cold), and
+        // the owner's requirement is that a title starts on the tap.
+        val mbEntry = MbRegistry.get(id)
+        val mbOnly = mbEntry != null
+        // What our own catalogue says this runs for, in minutes: a film's runtime, or this
+        // episode's. Used only to refuse an answer of grossly the wrong length, so one
+        // title's video can never be played under another title's name.
+        val epRuntime = if (type == "tv") episodeList.firstOrNull { it.number == episode }?.runtime else null
+        val mbJob = async {
+            val mb = mbEntry
+            runCatching {
+                if (mb != null) MovieBoxClient.resolve(
+                    type, mb.title, mb.year, season, episode, startIndex = 1,
+                    knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
+                    expectMin = epRuntime,
+                )
+                else if (titleHint.isNotBlank()) {
+                    // The year and the running time are what tell two films of one name
+                    // apart, so they are looked up before anything is matched. Usually
+                    // they are already here, put down by the detail page or the row this
+                    // title was tapped on; when they are not, they are fetched inside this
+                    // same parallel branch, where the wait costs nothing because the
+                    // gateway is being asked at the same moment.
+                    var facts = TitleFacts.get(type, id)
+                    if (facts == null && id > 0) {
+                        runCatching { Api.title(type, id) }.getOrNull()?.let { d ->
+                            TitleFacts.put(type, id, d.year, d.runtime, d.originalTitle)
+                            facts = TitleFacts.get(type, id)
+                        }
+                    }
+                    MovieBoxClient.resolve(
+                        type, titleHint, facts?.year, season, episode, startIndex = 900,
+                        expectMin = epRuntime ?: facts?.runtimeMin,
+                        originalTitle = facts?.originalTitle,
+                    )
+                }
+                else emptyList()
+            }.getOrNull().orEmpty()
+        }
         if (chosen == null && !mbOnly) {
             status = "Finding the best server"
             runCatching { Api.play(type, id, season, episode) }.onSuccess {
@@ -401,38 +451,43 @@ fun PlayerScreen(
                         status = ""
                     }
                 }
-                if (chosen == null && !mbOnly) { failed = true; status = "No server has this yet" }
+                // No failure is declared here any more. The origin is still being asked
+                // at this moment, and it answers for titles and episodes the gateway has
+                // nothing for, so announcing "No server has this yet" now put an error on
+                // screen in front of a title that was about to play. The one report is
+                // made below, after every source has had its turn.
             }
-            .onFailure { if (chosen == null && !mbOnly) { failed = true; status = "Could not reach MovieHouse" } }
-        // A MovieBox-only title is unknown to the gateway by definition, so the call
-        // above answers 404 and nothing above this line can ever find it a server. Its
-        // real subject is registered when the card is opened, so resolve that directly
-        // and let the ordinary picking and racing run over the result.
+        // The origin's answer, merged with whatever the gateway found.
+        // ---------------------------------------------------------------------------
+        // It is added to the list rather than replacing it, so nothing the app could
+        // already play is ever taken away — if the origin is rate limited, blocked in
+        // some region, or simply down, the older servers are still sitting underneath
+        // and the picture does not stop. Ordering then puts the origin first (see
+        // SourceRace.originRank), which is the owner's "VIP plays first" with automatic
+        // fallback, and both halves of that are one mechanism rather than two.
+        val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
+        if (mbFound.isNotEmpty()) {
+            val merged = (mbFound + sources).distinctBy { it.url }
+            val ordered = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+            PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
+            sources = ordered
+            val pick = bestOf(ordered)
+                ?: ordered.firstOrNull { s -> s.ok != false }
+                ?: ordered.firstOrNull { s -> s.usable }
+            // A film already running is never yanked out from under the viewer; the
+            // upgrade only applies while nothing has started.
+            if (pick != null && (chosen == null || (!startedOnce && pick.url != chosen?.url))) {
+                chosen = pick; failed = false; status = ""
+                mirrorIndex = -1; attempt = 0; containerAttempt = 0
+            } else if (chosen != null) {
+                failed = false; status = ""
+            }
+        }
+        // Report a failure only now that every source has had its turn, so a title that
+        // does play never flashes an error first.
         if (chosen == null) {
-            val mb = MbRegistry.get(id)
-            if (mb != null) {
-                val found = runCatching {
-                    MovieBoxClient.resolve(
-                        type, mb.title, mb.year, season, episode, startIndex = 1,
-                        knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
-                    )
-                }.getOrNull().orEmpty()
-                if (found.isNotEmpty()) {
-                    val ordered = runCatching { SourceRace.order(found) }.getOrNull() ?: found
-                    PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
-                    sources = ordered
-                    val pick = bestOf(ordered)
-                        ?: ordered.firstOrNull { s -> s.ok != false }
-                        ?: ordered.firstOrNull { s -> s.usable }
-                    if (pick != null) {
-                        chosen = pick; failed = false; status = ""
-                        attempt = 0; containerAttempt = 0
-                    }
-                }
-                // MovieBox was this title's only chance. Report it only now that its
-                // turn is over, so a title that does play never flashes an error first.
-                if (chosen == null) { failed = true; status = "Could not reach MovieHouse" }
-            }
+            failed = true
+            status = if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
         }
         // A MovieBox-only title has a negative placeholder id, which no subtitle route
         // knows. When the gateway's search matched it to a TMDB entry (see MbTmdb) the
@@ -1191,7 +1246,12 @@ fun PlayerScreen(
                             Pill(audioMenuPill(audioRows, audios)) { sheet = Sheet.AUDIO }
                         }
                         Pill(qualityLabel(qualities, qualityCap)) { sheet = Sheet.QUALITY }
-                        Pill(chosen?.provider?.ifBlank { "Servers" } ?: "Servers") { sheet = Sheet.SERVERS }
+                        Pill(
+                            chosen?.let { c ->
+                                val n = c.provider.ifBlank { "Servers" }
+                                c.vipLabel?.let { "$n · $it" } ?: n
+                            } ?: "Servers"
+                        ) { sheet = Sheet.SERVERS }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -1212,7 +1272,14 @@ fun PlayerScreen(
                                     else -> "unreachable"
                                 }
                                 SheetRow(
-                                    "${s.provider} · ${s.quality} · ${s.type.uppercase()}" +
+                                    // The origin badge, and the only place it is ever
+                                    // shown. Plain text, no symbol: this app draws no
+                                    // emoji anywhere — even the skip and speed arrows are
+                                    // drawn shapes — and the library's own name must not
+                                    // appear on screen at all, which is why the badge says
+                                    // VIP and not where the server came from.
+                                    "${s.provider}" + (s.vipLabel?.let { " · $it" } ?: "") +
+                                        " · ${s.quality} · ${s.type.uppercase()}" +
                                         (s.ttfbMs?.let { " · ${it}ms" } ?: "") + " · $mark",
                                     s.url == chosen?.url
                                 ) {

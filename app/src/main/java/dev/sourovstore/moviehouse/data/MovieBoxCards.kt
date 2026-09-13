@@ -129,11 +129,56 @@ object MovieBoxCards {
         val out = mutableListOf<Card>()
         for (h in hits) {
             val key = norm(plainTitle(h.title))
-            if (key.isEmpty() || key in have) continue
-            if (!seen.add(key + "|" + (h.year ?: ""))) continue
+            if (key.isEmpty()) continue
+            // A language edition is its own title, not a duplicate of ours.
+            // ---------------------------------------------------------------------
+            // This one line used to read `if (key in have) continue`, and because
+            // plainTitle takes "[Hindi]" off but leaves "S8" on, it behaved in two
+            // opposite ways that the owner caught on 2026-09-14 with two screenshots.
+            // "Game of Thrones [Hindi] S8" reduced to "gameofthroness8", matched
+            // nothing we already had, and appeared — every season of it. "The
+            // Conjuring [Hindi]" reduced to "theconjuring", matched the TMDB film we
+            // already show, and vanished: the viewer had to type the whole tag,
+            // brackets and all, before their own language existed in our search.
+            //
+            // Our own record still wins for the *same* edition, which is what that
+            // rule was for — a plain "The Conjuring" from the extra library stays
+            // hidden behind our TMDB one. An edition carrying a language or a season
+            // of its own is a different thing to watch and is kept.
+            // Only a *language* edition is a different thing to watch. A season pack of a
+            // show we already list is the same show, so "Game of Thrones S8" in English
+            // still hides behind our own Game of Thrones rather than sitting beside it as
+            // a second card with the same poster.
+            if (languageTag(h.title) == null && key in have) continue
+            if (!seen.add(editionKey(h.title) + "|" + (h.year ?: ""))) continue
             out.add(card(h, idFor(h.subjectId), fromAdultRail))
         }
         return out
+    }
+
+    /**
+     * The language or format the extra library tags an edition with — "[Hindi]",
+     * "[Bengali]", "[CAM]" — or null when the row is the plain original, which is the
+     * edition our own catalogue already carries.
+     */
+    fun languageTag(title: String): String? {
+        val tag = Regex("\\[([^\\]]+)\\]").find(title)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() }?.lowercase() ?: return null
+        // A print-quality marker is not an edition. "Mandaadi[CAM]" is the same film as
+        // "Mandaadi", filmed off a screen, so it stays behind our own record exactly as it
+        // did before — and it is still reachable, because it remains one of that title's
+        // servers. A language is a different thing to watch and is not folded away.
+        return if (tag in FORMAT_TAGS) null else tag
+    }
+
+    /** Markers that describe the copy rather than the audience: never an edition. */
+    private val FORMAT_TAGS = setOf("cam", "hdcam", "ts", "hdts", "tc", "hdtc", "hq", "sd", "hd")
+
+    /** A key that separates editions of one work but still folds true duplicates together. */
+    fun editionKey(title: String): String {
+        val season = Regex("\\bS(\\d+)\\b", RegexOption.IGNORE_CASE)
+            .find(title)?.groupValues?.get(1)?.let { "s$it" }.orEmpty()
+        return norm(plainTitle(title)) + "|" + (languageTag(title) ?: "") + "|" + season
     }
 
     /**
@@ -143,7 +188,13 @@ object MovieBoxCards {
      */
     fun plainTitle(t: String): String =
         t.replace(Regex("\\[[^\\]]*\\]"), " ")
-            .replace(Regex("\\((?i:cam|hdcam|hindi|tamil|telugu|dub|dubbed)\\)"), " ")
+            .replace(Regex("\\((?i:cam|hdcam|hindi|tamil|telugu|bengali|bangla|dub|dubbed)\\)"), " ")
+            // A trailing season marker belongs to the pack, not to the work: "Wednesday S2"
+            // and "Game of Thrones S1 - S8" are the shows our catalogue already names
+            // "Wednesday" and "Game of Thrones". Leaving it on was half of the search bug —
+            // it made a season pack look like a title we did not have.
+            .replace(Regex("\\s+(?i:s)\\d+(\\s*-\\s*(?i:s)?\\d+)?\\s*$"), " ")
+            .replace(Regex("\\s+(?i:season)\\s+\\d+(\\s*-\\s*\\d+)?\\s*$"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
 

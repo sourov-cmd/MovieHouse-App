@@ -66,7 +66,9 @@ object SourceRace {
         val found = probeUntilWinner(head, budgetMs)
         // Nothing answered in the budget: the shape order still applies, because it is a
         // preference and not a measurement, and it is all there is to go on here.
-        if (found.isEmpty()) return sources.sortedWith(compareBy({ shapeRank(it) }, { -(it.height ?: 0) }))
+        if (found.isEmpty()) return sources.sortedWith(
+            compareBy({ originRank(it) }, { shapeRank(it) }, { -(it.height ?: 0) })
+        )
         val byUrl = found.associateBy { it.url }
         val rank = { s: PlaySource ->
             val v = byUrl[s.url]
@@ -86,6 +88,7 @@ object SourceRace {
         return sources.sortedWith(
             compareBy(
                 { rank(it) },
+                { originRank(it) },
                 { shapeRank(it) },
                 { -(it.height ?: 0) },
                 { byUrl[it.url]?.ms ?: Int.MAX_VALUE },
@@ -93,6 +96,19 @@ object SourceRace {
             )
         )
     }
+
+    /**
+     * The origin library ahead of the sites that re-publish it, once reachability has had
+     * its say.
+     *
+     * Deliberately placed *after* [rank] and before [shapeRank]. After reachability,
+     * because a server this phone could not open is not a better pick for being closer to
+     * the source — that would be the owner's "video must never stop" rule broken in the
+     * name of a preference. Before shape, because that is what the preference is for: of
+     * twenty episodes measured through the re-publishers on 2026-09-14 six had no working
+     * server at all, and the origin had a 1080p HEVC copy of all six.
+     */
+    fun originRank(s: PlaySource): Int = if (s.origin) 0 else 1
 
     /**
      * The owner's preference between shapes, lowest first: adaptive HEVC over DASH, then

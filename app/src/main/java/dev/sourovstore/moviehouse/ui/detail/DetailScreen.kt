@@ -125,6 +125,11 @@ fun DetailScreen(
         runCatching { Api.title(type, id) }
             .onSuccess {
                 detail = it
+                // The year, the runtime and the original-language title are what prove a
+                // source belongs to THIS film and not to another of the same name, so they
+                // are written down the moment they arrive and the player reads them
+                // without a round trip of its own.
+                TitleFacts.put(type, id, it.year, it.runtime, it.originalTitle)
                 onDetailLoaded(it)
                 if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1
             }
@@ -178,6 +183,7 @@ fun DetailScreen(
                 MovieBoxClient.resolve(
                     d.type, d.title, d.year, sn, ep, startIndex = 1,
                     knownSubjectId = mbCard.mbId, knownDetailPath = mbCard.mbPath,
+                    expectMin = if (d.type == "tv") null else d.runtime,
                 )
             }.getOrNull().orEmpty()
             if (mbOnly.isNotEmpty()) {
@@ -197,7 +203,11 @@ fun DetailScreen(
         coroutineScope {
             val mbCall = async {
                 runCatching {
-                    MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = 900)
+                    MovieBoxClient.resolve(
+                        d.type, d.title, d.year, sn, ep, startIndex = 900,
+                        expectMin = if (d.type == "tv") null else d.runtime,
+                        originalTitle = d.originalTitle,
+                    )
                 }.getOrNull().orEmpty()
             }
             val quick = async { runCatching { Api.play(d.type, d.id, sn, ep) }.getOrNull() }
@@ -271,6 +281,9 @@ fun DetailScreen(
                             season = sn,
                             episode = ep,
                             mbId = mbCard?.mbId,
+                            titleHint = d.title,
+                            episodeRuntimeMin =
+                                if (isTv) episodes?.episodes?.firstOrNull { it.number == ep }?.runtime else d.runtime,
                             onExpand = { onFullscreen(d, sn, ep) },
                             onClose = { inline = false }
                         )

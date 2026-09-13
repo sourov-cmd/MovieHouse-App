@@ -279,6 +279,7 @@ object MovieBoxMobile {
                     // sheet can show a real size instead of one estimated from a bitrate.
                     bytes = size,
                     edgeBlind = true,
+                    origin = true,
                     uhd = (height ?: 0) >= 2000,
                 ) to vip
             )
@@ -291,9 +292,16 @@ object MovieBoxMobile {
                 val r = list!!.optJSONObject(k) ?: continue
                 // Series entries carry their own se/ep; a movie's are 0. Anything for
                 // another episode belongs to another request, not to this one.
+                //
+                // An entry that declares no episode at all used to be accepted for every
+                // episode, on the reasoning that it could not be wrong if it said nothing.
+                // It can: one unlabelled file then answers for all ten episodes of a
+                // season, which is the "episode 2 plays episode 1" the owner reported.
+                // For an episode request the numbers must now be present and equal.
                 val rse = r.optInt("se")
                 val rep = r.optInt("ep")
-                if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+                if (se > 0 || ep > 0) { if (rse != se || rep != ep) continue }
+                else if (rse != 0 || rep != 0) continue
                 add(
                     url = r.optString("resourceLink"),
                     size = r.optString("size").toLongOrNull() ?: 0L,
@@ -600,6 +608,14 @@ object MovieBoxMobile {
      */
     suspend fun sources(
         cfg: Cfg, subjectId: String, se: Int, ep: Int, label: String, startIndex: Int,
+        /**
+         * How long this episode or film is supposed to run, in minutes, as our own
+         * catalogue has it. Null when we do not know. A stream whose own declared
+         * duration grossly contradicts it is dropped rather than played — see
+         * [MbIdentity.durationOk] and the owner's rule about one title's video never
+         * appearing under another's.
+         */
+        expectMin: Int? = null,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val out = mutableListOf<PlaySource>()
         if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext out
@@ -621,6 +637,12 @@ object MovieBoxMobile {
             val st = streams!!.optJSONObject(i) ?: continue
             val cookie = st.optString("signCookie")
             val folder = policyFolder(cookie) ?: continue
+            // MovieBox names the folder after the subject and the episode it holds, so the
+            // answer says for itself what it is. If it is not what was asked for, it is
+            // somebody else's video and it is dropped here rather than played.
+            if (!MbIdentity.streamBelongs(folder, subjectId, se, ep)) continue
+            val dur = st.optInt("duration")
+            if (!MbIdentity.durationOk(expectMin, dur)) continue
             val height = bestHeight(st.optString("resolutions").ifBlank { display })
             out.add(
                 PlaySource(
@@ -638,6 +660,7 @@ object MovieBoxMobile {
                     why = label,
                     bytes = st.optString("size").toLongOrNull() ?: 0L,
                     edgeBlind = true,
+                    origin = true,
                 )
             )
         }
@@ -654,6 +677,12 @@ object MovieBoxMobile {
             val f = list!!.optJSONObject(i) ?: continue
             val url = f.optString("resourceLink")
             if (url.isBlank() || isDecoy(url, cfg)) continue
+            // The listing is asked for one episode but answers with whatever it holds, so
+            // an entry that names a different episode is not this episode's video.
+            if (se > 0 || ep > 0) {
+                val rse = f.optInt("se"); val rep = f.optInt("ep")
+                if ((rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+            }
             if (out.any { fileIdentity(it.url) == fileIdentity(url) }) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
             if (size in 1 until cfg.minBytes) continue          // never a film or an episode
@@ -672,6 +701,7 @@ object MovieBoxMobile {
                     why = label,
                     bytes = size,
                     edgeBlind = true,
+                    origin = true,
                 )
             )
         }

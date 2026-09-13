@@ -181,36 +181,80 @@ object MovieBoxClient {
      * (Squid Game -> 2025) where TMDB reports the first air year (2021), so gating
      * on it discarded every correct series match.
      */
-    private fun variants(items: org.json.JSONArray?, want: String, year: String?, kind: String): List<Variant> {
+    private fun variants(
+        items: org.json.JSONArray?, want: String, year: String?, kind: String,
+        season: Int? = null, runtimeMin: Int? = null, originalTitle: String? = null,
+    ): List<Variant> {
         // The caller hands us the card title verbatim, which may still carry the
         // season and language tags ("Mirzapur [Hindi] S1"). Candidates are compared
-        // after cleanTitle strips exactly those, so the query has to be stripped too
-        // or the two sides can never be equal and the title yields zero sources.
+        // after the edition markers are stripped from BOTH sides, so the query has to
+        // be stripped too or the two sides can never be equal.
         val wn = norm(cleanTitle(want))
+        val wantSpec = MbIdentity.Want(
+            title = want, type = if (kind == "tv") "tv" else "movie",
+            year = year, originalTitle = originalTitle, runtimeMin = runtimeMin,
+        )
+        // Every row of one subject is gathered first, because the seasons a subject
+        // really carries are spread across its rows and the decision needs all of them.
         val map = LinkedHashMap<String, Variant>()
+        val meta = LinkedHashMap<String, Pair<Int, Int>>()      // subjectId -> subjectType, durationSec
         for (i in 0 until (items?.length() ?: 0)) {
             val it = items!!.getJSONObject(i)
             val st = it.optInt("subjectType")
-            if (st != 1 && st != 2) continue                    // 6 = OST, never video
-            if (kind == "tv" && st != 2) continue
-            if (kind == "movie" && st != 1) continue
-            val cn = norm(cleanTitle(it.optString("title")))
-            // "RRR 2" and "Squid Game: The Challenge" merely contain the query.
-            if (cn != wn && !(cn.contains(wn) && cn.length - wn.length <= 2)) continue
             val sid = it.optString("subjectId")
+            if (sid.isBlank()) continue
             val v = map.getOrPut(sid) {
                 Variant(sid, detailPathOf(it), cleanTitle(it.optString("title")),
                     langTag(it.optString("title")), st, it.optString("releaseDate").take(4),
                     it.optString("subtitles").split(",").filter { s -> s.isNotBlank() })
             }
+            meta[sid] = st to it.optInt("durationSeconds")
             it.optInt("season").let { s -> if (s > 0) v.seasons.add(s) }
+            // A subject whose own title says "S2" carries season 2 even when the row's
+            // `season` field is absent, which is how MovieBox labels its season packs.
+            MbIdentity.seasonTag(it.optString("title"))?.let { s -> if (s > 0) v.seasons.add(s) }
         }
-        return map.values
+        // Then each subject is judged whole, by MbIdentity and nothing else. This is the
+        // gate that used to be `cn.contains(wn)`, which let a different work answer for
+        // the one that was opened.
+        val kept = map.values
             .filter { v ->
-                !(year != null && v.subjectType == 1 && v.year.length == 4 &&
-                  kotlin.math.abs((v.year.toIntOrNull() ?: 0) - (year.toIntOrNull() ?: 0)) > 1)
+                val (st, dur) = meta[v.subjectId] ?: (v.subjectType to 0)
+                MbIdentity.accepts(
+                    wantSpec,
+                    MbIdentity.Candidate(
+                        subjectId = v.subjectId, title = v.title, subjectType = st,
+                        year = v.year, durationSec = dur, seasons = v.seasons,
+                    ),
+                    season,
+                ) is MbIdentity.Verdict.Accept
             }
-            .sortedWith(compareBy({ norm(it.title) != wn }, { -it.subtitles.size }, { -it.seasons.size }))
+            // A subject that names the wanted season explicitly is tried before one that
+            // merely might have it, and a richer edition before a barer one.
+            .sortedWith(
+                compareBy(
+                    { norm(it.title) != wn },
+                    // A subject that reaches at least the wanted season is tried before
+                    // one that has never been seen to go that far.
+                    { if (season != null && (it.seasons.maxOrNull() ?: 0) >= season) 0 else 1 },
+                    { -it.subtitles.size },
+                    { -it.seasons.size },
+                )
+            )
+
+        // A name we cannot pin down is not used at all.
+        // -------------------------------------------------------------------------
+        // Two different films do share a title. When our own catalogue gave us neither
+        // a year nor a running time for this one, and the library answers with subjects
+        // from genuinely different years, there is nothing left to tell them apart and
+        // any pick is a coin toss — which is exactly how one title's video ends up under
+        // another title's poster. The title then keeps the servers it always had and
+        // loses nothing it used to be able to play.
+        if (kind != "tv" && year == null && runtimeMin == null) {
+            val years = kept.mapNotNull { it.year.take(4).toIntOrNull() }.distinct().sorted()
+            if (years.size > 1 && (years.last() - years.first()) > 1) return emptyList()
+        }
+        return kept
     }
 
     /**
@@ -233,6 +277,14 @@ object MovieBoxClient {
          */
         knownSubjectId: String? = null,
         knownDetailPath: String? = null,
+        /**
+         * How long our own catalogue says this film or episode runs, in minutes. Used
+         * only to reject: a MovieBox answer whose length grossly contradicts it is not
+         * this title's video. Null when we do not know, which changes nothing.
+         */
+        expectMin: Int? = null,
+        /** TMDB's original-language title, which is often the name MovieBox files under. */
+        originalTitle: String? = null,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext emptyList()
         if (!r.enabled) return@withContext emptyList()
@@ -245,7 +297,10 @@ object MovieBoxClient {
         val mob = r.mobile
         if (mob != null) {
             val viaApp = runCatching {
-                resolveViaAppApi(mob, type, title, year, season, episode, startIndex, knownSubjectId)
+                resolveViaAppApi(
+                    mob, type, title, year, season, episode, startIndex, knownSubjectId,
+                    expectMin, originalTitle,
+                )
             }.getOrElse { emptyList() }
             if (viaApp.isNotEmpty()) return@withContext viaApp
         }
@@ -262,6 +317,7 @@ object MovieBoxClient {
     private suspend fun resolveViaAppApi(
         cfg: MovieBoxMobile.Cfg, type: String, title: String, year: String?,
         season: Int?, episode: Int?, startIndex: Int, knownSubjectId: String?,
+        expectMin: Int? = null, originalTitle: String? = null,
     ): List<PlaySource> {
         val started = System.currentTimeMillis()
         val out = mutableListOf<PlaySource>()
@@ -275,7 +331,8 @@ object MovieBoxClient {
                 diag("search", "app", null, title, season, episode, 0, started, "no rows")
                 return out
             }
-            for (v in variants(items, title, year, type).take(cfg.maxVariants)) {
+            for (v in variants(items, title, year, type, season, expectMin, originalTitle)
+                .take(cfg.maxVariants)) {
                 targets.add(v.subjectId to (v.lang ?: "Original"))
             }
         }
@@ -304,7 +361,7 @@ object MovieBoxClient {
                 runCatching { MovieBoxMobile.dubs(cfg, primary) }.getOrElse { emptyList() }
             }
             val firstCall = async {
-                MovieBoxMobile.sources(cfg, primary, se, ep, targets.first().second, 1)
+                MovieBoxMobile.sources(cfg, primary, se, ep, targets.first().second, 1, expectMin)
             }
             val dubs = dubCall.await()
             for (d in dubs) {
@@ -315,7 +372,7 @@ object MovieBoxClient {
             val rest = targets.drop(1).take((cfg.maxVariants - 1).coerceAtLeast(0))
             val restCalls = rest.map { (sid, label) ->
                 async {
-                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1) }
+                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1, expectMin) }
                         .getOrElse { emptyList() }
                 }
             }
@@ -480,7 +537,7 @@ object MovieBoxClient {
                         headers = mapOf(r.hdHeader to d.optString("signCookie"),
                                         "Referer" to referer, "User-Agent" to r.ua),
                         codec = d.optString("codecName").ifBlank { "hevc" },
-                        height = h.toIntOrNull(), why = why,
+                        height = h.toIntOrNull(), why = why, origin = true,
                     ))
                 }
                 val mp4 = data.optJSONArray("streams")
@@ -494,7 +551,7 @@ object MovieBoxClient {
                         type = "mp4", url = url,
                         headers = mapOf("Referer" to referer, "User-Agent" to r.ua),
                         codec = st.optString("codecName").ifBlank { "h264" },
-                        height = h.toIntOrNull(), why = why,
+                        height = h.toIntOrNull(), why = why, origin = true,
                     ))
                 }
             }

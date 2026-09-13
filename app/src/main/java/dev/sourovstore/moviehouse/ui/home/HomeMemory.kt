@@ -44,6 +44,31 @@ internal object HomeMemory {
 
     private var familyMode: Boolean? = null
 
+    /**
+     * Which page the main tab is showing, and whether the category list is open.
+     * =========================================================================
+     * The owner's report, 2026-09-14: *"Category এর ওইখান থেকে কোনো ক্যাটাগরি সিলেক্ট করে
+     * Back করলে সরাসরি Homepage এ নিয়ে যায় এটা কোনো কথা হলো"* — pick a category, press
+     * Back, and the app jumps to the front page instead of to the list of categories.
+     *
+     * Two separate causes, both fixed by moving the state here.
+     *
+     *  1. It was not restored. `mode` was `remember { }` inside HomeScreen, and only the
+     *     top of the screen stack is composed, so opening a title unmounted HomeScreen
+     *     and destroyed it. `SaveableStateProvider` restores `rememberSaveable` only, and
+     *     a Mode carries a whole recipe row, so it was never saveable. Coming back from a
+     *     film therefore always landed on `Mode.Rails` — the front page.
+     *
+     *  2. Back did not know the category page existed. The only BackHandler in the app is
+     *     the global one in MainActivity, which pops the screen *stack*; a category page
+     *     is not on that stack, so Back skipped straight past it — and on the Home tab
+     *     with nothing else stacked, `pop()` falls through to `finish()`, closing the app.
+     *
+     * Kept here rather than persisted: a fresh start still opens on the front page.
+     */
+    var browseMode: Mode? = null
+    var categoriesOpen: Boolean = false
+
     /** Pages of [row] beyond its first — empty for a shelf nobody has scrolled yet. */
     fun extraPagesOf(rowId: String): List<List<Card>> = extraPages[rowId] ?: emptyList()
 
@@ -70,5 +95,9 @@ internal object HomeMemory {
         extraRows.clear()
         extraPages.clear()
         nextPage.clear()
+        // Family Mode decides which categories may exist at all, so a page the viewer was
+        // on under the old rule must not be restored under the new one.
+        browseMode = null
+        categoriesOpen = false
     }
 }

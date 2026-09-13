@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -34,7 +35,7 @@ import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
 
 /** What the main page is currently showing. The shell never changes, only the content. */
-private sealed interface Mode {
+internal sealed interface Mode {
     data object Rails : Mode
     data class Browse(val type: String, val genreId: Int?, val label: String) : Mode
     /** One of MovieBox's own shelves, listed in full. */
@@ -52,8 +53,27 @@ fun HomeScreen(
     onProfile: () -> Unit,
     onScrolling: (Boolean) -> Unit,
 ) {
-    var mode by remember { mutableStateOf<Mode>(Mode.Rails) }
-    var categoriesOpen by remember { mutableStateOf(false) }
+    // Which page this tab is on, and whether the category list is open, both held outside
+    // composition (see HomeMemory) so coming back from a title returns to the category
+    // page the viewer left rather than to the front page.
+    var mode by remember { mutableStateOf(HomeMemory.browseMode ?: Mode.Rails) }
+    var categoriesOpen by remember { mutableStateOf(HomeMemory.categoriesOpen) }
+    LaunchedEffect(mode) { HomeMemory.browseMode = mode }
+    LaunchedEffect(categoriesOpen) { HomeMemory.categoriesOpen = categoriesOpen }
+
+    /**
+     * Back, on this tab, walks back the way the viewer came.
+     * ----------------------------------------------------------------------------
+     * category page -> the list of categories -> the front page -> (the shell's own
+     * handler takes over). Enabled only while there is somewhere of our own to go
+     * back to, so on the front page Back still means exactly what it always meant.
+     */
+    BackHandler(enabled = categoriesOpen || mode !is Mode.Rails) {
+        when {
+            categoriesOpen -> categoriesOpen = false
+            mode !is Mode.Rails -> { mode = Mode.Rails; categoriesOpen = true }
+        }
+    }
     var genres by remember { mutableStateOf<GenreList?>(null) }
     // The extra catalogue's slices, defined by the gateway recipe: which of our categories
     // each one fills, and which of them are categories in their own right. Empty when the

@@ -259,7 +259,36 @@ data class PlaySource(
     val hardAudio: Boolean = false,
     /** File size in bytes when the gateway knew it (FebBox). 0 when unknown. */
     val bytes: Long = 0,
+    /**
+     * This source came from the origin library rather than from one of the sites that
+     * re-publish it.
+     *
+     * Our older providers are themselves re-publishers of the same library — cinemaos
+     * unwraps to the very CDN the origin serves from — so going to the origin is one hop
+     * instead of three. Measured 2026-09-13/14: the origin answers play-info in about
+     * 100 ms where a cold gateway resolve takes 12 to 24 seconds, and of twenty episodes
+     * resolved through the gateway six had no working server at all while the origin had
+     * a 1080p copy of every one of them.
+     *
+     * The viewer never sees where it came from — the name of that library appears nowhere
+     * in the app, which is the owner's standing rule. What they see is the label the
+     * server sheet gives it (see [vipLabel]).
+     */
+    val origin: Boolean = false,
 ) {
+    /**
+     * The word the server sheet puts on an origin server, and the only marker of it the
+     * viewer ever sees.
+     *
+     * Text, never a symbol: the app draws no emoji anywhere — the player's own skip and
+     * speed arrows are drawn shapes for the same reason — and a badge made of one would
+     * be the only emoji in the product. "VIP" is what the owner chose on 2026-09-14. It
+     * describes the server, not a purchase: should a paid tier ever exist it must be
+     * given a different name, or a viewer will read this free badge as something they
+     * are being charged for.
+     */
+    val vipLabel: String? get() = if (origin) "VIP" else null
+
     /** Proven all the way down to real video bytes, not merely answered. */
     val proven: Boolean get() = ok == true && (depth == "segment" || depth == "media")
 
