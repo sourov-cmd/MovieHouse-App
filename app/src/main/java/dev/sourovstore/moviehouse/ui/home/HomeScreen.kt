@@ -151,10 +151,17 @@ fun HomeScreen(
                             val row = loaded[ref.id]
                             if (row == null) RailPlaceholder(ref.title) else PagedRail(row, onOpen)
                         }
-                        // Home is exactly the page it always was: the gateway's hero and
-                        // the gateway's rows, nothing else appended and nothing waiting on
-                        // a second catalogue before it can be drawn. The extra library is
-                        // reached through the categories, where it belongs.
+                        // Every category that exists on the Categories screen also exists
+                        // here, which is the owner's rule (2026-09-14). Which ones, and in
+                        // what order, comes from the gateway recipe's own `home` flag —
+                        // until now that flag was parsed and then never read, so setting it
+                        // could not have done anything. Adult slices pass three locks
+                        // before they are drawn (see homeRails and Settings.adultOnHome).
+                        //
+                        // They are appended AFTER the gateway's own rows, and each one
+                        // draws nothing at all until it has something to show, so the home
+                        // page never waits on a second catalogue before it appears.
+                        items(homeRails(mbRails)) { rail -> MovieBoxHomeRail(rail, onOpen) }
                         item { Spacer(Modifier.height(bottomInset + 96.dp)) }
                     }
                 }

@@ -53,6 +53,35 @@ fun SettingsScreen(
         item {
             FamilyModeCard(Settings.familyMode) { Settings.updateFamilyMode(it) }
         }
+        item {
+            // 18+ on the home page: the second and third of the three locks.
+            // ----------------------------------------------------------------------
+            // The owner's requirement is that these categories reach the home page like
+            // any other, and that nobody is shown them without having asked
+            // ("হুট করে 18+ গুলো দেখালে কেমন হয়ে যায়"). Family Mode is the outer lock and
+            // is deliberately above this row on the screen; this switch is the account's
+            // own answer, off for everyone until it is turned on here, and the first time
+            // it is touched it asks for an age confirmation that is stored once.
+            //
+            // With Family Mode on, the row is disabled rather than hidden, so the reason
+            // it cannot be used is visible instead of mysterious.
+            var asking by remember { mutableStateOf(false) }
+            AdultOnHomeRow(
+                value = Settings.adultConsent,
+                blockedByFamilyMode = Settings.familyMode,
+                onChange = { want ->
+                    if (!want) Settings.updateAdultConsent(false)
+                    else if (Settings.adultAgeConfirmed) Settings.updateAdultConsent(true)
+                    else asking = true
+                },
+            )
+            if (asking) {
+                AgeConfirmDialog(
+                    onConfirm = { Settings.updateAdultConsent(true, ageConfirmed = true); asking = false },
+                    onCancel = { asking = false },
+                )
+            }
+        }
 
         item { Section("Playback") }
         item { Toggle("Autoplay next episode", "Play the next episode automatically.", Settings.autoplayNext) { Settings.updateAutoplayNext(it) } }
@@ -274,4 +303,75 @@ private fun Nav(title: String, subtitle: String, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         IconChevron(16.dp)
     }
+}
+
+/**
+ * The 18+ home-page switch.
+ *
+ * Drawn like any other toggle, and greyed out with its reason stated while Family Mode
+ * holds it shut, because a control that silently does nothing is worse than one that says
+ * why it cannot be used.
+ */
+@Composable
+private fun AdultOnHomeRow(value: Boolean, blockedByFamilyMode: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(enabled = !blockedByFamilyMode) { onChange(!value) }
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Show 18+ categories on Home",
+                color = if (blockedByFamilyMode) MhTextDim else Color.White,
+                fontSize = 14.sp,
+            )
+            Text(
+                if (blockedByFamilyMode) "Family Mode is on, so these stay hidden everywhere."
+                else "Off by default. Turned on, adult categories appear on the home page as well as in Categories.",
+                color = MhTextDim, fontSize = 11.sp, lineHeight = 15.sp,
+            )
+        }
+        Switch(
+            checked = value && !blockedByFamilyMode,
+            enabled = !blockedByFamilyMode,
+            onCheckedChange = { if (!blockedByFamilyMode) onChange(it) },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MhRed,
+                uncheckedThumbColor = Color(0xFF8C8C8C),
+                uncheckedTrackColor = Color(0xFF2A2A2A)
+            )
+        )
+    }
+}
+
+/** Asked once, the first time the switch above is turned on, and never again. */
+@Composable
+private fun AgeConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = Color(0xFF141414),
+        title = { Text("Confirm your age", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                "These categories contain adult material. Turn this on only if you are 18 or older " +
+                    "and want it shown on your home page. You can turn it off again at any time.",
+                color = MhTextDim, fontSize = 13.sp, lineHeight = 19.sp,
+            )
+        },
+        confirmButton = {
+            Text(
+                "I am 18 or older",
+                color = MhRed, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onConfirm() }.padding(12.dp),
+            )
+        },
+        dismissButton = {
+            Text(
+                "Cancel", color = MhTextDim, fontSize = 14.sp,
+                modifier = Modifier.clickable { onCancel() }.padding(12.dp),
+            )
+        },
+    )
 }
