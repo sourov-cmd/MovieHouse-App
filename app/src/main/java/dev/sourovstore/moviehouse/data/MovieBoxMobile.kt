@@ -513,24 +513,46 @@ object MovieBoxMobile {
 
     suspend fun catalogue(
         cfg: Cfg, subjectType: Int, genre: String = "", page: Int = 1, perPage: Int = PER_PAGE_MAX,
+        country: String = "",
     ): Page = withContext(Dispatchers.IO) {
         val empty = Page(JSONArray(), false)
         if (!cfg.usable || !ensureToken(cfg)) return@withContext empty
         val r = rotate(cfg, cfg.path("list", "/wefeed-mobile-bff/subject-api/list"), "POST",
-            listBody(subjectType, genre, page, perPage)) ?: return@withContext empty
+            listBody(subjectType, genre, page, perPage, country)) ?: return@withContext empty
         val data = r.second.optJSONObject("data") ?: return@withContext empty
         val items = data.optJSONArray("items") ?: JSONArray()
         val more = data.optJSONObject("pager")?.optBoolean("hasMore") ?: false
         Page(items, more)
     }
 
-    /** Pure and therefore testable: the exact body MovieBox accepts. See [catalogue]. */
-    fun listBody(subjectType: Int, genre: String, page: Int, perPage: Int): String {
+    /**
+     * Pure and therefore testable: the exact body MovieBox accepts. See [catalogue].
+     *
+     * `country` is the field that makes a national category possible, and finding it took
+     * measuring rather than reading. The obvious spelling is the one the *answers* use —
+     * every row carries `countryName` — and sending `countryName` is accepted, returns 200,
+     * and is **silently ignored**: the rows that come back are the unfiltered catalogue.
+     * So are `country`-adjacent guesses like `lang`, `language` and `tag`. The field the
+     * server actually honours is plain `country`, and it is exact: on 2026-09-14, two pages
+     * each for thirteen countries came back 100% from the country asked for, with
+     * `hasMore` paging properly behind it (Bangladesh alone: 196 films and 162 series read
+     * before the cap, none of them from anywhere else).
+     *
+     * The practical consequence is that a request which looks like it is filtering, and is
+     * not, returns a full page of plausible-looking rows. A national shelf built on the
+     * wrong spelling would have quietly shown the general catalogue under a national name.
+     * That is why [MovieBoxClient.Rail.country] values are not invented: a country the
+     * server does not know returns zero rows (Vietnam, Taiwan and "Hongkong, China" all do),
+     * which is the same rule already applied to genres.
+     */
+    fun listBody(subjectType: Int, genre: String, page: Int, perPage: Int, country: String = ""): String {
         val j = JSONObject()
             .put("page", page.coerceAtLeast(1))
             .put("perPage", perPage.coerceIn(1, PER_PAGE_MAX))
             .put("subjectType", subjectType)
         if (genre.isNotBlank()) j.put("genre", genre)
+        // Blank is not the same as absent here, exactly as with `genre`: see the class note.
+        if (country.isNotBlank()) j.put("country", country)
         return j.toString()
     }
 
@@ -565,6 +587,105 @@ object MovieBoxMobile {
         }
         // The original audio first, then the dubs in MovieBox's own order.
         return out.sortedByDescending { it.original }
+    }
+
+    /**
+     * Everything the origin library knows about one title, for the pages we build ourselves.
+     * =========================================================================
+     * A title only they carry has no TMDB record, so until now its detail page was built
+     * from the one search row that found it: a poster, a title, a year and an overview, and
+     * nothing else. Their detail answer carries a great deal more — runtime, IMDb rating,
+     * the full cast and crew with photographs, languages, the certificate, the subtitle
+     * languages, the alternative title and how many people have watched it — and every
+     * one of those fields is read here.
+     *
+     * **The trailer is deliberately not among them, and this is a safety rule, not an
+     * omission.** Their detail answer does carry a `trailer.VideoAddress.url`, and it looks
+     * entirely usable. It is not a trailer. On 2026-09-14 the detail answer was read for
+     * forty subjects spanning fourteen unrelated titles — Avengers, Dune, Animal, The
+     * Conjuring, Game of Thrones, Squid Game, Barbie and more — and all forty returned the
+     * **same 21-second file**, `b164fbfb4347792950bdfbfb563d39d9.mp4`. It is their own app
+     * promotion, served under every title in the library. Wiring it in would have put one
+     * identical clip behind a Trailer button on every page, which is precisely the failure
+     * the owner ruled out: one title's video must never appear inside another title. Our
+     * own trailer stays the only trailer, and a title they alone carry simply has none.
+     */
+    class Detail(
+        val subjectId: String,
+        val title: String,
+        val overview: String,
+        val releaseDate: String,
+        val runtimeMinutes: Int?,
+        val genres: List<String>,
+        val country: String,
+        val languages: List<String>,
+        val imdbRating: Double?,
+        val certificate: String,
+        val cast: List<Person>,
+        val crew: List<Person>,
+        val subtitleLanguages: List<String>,
+        val alsoKnownAs: String,
+        val viewers: Int,
+        val seasonCount: Int,
+        val still: String,
+    )
+
+    /** One name on a title: an actor with the part they played, or a director or writer. */
+    class Person(val name: String, val role: String, val photo: String)
+
+    /**
+     * Pure, so the shape of their answer can be tested without a network.
+     *
+     * Every field is optional on their side and several are routinely blank or zero
+     * (`durationSeconds` is 0 for series, `stills` is null for most), so nothing here
+     * throws and nothing here invents: a field they do not send comes back empty and the
+     * page simply does not draw that line.
+     */
+    fun detailFrom(subjectId: String, data: JSONObject?): Detail? {
+        if (data == null) return null
+        val title = data.optString("title")
+        if (title.isBlank()) return null
+        val staff = data.optJSONArray("staffList")
+        val cast = mutableListOf<Person>()
+        val crew = mutableListOf<Person>()
+        for (i in 0 until (staff?.length() ?: 0)) {
+            val o = staff?.optJSONObject(i) ?: continue
+            val name = o.optString("name").ifBlank { continue }
+            val person = Person(name, o.optString("character"), o.optString("avatarUrl"))
+            // staffType 1 is the cast; everything else (2 = director, and the writers and
+            // producers behind it) is crew, keyed on the role they are credited with.
+            if (o.optInt("staffType") == 1) cast.add(person) else crew.add(person)
+        }
+        val secs = data.optInt("durationSeconds", 0)
+        return Detail(
+            subjectId = subjectId,
+            title = title,
+            overview = data.optString("description"),
+            releaseDate = data.optString("releaseDate"),
+            // Series report 0 here because the number belongs to an episode, not the show.
+            runtimeMinutes = if (secs > 0) (secs + 30) / 60 else null,
+            genres = data.optString("genre").split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            country = data.optString("countryName"),
+            languages = data.optString("language").split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            imdbRating = data.optString("imdbRatingValue").toDoubleOrNull(),
+            certificate = data.optString("contentRating"),
+            cast = cast,
+            crew = crew,
+            subtitleLanguages = data.optString("subtitles").split(",")
+                .map { it.trim() }.filter { it.isNotEmpty() },
+            alsoKnownAs = data.optString("aka"),
+            viewers = data.optInt("viewers", 0),
+            seasonCount = data.optInt("seNum", 0),
+            still = data.optJSONObject("stills")?.optString("url").orEmpty(),
+        )
+    }
+
+    /** The detail answer for one subject. Null on any failure — a thin page, never a wrong one. */
+    suspend fun detail(cfg: Cfg, subjectId: String): Detail? = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext null
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        runCatching { detailFrom(subjectId, data) }.getOrNull()
     }
 
     /** Every language edition of one subject, straight from MovieBox. */

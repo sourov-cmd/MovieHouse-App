@@ -729,6 +729,15 @@ object MovieBoxClient {
         val title: String,
         val subjectType: Int,
         val genre: String = "",
+        /**
+         * Restrict the slice to one country, using the exact name their server knows
+         * ("Bangladesh", "Korea", "Nigeria"). Blank means the whole catalogue.
+         *
+         * This is what a national category is made of, and it is the recipe's to set: see
+         * [MovieBoxMobile.listBody] for why the field is `country` and not the `countryName`
+         * their own rows carry, and why a name they do not know must never be invented.
+         */
+        val country: String = "",
         /** Adult rows never appear on home; they live behind the 18+ entry. */
         val adult: Boolean = false,
         val onHome: Boolean = false,
@@ -799,6 +808,7 @@ object MovieBoxClient {
                 Rail(
                     id = id, title = title, subjectType = st,
                     genre = o.optString("genre"),
+                    country = o.optString("country"),
                     adult = o.optBoolean("adult", false),
                     onHome = o.optBoolean("home", false),
                     mapType = o.optString("mapType"),
@@ -818,6 +828,20 @@ object MovieBoxClient {
         // still on its way and then have to be taken back off the screen.
         runCatching { MovieBoxAdult.ensure() }
         railsOf(r.json)
+    }
+
+    /**
+     * The origin library's own record of one title, for a title only they carry.
+     *
+     * Empty on any failure, like everything else that reaches out from here: a detail page
+     * that already has a poster and an overview must not lose them because one extra call
+     * did not come back.
+     */
+    suspend fun detailOf(subjectId: String): MovieBoxMobile.Detail? = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext null
+        val mob = r.mobile ?: return@withContext null
+        if (!r.enabled || subjectId.isBlank()) return@withContext null
+        runCatching { MovieBoxMobile.detail(mob, subjectId) }.getOrNull()
     }
 
     /**
@@ -848,7 +872,9 @@ object MovieBoxClient {
             if (!r.enabled) return@withContext MbPage(emptyList(), false)
             runCatching {
                 MovieBoxAdult.ensure()
-                val p = MovieBoxMobile.catalogue(mob, rail.subjectType, rail.genre, page, perPage)
+                val p = MovieBoxMobile.catalogue(
+                    mob, rail.subjectType, rail.genre, page, perPage, rail.country,
+                )
                 MbPage(hitsFrom(p.items), p.hasMore)
             }.getOrElse { MbPage(emptyList(), false) }
         }

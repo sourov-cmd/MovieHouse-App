@@ -68,6 +68,10 @@ android {
             isMinifyEnabled = false
             // ডিবাগ বিল্ডে সিগনেচার চেক বন্ধ (খালি মান = চেক নেই)
             buildConfigField("String", "CERT_SHA256", "\"\"")
+            // টেস্ট বিল্ড আলাদা প্যাকেজে বসে, তাই লাইভ অ্যাপটা আনইনস্টল না করেই
+            // পাশাপাশি দুটোই রাখা যায় — মালিকের শর্ত: প্রমাণ না হওয়া পর্যন্ত লাইভে কিছু নয়।
+            // FileProvider authority আগে থেকেই ${applicationId} ব্যবহার করে, তাই সংঘর্ষ নেই।
+            applicationIdSuffix = ".test"
         }
         release {
             // রিলিজ APK-র সাইনিং সার্টিফিকেটের SHA-256। কেউ APK বদলে নিজের
