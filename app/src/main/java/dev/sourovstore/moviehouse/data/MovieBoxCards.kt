@@ -120,14 +120,32 @@ object MovieBoxCards {
      * genre. Duplicates inside the MovieBox page itself are dropped on title+year, which
      * is how MovieBox lists the same film twice for two audio tracks.
      */
+    /** Films and series: what our own film and series pages are made of. */
+    val FEATURES = setOf(MbIdentity.Kind.FILM, MbIdentity.Kind.SERIES)
+
+    /** Everything else the library carries: kept, never mixed in with the features. */
+    val EXTRAS = setOf(
+        MbIdentity.Kind.KIDS, MbIdentity.Kind.MUSIC,
+        MbIdentity.Kind.SHORT_DRAMA, MbIdentity.Kind.CLIP,
+    )
+
     fun cards(
         hits: List<MovieBoxClient.MbHit>,
         have: Set<String> = emptySet(),
         fromAdultRail: Boolean = false,
+        /**
+         * Which kinds this screen is asking for. Nothing is ever thrown away — the rows
+         * this page does not want belong to another page, and asking for [EXTRAS] returns
+         * exactly those. Defaults to films and series so a film page stays a film page:
+         * before this existed, sections 5, 7 and 9 arrived labelled "movie" and a cricket
+         * highlight sat between two features.
+         */
+        kinds: Set<MbIdentity.Kind> = FEATURES,
     ): List<Card> {
         val seen = mutableSetOf<String>()
         val out = mutableListOf<Card>()
         for (h in hits) {
+            if (h.kind !in kinds) continue
             val key = norm(plainTitle(h.title))
             if (key.isEmpty()) continue
             // A language edition is its own title, not a duplicate of ours.

@@ -559,6 +559,38 @@ object MovieBoxClient {
         out
     }
 
+    /**
+     * The origin library's own captions for whatever is playing.
+     *
+     * Asked for only once a source from that library has actually been resolved, because
+     * the call needs the resource id that resolve noted on the way past. Returns an empty
+     * list on any failure: our own caption service stays exactly as it was underneath, so
+     * a title keeps the captions it always had.
+     */
+    suspend fun captionsFor(source: PlaySource): List<SubtitleTrack> = withContext(Dispatchers.IO) {
+        if (!source.origin) return@withContext emptyList()
+        val key = originKey(source.id) ?: return@withContext emptyList()
+        val cfg = recipe()?.takeIf { it.enabled }?.mobile ?: return@withContext emptyList()
+        val rid = MovieBoxMobile.resourceId(key.subjectId, key.se, key.ep)
+            ?: return@withContext emptyList()
+        runCatching { MovieBoxMobile.captions(cfg, key.subjectId, rid, key.se, key.ep) }
+            .getOrElse { emptyList() }
+    }
+
+    /** Which subject and episode a source of ours came from, read back out of its id. */
+    internal data class OriginKey(val subjectId: String, val se: Int, val ep: Int)
+
+    internal fun originKey(id: String): OriginKey? {
+        // "moviebox-mb:<subjectId>:<se>:<ep>:<shape>[:<resourceId>]" and the older
+        // "moviebox:<subjectId>:<se>:<ep>:<shape>:<height>" from the web path.
+        val parts = id.split(":")
+        if (parts.size < 4) return null
+        if (parts[0] != "moviebox" && parts[0] != "moviebox-mb") return null
+        val se = parts[2].toIntOrNull() ?: return null
+        val ep = parts[3].toIntOrNull() ?: return null
+        return OriginKey(parts[1], se, ep)
+    }
+
     // ---------- catalogue search ----------
     /**
      * MovieBox as a CATALOGUE source, not just a stream provider.
@@ -612,9 +644,16 @@ object MovieBoxClient {
         val out = mutableListOf<MbHit>()
         for (i in 0 until (items?.length() ?: 0)) {
             val o = items!!.optJSONObject(i) ?: continue
-            // subjectType 6 is OST/music: never a playable video.
+            // NOTHING is dropped here any more.
+            // -----------------------------------------------------------------------
+            // This line used to read `if (st == 6) continue`, which threw their whole
+            // music section away — against the owner's rule that nothing of theirs may be
+            // lost — while sections 5, 7 and 9 were let through and labelled "movie", so
+            // cricket highlights and wrestling clips appeared among the feature films.
+            // Every row now becomes a hit carrying what it really is (MbHit.kind), and the
+            // screens decide where to put it. See MbIdentity.kindOf for the survey those
+            // numbers come from.
             val st = o.optInt("subjectType", 1)
-            if (st == 6) continue
             val cover = o.optJSONObject("cover")?.optString("url").orEmpty()
             if (cover.isBlank()) continue
             val title = o.optString("title")
@@ -635,6 +674,7 @@ object MovieBoxClient {
                     restrictKid = o.optInt("restrictKid", 0) == 1,
                     contentRating = o.optString("contentRating").ifBlank { null },
                     subjectType = st,
+                    kind = MbIdentity.kindOf(st),
                     seasons = o.optInt("seNum", 0),
                     cam = o.optBoolean("isCam", false),
                     durationSeconds = o.optInt("durationSeconds", 0),
@@ -664,8 +704,10 @@ object MovieBoxClient {
          */
         val restrictKid: Boolean = false,
         val contentRating: String? = null,
-        /** Their section number (1 movie, 2 tv, 4 anime, 5 kids, 7 short drama). */
+        /** Their section number, exactly as they publish it. */
         val subjectType: Int = 1,
+        /** What that section number means, so a screen never has to read the number. */
+        val kind: MbIdentity.Kind = MbIdentity.Kind.FILM,
         /** Seasons they list; 0 when they publish none. */
         val seasons: Int = 0,
         val cam: Boolean = false,

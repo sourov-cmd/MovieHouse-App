@@ -575,6 +575,74 @@ object MovieBoxMobile {
         dubsFrom(data)
     }
 
+    /**
+     * Which resource each episode is served from, noted as it is resolved.
+     *
+     * Captions are keyed on the resource and not only on the subject, so without this the
+     * caption call answers an empty list. Small, in memory, and re-filled on every resolve.
+     */
+    private val resourceIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun resourceKey(subjectId: String, se: Int, ep: Int) = "$subjectId/$se/$ep"
+
+    internal fun rememberResource(subjectId: String, se: Int, ep: Int, rid: String) {
+        resourceIds[resourceKey(subjectId, se, ep)] = rid
+    }
+
+    fun resourceId(subjectId: String, se: Int, ep: Int): String? =
+        resourceIds[resourceKey(subjectId, se, ep)]
+
+    /**
+     * The captions the origin library really publishes for one episode or film.
+     *
+     * `data/PlayCache.kt` carried the opposite claim for two releases — *"their four
+     * caption endpoints all answer 404, extCaptions came back empty on all fifteen titles
+     * probed"* — and the app therefore never asked. Re-measured on 2026-09-14 against the
+     * live mobile API: `subject-api/get-ext-captions`, given the subject AND the
+     * `resourceId` that play-info hands out for that exact episode, answers HTTP 200 with
+     * real signed `.srt` files. Game of Thrones season 1 episode 1 returns English and
+     * বাংলা among others; Animal returns ten. The old note was written against the dead
+     * web flow, which is why it looked empty.
+     *
+     * The `resourceId` is not optional: without it the answer is an empty list even for a
+     * subject that has captions, which is most likely what produced the original mistake.
+     */
+    suspend fun captions(
+        cfg: Cfg, subjectId: String, resourceId: String, se: Int, ep: Int,
+    ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<SubtitleTrack>()
+        if (!cfg.usable || subjectId.isBlank() || resourceId.isBlank()) return@withContext out
+        if (!ensureToken(cfg)) return@withContext out
+        var p = cfg.path("captions", "/wefeed-mobile-bff/subject-api/get-ext-captions") +
+            "?subjectId=$subjectId&resourceId=$resourceId"
+        if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
+        val arr = rotate(cfg, p, "GET", null)?.second
+            ?.optJSONObject("data")?.optJSONArray("extCaptions")
+        val seen = mutableSetOf<String>()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val c = arr!!.optJSONObject(i) ?: continue
+            val url = c.optString("url")
+            if (url.isBlank() || !url.startsWith("http")) continue
+            if (!seen.add(url.substringBefore('?'))) continue
+            val code = c.optString("lan").ifBlank { "und" }
+            // Their own name for the language is used as given — "বাংলা" is what a Bengali
+            // viewer is looking for, and translating it into "Bengali" would help nobody.
+            val name = c.optString("lanName").ifBlank { code.uppercase() }
+            out.add(
+                SubtitleTrack(
+                    language = code,
+                    label = name,
+                    // Straight from the phone. These URLs are signed and time limited, and
+                    // the gateway cannot fetch this library at all, so routing them through
+                    // it would only break them.
+                    url = url,
+                    src = url,
+                )
+            )
+        }
+        out
+    }
+
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
     suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
         val out = mutableMapOf<Int, Int>()
@@ -636,6 +704,10 @@ object MovieBoxMobile {
         for (i in 0 until (streams?.length() ?: 0)) {
             val st = streams!!.optJSONObject(i) ?: continue
             val cookie = st.optString("signCookie")
+            // The caption endpoint needs the resource this episode is served from, not
+            // just the subject, so it is noted here while we have it.
+            st.optString("resourceId").takeIf { it.isNotBlank() }
+                ?.let { rememberResource(subjectId, se, ep, it) }
             val folder = policyFolder(cookie) ?: continue
             // MovieBox names the folder after the subject and the episode it holds, so the
             // answer says for itself what it is. If it is not what was asked for, it is

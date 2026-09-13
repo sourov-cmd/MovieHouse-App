@@ -494,8 +494,21 @@ fun PlayerScreen(
         // captions are asked for under that id instead; with no match, none are asked for
         // at all rather than a wrong film's being fetched.
         val subsId = if (id > 0) id else MbTmdb.get(id) ?: -1
+        // The origin library's own captions, which the app never used to ask for.
+        // ---------------------------------------------------------------------------
+        // PlayCache.kt recorded, for two releases, that this library publishes no captions
+        // anywhere reachable — "their four caption endpoints all answer 404, extCaptions
+        // came back empty on all fifteen titles probed". That was measured against their
+        // web flow, which is dead. Asked properly on 2026-09-14, with the resource id that
+        // resolve already has in hand, the mobile API answers with real signed .srt files:
+        // Game of Thrones season 1 episode 1 carries English and বাংলা, Animal carries ten.
+        // These are ADDED to whatever our own service returns, never instead of it.
+        val originSubs = chosen?.let { c ->
+            runCatching { MovieBoxClient.captionsFor(c) }.getOrNull().orEmpty()
+        }.orEmpty()
+        if (originSubs.isNotEmpty()) subs = (subs + originSubs).distinctBy { it.url }
         if (subsId > 0) runCatching { Api.subtitles(type, subsId, season, episode) }.onSuccess { list ->
-            subs = list.subtitles
+            subs = (originSubs + list.subtitles).distinctBy { it.url }
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded
             // a few seconds after it started, every single time, for everybody.
@@ -504,7 +517,7 @@ fun PlayerScreen(
             // It is downloaded quietly and only shown once it is a real file on disk, so
             // the picture never waits for a caption host.
             val found = runCatching {
-                SubtitleCache.bestFor(context, list.subtitles, Settings.subtitleLanguage)
+                SubtitleCache.bestFor(context, subs, Settings.subtitleLanguage)
             }.getOrNull()
             if (found != null) {
                 subFiles = (subFiles + (found.first to found.second)).distinctBy { it.first }

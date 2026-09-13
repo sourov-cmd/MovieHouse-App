@@ -45,6 +45,42 @@ object MbIdentity {
     fun norm(s: String?): String = (s ?: "").lowercase().filter { it.isLetterOrDigit() }
 
     /**
+     * What a row from the origin library actually is.
+     *
+     * Their catalogue is not only films and series, and the owner's rule is that none of
+     * it may be thrown away — *"Moviebox এর কোনোকিছুই বাদ দেওয়া যাবে না ... হার্ডকোড করে
+     * কিছু বাদ দিয়ে দেওয়া যাবে না কখনোই"*. Up to 1.1.9 the app did both halves of the
+     * wrong thing at once: it dropped section 6 outright, and it let sections 5, 7 and 9
+     * through **labelled as films**, so a cricket highlight and a wrestling clip sat in
+     * the search results between two feature films.
+     *
+     * Routing replaces both. Nothing is filtered; everything is told apart and sent where
+     * it belongs. The numbers are theirs, surveyed live on 2026-09-14 across seventeen
+     * searches and 361 rows:
+     *
+     *   1  film            101 rows   "The Conjuring", 6720 s
+     *   2  series           61 rows   "Game of Thrones [Hindi] S8"
+     *   5  kids and long clips 46 rows "Bengali Kids Cartoon Videos", genre Cartoon
+     *   6  music            48 rows   "Game Of Thrones Soundtrack", genre POP
+     *   7  short drama      11 rows   vertical serials, genre Modern Drama
+     *   9  short clip       94 rows   sports and wrestling highlights, 50 s
+     */
+    enum class Kind { FILM, SERIES, KIDS, MUSIC, SHORT_DRAMA, CLIP, OTHER;
+        /** True for the two kinds our film and series pages are made of. */
+        val isFeature: Boolean get() = this == FILM || this == SERIES
+    }
+
+    fun kindOf(subjectType: Int): Kind = when (subjectType) {
+        1, 4 -> Kind.FILM          // 4 is their anime section, which is feature length
+        2 -> Kind.SERIES
+        5 -> Kind.KIDS
+        6 -> Kind.MUSIC
+        7 -> Kind.SHORT_DRAMA
+        9 -> Kind.CLIP
+        else -> Kind.OTHER
+    }
+
+    /**
      * A MovieBox title with the markers that belong to the *edition* removed, so what is
      * left is the name of the work: "The Conjuring [Hindi]" and "Game of Thrones S1 - S8"
      * both reduce to the title our catalogue knows.
