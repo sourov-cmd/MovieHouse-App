@@ -25,7 +25,7 @@
 | সাইনিং সার্টিফিকেট | SHA-256 `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577` |
 | GitHub Release | `v1.2.0+22` (CI run 34800369057) |
 | ডাউনলোড | `https://account.sourovstore.dev/download` → CI-র APK-র সাথে বাইট-হুবহু এক (`cmp` মিলিয়ে দেখা) |
-| গেটওয়ে | Worker `moviehouse-api` — recipe **version 3**; UA 1.2.0 → 8,905 B, 63 rails, 28টা home-এ; UA 1.1.9 → 7,151 B (পুরনো ফোনের জন্য অপরিবর্তিত) |
+| গেটওয়ে | Worker `moviehouse-api` — recipe **version 3**; UA 1.2.0 → **69 rails, 33টা home-এ** (2026-09-15 ডিপ্লয়); UA 1.1.9 → 46 rails, home-এ ০ (পুরনো ফোনের জন্য অপরিবর্তিত) |
 | অ্যাকাউন্ট ওয়ার্কার | `mh-account`, deployment `0db071b4784e43b0a4640e7f3bcb3786` |
 | Cloudflare অ্যাকাউন্ট ২ | `2a32b6fbe7428f1dda56286a26300bdf`, zone `sourovstore.dev` |
 | D1 | `moviehouse-store` `6a263e22-4ffe-4f5c-829f-da371f0aefec` (টেবিল `app_config`) |
@@ -34,6 +34,37 @@
 | Brevo | free, 300 sends/day, sender id 2 `MovieHouse <no-reply@sourovstore.dev>` |
 
 `app_config` (D1) কী-গুলো: `latest_version=22`, `latest_name=1.2.0`, `apk_key=current.apk`, `apk_parts=7`, `apk_sha256`, `apk_size`, `release_notes`, `update_mandatory`, `force_all_updates=1`, `api_auth=off`।
+
+## ১ক. 2026-09-15-এ লাইভে যা গেল (PR #21, শুধু Worker — কোনো নতুন APK নয়)
+
+**নতুন APK লাগেনি, আর এটাই এখানে শেখার জিনিস:** সেকশনগুলো সার্ভার থেকেই নিয়ন্ত্রিত, তাই
+লাইভ 1.2.0 ফোনেই নতুন শেলফ দেখানো যায়। শিপ করা 1.2.0-র কোড পড়ে দেখা হয়েছে (অনুমান নয়):
+`MovieBoxClient.railsOf` recipe-র যেকোনো row নেয় (`extra`/`home` পড়ে, শুধু subjectType ৪ ও ৫
+বাদ দেয়), `MovieBoxRail.homeRails` `onHome` দেখে হোম শেলফ বাছে, `HomeScreen` প্রতিটি non-adult
+`extra` স্লাইসকে Categories-এ দেখায়, `MovieBoxGrid` তার ক্যাটাগরি পেজ, আর `cataloguePage`
+`rail.genre`/`rail.country` পাঠায় (`listBody` খালি হলে ফিল্ড বাদ দেয়)।
+
+| যা গেল | কী |
+|---|---|
+| MovieBox-এর নিজের সেকশন | Sports (subjectType 9), **Cricket** (9 + genre `Cricket`), **FightZone** (9 + `Wrestling`), Gaming (8), Food and Cooking (10) — পাঁচটাই Home + Categories-এ |
+| Music (subjectType 6) | ক্যাটাগরি হিসেবে আছে, **Home-এ নেই** — কারণ নিচে |
+| MovieBox client identity | `4.0.02.0831.03` / `50020126` + মিলিয়ে UA-ও `50020126` (আগে `0908.03`+`50020126` = এমন বিল্ড নেই, আর UA-তে `50020120`) |
+| recipe `tv` ব্লক | Clips + Live TV-র জন্য বসানো আছে, 1.2.0 এটা পড়ে না (পরের রিলিজের জন্য) |
+
+**শিপের আগে মাপা:** প্রতিটি শেলফের ৩ পেজ (৬০ row, প্রতিটির title ও cover আছে) + প্রতি শেলফ থেকে
+৩টা random subject আসল signed ফাইলে রিজলভ — ছয়টার সবগুলোতে 3/3।
+
+**Music কেন Home-এ নয়:** ওদের section 6-এর ৩০০ row পড়ে ২টা softcore টাইটেল পাওয়া গেছে, যেগুলো
+ওরা নিজেরাই `Hip Hop & Rap` জেনারে রাখে আর list row ও detail — দুই জায়গাতেই `restrictKid: 0`
+দেয়। মানে আমাদের 18+ শেলফ বা Family Mode কোনোটাই ধরতে পারবে না, ধরার কিছু নেই। সেকশনটা
+Categories-এ পুরোটাই আছে, শুধু সামনের পাতা বাঁচানো হলো। `home: true` করতে চাইলে এক লাইনের ডিপ্লয়।
+
+**ডিপ্লয়ের পর মাপা:** recipe এখনো `version: 3`; 1.2.0 → 69 rails, ছয়টা নতুন id-ই আছে, পাঁচটা
+home-এ; 1.1.9 → আগের ৪৬ rails হুবহু; `/`, `/v1/health`, `/v1/config`, `/v1/genres`, `/v1/home`
+সবই 200। D1-তে `mb_recipe` row নেই, তাই `worker.js`-এর `MB_RECIPE`-ই লাইভ সত্য।
+
+**পরের আপডেটে (স্ক্রিন লাগবে):** Clips (ShortTV — শুধু TV BFF-এই চলে), Live TV (147 দেশ,
+914 চ্যানেল), আর মালিকের বাগ-তালিকা।
 
 ## ২. 1.2.0-তে যা গেছে (PR #18 `feat/moviebox-primary`, PR #19 `feat/apk-parts`)
 
