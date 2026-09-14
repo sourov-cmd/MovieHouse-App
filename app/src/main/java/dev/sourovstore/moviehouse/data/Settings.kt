@@ -29,6 +29,8 @@ object Settings {
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("moviehouse", Context.MODE_PRIVATE)
         familyMode = sp.getBoolean(K_FAMILY, false)          // off by default, the owner's rule
+        adultConsent = sp.getBoolean(K_ADULT_OK, false)      // off by default, always
+        adultAgeConfirmed = sp.getBoolean(K_ADULT_AGE, false)
         autoplayNext = sp.getBoolean(K_AUTONEXT, true)
         autoplayPreviews = sp.getBoolean(K_AUTOPREV, true)
         wifiOnlyDownloads = sp.getBoolean(K_WIFIDL, true)
@@ -63,6 +65,8 @@ object Settings {
     }
 
     private const val K_FAMILY = "family_mode"
+    private const val K_ADULT_OK = "adult_consent"
+    private const val K_ADULT_AGE = "adult_age_confirmed"
     private const val K_AUTONEXT = "autoplay_next"
     private const val K_AUTOPREV = "autoplay_previews"
     private const val K_WIFIDL = "wifi_only_downloads"
@@ -96,6 +100,29 @@ object Settings {
     private fun put(k: String, v: Int) { if (::sp.isInitialized) sp.edit().putInt(k, v).apply() }
 
     var familyMode by mutableStateOf(false); private set
+
+    /**
+     * Whether this account has asked to see 18+ material on the front page.
+     * =========================================================================
+     * The owner's requirement, 2026-09-14: their 18+ categories belong on the home page
+     * like every other category — *"18+ এরগুলো অবশ্যই Homepage এ দেখানোর জন্য সেই একাউন্ট
+     * থেকে পার্মিশন আমাদের নিয়েই করতে হবে নাহলে হুট করে 18+ গুলো দেখালে কেমন হয়ে যায়"*.
+     * Nobody may open the app one morning and find pornography on the front page.
+     *
+     * Three locks, and all three must be open (see [adultOnHome]):
+     *
+     *  1. Family Mode off. It is the outermost lock and it overrides everything; with it
+     *     on, no further question is even asked.
+     *  2. This switch on. It is off for everyone, always, until the viewer turns it on in
+     *     Settings themselves.
+     *  3. [adultAgeConfirmed] — a one-time confirmation shown the first time the switch is
+     *     touched, so turning it on is a deliberate act and not a mis-tap.
+     *
+     * Nothing here changes what the 18+ category itself contains or who may open it. It
+     * decides one thing only: whether those rows are drawn on the home page unasked.
+     */
+    var adultConsent by mutableStateOf(false); private set
+    var adultAgeConfirmed by mutableStateOf(false); private set
     var autoplayNext by mutableStateOf(true); private set
     var autoplayPreviews by mutableStateOf(true); private set
     var wifiOnlyDownloads by mutableStateOf(true); private set
@@ -133,6 +160,19 @@ object Settings {
     var keepHistory by mutableStateOf(true); private set
 
     fun updateFamilyMode(v: Boolean) { familyMode = v; put(K_FAMILY, v) }
+
+    /**
+     * Turning the 18+ switch on is only accepted together with the age confirmation;
+     * turning it off needs nothing and takes effect at once.
+     */
+    fun updateAdultConsent(v: Boolean, ageConfirmed: Boolean = false) {
+        if (v && !(ageConfirmed || adultAgeConfirmed)) return
+        if (v && ageConfirmed && !adultAgeConfirmed) {
+            adultAgeConfirmed = true; put(K_ADULT_AGE, true)
+        }
+        adultConsent = v
+        put(K_ADULT_OK, v)
+    }
     fun updateAutoplayNext(v: Boolean) { autoplayNext = v; put(K_AUTONEXT, v) }
     fun updateAutoplayPreviews(v: Boolean) { autoplayPreviews = v; put(K_AUTOPREV, v) }
     fun updateWifiOnlyDownloads(v: Boolean) { wifiOnlyDownloads = v; put(K_WIFIDL, v) }
@@ -249,6 +289,14 @@ object Settings {
     }
 
     fun blocked(adult: Boolean) = familyMode && adult
+
+    /**
+     * May an 18+ row be drawn on the home page? All three locks, in order.
+     *
+     * Read by the home page and by nothing else. Deliberately a single function so the
+     * rule cannot drift apart between two screens.
+     */
+    fun adultOnHome(): Boolean = !familyMode && adultConsent && adultAgeConfirmed
 
     /**
      * What Family Mode hides. Adult titles, obviously — and MovieBox titles nobody has

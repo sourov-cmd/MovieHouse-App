@@ -279,6 +279,7 @@ object MovieBoxMobile {
                     // sheet can show a real size instead of one estimated from a bitrate.
                     bytes = size,
                     edgeBlind = true,
+                    origin = true,
                     uhd = (height ?: 0) >= 2000,
                 ) to vip
             )
@@ -291,9 +292,16 @@ object MovieBoxMobile {
                 val r = list!!.optJSONObject(k) ?: continue
                 // Series entries carry their own se/ep; a movie's are 0. Anything for
                 // another episode belongs to another request, not to this one.
+                //
+                // An entry that declares no episode at all used to be accepted for every
+                // episode, on the reasoning that it could not be wrong if it said nothing.
+                // It can: one unlabelled file then answers for all ten episodes of a
+                // season, which is the "episode 2 plays episode 1" the owner reported.
+                // For an episode request the numbers must now be present and equal.
                 val rse = r.optInt("se")
                 val rep = r.optInt("ep")
-                if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+                if (se > 0 || ep > 0) { if (rse != se || rep != ep) continue }
+                else if (rse != 0 || rep != 0) continue
                 add(
                     url = r.optString("resourceLink"),
                     size = r.optString("size").toLongOrNull() ?: 0L,
@@ -505,24 +513,46 @@ object MovieBoxMobile {
 
     suspend fun catalogue(
         cfg: Cfg, subjectType: Int, genre: String = "", page: Int = 1, perPage: Int = PER_PAGE_MAX,
+        country: String = "",
     ): Page = withContext(Dispatchers.IO) {
         val empty = Page(JSONArray(), false)
         if (!cfg.usable || !ensureToken(cfg)) return@withContext empty
         val r = rotate(cfg, cfg.path("list", "/wefeed-mobile-bff/subject-api/list"), "POST",
-            listBody(subjectType, genre, page, perPage)) ?: return@withContext empty
+            listBody(subjectType, genre, page, perPage, country)) ?: return@withContext empty
         val data = r.second.optJSONObject("data") ?: return@withContext empty
         val items = data.optJSONArray("items") ?: JSONArray()
         val more = data.optJSONObject("pager")?.optBoolean("hasMore") ?: false
         Page(items, more)
     }
 
-    /** Pure and therefore testable: the exact body MovieBox accepts. See [catalogue]. */
-    fun listBody(subjectType: Int, genre: String, page: Int, perPage: Int): String {
+    /**
+     * Pure and therefore testable: the exact body MovieBox accepts. See [catalogue].
+     *
+     * `country` is the field that makes a national category possible, and finding it took
+     * measuring rather than reading. The obvious spelling is the one the *answers* use —
+     * every row carries `countryName` — and sending `countryName` is accepted, returns 200,
+     * and is **silently ignored**: the rows that come back are the unfiltered catalogue.
+     * So are `country`-adjacent guesses like `lang`, `language` and `tag`. The field the
+     * server actually honours is plain `country`, and it is exact: on 2026-09-14, two pages
+     * each for thirteen countries came back 100% from the country asked for, with
+     * `hasMore` paging properly behind it (Bangladesh alone: 196 films and 162 series read
+     * before the cap, none of them from anywhere else).
+     *
+     * The practical consequence is that a request which looks like it is filtering, and is
+     * not, returns a full page of plausible-looking rows. A national shelf built on the
+     * wrong spelling would have quietly shown the general catalogue under a national name.
+     * That is why [MovieBoxClient.Rail.country] values are not invented: a country the
+     * server does not know returns zero rows (Vietnam, Taiwan and "Hongkong, China" all do),
+     * which is the same rule already applied to genres.
+     */
+    fun listBody(subjectType: Int, genre: String, page: Int, perPage: Int, country: String = ""): String {
         val j = JSONObject()
             .put("page", page.coerceAtLeast(1))
             .put("perPage", perPage.coerceIn(1, PER_PAGE_MAX))
             .put("subjectType", subjectType)
         if (genre.isNotBlank()) j.put("genre", genre)
+        // Blank is not the same as absent here, exactly as with `genre`: see the class note.
+        if (country.isNotBlank()) j.put("country", country)
         return j.toString()
     }
 
@@ -559,12 +589,179 @@ object MovieBoxMobile {
         return out.sortedByDescending { it.original }
     }
 
+    /**
+     * Everything the origin library knows about one title, for the pages we build ourselves.
+     * =========================================================================
+     * A title only they carry has no TMDB record, so until now its detail page was built
+     * from the one search row that found it: a poster, a title, a year and an overview, and
+     * nothing else. Their detail answer carries a great deal more — runtime, IMDb rating,
+     * the full cast and crew with photographs, languages, the certificate, the subtitle
+     * languages, the alternative title and how many people have watched it — and every
+     * one of those fields is read here.
+     *
+     * **The trailer is deliberately not among them, and this is a safety rule, not an
+     * omission.** Their detail answer does carry a `trailer.VideoAddress.url`, and it looks
+     * entirely usable. It is not a trailer. On 2026-09-14 the detail answer was read for
+     * forty subjects spanning fourteen unrelated titles — Avengers, Dune, Animal, The
+     * Conjuring, Game of Thrones, Squid Game, Barbie and more — and all forty returned the
+     * **same 21-second file**, `b164fbfb4347792950bdfbfb563d39d9.mp4`. It is their own app
+     * promotion, served under every title in the library. Wiring it in would have put one
+     * identical clip behind a Trailer button on every page, which is precisely the failure
+     * the owner ruled out: one title's video must never appear inside another title. Our
+     * own trailer stays the only trailer, and a title they alone carry simply has none.
+     */
+    class Detail(
+        val subjectId: String,
+        val title: String,
+        val overview: String,
+        val releaseDate: String,
+        val runtimeMinutes: Int?,
+        val genres: List<String>,
+        val country: String,
+        val languages: List<String>,
+        val imdbRating: Double?,
+        val certificate: String,
+        val cast: List<Person>,
+        val crew: List<Person>,
+        val subtitleLanguages: List<String>,
+        val alsoKnownAs: String,
+        val viewers: Int,
+        val seasonCount: Int,
+        val still: String,
+    )
+
+    /** One name on a title: an actor with the part they played, or a director or writer. */
+    class Person(val name: String, val role: String, val photo: String)
+
+    /**
+     * Pure, so the shape of their answer can be tested without a network.
+     *
+     * Every field is optional on their side and several are routinely blank or zero
+     * (`durationSeconds` is 0 for series, `stills` is null for most), so nothing here
+     * throws and nothing here invents: a field they do not send comes back empty and the
+     * page simply does not draw that line.
+     */
+    fun detailFrom(subjectId: String, data: JSONObject?): Detail? {
+        if (data == null) return null
+        val title = data.optString("title")
+        if (title.isBlank()) return null
+        val staff = data.optJSONArray("staffList")
+        val cast = mutableListOf<Person>()
+        val crew = mutableListOf<Person>()
+        for (i in 0 until (staff?.length() ?: 0)) {
+            val o = staff?.optJSONObject(i) ?: continue
+            val name = o.optString("name").ifBlank { continue }
+            val person = Person(name, o.optString("character"), o.optString("avatarUrl"))
+            // staffType 1 is the cast; everything else (2 = director, and the writers and
+            // producers behind it) is crew, keyed on the role they are credited with.
+            if (o.optInt("staffType") == 1) cast.add(person) else crew.add(person)
+        }
+        val secs = data.optInt("durationSeconds", 0)
+        return Detail(
+            subjectId = subjectId,
+            title = title,
+            overview = data.optString("description"),
+            releaseDate = data.optString("releaseDate"),
+            // Series report 0 here because the number belongs to an episode, not the show.
+            runtimeMinutes = if (secs > 0) (secs + 30) / 60 else null,
+            genres = data.optString("genre").split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            country = data.optString("countryName"),
+            languages = data.optString("language").split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            imdbRating = data.optString("imdbRatingValue").toDoubleOrNull(),
+            certificate = data.optString("contentRating"),
+            cast = cast,
+            crew = crew,
+            subtitleLanguages = data.optString("subtitles").split(",")
+                .map { it.trim() }.filter { it.isNotEmpty() },
+            alsoKnownAs = data.optString("aka"),
+            viewers = data.optInt("viewers", 0),
+            seasonCount = data.optInt("seNum", 0),
+            still = data.optJSONObject("stills")?.optString("url").orEmpty(),
+        )
+    }
+
+    /** The detail answer for one subject. Null on any failure — a thin page, never a wrong one. */
+    suspend fun detail(cfg: Cfg, subjectId: String): Detail? = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext null
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        runCatching { detailFrom(subjectId, data) }.getOrNull()
+    }
+
     /** Every language edition of one subject, straight from MovieBox. */
     suspend fun dubs(cfg: Cfg, subjectId: String): List<Dub> = withContext(Dispatchers.IO) {
         if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
         val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
         val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
         dubsFrom(data)
+    }
+
+    /**
+     * Which resource each episode is served from, noted as it is resolved.
+     *
+     * Captions are keyed on the resource and not only on the subject, so without this the
+     * caption call answers an empty list. Small, in memory, and re-filled on every resolve.
+     */
+    private val resourceIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun resourceKey(subjectId: String, se: Int, ep: Int) = "$subjectId/$se/$ep"
+
+    internal fun rememberResource(subjectId: String, se: Int, ep: Int, rid: String) {
+        resourceIds[resourceKey(subjectId, se, ep)] = rid
+    }
+
+    fun resourceId(subjectId: String, se: Int, ep: Int): String? =
+        resourceIds[resourceKey(subjectId, se, ep)]
+
+    /**
+     * The captions the origin library really publishes for one episode or film.
+     *
+     * `data/PlayCache.kt` carried the opposite claim for two releases — *"their four
+     * caption endpoints all answer 404, extCaptions came back empty on all fifteen titles
+     * probed"* — and the app therefore never asked. Re-measured on 2026-09-14 against the
+     * live mobile API: `subject-api/get-ext-captions`, given the subject AND the
+     * `resourceId` that play-info hands out for that exact episode, answers HTTP 200 with
+     * real signed `.srt` files. Game of Thrones season 1 episode 1 returns English and
+     * বাংলা among others; Animal returns ten. The old note was written against the dead
+     * web flow, which is why it looked empty.
+     *
+     * The `resourceId` is not optional: without it the answer is an empty list even for a
+     * subject that has captions, which is most likely what produced the original mistake.
+     */
+    suspend fun captions(
+        cfg: Cfg, subjectId: String, resourceId: String, se: Int, ep: Int,
+    ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<SubtitleTrack>()
+        if (!cfg.usable || subjectId.isBlank() || resourceId.isBlank()) return@withContext out
+        if (!ensureToken(cfg)) return@withContext out
+        var p = cfg.path("captions", "/wefeed-mobile-bff/subject-api/get-ext-captions") +
+            "?subjectId=$subjectId&resourceId=$resourceId"
+        if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
+        val arr = rotate(cfg, p, "GET", null)?.second
+            ?.optJSONObject("data")?.optJSONArray("extCaptions")
+        val seen = mutableSetOf<String>()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val c = arr!!.optJSONObject(i) ?: continue
+            val url = c.optString("url")
+            if (url.isBlank() || !url.startsWith("http")) continue
+            if (!seen.add(url.substringBefore('?'))) continue
+            val code = c.optString("lan").ifBlank { "und" }
+            // Their own name for the language is used as given — "বাংলা" is what a Bengali
+            // viewer is looking for, and translating it into "Bengali" would help nobody.
+            val name = c.optString("lanName").ifBlank { code.uppercase() }
+            out.add(
+                SubtitleTrack(
+                    language = code,
+                    label = name,
+                    // Straight from the phone. These URLs are signed and time limited, and
+                    // the gateway cannot fetch this library at all, so routing them through
+                    // it would only break them.
+                    url = url,
+                    src = url,
+                )
+            )
+        }
+        out
     }
 
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
@@ -600,6 +797,14 @@ object MovieBoxMobile {
      */
     suspend fun sources(
         cfg: Cfg, subjectId: String, se: Int, ep: Int, label: String, startIndex: Int,
+        /**
+         * How long this episode or film is supposed to run, in minutes, as our own
+         * catalogue has it. Null when we do not know. A stream whose own declared
+         * duration grossly contradicts it is dropped rather than played — see
+         * [MbIdentity.durationOk] and the owner's rule about one title's video never
+         * appearing under another's.
+         */
+        expectMin: Int? = null,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val out = mutableListOf<PlaySource>()
         if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext out
@@ -620,7 +825,20 @@ object MovieBoxMobile {
         for (i in 0 until (streams?.length() ?: 0)) {
             val st = streams!!.optJSONObject(i) ?: continue
             val cookie = st.optString("signCookie")
+            // The caption endpoint needs the resource this episode is served from, not
+            // just the subject, so it is noted here while we have it.
+            st.optString("resourceId").takeIf { it.isNotBlank() }
+                ?.let { rememberResource(subjectId, se, ep, it) }
             val folder = policyFolder(cookie) ?: continue
+            // MovieBox names the folder after the subject and the episode it holds, so the
+            // answer says for itself what it is. If it is not what was asked for, it is
+            // somebody else's video and it is dropped here rather than played.
+            if (!MbIdentity.streamBelongs(folder, subjectId, se, ep)) continue
+            // An /hls/ folder is signed but empty — a title they list and cannot play.
+            // Offering it puts a dead entry into the race ahead of a working server.
+            if (!MbIdentity.folderPlayable(folder)) continue
+            val dur = st.optInt("duration")
+            if (!MbIdentity.durationOk(expectMin, dur)) continue
             val height = bestHeight(st.optString("resolutions").ifBlank { display })
             out.add(
                 PlaySource(
@@ -638,6 +856,7 @@ object MovieBoxMobile {
                     why = label,
                     bytes = st.optString("size").toLongOrNull() ?: 0L,
                     edgeBlind = true,
+                    origin = true,
                 )
             )
         }
@@ -654,6 +873,12 @@ object MovieBoxMobile {
             val f = list!!.optJSONObject(i) ?: continue
             val url = f.optString("resourceLink")
             if (url.isBlank() || isDecoy(url, cfg)) continue
+            // The listing is asked for one episode but answers with whatever it holds, so
+            // an entry that names a different episode is not this episode's video.
+            if (se > 0 || ep > 0) {
+                val rse = f.optInt("se"); val rep = f.optInt("ep")
+                if ((rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+            }
             if (out.any { fileIdentity(it.url) == fileIdentity(url) }) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
             if (size in 1 until cfg.minBytes) continue          // never a film or an episode
@@ -672,6 +897,7 @@ object MovieBoxMobile {
                     why = label,
                     bytes = size,
                     edgeBlind = true,
+                    origin = true,
                 )
             )
         }

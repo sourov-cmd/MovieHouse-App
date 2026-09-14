@@ -109,6 +109,44 @@ fun DetailScreen(
             detail = synthetic
             if (synthetic.type == "tv") season = synthetic.seasons.firstOrNull()?.number ?: 1
             onDetailLoaded(synthetic)
+
+            // The rest of their record, which the search row does not carry.
+            // ----------------------------------------------------------------------
+            // The owner asked why a title only they carry shows so much less than one of
+            // ours. This is why: the page above is built from a search result, and a search
+            // result has a poster, a title, a year and an overview in it. Their detail
+            // answer has the runtime, the IMDb rating, the whole cast and crew with
+            // photographs, the languages, the certificate, the subtitle languages and the
+            // alternative title, and none of it was ever asked for.
+            //
+            // It is fetched after the page is already on screen and merged into it, so the
+            // page appears at the same moment it does today and fills in rather than making
+            // the viewer wait. If the call fails the page stays exactly as it is.
+            //
+            // Their `trailer` field is not read, on purpose — see MovieBoxMobile.Detail.
+            val more = runCatching { MovieBoxClient.detailOf(mbCard.mbId.orEmpty()) }.getOrNull()
+            if (more != null) {
+                val filled = synthetic.copy(
+                    // Only ever fill a gap: what the card already proved is not overwritten.
+                    overview = synthetic.overview?.takeIf { it.isNotBlank() } ?: more.overview,
+                    releaseDate = more.releaseDate.ifBlank { null },
+                    runtime = more.runtimeMinutes,
+                    score = synthetic.score ?: more.imdbRating,
+                    certification = synthetic.certification?.takeIf { it.isNotBlank() }
+                        ?: more.certificate.ifBlank { null },
+                    genres = synthetic.genres.ifEmpty { more.genres },
+                    countries = synthetic.countries.ifEmpty { listOfNotNull(more.country.ifBlank { null }) },
+                    languages = more.languages,
+                    originalTitle = more.alsoKnownAs.ifBlank { null },
+                    backdrop = synthetic.backdrop ?: more.still.ifBlank { null },
+                    cast = more.cast.map { CastMember(name = it.name, character = it.role, photo = it.photo) },
+                    crew = more.crew.groupBy { it.role.ifBlank { "Crew" } }
+                        .map { (job, people) -> CrewGroup(job = job, names = people.map { it.name }) },
+                )
+                detail = filled
+                TitleFacts.put(type, id, filled.year, filled.runtime, null)
+                onDetailLoaded(filled)
+            }
             // Captions only: the same film in TMDB, if the gateway's search is sure about
             // it. Nothing on this page and nothing about playback uses this match.
             runCatching {
@@ -125,6 +163,11 @@ fun DetailScreen(
         runCatching { Api.title(type, id) }
             .onSuccess {
                 detail = it
+                // The year, the runtime and the original-language title are what prove a
+                // source belongs to THIS film and not to another of the same name, so they
+                // are written down the moment they arrive and the player reads them
+                // without a round trip of its own.
+                TitleFacts.put(type, id, it.year, it.runtime, it.originalTitle)
                 onDetailLoaded(it)
                 if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1
             }
@@ -178,6 +221,7 @@ fun DetailScreen(
                 MovieBoxClient.resolve(
                     d.type, d.title, d.year, sn, ep, startIndex = 1,
                     knownSubjectId = mbCard.mbId, knownDetailPath = mbCard.mbPath,
+                    expectMin = if (d.type == "tv") null else d.runtime,
                 )
             }.getOrNull().orEmpty()
             if (mbOnly.isNotEmpty()) {
@@ -197,7 +241,11 @@ fun DetailScreen(
         coroutineScope {
             val mbCall = async {
                 runCatching {
-                    MovieBoxClient.resolve(d.type, d.title, d.year, sn, ep, startIndex = 900)
+                    MovieBoxClient.resolve(
+                        d.type, d.title, d.year, sn, ep, startIndex = 900,
+                        expectMin = if (d.type == "tv") null else d.runtime,
+                        originalTitle = d.originalTitle,
+                    )
                 }.getOrNull().orEmpty()
             }
             val quick = async { runCatching { Api.play(d.type, d.id, sn, ep) }.getOrNull() }
@@ -271,6 +319,9 @@ fun DetailScreen(
                             season = sn,
                             episode = ep,
                             mbId = mbCard?.mbId,
+                            titleHint = d.title,
+                            episodeRuntimeMin =
+                                if (isTv) episodes?.episodes?.firstOrNull { it.number == ep }?.runtime else d.runtime,
                             onExpand = { onFullscreen(d, sn, ep) },
                             onClose = { inline = false }
                         )

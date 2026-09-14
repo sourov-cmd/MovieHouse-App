@@ -755,6 +755,78 @@ const MB_RECIPE = {
   ],
 };
 
+/* ==================== NATIONAL CATEGORIES (2026-09-14) ====================
+ * The owner's report was that their app has categories ours does not — "Bengali Cinema"
+ * was his example — and that ours could only find those titles by searching for them.
+ *
+ * The reason was that we had no way to ask for them. Their list endpoint was believed to
+ * filter on genre alone, and it does reject every language and nationality spelled as a
+ * genre ("Bengali", "Bangla", "Hindi", "Tamil" all return zero rows). It turns out to
+ * accept a `country` field as well, and that field is easy to get wrong in the worst
+ * possible way: the rows it returns all carry `countryName`, and sending `countryName`
+ * back is accepted, answers 200, and is silently ignored — you get the general catalogue,
+ * looking exactly like a filtered one. Plain `country` is the field that works.
+ *
+ * Measured on 2026-09-14 before any of this was written, two pages per country, and then
+ * to the paging cap for the ones below: 100% of rows came back from the country asked for
+ * (Bangladesh 196 films and 162 series, India 240 and 240, Korea, Japan, Nigeria, Turkey,
+ * Pakistan, Thailand, Indonesia, Philippines, Egypt all likewise). Countries their server
+ * does not know return zero rows rather than an error — Vietnam, Taiwan and
+ * "Hongkong, China" all do — so, exactly as with genres, nothing here is invented: every
+ * name below was checked against the live API and returns a full page.
+ *
+ * Names are ours, not theirs. "Bengali Cinema" is what the owner calls it.
+ *
+ * WHY THESE ARE SERVED SEPARATELY, AND ONLY TO 1.2.0 AND LATER
+ * ------------------------------------------------------------------------
+ * A build that predates the app-side support parses `id`, `title`, `subjectType`, `genre`
+ * and the flags, and ignores any field it does not know — including `country`. So an older
+ * phone handed one of these rows would show a shelf headed "Bengali Cinema" and fill it
+ * with the unfiltered catalogue: American films under a Bangladeshi heading. Bumping the
+ * recipe's own `version` is not the answer either, because the app refuses a recipe from
+ * the future outright and would lose the whole library rather than one shelf.
+ *
+ * So the gate is the app version in the User-Agent, which every build already sends. An
+ * older phone gets byte-for-byte the recipe it gets today; these rows exist only for the
+ * build that understands them. That also makes this deploy safe to ship before the
+ * release, because for every phone in the field today it changes nothing at all.
+ */
+const MB_COUNTRY_RAILS = [
+  { id: "mb-c-bd", title: "Bengali Cinema", subjectType: 1, country: "Bangladesh", extra: true, home: true },
+  { id: "mb-c-bd-tv", title: "Bengali Series", subjectType: 2, country: "Bangladesh", extra: true, home: true },
+  { id: "mb-c-in", title: "Indian Cinema", subjectType: 1, country: "India", extra: true, home: true },
+  { id: "mb-c-in-tv", title: "Indian Series", subjectType: 2, country: "India", extra: true, home: true },
+  { id: "mb-c-pk", title: "Pakistani Cinema", subjectType: 1, country: "Pakistan", extra: true, home: false },
+  { id: "mb-c-pk-tv", title: "Pakistani Drama", subjectType: 2, country: "Pakistan", extra: true, home: true },
+  { id: "mb-c-kr-tv", title: "Korean Drama", subjectType: 2, country: "Korea", extra: true, home: true },
+  { id: "mb-c-kr", title: "Korean Cinema", subjectType: 1, country: "Korea", extra: true, home: false },
+  { id: "mb-c-jp", title: "Japanese Cinema", subjectType: 1, country: "Japan", extra: true, home: false },
+  { id: "mb-c-jp-tv", title: "Japanese Series", subjectType: 2, country: "Japan", extra: true, home: false },
+  { id: "mb-c-tr-tv", title: "Turkish Drama", subjectType: 2, country: "Turkey", extra: true, home: true },
+  { id: "mb-c-th-tv", title: "Thai Drama", subjectType: 2, country: "Thailand", extra: true, home: false },
+  { id: "mb-c-cn-tv", title: "Chinese Drama", subjectType: 2, country: "China", extra: true, home: false },
+  { id: "mb-c-id", title: "Indonesian Cinema", subjectType: 1, country: "Indonesia", extra: true, home: false },
+  { id: "mb-c-ph", title: "Filipino Cinema", subjectType: 1, country: "Philippines", extra: true, home: false },
+  { id: "mb-c-ng", title: "Nollywood", subjectType: 1, country: "Nigeria", extra: true, home: false },
+  { id: "mb-c-eg", title: "Arabic Cinema", subjectType: 1, country: "Egypt", extra: true, home: false },
+];
+
+/** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
+function appVersion(request) {
+  const m = /^MovieHouse-Android\/(\d+)\.(\d+)\.(\d+)/.exec(
+    request.headers.get("user-agent") || "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** True when the caller is at least the given version. Unknown callers are treated as old. */
+function atLeast(request, major, minor, patch) {
+  const v = appVersion(request);
+  if (!v) return false;
+  if (v[0] !== major) return v[0] > major;
+  if (v[1] !== minor) return v[1] > minor;
+  return v[2] >= patch;
+}
+
 /**
  * The 18+ index the app asks for, and why the app cannot work this out for itself.
  *
@@ -798,7 +870,7 @@ async function routeMbAdult(env) {
   return json(out, 200, { "cache-control": "public, max-age=21600" });
 }
 
-async function routeMbRecipe(env) {
+async function routeMbRecipe(env, request) {
   let recipe = MB_RECIPE;
   try {
     const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_recipe'").first();
@@ -808,7 +880,45 @@ async function routeMbRecipe(env) {
       if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
     }
   } catch {}
-  return json(recipe, 200, { "cache-control": "public, max-age=600" });
+  let tailored = false;
+  // Everything below is for 1.2.0 and later only. An older phone gets exactly the recipe
+  // it gets today, byte for byte, because it would misread both of these changes: it
+  // ignores `country` (and would fill a national shelf with the general catalogue) and it
+  // has no home shelves of its own to put `home: true` into.
+  if (atLeast(request, 1, 2, 0) && Array.isArray(recipe.rails) && recipe.rails.length) {
+    const have = new Set(recipe.rails.map((x) => x && x.id));
+    let rails = recipe.rails.concat(MB_COUNTRY_RAILS.filter((x) => !have.has(x.id)));
+    /* HOME AND CATEGORIES NOW AGREE (the owner's rule, 2026-09-14)
+     * ------------------------------------------------------------------
+     * "A category that is in the library and in our Categories but missing from our
+     * Homepage is not allowed to happen."
+     *
+     * `home: true` goes on the rows that are categories in their own right — the ones
+     * with `extra: true`, which are listed on the Categories screen under their own name
+     * because we own no category for them, and the `adult: true` ones. Those are exactly
+     * the entries a viewer can open from Categories and then fail to find on Home.
+     *
+     * It does NOT go on the `mapType` rows, and that is not an exception to his rule. A
+     * mapped row is not a category: it is the second half of one of ours. "Action" on the
+     * Categories screen is our own Action page, which lists our titles and then the ones
+     * only they carry; it is already on the home page as our own Action row. Marking the
+     * mapped row for home as well would put a second Action shelf beside the first.
+     *
+     * The adult rows are marked like any other, and the app is what holds them back: they
+     * are drawn on Home only with Family Mode off, the account's 18+ switch on and the age
+     * confirmed. Marking them here is what makes that switch mean anything.
+     */
+    rails = rails.map((x) => (x && (x.extra || x.adult) ? { ...x, home: true } : x));
+    recipe = { ...recipe, rails };
+    tailored = true;
+  }
+  // Only the tailored answer depends on the User-Agent, and only that one is kept out of
+  // shared caches. Every phone in the field today is below 1.2.0 and therefore still gets
+  // the identical body under the identical, publicly cacheable headers it gets now — this
+  // deploy is a no-op for them, which is the whole point of gating it here.
+  return json(recipe, 200, tailored
+    ? { "cache-control": "private, max-age=600", vary: "user-agent" }
+    : { "cache-control": "public, max-age=600", vary: "user-agent" });
 }
 
 /**
@@ -5172,7 +5282,7 @@ export default {
         return json(out);
       }
       if (p === "/v1/config") return routeConfig(env);
-      if (p === "/v1/mb-recipe") return routeMbRecipe(env);
+      if (p === "/v1/mb-recipe") return routeMbRecipe(env, request);
       if (p === "/v1/mb-adult") return routeMbAdult(env);
       if (p === "/v1/mb-diag") return routeMbDiag(env, request, url, ctx);
       // Which storage backend is actually alive. A quota that runs out is invisible

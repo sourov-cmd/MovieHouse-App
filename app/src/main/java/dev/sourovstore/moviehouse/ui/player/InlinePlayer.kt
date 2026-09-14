@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 
 /**
@@ -50,6 +51,14 @@ fun InlinePlayer(
     episode: Int?,
     /** The extra catalogue's own id, when this title came from there; keys the resume. */
     mbId: String? = null,
+    /**
+     * The title as our own catalogue names it, so the origin library can be asked for a
+     * title this player was handed by id alone. Blank means do not ask by name — never
+     * guess, because a guessed name is how another film's video arrives.
+     */
+    titleHint: String = "",
+    /** This episode's runtime in minutes, used only to refuse an answer of the wrong length. */
+    episodeRuntimeMin: Int? = null,
     onExpand: (positionMs: Long) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -117,7 +126,36 @@ fun InlinePlayer(
         // A MovieBox-only title is unknown to the gateway by definition, so the calls
         // below can only 404. They used to run anyway, and their round trips were pure
         // dead time before MovieBox was even asked. Skip straight to MovieBox.
-        val mbOnly = MbRegistry.get(id) != null
+        // The origin library, asked for every title and every episode, at the same time as
+        // the gateway — see the same change in PlayerScreen for why: it used to be asked
+        // only for cards that came out of its own catalogue, which left every episode
+        // after the first of every TMDB series with the gateway as its only chance.
+        val mbEntry = MbRegistry.get(id)
+        val mbOnly = mbEntry != null
+        val epRuntime = episodeRuntimeMin
+        val mbJob = async {
+            runCatching {
+                val mb = mbEntry
+                if (mb != null) MovieBoxClient.resolve(
+                    type, mb.title, mb.year, season, episode, startIndex = 1,
+                    knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
+                    expectMin = epRuntime,
+                ) else if (titleHint.isNotBlank()) {
+                    var facts = TitleFacts.get(type, id)
+                    if (facts == null && id > 0) {
+                        runCatching { Api.title(type, id) }.getOrNull()?.let { d ->
+                            TitleFacts.put(type, id, d.year, d.runtime, d.originalTitle)
+                            facts = TitleFacts.get(type, id)
+                        }
+                    }
+                    MovieBoxClient.resolve(
+                        type, titleHint, facts?.year, season, episode, startIndex = 900,
+                        expectMin = epRuntime ?: facts?.runtimeMin,
+                        originalTitle = facts?.originalTitle,
+                    )
+                } else emptyList()
+            }.getOrNull().orEmpty()
+        }
         if (chosen == null && sources.any { it.ok == true }) { chosen = bestOf(sources); status = "" }
         if (chosen == null && !mbOnly) {
             runCatching { Api.play(type, id, season, episode) }
@@ -139,38 +177,25 @@ fun InlinePlayer(
                         chosen = best; attempt = 0; containerAttempt = 0; status = ""
                     }
                 }
-                if (chosen == null && !mbOnly) { failed = true; status = "No server has this yet" }
+                // The failure report waits until the origin has answered too — see below.
             }
-            .onFailure { if (chosen == null && !mbOnly) { failed = true; status = "Could not reach MovieHouse" } }
-        // A MovieBox-only title is unknown to the gateway by definition, so the call
-        // above answers 404 and nothing above this line can ever find it a server. Its
-        // real subject is registered when the card is opened, so resolve that directly
-        // and let the ordinary picking and racing run over the result.
+        val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
+        if (mbFound.isNotEmpty()) {
+            val merged = (mbFound + sources).distinctBy { it.url }
+            val ordered = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+            PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
+            sources = ordered
+            val pick = bestOf(ordered)
+                ?: ordered.firstOrNull { s -> s.ok != false }
+                ?: ordered.firstOrNull { s -> s.usable }
+            if (pick != null && (chosen == null || (!ready && pick.url != chosen?.url))) {
+                chosen = pick; failed = false; status = ""
+                attempt = 0; containerAttempt = 0
+            } else if (chosen != null) { failed = false; status = "" }
+        }
         if (chosen == null) {
-            val mb = MbRegistry.get(id)
-            if (mb != null) {
-                val found = runCatching {
-                    MovieBoxClient.resolve(
-                        type, mb.title, mb.year, season, episode, startIndex = 1,
-                        knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
-                    )
-                }.getOrNull().orEmpty()
-                if (found.isNotEmpty()) {
-                    val ordered = runCatching { SourceRace.order(found) }.getOrNull() ?: found
-                    PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
-                    sources = ordered
-                    val pick = bestOf(ordered)
-                        ?: ordered.firstOrNull { s -> s.ok != false }
-                        ?: ordered.firstOrNull { s -> s.usable }
-                    if (pick != null) {
-                        chosen = pick; failed = false; status = ""
-                        attempt = 0; containerAttempt = 0
-                    }
-                }
-                // MovieBox was this title's only chance. Report it only now that its
-                // turn is over, so a title that does play never flashes an error first.
-                if (chosen == null) { failed = true; status = "Could not reach MovieHouse" }
-            }
+            failed = true
+            status = if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
         }
     }
 

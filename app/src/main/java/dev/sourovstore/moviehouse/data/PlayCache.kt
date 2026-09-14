@@ -91,11 +91,19 @@ object MbRegistry {
 /**
  * A MovieBox-only title matched to its TMDB entry — used for captions and nothing else.
  * =============================================================================
- * MovieBox says which subtitle languages a title has (`subtitles: "English"`) but publishes
- * no caption file anywhere the app can reach: their four caption endpoints all answer 404,
- * `extCaptions` came back empty on all fifteen titles probed, and their DASH manifests carry
- * video and one audio track with no text track (measured 2026-09-11/12). So a caption for a
- * MovieBox title has to come from our own subtitle service, which is keyed on TMDB ids.
+ * CORRECTION, 2026-09-14. What this note used to say — "their four caption endpoints all
+ * answer 404, `extCaptions` came back empty on all fifteen titles probed" — is wrong, and
+ * it was wrong in a way that cost the app every caption that library has. That probe went
+ * through their web flow, which no longer carries anything. Asked on the mobile API, with
+ * the `resourceId` that play-info hands out alongside the stream, `get-ext-captions`
+ * answers HTTP 200 with real signed `.srt` files: Game of Thrones season 1 episode 1
+ * returns English and বাংলা, Animal returns ten languages. Without the resourceId the same
+ * call returns an empty list, which is almost certainly how the original mistake was made.
+ * Those captions are now fetched (see MovieBoxMobile.captions) and merged with ours.
+ *
+ * Our own subtitle service still runs underneath and is still keyed on TMDB ids, so a
+ * title keeps every caption it already had; the match below is what lets a title that
+ * exists only in that library reach it.
  *
  * This holds the match: MovieBox title to TMDB id, found through the gateway's own search.
  * It is deliberately never used for playback or for the detail page — a wrong match would

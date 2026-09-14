@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  টেস্ট বিল্ডের নাম আলাদা, যাতে হোম স্ক্রিনে লাইভ অ্যাপ আর টেস্ট অ্যাপ গুলিয়ে না যায়।
+  শুধু debug সোর্স-সেটে থাকায় রিলিজ বিল্ডে এর কোনো প্রভাব নেই।
+-->
+<resources>
+    <string name="app_name">MovieHouse Test</string>
+</resources>

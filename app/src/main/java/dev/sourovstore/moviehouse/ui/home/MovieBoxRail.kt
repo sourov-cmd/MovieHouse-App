@@ -71,6 +71,62 @@ suspend fun mbFill(rail: MovieBoxClient.Rail, page: Int, have: Set<String>): Pai
     return visible(MovieBoxCards.cards(got.hits, have, rail.adult)) to got.hasMore
 }
 
+/**
+ * One slice of the extra library as a shelf on the home page.
+ * =============================================================================
+ * The owner's requirement, 2026-09-14: a category that exists on our Categories screen
+ * must exist on the home page too — his words were that a slice being in the extra
+ * library and in our Categories but missing from Home is not allowed to happen.
+ *
+ * Two things stopped that, and both are fixed together. The recipe's `home` flag was
+ * parsed into `Rail.onHome` and then read **nowhere in the app**, so setting it on the
+ * gateway could never have put a shelf on the home page; and the home page drew the
+ * gateway's rows and nothing else. This composable is the missing half: which shelves
+ * appear, and in what order, still comes from the recipe, so a category can be added or
+ * taken away with a Worker deploy rather than an app release.
+ *
+ * The shelf is never named after that library — the name shown is the one we give it,
+ * which is the owner's standing rule and is guarded by NoSourceNameInUiTest.
+ */
+@Composable
+fun MovieBoxHomeRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
+    var cards by remember(rail.id) { mutableStateOf(MbMemory.homeCards(rail.id)) }
+    LaunchedEffect(rail.id, Settings.familyMode) {
+        if (cards.isNotEmpty()) return@LaunchedEffect
+        val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull() ?: return@LaunchedEffect
+        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult))
+        if (made.isNotEmpty()) { cards = made; MbMemory.rememberHome(rail.id, made) }
+    }
+    // A shelf that has nothing in it is not drawn at all, rather than left as an empty
+    // heading: the home page must not grow a row of blank space because one slice was
+    // unreachable for a moment.
+    if (cards.isEmpty()) return
+    Column(Modifier.padding(top = 14.dp)) {
+        Text(
+            rail.title,
+            color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+            items(cards) { c ->
+                Box(Modifier.padding(horizontal = 4.dp)) {
+                    PosterCard(c, null, onOpen, modifier = Modifier.width(108.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Which slices belong on the home page, in the recipe's own order.
+ *
+ * Family Mode removes the adult ones outright. With Family Mode off they are still not
+ * shown unless the viewer has turned the 18+ switch on for this account and confirmed
+ * their age — all three locks, in [Settings.adultOnHome].
+ */
+fun homeRails(all: List<MovieBoxClient.Rail>): List<MovieBoxClient.Rail> =
+    all.filter { it.onHome && (!it.adult || Settings.adultOnHome()) }
+
 /** The whole of one MovieBox shelf as a grid, for the Categories entry. */
 @Composable
 fun MovieBoxGrid(
@@ -140,7 +196,12 @@ internal object MbMemory {
     private val cards = mutableMapOf<String, List<Card>>()
     private val pages = mutableMapOf<String, Int>()
     private val hasMore = mutableMapOf<String, Boolean>()
+    /** The first page of each home shelf, so the home page refills instantly on return. */
+    private val home = mutableMapOf<String, List<Card>>()
     private var familyMode: Boolean? = null
+
+    fun homeCards(id: String): List<Card> = home[id] ?: emptyList()
+    fun rememberHome(id: String, list: List<Card>) { home[id] = list }
 
     fun cardsOf(id: String): List<Card> = cards[id] ?: emptyList()
     fun pageOf(id: String): Int = pages[id] ?: 0
@@ -162,5 +223,6 @@ internal object MbMemory {
         cards.clear()
         pages.clear()
         hasMore.clear()
+        home.clear()
     }
 }
