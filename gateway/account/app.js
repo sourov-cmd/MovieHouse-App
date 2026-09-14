@@ -101,13 +101,20 @@ export async function appLatest(request, env) {
  * আর ফাইলটা কোথাও পাবলিক থাকবে না। তাই APK জমা থাকে তাঁরই Cloudflare KV-তে
  * (প্রাইভেট), আর এই একটাই লিংক সেটা ফোনে পাঠায়। কোনো HTML, কোনো তালিকা,
  * কোনো ডিরেক্টরি — শুধু ফাইল।
+ *
+ * টুকরো করে রাখা APK (`apk_parts`, ২০২৬-০৯-১৪)
+ * -----------------------------------------------------------------------------
+ * `apk_parts = 0` (ডিফল্ট) হলে আগের মতোই একটাই KV কী (`apk_key`) পাঠানো হয়।
+ * `apk_parts = N` হলে ফাইলটা `apk_key.p1 … apk_key.pN` — ক্রমে জোড়া দিয়ে একটাই
+ * ধারা হিসেবে যায়। কারণ: APK KV-তে তোলা হয় Cloudflare API দিয়ে, আর সেই পথে এক
+ * রিকোয়েস্টে ১ MB-র বেশি পাঠানো যায় না; তাই আপলোডটা টুকরো হয়। এখানে কোনো লেখার
+ * পথ যুক্ত হয়নি — KV-তে লেখা আগের মতোই কেবল Cloudflare API দিয়ে হয় (পুরনো
+ * `/v1/app/import` ফেরানো হয়নি, ওটা ৪০৪-ই থাকে)।
  */
 export async function appDownload(request, env) {
   const cfg = await mhConfig(env);
   const key = cfg.apk_key || "current.apk";
   if (!env.APK) return new Response("Not found", { status: 404 });
-  const obj = await env.APK.get(key, "stream");
-  if (!obj) return new Response("Not found", { status: 404 });
   const name = `MovieHouse-${cfg.latest_name || "latest"}.apk`;
   const headers = {
     "content-type": "application/vnd.android.package-archive",
@@ -118,6 +125,47 @@ export async function appDownload(request, env) {
   };
   const size = mhCfgNum(cfg, "apk_size");
   if (size > 0) headers["content-length"] = String(size);
+
+  const parts = mhCfgNum(cfg, "apk_parts");
+  if (parts > 0) {
+    const names = [];
+    for (let i = 1; i <= parts; i++) names.push(`${key}.p${i}`);
+    // সব টুকরো আছে কি না আগে দেখে নেওয়া হয় — একটাও না থাকলে একটা বাইটও পাঠানো
+    // হয় না, নইলে ফোনে অর্ধেক ফাইল নেমে ইনস্টল ভেঙে যেত।
+    const have = new Set();
+    let cursor = undefined;
+    for (let guard = 0; guard < 10; guard++) {
+      const page = await env.APK.list({ prefix: key + ".p", cursor });
+      for (const k of page.keys || []) have.add(k.name);
+      if (page.list_complete || !page.cursor) break;
+      cursor = page.cursor;
+    }
+    if (!names.every((n) => have.has(n))) return new Response("Not found", { status: 404 });
+    if (request.method === "HEAD") return new Response(null, { headers });
+    // টুকরোগুলো একটার পর একটা পাঠানো হয় — একসাথে সর্বোচ্চ একটা টুকরো মেমোরিতে।
+    const { readable, writable } = new TransformStream();
+    const w = writable.getWriter();
+    (async () => {
+      try {
+        for (const n of names) {
+          const buf = await env.APK.get(n, "arrayBuffer");
+          if (!buf) throw new Error("missing " + n);
+          await w.write(new Uint8Array(buf));
+        }
+        await w.close();
+      } catch (e) {
+        try {
+          await w.abort(e);
+        } catch {
+          /* ক্লায়েন্ট আগেই চলে গেছে */
+        }
+      }
+    })();
+    return new Response(readable, { headers });
+  }
+
+  const obj = await env.APK.get(key, "stream");
+  if (!obj) return new Response("Not found", { status: 404 });
   // HEAD-এ শুধু হেডার — অ্যাপ আকার জানতে এটাই ব্যবহার করতে পারে
   if (request.method === "HEAD") return new Response(null, { headers });
   return new Response(obj, { headers });
