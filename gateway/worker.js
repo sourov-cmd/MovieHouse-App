@@ -673,6 +673,86 @@ const MB_RECIPE = {
   },
 
   /*
+   * MovieBox's TV app API — the only place their short dramas actually come from.
+   *
+   * Why a second block at all. Their ShortTV catalogue is visible from the mobile API
+   * (subjectType 7 lists fine) but not playable through it: 60 shorts were sampled on
+   * 2026-09-15 and every one answered with no signed file — play-info returns no usable
+   * stream and `subject-api/get` carries only `type: 1` detectors. The owner confirmed the
+   * same titles play in MovieBox's own app, so the file exists and the mobile BFF is simply
+   * not the door to it.
+   *
+   * How this host was found, since it is not published anywhere. On api*.aoneroom.com a
+   * made-up path under `wefeed-mobile-bff/` answers 404 with the text body
+   * `404 page not found` — the service was reached and rejected the path. Anything under
+   * `wefeed-tv-bff/` answers with an empty 404 from istio-envoy, byte-identical to an
+   * invented prefix like `wefeed-zzz-bff` — the prefix is not routed on that host at all.
+   * So the TV service lives elsewhere, and `tv.aoneroom.com` is the host that answers
+   * `wefeed-tv-bff/*` with 407 "Signature invalid" — refused for the signature, which means
+   * routed. Confirmed against their TV APK, whose dex carries these paths in plaintext.
+   *
+   * The signing contract is the same as mobile above and so is the key, measured both ways
+   * on 2026-09-15: same canonical string, same sigVersion 2, same signKey. Only the client
+   * identity differs, and it has to — the TV build's own package, version and device shape.
+   *
+   * Playback proof, not an assumption: `The Billionaire's Wet Nurse`
+   * (subjectId 2191839512043609040, subjectType 7, 45 episodes, every one lockStatus 0 so
+   * nothing is paywalled) returns a signed MP4 on msacdn.hakunaymatata.com; a range GET
+   * answered 206 with an `ftypisom` MP4 header and the full declared 17,051,888 bytes,
+   * 720x1280, 173 s.
+   *
+   * It lives in the recipe for exactly the reason the mobile block does: when they rotate
+   * this host, a path or the key, the fix is a worker deploy and not an app release. Nothing
+   * here is compiled into the APK. `version` deliberately stays 3 — this is additive, and a
+   * phone that refuses a recipe above 3 must keep getting its working library.
+   */
+  tv: {
+    enabled: true,
+    hosts: ["https://tv.aoneroom.com"],
+    rotateOn: [403, 406, 407, 429, 500, 502, 503, 504],
+    signKey: "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O",
+    sigVersion: 2,
+    userAgent:
+      "com.community.mbox.tv/50040016 (Linux; U; Android 12; en_US; sdk_google_atv_x86; Build/STTL.240412.001; Cronet/135.0.7012.3)",
+    clientInfo: {
+      package_name: "com.community.mbox.tv",
+      version_name: "1.1.10.0901.03",
+      version_code: 50040016,
+      os: "android",
+      os_version: "12",
+      install_ch: "official",
+      install_store: "official",
+      brand: "google",
+      model: "sdk_google_atv_x86",
+      system_language: "en",
+      net: "NETWORK_WIFI",
+      region: "US",
+      timezone: "America/New_York",
+      sp_code: "40401",
+    },
+    paths: {
+      login: "/wefeed-tv-bff/user/visitor-login",
+      // The Clips feed: the tab gives the shorts, then mini-list gives the episodes.
+      // `home/operating` is the only tab endpoint that returns rows for SHORTTV, and
+      // `shorts/mini-list/v2` REQUIRES subjectId — without it the answer is a params error.
+      shortsTab: "/wefeed-tv-bff/home/operating?tabId=SHORTTV",
+      shortsList: "/wefeed-tv-bff/shorts/mini-list/v2",
+      shortsInfo: "/wefeed-tv-bff/shorts/get-info",
+      shortsCaptions: "/wefeed-tv-bff/shorts/mini-captions",
+      subject: "/wefeed-tv-bff/subject/get",
+      playInfo: "/wefeed-tv-bff/subject/play-info/v2",
+      // Live TV. Measured 2026-09-15: 147 countries, 914 channels, 907 distinct names.
+      liveCountries: "/wefeed-tv-bff/live/tv-country-list",
+      liveChannels: "/wefeed-tv-bff/live/tv-channel-list-by-country",
+      liveChannel: "/wefeed-tv-bff/live/tv-channel",
+    },
+    // A short drama episode is a couple of minutes, so the film floor cannot apply here.
+    // The smallest real episode measured was 17 MB; 300 KB only excludes an error page.
+    minBytes: 300000,
+    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
+  },
+
+  /*
    * The extra catalogue as part of our own catalogue.
    *
    * Each entry is one slice of MovieBox's library plus the answer to one question: where
@@ -811,6 +891,54 @@ const MB_COUNTRY_RAILS = [
   { id: "mb-c-eg", title: "Arabic Cinema", subjectType: 1, country: "Egypt", extra: true, home: false },
 ];
 
+/* ==================== THEIR OWN SECTIONS (2026-09-15) ====================
+ * The owner's rule is that nothing MovieBox has may quietly go missing from our app. Their
+ * mobile home carries 18 tabs, measured from `subject-api/home-tab` on 2026-09-15: Trending,
+ * Movie, TV, TV Channel, Anime, Midnight, ShortTV, Football, Live, Kids, Education, Music,
+ * BuzzBox, Indian, Hindi, Tamil, Telugu, Game. Films, series, anime, the 18+ shelf, the
+ * national shelves and the dubbed languages are already covered above. These are the rest.
+ *
+ * Their library is addressed by `subjectType`, and the meaning of each number was measured
+ * rather than assumed, one page per number through `subject-api/list`:
+ *   1 films   2 series   3 empty   4 podcasts   5 nursery rhymes / school videos
+ *   6 music   7 short dramas   8 games   9 sport   10 cooking   11-13 empty
+ *
+ * WHAT IS HERE, AND THE PROOF IT PLAYS
+ * ------------------------------------------------------------------------
+ * Five pages were read for each number below and three random subjects from each were
+ * resolved to a real file on 2026-09-15: music 3/3, games 3/3, sport 3/3, cooking 3/3, on
+ * top of an earlier 60-subject sample per section that came back 60/60 for all four. So
+ * every shelf added here is a shelf that plays.
+ *
+ * WHAT IS DELIBERATELY NOT HERE
+ * ------------------------------------------------------------------------
+ * Education (subjectType 5) and podcasts (subjectType 4) are left out, and this is the
+ * second time that decision has been made from measurement: 1.1.8 shipped them, nothing in
+ * them could play, and they were removed. Re-measured on 2026-09-15 before writing this,
+ * 15 random subjectType 5 rows: 0 playable, every one carrying `type: 1` detectors only and
+ * no signed file. Note that `hasResource` says **true** on all 15 — their own flag is wrong
+ * here, so it cannot be used to decide this and the detector type has to be.
+ *
+ * Kids is not missing by leaving 5 out. MovieBox's own TV app Kids tab was read the same
+ * day and serves subjectType 1 and 2 only — real children's films and series, which our
+ * Kids, Family and Animation categories already carry.
+ *
+ * ShortTV is not here either, because it is not a shelf: it is the Clips screen, and it is
+ * served from the `tv` block of the recipe, which is the only path that yields a playable
+ * short.
+ *
+ * `extra: true` because we own no category for any of these, so each is listed under the
+ * name they use, and the tailoring below puts them on Home. Gated to 1.2.1 and later: a
+ * phone on 1.2.0 has no screen for a music video or a match and would file them in with
+ * films, so it keeps getting byte-for-byte the recipe it gets today.
+ */
+const MB_SECTION_RAILS = [
+  { id: "mb-music", title: "Music", subjectType: 6, extra: true, home: true },
+  { id: "mb-football", title: "Sports", subjectType: 9, extra: true, home: true },
+  { id: "mb-game", title: "Gaming", subjectType: 8, extra: true, home: true },
+  { id: "mb-food", title: "Food and Cooking", subjectType: 10, extra: true, home: true },
+];
+
 /** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
 function appVersion(request) {
   const m = /^MovieHouse-Android\/(\d+)\.(\d+)\.(\d+)/.exec(
@@ -909,6 +1037,13 @@ async function routeMbRecipe(env, request) {
      * confirmed. Marking them here is what makes that switch mean anything.
      */
     rails = rails.map((x) => (x && (x.extra || x.adult) ? { ...x, home: true } : x));
+    /* Their own sections — music, sport, gaming, cooking — for the build that has screens
+     * for them. See MB_SECTION_RAILS: 1.2.0 has no such screen and would shelve a music
+     * video next to a feature film, so the gate is 1.2.1 and not 1.2.0. */
+    if (atLeast(request, 1, 2, 1)) {
+      const seen = new Set(rails.map((x) => x && x.id));
+      rails = rails.concat(MB_SECTION_RAILS.filter((x) => !seen.has(x.id)));
+    }
     recipe = { ...recipe, rails };
     tailored = true;
   }
