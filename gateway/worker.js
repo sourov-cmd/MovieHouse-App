@@ -635,8 +635,15 @@ const MB_RECIPE = {
       "com.community.oneroom/50020120 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)",
     clientInfo: {
       package_name: "com.community.oneroom",
-      version_name: "4.0.01.0813.03",
-      version_code: 50020120,
+      // Their newest official build, from their own package server
+      // (get-latest-app-pkgs?appName=moviebox) on 2026-09-15. The version we send is not
+      // cosmetic: their tab list is gated on it, and on 4.0.01 they withhold a whole tab.
+      // Asked as 4.0.01 their menu is 18 tabs; asked as 4.0.02 it is 19, the extra one
+      // being Cricket — which is exactly the tab the owner photographed in their app and
+      // could not find in ours. Login, search and a signed file were re-measured under both
+      // identities the same day and came back byte-identical, so this costs nothing.
+      version_name: "4.0.02.0908.03",
+      version_code: 50020126,
       os: "android",
       os_version: "13",
       install_ch: "ps",
@@ -665,6 +672,14 @@ const MB_RECIPE = {
       // returns zero rows with no error, so the app omits the field instead.
       list: "/wefeed-mobile-bff/subject-api/list",
       captions: "/wefeed-mobile-bff/subject-api/get-ext-captions",
+      // Their whole menu, as their own app receives it: every tab with its id, type, code
+      // and, for the ones that are really just a web page, its URL. Found by probing on
+      // 2026-09-15 — their APK ships the same structure as an offline fallback in
+      // assets/appTab.json, and nothing in their obfuscated dex names this path. It is not
+      // used to build a screen; it is the checklist for "does MovieBox carry something we
+      // do not", which is the question that keeps coming back. Note their menu is
+      // localised: sending system_language "bn" returns Bengali tab names.
+      bottomTab: "/wefeed-mobile-bff/subject-api/bottom-tab",
     },
     // Files this small are never a feature film or an episode.
     minBytes: 3000000,
@@ -937,6 +952,12 @@ const MB_SECTION_RAILS = [
   { id: "mb-football", title: "Sports", subjectType: 9, extra: true, home: true },
   { id: "mb-game", title: "Gaming", subjectType: 8, extra: true, home: true },
   { id: "mb-food", title: "Food and Cooking", subjectType: 10, extra: true, home: true },
+  // Two of their tabs are a genre inside their sport section, so they cost us a row each
+  // rather than a screen. Cricket is the tab the owner photographed; FightZone is theirs
+  // too (their menu calls it 🤼FightZone, tabCode "Wrestling"). Three pages read and two
+  // random subjects resolved to a real file for each on 2026-09-15.
+  { id: "mb-cricket", title: "Cricket", subjectType: 9, genre: "Cricket", extra: true, home: true },
+  { id: "mb-wrestling", title: "FightZone", subjectType: 9, genre: "Wrestling", extra: true, home: true },
 ];
 
 /** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
