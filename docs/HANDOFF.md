@@ -1,4 +1,119 @@
-# MovieHouse — HANDOFF (একটাই সত্য, শেষ যাচাই 2026-09-08)
+# MovieHouse — HANDOFF
+
+> ## ⬛ CURRENT STATE — 2026-09-14 (এই ব্লকটাই সবচেয়ে নতুন সত্য)
+>
+> নিচের পুরনো অংশগুলো **2026-09-08 বা তার আগের**। কোনো জায়গায় দ্বিমত হলে **এই ব্লক জিতবে**।
+> এই ব্লকের প্রতিটি সংখ্যা লাইভ API/Cloudflare/GitHub থেকে মেপে লেখা (তারিখ সহ), অনুমান নয়।
+
+## ০. মালিকের স্থায়ী নিয়ম (অমান্য করলে কাজ বাতিল)
+
+- উত্তর **সব সময় বাংলায়**। মালিক কমান্ড নিজে চালাতে চান না — **AI নিজেই deploy/publish করবে**, দরকারে অনুমতি চেয়ে।
+- **কোনো অনুমান নয়।** রিপো পড়ে ধরে নেওয়া নিষিদ্ধ — লাইভ API-তে বা ডিভাইসে নিজে মেপে তারপর বলতে হবে।
+- **দেখা/পরীক্ষা করতে অনুমতি লাগবে না; অ্যাপে কোনো পরিবর্তন শুরু করার আগে অনুমতি লাগবে** (মালিকের নির্দেশ, 2026-09-14)।
+- আগে **পূর্ণ বিস্তারিত রিপোর্ট**, তারপর **রিকমেন্ডেশন**, তারপর মালিক "হ্যা" বললে কাজ।
+- UI-তে **কোনো ইমোজি নয়** (গার্ড টেস্ট আছে), **"MovieBox" শব্দটি কোথাও দেখানো যাবে না** (`NoSourceNameInUiTest` ফেল করবে, কমেন্টেও)।
+- **হার্ডকোড করে origin-এর কিছু বাদ দেওয়া নিষিদ্ধ** — অজানা টাইপ/ক্যাটাগরি রাউট করতে হবে, ফিল্টার করে ফেলা যাবে না।
+- **এক টাইটেলের ভিডিও অন্য টাইটেলে ঢোকা সবচেয়ে বড় পাপ** — `data/MbIdentity.kt`-এর গেটগুলো কখনো শিথিল করা যাবে না।
+- এখন **সব ফিচার সবার জন্য ফ্রি**; Ad ও Plan পরে হবে (মালিক, 2026-09-14)।
+
+## ১. লাইভ কী চলছে [মাপা: 2026-09-14]
+
+| জিনিস | মান |
+|---|---|
+| অ্যাপ | **1.2.0 (versionCode 22)**, package `dev.sourovstore.moviehouse`, minSdk 24 / targetSdk 36 |
+| APK sha256 | `234ef4d8d0f94a8911fd5d03a6ace27258b3812282fdfcd5cdf579487e7b005b`, 3,826,959 B |
+| সাইনিং সার্টিফিকেট | SHA-256 `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577` |
+| GitHub Release | `v1.2.0+22` (CI run 34800369057) |
+| ডাউনলোড | `https://account.sourovstore.dev/download` → CI-র APK-র সাথে বাইট-হুবহু এক (`cmp` মিলিয়ে দেখা) |
+| গেটওয়ে | Worker `moviehouse-api` — recipe **version 3**; UA 1.2.0 → 8,905 B, 63 rails, 28টা home-এ; UA 1.1.9 → 7,151 B (পুরনো ফোনের জন্য অপরিবর্তিত) |
+| অ্যাকাউন্ট ওয়ার্কার | `mh-account`, deployment `0db071b4784e43b0a4640e7f3bcb3786` |
+| Cloudflare অ্যাকাউন্ট ২ | `2a32b6fbe7428f1dda56286a26300bdf`, zone `sourovstore.dev` |
+| D1 | `moviehouse-store` `6a263e22-4ffe-4f5c-829f-da371f0aefec` (টেবিল `app_config`) |
+| KV | `moviehouse-apk` `65f92df0c583402c8d0f3308706ae137` (`current.apk`, `current.apk.p1…p7`) |
+| Cloudflare অ্যাকাউন্ট ১ | `77563fc6ddc6972e535f97bfb5e123bc` — শুধু bee/relay/probe ওয়ার্কার, কোনো zone/D1/KV/R2 নেই |
+| Brevo | free, 300 sends/day, sender id 2 `MovieHouse <no-reply@sourovstore.dev>` |
+
+`app_config` (D1) কী-গুলো: `latest_version=22`, `latest_name=1.2.0`, `apk_key=current.apk`, `apk_parts=7`, `apk_sha256`, `apk_size`, `release_notes`, `update_mandatory`, `force_all_updates=1`, `api_auth=off`।
+
+## ২. 1.2.0-তে যা গেছে (PR #18 `feat/moviebox-primary`, PR #19 `feat/apk-parts`)
+
+- **Origin (MovieBox) সোর্স প্রতিটি টাইটেল ও প্রতিটি এপিসোডের জন্য** গেটওয়ের পাশাপাশি সমান্তরালে চাওয়া হয়, পুরনো সোর্স **বদলে দেয় না — যোগ হয়**। `PlaySource.origin` + `vipLabel = "VIP"` (টেক্সট, ইমোজি নয়), `SourceRace.originRank` reachability-র পরে কিন্তু shape-এর আগে → VIP আগে চলে, নষ্ট হলে পুরনোগুলোয় নিজে থেকে নেমে যায়।
+- `data/MbIdentity.kt` — তিনটি reject-only গেট: exact subject match (আগের `cn.contains(wn)` Up→Ups, Her→Hero মিলিয়ে দিত), signed-folder identity `<subjectId>_<se>_<ep>_…` (১৩৬টা লাইভ স্ট্রিমে ১০০% মিল), duration sanity। সাথে subjectType 1/2/4/5/6/7/9-এর `Kind`/`kindOf` রাউটিং।
+- `data/TitleFacts.kt` — year/runtime/originalTitle ক্যাশ, যাতে ম্যাচ অনুমানে না হয়।
+- এপিসোড ২+ আগে origin-এ পৌঁছাতোই না (`PlayerScreen`/`InlinePlayer` `MbRegistry.get(id) != null`-এ আটকে ছিল, `DetailScreen`-এ `ep = 1` হার্ডকোড) — ঠিক করা হয়েছে। **গেটওয়ে দিয়ে এপিসোড রিজলভ করা যাবে না** (SUBREQUEST_CAP 44 + CPU লিমিট, এরর চাপা পড়ে) — ফোনকেই সরাসরি চাইতে হবে।
+- সার্চে ভাষা-সংস্করণ থাকে (`languageTag`/`editionKey`) → `The Conjuring [Hindi]`, `Game of Thrones [Hindi] S1…S8` ইত্যাদি।
+- `Rail.onHome` পার্স হয়েও কোথাও পড়া হতো না → `MovieBoxHomeRail` + `homeRails()`; ক্যাটাগরিতে থাকা রেল হোমেও আসে।
+- `hitsFrom()` subjectType 6 ফেলে দিত আর 5/7/9-কে "movie" বানিয়ে সার্চে ঢোকাতো — ঠিক।
+- ক্যাপশন: origin-এর `get-ext-captions` + আমাদের নিজস্ব সাবটাইটেল API — মিলিয়ে দেখানো হয়।
+- 18+ হোমে আসে `Settings.adultOnHome()`-এর পেছনে: Family Mode বন্ধ → অ্যাকাউন্ট থেকে অনুমতি → একবার বয়স নিশ্চিতকরণ।
+- Back নেভিগেশন `HomeMemory.browseMode`/`categoriesOpen` দিয়ে (ক্যাটাগরি থেকে Back করলে আর সোজা হোমে ছুঁড়ে ফেলে না)।
+- টেস্ট: অ্যাপ **359 unit tests, 0 fail**; গেটওয়ে `cd gateway && node --test *.test.mjs account/*.test.mjs` → **59 pass**।
+
+## ৩. রিলিজ পাবলিশ করার পদ্ধতি (raw Cloudflare টোকেন ছাড়াই, প্রমাণিত 2026-09-14)
+
+ক্রম বদলানো যাবে না: **ওয়ার্কার → APK বাইট → `app_config` সবার শেষে**, নইলে ফোন এমন ভার্সন দেখে ফেলবে যার ফাইল এখনো বসেনি।
+
+1. `version.properties` একমাত্র ভার্সন সোর্স। main-এ push → CI (`.github/workflows/android.yml`) টেস্ট + সাইনড APK + GitHub Release `v<name>+<code>` বানায়।
+2. **1 MB সীমা:** অনুমতি-নির্ভর টুল কলে ১ MB-র বড় আর্গুমেন্ট যায় না, তাই ৩.৮ MB APK এক KV PUT-এ যাবে না। টুকরো করে `current.apk.p1…pN` (raw **550,000 B** প্রতি টুকরো ⇒ base64 ≈733 KB) আপলোড করে `app_config.apk_parts = N` সেট করতে হয়। `gateway/account/app.js`-এর `appDownload` TransformStream দিয়ে জোড়া লাগায় এবং **আগে `env.APK.list({prefix: key + ".p"})` দিয়ে সব টুকরো আছে কিনা দেখে** — একটাও নেই মানে 404, কখনো আধা-APK নয়। `apk_parts = 0` = পুরনো একক-ফাইল পথ।
+3. `mh-account` deploy = **৮টা মডিউল একসাথে**: `account-worker.js` (entry), `auth.js`, `admin.js`, `app.js`, `downloads.js`, `config.js`, `secrets.js`, `brand-assets.js`; compat date `2025-04-01`; **`keep_bindings ["secret_text","kv_namespace","d1","plain_text"]` বাধ্যতামূলক** — বাদ দিলে `AUTH_SALT` মুছে ১৬০+ অ্যাকাউন্ট লগআউট হয়ে যাবে। লাইভ কপি টানুন `GET /workers/scripts/mh-account/content/v2` দিয়ে এবং **লাইভ + শুধু এই রিলিজের পরিবর্তন** ডিপ্লয় করুন (রিপোতে এমন কাজ পড়ে আছে যা এখনো ইচ্ছে করে লাইভে দেওয়া হয়নি)।
+4. Cloudflare-এ multipart PUT করার সময় **`body_base64=` দিয়ে বডি পাঠান** — raw multipart স্ট্রিং WAF চ্যালেঞ্জে আটকায়, base64 আটকায় না (দুইবার প্রমাণিত)।
+5. যাচাই: `/download` নামিয়ে sha256 CI-র APK-র সাথে মিলান, `/v1/app/latest` দেখুন, দুই UA (নতুন ও পুরনো) দিয়ে recipe নিয়ে পুরনোটা byte-identical কিনা দেখুন। `force_all_updates=1` মানে পাবলিশ করলেই সব পুরনো ফোনে বাধ্যতামূলক আপডেট।
+6. `ops/publish_release.py` + `ops/cfapi.py` raw টোকেনের পথ — টোকেন হাতে না থাকলে ওটা চলবে না, ইন্টিগ্রেশন দিয়েই করতে হবে।
+
+## ৪. Origin (MovieBox) API সম্পর্কে যা **মেপে** জানা [2026-09-13/14]
+
+- ক্লায়েন্ট: HMAC-MD5 মোবাইল BFF। রেসিপি `https://api.sourovstore.dev/v1/mb-recipe`, হেডারে `User-Agent: MovieHouse-Android/<ver>` লাগবেই; `x-client-info`-তে `device_id` না দিলে visitor-login 400 (`DeviceId is required`)।
+- **কোনো category/home/channel/tab এন্ডপয়েন্ট নেই** — ৭টা path prefix × ৩০টা নাম ব্রুট-ফোর্স করে সব 404। কাজ করে কেবল `subject-api/list` (POST), `search/v2`, `search-suggest`, `trending`, `get`, `season-info`, `get-ext-captions`, `play-info`।
+- `subject-api/list` genre + **`country`** ফিল্ড মানে। ফাঁদ: `countryName`, `lang`, `language`, `tag`, `channelId`, `sort`, `year` পাঠালে **200 আসে কিন্তু নীরবে উপেক্ষা করা হয়** — ফিল্টার না হওয়া পুরো ক্যাটালগকে ফিল্টার-করা মনে হবে। জাতীয় ক্যাটাগরি (Bengali Cinema) কেবল plain `country` দিয়েই হয়।
+- **`trailer.VideoAddress.url` ডিকয়** — প্রতিটি টাইটেলে একই ২১ সেকেন্ডের প্রোমো (`b164fbfb…39d9.mp4`), ৪০টা subject-এ যাচাই। ট্রেইলার বাটনে কখনো জুড়বেন না।
+- ডিটেইল কভারেজ অসম (n=64): overview 96%, language 96%, imdbRating 82%, cast 60%, runtime 59%, crew 39%, subtitles 39%, stills 17%, contentRating 15%। যা আছে দেখান, বানাবেন না।
+- প্লেব্যাক: CloudFront `signCookie` → **`/dash/` আসল, `/hls/` খালি তাক**। ফোল্ডার নাম invariant `<subjectId><sep><se><sep><ep><sep>…` ১৩৬টা লাইভ স্ট্রিমে ০ অমিল।
+- এক টাইটেলের একাধিক subjectId থাকে (ভাষা সংস্করণ, সিজন প্যাক) — প্রতি-এপিসোড রিজলভে সব ভ্যারিয়েন্ট চেষ্টা করতে হবে, প্রথম ম্যাচেই থামা যাবে না।
+- **শর্টস (subjectType 7/9) 1.2.0-তে ইচ্ছে করে বাদ**: play-info 200 দেয় কিন্তু **কখনো `signCookie` দেয় না**, আর `https://static.shorttv.live/hls/miniTV/…` প্রতিটি ভ্যারিয়েন্টে **403**। মালিককে প্রমাণসহ জানানো হয়েছে। Clips ট্যাব বানানোর আগে এই প্লেব্যাক পথটা আগে সমাধান করতে হবে।
+- `mb-adult` রুট auth-free, কিন্তু **অ্যাপের UA ছাড়া 403** — "ভাঙা" বলার আগে `User-Agent: MovieHouse-Android/<ver>` দিয়ে পরীক্ষা করুন।
+
+## ৫. কোন পুরনো ফাইল **বিশ্বাস করা যাবে না**
+
+| ফাইল | সমস্যা |
+|---|---|
+| `NEW-AI-START-HERE.md`, `RESUME-HERE-MOVIEBOX.md` | এতে লেখা VPS `52.128.238.138` **মৃত**; ওই পথে egress ধরে নিলে ভুল হবে |
+| `ANSWERS-TO-OWNER.md` | দাবি করে Game of Thrones / Casablanca 1942 / The Conjuring 2013 origin-এ নেই — **মিথ্যা**, তিনটাই মোবাইল API-তে পাওয়া গেছে (মালিকের স্ক্রিনশটেও), 2026-09-14 |
+| `PROJECT_STATE.md`, `REQUIREMENTS.md` | 2026-08-21-এর পরিকল্পনা; দিকনির্দেশে ভালো, বর্তমান অবস্থার জন্য নয় |
+| `docs/HANDOFF.md`-র এই ব্লকের নিচের অংশ | v1.1.5/v1.1.9 যুগের; সংঘর্ষ হলে উপরের ব্লক মানবেন |
+| `data/PlayCache.kt`-র কমেন্ট "caption endpoints 404" | ভুল — `get-ext-captions` কাজ করে |
+| `gateway/` deployed vs repo | রিলিজের আগে **সব সময় লাইভ স্ক্রিপ্ট টেনে ডিফ করুন**; রিপো main ধরে ডিপ্লয় করলে না-চাওয়া পরিবর্তনও লাইভ হয়ে যাবে (এখনও লাইভ `mh-account` রিপোর চেয়ে পিছিয়ে: `auth.js` session-check, `admin.js` password step-up, `config.js` api_auth, `downloads.js` DL_DAILY_STARTS 40) |
+
+## ৬. স্যান্ডবক্সে বিল্ড
+
+রিপোতে `gradlew` নেই (CI সরাসরি `gradle` ডাকে)। রুট ছাড়া `/work/.tools`-এ JDK 21 + Gradle 9.1.0 + android-36 + build-tools 36.0.0 বসিয়ে `source /work/.tools/env.sh`, প্রতিটি worktree-তে `echo "sdk.dir=$ANDROID_HOME" > local.properties`, তারপর `gradle --no-daemon :app:testDebugUnitTest` ও `:app:assembleDebug`। প্লেইন JVM টেস্টে `org.json` নেই → `@RunWith(RobolectricTestRunner::class)`।
+
+## ৭. মালিকের খোলা অনুরোধ — 2026-09-14 (⚠️ এগুলো **মালিকের রিপোর্ট, এখনো যাচাই করা হয়নি**)
+
+> নিচের প্রতিটি আইটেম মালিকের নিজের কথা থেকে নেওয়া। **কোনোটাই মাপা হয়নি** — কাজ শুরুর আগে প্রত্যেকটা নিজে পরীক্ষা করে মালিককে বিস্তারিত জানিয়ে অনুমতি নিতে হবে।
+
+1. **Origin-only মোড**: এখন থেকে কেবল origin (MovieBox) সোর্স দিয়েই চলবে, পুরনো সোর্স (pvrplay, cinemaos) ইউজারের চোখে দেখানো হবে না — **কিন্তু কোড থেকে মুছে ফেলা যাবে না**; origin বসে গেলে যেন এক সুইচে পুরনো অবস্থায় ফেরা যায় (রিমোট কনফিগ/রেসিপি ফ্ল্যাগ, নতুন APK ছাড়াই)।
+2. **ডাউনলোডে সাইজ দেখায় না** (MB/GB) origin সোর্সে; পুরনো সোর্সে দেখাতো।
+3. **origin-এর সব ক্যাটাগরি এখনো আনা হয়নি** — সার্চে ওই টাইটেল আসে কিন্তু ক্যাটাগরি নেই। শর্ত: এক ক্যাটাগরির কনটেন্ট যেন অন্য ক্যাটাগরিতে না ঢোকে।
+4. **Clips ট্যাব** — Netflix-এর মতো নিচের বারে "Clips" (স্ক্রিনশট দেওয়া আছে): র‍্যান্ডম কিন্তু ইউজারের পছন্দ অনুযায়ী (YouTube/Facebook/TikTok ধাঁচে) শর্ট ভিডিও ফিড। **আটক**: §৪-এর শর্টস 403 সমস্যা আগে সমাধান করতে হবে।
+5. **ভুল ভিডিও** — কিছু টাইটেলে অন্য টাইটেলের ভিডিও চলে (origin-এর অ্যাপে হয় না, আমাদের হয়)। সর্বোচ্চ অগ্রাধিকার।
+6. **হোম/ক্যাটাগরিতে প্লেইন টাইটেল** — `Toxic [Hindi]` ধরনের ডাব-সংস্করণ হোম/ক্যাটাগরিতে দেখানো ঠিক নয়, প্লেইন `Toxic` দেখাবে আর ভেতরে অডিও বদলানো যাবে; সার্চে অবশ্য ডাব-সংস্করণগুলোও আলাদা করে আসবে। (origin-এ প্লেইনটা না থাকলে বা না চললে origin যেভাবে করে সেভাবেই।)
+7. **অডিও লেবেল ভুল** — লেখা এক ভাষা, শোনা যায় আরেক ভাষা।
+8. **সাবটাইটেল অনুপস্থিত** — অনেক ভিডিওতে origin-এ সাবটাইটেল আছে, আমাদের আলাদা API-ও আছে, তবু দেখায় না।
+9. **হোম রেলে সীমিত আইটেম** — সোয়াইপ করে ওই ক্যাটাগরির সব আসে না (পেজিনেশন)।
+10. **ভুল 18+ ব্যাজ** — যেসব টাইটেল 18+ নয় তাতেও ব্যাজ বসছে।
+11. **origin-এ চলে কিন্তু আমাদের চলে না / খুঁজেই পাওয়া যায় না** — উদাহরণ মালিকের ভাষায় "voyal"। একক উদাহরণ নয়, নমুনা নিয়ে মাপতে হবে।
+12. **অ্যাকাউন্ট-ভিত্তিক Watch History ইত্যাদি** — বড় প্ল্যাটফর্মের মতো কাজ করছে কিনা যাচাই করে ঠিক করতে হবে; কী কী কাজ করে না তার তালিকা দিতে হবে।
+13. **More Like This** — এখনো প্রাসঙ্গিক ফল দেয় না।
+14. **সব ফিচার সবার জন্য ফ্রি** (YouTube Premium/Netflix ধাঁচের সব সুবিধা), Plan ও Ad পরে।
+15. **ভিডিও ফ্রেম কেটে যাচ্ছে** — স্ক্রিনে fit করতে গিয়ে চারপাশের কোনো দিক ক্রপ হচ্ছে বলে মালিকের ধারণা; যাচাই করতে হবে।
+16. **উপরের ক্যাটাগরি সেকশনে মাঝে মাঝে লোড আটকে যায়** — অল্প কয়েকটা দেখিয়ে থেমে যায়, অ্যাপ বন্ধ করে খুললে ঠিক হয়।
+17. **origin-এর "Coming soon / Give Me It"** (স্ক্রিনশট আছে) — ওই টাইটেলগুলোর রিসোর্স আসলেই নেই, নাকি বন্ধ রাখা? আমাদের অ্যাপে এগুলো কীভাবে দেখানো হবে যাতে ইউজার ক্লিক করে হতাশ না হয়।
+18. **হোমপেজ কি স্থির না পরিবর্তনশীল** — origin-এর মতো ঘুরে ঘুরে বদলাবে কিনা।
+19. সামগ্রিক লক্ষ্য মালিকের ভাষায়: **"দেখতে হবে Netflix-এর মতো, কাজ হবে origin দিয়ে"**, এবং origin-এর কিছুই বাদ দেওয়া যাবে না।
+
+---
+
+## পুরনো অংশ — শেষ যাচাই 2026-09-08 (ইতিহাস; উপরের CURRENT STATE ব্লক অগ্রাধিকার পাবে)
 
 > **নতুন AI / নতুন ডেভেলপার: এই ফাইল আর `docs/RUNBOOK.md` — এই দুটোই পড়লেই কাজ শুরু করা যায়।
 > কাউকে আবার কিছু বোঝাতে হবে না।**

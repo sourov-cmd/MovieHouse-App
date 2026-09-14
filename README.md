@@ -7,6 +7,14 @@ Netflix-grade UI, built and released entirely from GitHub Actions at zero cost.
 - API gateway: `https://api.sourovstore.dev` (Cloudflare Workers)
 - Owner: thesourovbd@gmail.com
 
+**নতুন AI / নতুন ডেভেলপার — ঠিক এই ক্রমে পড়ুন:**
+
+1. `docs/HANDOFF.md` এর **উপরের "CURRENT STATE — 2026-09-14" ব্লক** — লাইভ কী চলছে, কীভাবে রিলিজ হয়, কোন ফাঁদ কোথায়, মালিকের খোলা অনুরোধ।
+2. `docs/RUNBOOK.md`
+3. `ANSWERS-TO-OWNER.md`, `NEW-AI-START-HERE.md`, `RESUME-HERE-MOVIEBOX.md`, `PROJECT_STATE.md` — **পুরনো, কিছু জায়গায় ভুল**; কেবল ইতিহাস।
+
+Repo পড়ে কিছু ধরে নেবেন না — লাইভ API-তে নিজে মেপে তারপর বলবেন (মালিকের স্থায়ী নিয়ম)।
+
 Start here, in this order:
 
 - `docs/HANDOFF.md` — the current, verified state of everything, and why it is that way.
