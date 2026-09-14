@@ -834,6 +834,9 @@ object MovieBoxMobile {
             // answer says for itself what it is. If it is not what was asked for, it is
             // somebody else's video and it is dropped here rather than played.
             if (!MbIdentity.streamBelongs(folder, subjectId, se, ep)) continue
+            // An /hls/ folder is signed but empty — a title they list and cannot play.
+            // Offering it puts a dead entry into the race ahead of a working server.
+            if (!MbIdentity.folderPlayable(folder)) continue
             val dur = st.optInt("duration")
             if (!MbIdentity.durationOk(expectMin, dur)) continue
             val height = bestHeight(st.optString("resolutions").ifBlank { display })

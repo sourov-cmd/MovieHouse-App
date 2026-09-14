@@ -65,18 +65,38 @@ object MbIdentity {
      *   7  short drama      11 rows   vertical serials, genre Modern Drama
      *   9  short clip       94 rows   sports and wrestling highlights, 50 s
      */
-    enum class Kind { FILM, SERIES, KIDS, MUSIC, SHORT_DRAMA, CLIP, OTHER;
+    enum class Kind { FILM, SERIES, KIDS, MUSIC, SHORT_DRAMA, CLIP, AUDIO, OTHER;
         /** True for the two kinds our film and series pages are made of. */
         val isFeature: Boolean get() = this == FILM || this == SERIES
     }
 
+    /**
+     * Which of their sections a subject came from.
+     *
+     * Section 4 was previously mapped to FILM, on the note that it was "their anime
+     * section, which is feature length". It is not: it is **audiobooks and podcasts**.
+     * Measured 2026-09-14 over 120 rows — the genres are Audible's ("Literature &
+     * Fiction", "Business & Careers", "Children's Audiobooks", "Religion &
+     * Spirituality"), the running times are five to twenty-seven hours, and every
+     * stream comes back with `resolutions: "0"`, meaning no picture at all.
+     *
+     * That mattered more than a wrong label, because [isFilm] accepted 4 as a film, and
+     * section 4 is full of titles that are also film names — "Unbroken", "Enemy at the
+     * Gates", "Three Sisters", "Black Wolf". A ten-hour audiobook was therefore eligible
+     * to answer for a two-hour film of the same name. Nothing was ever seen going wrong,
+     * for one reason only: their search does not return section 4 at all, so the rows
+     * never reached the matcher (checked against those five titles the same day). It
+     * would have gone wrong the moment audiobooks were listed anywhere in the app, which
+     * is exactly what "nothing of theirs is dropped" invites.
+     */
     fun kindOf(subjectType: Int): Kind = when (subjectType) {
-        1, 4 -> Kind.FILM          // 4 is their anime section, which is feature length
+        1 -> Kind.FILM
         2 -> Kind.SERIES
+        4 -> Kind.AUDIO            // audiobooks and podcasts: no picture, hours long
         5 -> Kind.KIDS
         6 -> Kind.MUSIC
         7 -> Kind.SHORT_DRAMA
-        9 -> Kind.CLIP
+        8, 9, 10 -> Kind.CLIP      // gaming, sport and cooking clips
         else -> Kind.OTHER
     }
 
@@ -138,7 +158,8 @@ object MbIdentity {
 
     /** MovieBox's section numbers that carry a full-length work rather than a clip. */
     private fun isSeries(st: Int) = st == 2
-    private fun isFilm(st: Int) = st == 1 || st == 4
+    // Section 1 only. Section 4 is audiobooks — see [kindOf].
+    private fun isFilm(st: Int) = st == 1
 
     /**
      * May this subject stand in for this title?
@@ -260,4 +281,33 @@ object MbIdentity {
     /** Convenience: true when a stream's own duration does not contradict what we expect. */
     fun durationOk(expectMin: Int?, actualSec: Int): Boolean =
         durationVerdict(expectMin, actualSec) != Length.DIFFERENT
+
+    // ------------------------------------------------------------------ gate 4: is it there
+
+    /**
+     * Does this signed folder actually hold a film, or is it an empty shelf?
+     *
+     * They sign two kinds of folder and only one of them has anything in it:
+     *
+     *  - `/dash/<id>_<se>_<ep>_<height>_<codec>_<n>/` — real. `index.mpd` answers 200.
+     *    36 of 36 streams across twelve popular titles on 2026-09-14, films and episodes
+     *    alike, every one playable.
+     *  - `/hls/<id>-<se>-<ep>-<height>-<n>/` — empty. `index.mpd`, `index.m3u8`,
+     *    `master.m3u8`, `playlist.m3u8`, `init.mp4` and nine other names all answer 404,
+     *    while the folder itself answers 200. The signature is valid; there is simply no
+     *    file behind it. The Conjuring (2013) is one of these.
+     *
+     * So an `/hls/` row is a title they list and cannot play. We used to build a source
+     * from it anyway and hand it to the player, which then had to fail over — and because
+     * these sources are marked `edgeBlind`, nothing had measured them, so a dead one could
+     * be raced ahead of a working server. That is the owner's "many episodes do not play":
+     * not a missing feature, an empty shelf offered as if it were full.
+     *
+     * Dropping it costs nothing. Every one of those titles keeps the servers the app has
+     * always had, and the viewer gets the one that works instead of a spinner first.
+     */
+    fun folderPlayable(folderOrUrl: String?): Boolean {
+        val f = folderOrUrl ?: return false
+        return f.contains("/dash/")
+    }
 }

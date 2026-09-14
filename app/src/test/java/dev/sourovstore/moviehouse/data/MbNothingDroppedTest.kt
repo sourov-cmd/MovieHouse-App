@@ -30,7 +30,9 @@ class MbNothingDroppedTest {
     fun `every section they publish is recognised`() {
         assertEquals(MbIdentity.Kind.FILM, MbIdentity.kindOf(1))
         assertEquals(MbIdentity.Kind.SERIES, MbIdentity.kindOf(2))
-        assertEquals(MbIdentity.Kind.FILM, MbIdentity.kindOf(4))
+        // Section 4 was believed to be their anime section and treated as film. It is
+        // audiobooks and podcasts — see MbSectionsTest, measured over 120 live rows.
+        assertEquals(MbIdentity.Kind.AUDIO, MbIdentity.kindOf(4))
         assertEquals(MbIdentity.Kind.KIDS, MbIdentity.kindOf(5))
         assertEquals(MbIdentity.Kind.MUSIC, MbIdentity.kindOf(6))
         assertEquals(MbIdentity.Kind.SHORT_DRAMA, MbIdentity.kindOf(7))
@@ -75,7 +77,11 @@ class MbNothingDroppedTest {
 
     @Test
     fun `nothing is lost across the two groups`() {
-        val rows = listOf(hit("A", 1), hit("B", 2), hit("C", 5), hit("D", 6), hit("E", 7), hit("F", 9))
+        // Every section they publish today, plus one they have not invented yet.
+        val rows = listOf(
+            hit("A", 1), hit("B", 2), hit("C", 5), hit("D", 6), hit("E", 7),
+            hit("F", 9), hit("G", 4), hit("H", 8), hit("I", 10), hit("J", 11),
+        )
         val features = MovieBoxCards.cards(rows)
         val extras = MovieBoxCards.cards(rows, kinds = MovieBoxCards.EXTRAS)
         assertEquals(rows.size, features.size + extras.size)

@@ -123,10 +123,19 @@ object MovieBoxCards {
     /** Films and series: what our own film and series pages are made of. */
     val FEATURES = setOf(MbIdentity.Kind.FILM, MbIdentity.Kind.SERIES)
 
-    /** Everything else the library carries: kept, never mixed in with the features. */
+    /**
+     * Everything else the library carries: kept, never mixed in with the features.
+     *
+     * AUDIO (their audiobook and podcast section) and OTHER (a section number they have
+     * not invented yet) are in here for one reason: the owner's rule is that nothing of
+     * theirs is thrown away, and a row that belongs to neither group would be exactly
+     * that. Films and series stay clean because these are a different group, not because
+     * anything was filtered out.
+     */
     val EXTRAS = setOf(
         MbIdentity.Kind.KIDS, MbIdentity.Kind.MUSIC,
         MbIdentity.Kind.SHORT_DRAMA, MbIdentity.Kind.CLIP,
+        MbIdentity.Kind.AUDIO, MbIdentity.Kind.OTHER,
     )
 
     fun cards(
