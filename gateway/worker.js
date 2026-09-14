@@ -632,17 +632,26 @@ const MB_RECIPE = {
     signKey: "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O",
     sigVersion: 2,
     userAgent:
-      "com.community.oneroom/50020120 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)",
+      "com.community.oneroom/50020126 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)",
     clientInfo: {
       package_name: "com.community.oneroom",
-      // Their newest official build, from their own package server
-      // (get-latest-app-pkgs?appName=moviebox) on 2026-09-15. The version we send is not
-      // cosmetic: their tab list is gated on it, and on 4.0.01 they withhold a whole tab.
-      // Asked as 4.0.01 their menu is 18 tabs; asked as 4.0.02 it is 19, the extra one
-      // being Cricket — which is exactly the tab the owner photographed in their app and
+      // Their newest MAIN official build, read from their own package server on 2026-09-15
+      // (get-latest-app-pkgs?appName=moviebox, the entry served for c=1). The version we
+      // send is not cosmetic: their tab list is gated on it, and on 4.0.01 they withhold a
+      // whole tab. Asked as 4.0.01 their menu is 18 tabs; asked as 4.0.02 it is 19, the
+      // extra one being Cricket — exactly the tab the owner photographed in their app and
       // could not find in ours. Login, search and a signed file were re-measured under both
       // identities the same day and came back byte-identical, so this costs nothing.
-      version_name: "4.0.02.0908.03",
+      //
+      // Name and code must be a pair that really ships, and this is the pair their package
+      // server lists together. Their 09-08 builds are channel rebuilds (itel_shop_qrcode /
+      // infinix_com / web_socialmedia) and carry code 50020128, NOT 50020126 — an earlier
+      // revision of this file sent 4.0.02.0908.03 + 50020126, a combination that exists in
+      // no build of theirs. It measured fine (19 tabs, signed file OK) but it is a needless
+      // fingerprint, so we send the real Play-store build, which is also what the
+      // install_ch / install_store "ps" below implies. The userAgent code above must match.
+      // Keep this in step with their package server; a stale version silently costs tabs.
+      version_name: "4.0.02.0831.03",
       version_code: 50020126,
       os: "android",
       os_version: "13",
