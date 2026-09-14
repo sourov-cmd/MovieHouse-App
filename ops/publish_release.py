@@ -161,6 +161,9 @@ def main() -> int:
     cfapi.cfg_set("apk_sha256", sha)
     cfapi.cfg_set("apk_size", str(len(data)))
     cfapi.cfg_set("latest_name", want_name)
+    # এই স্ক্রিপ্ট গোটা ফাইলটা এক কী-তে তোলে, তাই টুকরো-পথ বন্ধ করে দিতে হবে।
+    # নইলে আগের রিলিজের `current.apk.p1…pN` পড়ে থাকলে /download পুরনো বাইটই পাঠাত।
+    cfapi.cfg_set("apk_parts", "0")
     cfapi.cfg_set("latest_version", str(want_code))   # last: phones only see it once the bytes are there
     if a.mandatory is not None:
         cfapi.cfg_set("update_mandatory", a.mandatory)

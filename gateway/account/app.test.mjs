@@ -11,7 +11,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appRoute, appImport, appLatest, mhVersionGate, mhMinVersion } from "./app.js";
+import { appRoute, appImport, appLatest, appDownload, mhVersionGate, mhMinVersion } from "./app.js";
 import { mhConfigResetCache } from "./config.js";
 
 // কনফিগ ক্যাশ per-isolate ১৫ সেকেন্ড, তাই ভিন্ন কনফিগের প্রতিটা টেস্ট আগে ক্যাশ ফেলে দেয়।
@@ -119,4 +119,92 @@ test("যে ফোন সর্বশেষে আছে, তাকে আর �
   mhConfigResetCache();
   const j = await (await appLatest(appReq("/v1/app/latest", 12), env)).json();
   assert.equal(j.mandatory, false);
+});
+
+/**
+ * টুকরো করে রাখা APK — `/download` জোড়া দিয়ে আস্ত ফাইলটাই পাঠায়
+ * =============================================================================
+ * APK KV-তে ওঠে Cloudflare API দিয়ে, আর সেই পথে এক রিকোয়েস্টে ১ MB-র বেশি যায়
+ * না। তাই বড় APK `current.apk.p1 … .pN` হয়ে ওঠে এবং `apk_parts` বলে দেয় কয়টা।
+ * এখানে পাহারা: (ক) জোড়া লাগানো বাইটগুলো হুবহু আসল ফাইল, (খ) একটা টুকরো নেই
+ * মানে একটাও বাইট পাঠানো হবে না (৪০৪), (গ) `apk_parts = 0` হলে আগের একক-কী পথ
+ * অবিকল আগের মতোই চলে।
+ */
+
+/** নকল KV: get(name, "arrayBuffer" | "stream") আর list({ prefix }) */
+const fakeApk = (blobs) => ({
+  async get(name, type) {
+    const v = blobs[name];
+    if (!v) return null;
+    if (type === "arrayBuffer") return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength);
+    return new Response(v).body;
+  },
+  async list({ prefix }) {
+    return {
+      keys: Object.keys(blobs).filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
+      list_complete: true,
+      cursor: null,
+    };
+  },
+});
+
+const envApk = (rows, blobs) => ({ ...envWith(rows), APK: fakeApk(blobs) });
+const bytes = (...n) => new Uint8Array(n);
+
+test("টুকরো করা APK জোড়া লেগে হুবহু আসল ফাইল হয়ে নামে", async () => {
+  const whole = bytes(1, 2, 3, 4, 5, 6, 7, 8, 9);
+  const env = envApk(
+    { latest_name: "1.2.0", apk_size: String(whole.length), apk_parts: "3" },
+    {
+      "current.apk.p1": whole.slice(0, 3),
+      "current.apk.p2": whole.slice(3, 6),
+      "current.apk.p3": whole.slice(6),
+    }
+  );
+  mhConfigResetCache();
+  const res = await appDownload(req("/download"), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-length"), String(whole.length));
+  assert.equal(res.headers.get("content-disposition"), 'attachment; filename="MovieHouse-1.2.0.apk"');
+  const got = new Uint8Array(await res.arrayBuffer());
+  assert.deepEqual([...got], [...whole]);
+});
+
+test("একটা টুকরো না থাকলে অর্ধেক ফাইল নয়, সোজা 404", async () => {
+  const env = envApk(
+    { latest_name: "1.2.0", apk_size: "9", apk_parts: "3" },
+    { "current.apk.p1": bytes(1, 2, 3), "current.apk.p3": bytes(7, 8, 9) }
+  );
+  mhConfigResetCache();
+  const res = await appDownload(req("/download"), env);
+  assert.equal(res.status, 404);
+});
+
+test("টুকরো থাকলেও HEAD শুধু হেডার দেয়", async () => {
+  const env = envApk(
+    { latest_name: "1.2.0", apk_size: "6", apk_parts: "2" },
+    { "current.apk.p1": bytes(1, 2, 3), "current.apk.p2": bytes(4, 5, 6) }
+  );
+  mhConfigResetCache();
+  const res = await appDownload(req("/download", "HEAD"), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-length"), "6");
+  assert.equal((await res.arrayBuffer()).byteLength, 0);
+});
+
+test("apk_parts = 0 হলে আগের একক-কী পথই চলে", async () => {
+  const env = envApk(
+    { latest_name: "1.1.9", apk_size: "4" },
+    { "current.apk": bytes(9, 9, 9, 9), "current.apk.p1": bytes(1) }
+  );
+  mhConfigResetCache();
+  const res = await appDownload(req("/download"), env);
+  assert.equal(res.status, 200);
+  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [9, 9, 9, 9]);
+});
+
+test("একক কী নেই মানে 404 — আগের আচরণ বদলায়নি", async () => {
+  const env = envApk({ latest_name: "1.1.9" }, {});
+  mhConfigResetCache();
+  assert.equal((await appDownload(req("/download"), env)).status, 404);
 });

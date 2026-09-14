@@ -24,6 +24,8 @@ export const MH_CONFIG_DEFAULTS = {
   latest_version: "0",     // সর্বশেষ APK-র versionCode
   latest_name: "",         // যেমন 1.0.0
   apk_key: "current.apk",  // KV-তে APK কোন নামে আছে (ফাইলটা প্রাইভেট)
+  apk_parts: "0",          // 0 = একটাই কী; N = `apk_key.p1 … .pN` জোড়া দিয়ে পাঠানো হবে
+                           //     (Cloudflare API-তে এক রিকোয়েস্টে ১ MB সীমা, তাই আপলোড টুকরো হয়)
   apk_sha256: "",          // নামানো ফাইল যাচাইয়ের হ্যাশ
   apk_size: "0",
   release_notes: "",
