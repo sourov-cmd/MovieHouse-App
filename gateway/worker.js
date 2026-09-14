@@ -957,7 +957,16 @@ const MB_COUNTRY_RAILS = [
  * films, so it keeps getting byte-for-byte the recipe it gets today.
  */
 const MB_SECTION_RAILS = [
-  { id: "mb-music", title: "Music", subjectType: 6, extra: true, home: true },
+  // Music is a category of its own but deliberately NOT on Home, and this is measured, not
+  // squeamishness: 300 rows of their section 6 were read on 2026-09-15 and two of them are
+  // softcore ("Desi Indian bhabhi hot scene…", "Sexy office Girl Hot Romance…", both filed
+  // by them under genre "Hip Hop & Rap", country Pakistan). Their own kid flag reads
+  // restrictKid: 0 on both — in the subject detail as well as the list row — so neither our
+  // 18+ shelf nor Family Mode can catch them, because there is nothing to catch them by.
+  // 0.7% of a shelf is small; the front page of the app is not the place to find out. The
+  // whole section is still reachable under Categories, so nothing of theirs is lost, and
+  // flipping this to `home: true` is a worker deploy if the owner wants it there anyway.
+  { id: "mb-music", title: "Music", subjectType: 6, extra: true, home: false },
   { id: "mb-football", title: "Sports", subjectType: 9, extra: true, home: true },
   { id: "mb-game", title: "Gaming", subjectType: 8, extra: true, home: true },
   { id: "mb-food", title: "Food and Cooking", subjectType: 10, extra: true, home: true },
@@ -1067,10 +1076,23 @@ async function routeMbRecipe(env, request) {
      * confirmed. Marking them here is what makes that switch mean anything.
      */
     rails = rails.map((x) => (x && (x.extra || x.adult) ? { ...x, home: true } : x));
-    /* Their own sections — music, sport, gaming, cooking — for the build that has screens
-     * for them. See MB_SECTION_RAILS: 1.2.0 has no such screen and would shelve a music
-     * video next to a feature film, so the gate is 1.2.1 and not 1.2.0. */
-    if (atLeast(request, 1, 2, 1)) {
+    /* Their own sections — sport, cricket, wrestling, gaming, cooking, music.
+     *
+     * These are served to EVERY build, 1.2.0 included, and the earlier 1.2.1 gate here was
+     * my mistake. It assumed 1.2.0 "has no screen" for a slice like this. It has: the
+     * shipped 1.2.0 draws these rows from the recipe and nothing else is needed, which was
+     * read back out of the code that is actually in the field before the gate came off —
+     * `MovieBoxClient.railsOf` parses `extra` and `home` off any row the recipe sends and
+     * only ever drops subjectType 4 and 5 (the two dead ones); `MovieBoxRail.homeRails`
+     * filters on `onHome` for the home shelves; `HomeScreen` lists every non-adult `extra`
+     * slice on Categories; and `MovieBoxGrid` is the category page for one. A slice is not
+     * filed with films either — `extra: true` is exactly the flag that says we own no
+     * category for it, so it is listed as its own.
+     *
+     * Which means these shelves reach the phones that exist today with a worker deploy and
+     * no app release, and the owner's rule that nothing of theirs quietly goes missing is
+     * satisfied now rather than one release from now. */
+    {
       const seen = new Set(rails.map((x) => x && x.id));
       rails = rails.concat(MB_SECTION_RAILS.filter((x) => !seen.has(x.id)));
     }
