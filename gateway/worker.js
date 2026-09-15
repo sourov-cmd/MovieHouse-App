@@ -1224,6 +1224,12 @@ const MB_TABS_V5 = [
  * so that tab has our rows under their curated ones. Everything else v5 shows comes from
  * MB_RAILS_V4 unchanged plus the origin tabs fetched by the handset. */
 const MB_RAILS_V5_EXTRA = [
+  /* Their Football/Cricket tabs are mostly live fixtures (SPORT_LIVE), which are postponed
+   * with the Live tab; the curated part is ~5 rows. So those tabs carry our catalogue
+   * slices under the curated rows — same measured genres the sports tab already uses. */
+  { id: "fb-videos", title: "Football Videos", subjectType: 9, genre: "Football", tab: "football", home: false, extra: true },
+  { id: "ck-videos", title: "Cricket Videos", subjectType: 9, genre: "Cricket", tab: "cricket", home: false, extra: true },
+  { id: "fz-wrestling", title: "Wrestling", subjectType: 9, genre: "Wrestling", tab: "fightzone", home: false, extra: true },
   { id: "hi-movie", title: "Hindi Movies", subjectType: 1, classify: "Hindi dub", tab: "hindi", home: false, extra: true },
   { id: "hi-tv", title: "Hindi Series", subjectType: 2, classify: "Hindi dub", tab: "hindi", home: false, extra: true },
   { id: "hi-new", title: "New in Hindi", subjectType: 1, classify: "Hindi dub", sort: "Latest", tab: "hindi", home: false, extra: true },

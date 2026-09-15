@@ -5,11 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * Recipe v5: the origin's tabs beside ours. These are the pure parts — the JSON shapes the
  * gateway sends and the label hygiene — testable without a network.
  */
+@RunWith(RobolectricTestRunner::class)
 class RecipeV5Test {
 
     @Test

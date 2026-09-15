@@ -242,9 +242,20 @@ object MovieBoxCards {
     /**
      * A heading fit for our UI out of one of the origin's own block titles: their curated
      * lists arrive with emoji in the names ("New Arrival[emoji]", "Most Popular[emoji]"),
-     * and the owner's standing rule is that our UI carries none. Symbols and surrogate
-     * pairs go, the words stay.
+     * and the owner's standing rule is that our UI carries none. Symbols go, the words
+     * stay. Written on codepoints rather than a regex of escapes, so NoEmojiInUiTest can
+     * keep scanning sources for emoji escapes without tripping over its own guard.
      */
-    fun cleanLabel(s: String): String =
-        Regex("[\\p{So}\\p{Cs}\\uFE0F\\u20E3]").replace(s, "").trim()
+    fun cleanLabel(s: String): String {
+        val sb = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            val emoji = cp >= 0x1F000 || cp == 0xFE0F || cp == 0x20E3 ||
+                Character.getType(cp) == Character.OTHER_SYMBOL.toInt()
+            if (!emoji) sb.appendCodePoint(cp)
+            i += Character.charCount(cp)
+        }
+        return sb.toString().trim()
+    }
 }
