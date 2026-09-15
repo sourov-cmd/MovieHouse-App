@@ -1159,6 +1159,43 @@ object MovieBoxClient {
         }.getOrElse { emptyList() }
     }
 
+    /**
+     * The origin's own curated Music tab, section by section, titles as they name them.
+     * =========================================================================
+     * Measured 2026-09-16 (`tab-operating?tabId=4`): two MUSIC_CHARTS blocks of ordinary
+     * subjectType-6 rows, then six CUSTOM blocks ("Evergreen Bollywood Hits"…) whose rows
+     * sit under `customData.items[].subject` and *all* say `hasResource: false` — yet
+     * play-info answers every one of them with a real 1080p stream (9 sampled across the
+     * six blocks, 9 streams). Their own app plays them too; the flag is simply wrong on
+     * that block type. So for CUSTOM music rows, and only for them, the flag is overridden
+     * to what the play endpoint actually proved — otherwise every card would wear a
+     * "Coming Soon" badge it does not deserve.
+     */
+    suspend fun musicCurated(): List<Pair<String, List<MbHit>>> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled || sectionType(r, "music", 6) <= 0) return@withContext emptyList()
+        val tabId = r.json.optJSONObject("music")?.optInt("tab", 4) ?: 4
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<Pair<String, List<MbHit>>>()
+            for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
+                var hits = hitsFrom(block.subjects)
+                if (block.type == "CUSTOM") hits = hits.map { it.copy(hasResource = true) }
+                if (hits.isNotEmpty()) out.add(block.title to hits)
+            }
+            out
+        }.getOrElse { emptyList() }
+    }
+
+    /** Search within the music section only: the origin's results, music rows kept. */
+    suspend fun musicSearch(query: String, perPage: Int = 20): List<MbHit> {
+        val r = recipe() ?: return emptyList()
+        val st = sectionType(r, "music", 6)
+        if (st <= 0) return emptyList()
+        return catalogueSearch(query, perPage).filter { it.subjectType == st }
+    }
+
     /** One page of the music section, or empty when it is off. */
     suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext MbPage(emptyList(), false)

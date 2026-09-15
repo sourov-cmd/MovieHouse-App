@@ -696,11 +696,17 @@ object MovieBoxMobile {
             val type = o.optString("type")
             val direct = o.optJSONArray("subjects")
             val subjects = if (direct != null && direct.length() > 0) direct else {
-                // A BANNER's rows sit one level deeper, one subject per banner entry.
+                // BANNER and CUSTOM blocks keep their rows one level deeper: one `subject`
+                // per banner entry, and one per `customData.items[]` entry (measured
+                // 2026-09-16 on their Music tab, whose six CUSTOM blocks hold 20 rows each).
                 val arr = org.json.JSONArray()
                 val banners = o.optJSONObject("banner")?.optJSONArray("banners")
                 for (k in 0 until (banners?.length() ?: 0)) {
                     banners?.optJSONObject(k)?.optJSONObject("subject")?.let { arr.put(it) }
+                }
+                val custom = o.optJSONObject("customData")?.optJSONArray("items")
+                for (k in 0 until (custom?.length() ?: 0)) {
+                    custom?.optJSONObject(k)?.optJSONObject("subject")?.let { arr.put(it) }
                 }
                 arr
             }
