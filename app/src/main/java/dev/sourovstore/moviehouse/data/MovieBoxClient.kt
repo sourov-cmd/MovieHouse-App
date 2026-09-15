@@ -94,10 +94,53 @@ object MovieBoxClient {
     @Volatile private var cachedAt = 0L
     private const val RECIPE_TTL = 6 * 60 * 60 * 1000L
 
+    /**
+     * The last recipe this phone has seen, on disk.
+     *
+     * The recipe used to live in memory alone, and that one fact produced two of the
+     * owner's 2026-09-15 reports: every cold start drew the legacy home for a moment
+     * (layout is null until the network answers, and null means "draw the old page"),
+     * and an offline phone showed the old home outright. The shape of home must not
+     * depend on the network having answered *this* run, so the recipe is written here
+     * every time it is fetched and read back before the first frame needs it.
+     */
+    @Volatile private var diskFile: java.io.File? = null
+
+    /** Wired from Application.onCreate, before any UI asks for the layout. */
+    fun init(ctx: android.content.Context) {
+        diskFile = java.io.File(ctx.filesDir, "mb-recipe.json")
+    }
+
+    private fun diskRead(): Pair<JSONObject, Long>? = runCatching {
+        val f = diskFile ?: return null
+        if (!f.exists()) return null
+        val j = JSONObject(f.readText())
+        val at = j.optLong("_fetchedAt")
+        j.remove("_fetchedAt")
+        j to at
+    }.getOrNull()
+
+    private fun diskWrite(j: JSONObject, at: Long) {
+        runCatching {
+            val f = diskFile ?: return
+            // A copy so the cached object never carries the private field.
+            val copy = JSONObject(j.toString()).put("_fetchedAt", at)
+            val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(copy.toString())
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+    }
+
     private fun recipe(): Recipe? {
         val now = System.currentTimeMillis()
         cached?.let { if (now - cachedAt < RECIPE_TTL) return it }
-        return runCatching {
+        // A fresh-enough copy on disk serves a cold start without a network round trip.
+        if (cached == null) diskRead()?.let { (j, at) ->
+            if (now - at < RECIPE_TTL) {
+                val r = Recipe(j); cached = r; cachedAt = at; return r
+            }
+        }
+        val fetched = runCatching {
             val req = Request.Builder()
                 .url(BuildConfig.API_BASE + "/v1/mb-recipe")
                 .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
@@ -106,12 +149,19 @@ object MovieBoxClient {
                 if (!r.isSuccessful) return@runCatching null
                 val j = JSONObject(r.body?.string().orEmpty())
                 // A recipe from the future is refused rather than half-understood.
-                // 4 is the generation that carries `tabs`, `classify` and `sort`; the
+                // 5 is the generation that carries origin tabs (`tabs[].origin`); the
                 // gateway only sends it to a build that asks for it by User-Agent.
-                if (j.optInt("version") > 4) return@runCatching null
+                if (j.optInt("version") > 5) return@runCatching null
+                diskWrite(j, now)
                 Recipe(j).also { cached = it; cachedAt = now }
             }
         }.getOrNull()
+        if (fetched != null) return fetched
+        // Offline, or the gateway did not answer: the last-known recipe, whatever its
+        // age. A stale shape of home is the same home the viewer saw yesterday; the
+        // legacy page coming back because the network blinked is a regression.
+        cached?.let { return it }
+        return diskRead()?.let { (j, at) -> Recipe(j).also { cached = it; cachedAt = at } }
     }
 
     /**
@@ -363,7 +413,7 @@ object MovieBoxClient {
                 runCatching { MovieBoxMobile.dubs(cfg, primary) }.getOrElse { emptyList() }
             }
             val firstCall = async {
-                MovieBoxMobile.sources(cfg, primary, se, ep, targets.first().second, 1, expectMin)
+                sourcesSeasonMapped(cfg, primary, se, ep, targets.first().second, 1, expectMin)
             }
             val dubs = dubCall.await()
             for (d in dubs) {
@@ -374,7 +424,7 @@ object MovieBoxClient {
             val rest = targets.drop(1).take((cfg.maxVariants - 1).coerceAtLeast(0))
             val restCalls = rest.map { (sid, label) ->
                 async {
-                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1, expectMin) }
+                    runCatching { sourcesSeasonMapped(cfg, sid, se, ep, label, 1, expectMin) }
                         .getOrElse { emptyList() }
                 }
             }
@@ -390,6 +440,49 @@ object MovieBoxClient {
             season, episode, out.size, started, if (out.isEmpty()) "no streams" else "",
         )
         return out
+    }
+
+    /**
+     * [MovieBoxMobile.sources], but resilient to MovieBox's own season numbering.
+     *
+     * Measured 2026-09-16: some series exist on their side under season numbers that
+     * match nothing anyone else uses. `season-info` for Heart Beat [Tamil] declares
+     * only se=2 (100 eps) and se=3 (28 eps) — there is no season 1 at all — and Asur
+     * keeps one stray episode in se=1 with the real run in se=2. Asking with our
+     * season number gets an empty answer, which is exactly the "episode 1 plays,
+     * episode 2 does not" and "season 2 does not play" the owner reported.
+     *
+     * So: ask exactly as before first — 12 of 14 sampled series answer correctly and
+     * pay nothing extra. Only when a series answer comes back empty is `season-info`
+     * consulted, and the request retried with the season MovieBox itself declares:
+     * the requested season if declared, else the Nth declared season for our Nth
+     * (ordinal mapping), else the only season that has enough episodes. Every retry
+     * still goes through the same identity/decoy/duration gates as the first ask, so
+     * nothing wrongly-labelled can slip in through this path.
+     */
+    private suspend fun sourcesSeasonMapped(
+        cfg: MovieBoxMobile.Cfg, subjectId: String, se: Int, ep: Int, label: String,
+        startIndex: Int, expectMin: Int?,
+    ): List<PlaySource> {
+        val direct = MovieBoxMobile.sources(cfg, subjectId, se, ep, label, startIndex, expectMin)
+        if (direct.isNotEmpty() || se <= 0) return direct
+        val declared = runCatching { MovieBoxMobile.seasons(cfg, subjectId) }.getOrElse { emptyMap() }
+        if (declared.isEmpty()) return direct
+        val ordered = declared.keys.sorted()
+        val mapped = when {
+            // Declared with room for this episode: the empty answer was real, not a
+            // numbering problem. (Asur declares se=1 with maxEp=1, so its se=1 ep=2
+            // must NOT stop here — the run continues in se=2.)
+            (declared[se] ?: 0) >= ep -> se
+            // Our Nth season = their Nth declared season (Heart Beat: our 1 = their 2).
+            se in 1..ordered.size && (declared[ordered[se - 1]] ?: 0) >= ep -> ordered[se - 1]
+            // Last resort: the earliest declared season that even has this episode.
+            else -> ordered.firstOrNull { (declared[it] ?: 0) >= ep } ?: return direct
+        }
+        if (mapped == se) return direct
+        // The episode must exist in the mapped season, or this is not that episode.
+        if (ep > (declared[mapped] ?: 0)) return direct
+        return MovieBoxMobile.sources(cfg, subjectId, mapped, ep, label, startIndex, expectMin)
     }
 
     private fun seasonFromTitle(title: String): Int? =
@@ -681,6 +774,7 @@ object MovieBoxClient {
                     seasons = o.optInt("seNum", 0),
                     cam = o.optBoolean("isCam", false),
                     durationSeconds = o.optInt("durationSeconds", 0),
+                    corner = o.optString("corner").ifBlank { null },
                 )
             )
         }
@@ -730,6 +824,8 @@ object MovieBoxClient {
         val seasons: Int = 0,
         val cam: Boolean = false,
         val durationSeconds: Int = 0,
+        /** Their own language mark for the card face — "Hindi", "Bengali" — or null. */
+        val corner: String? = null,
     )
 
     /** One page of a catalogue row, with MovieBox's own word on whether more exist. */
@@ -874,7 +970,20 @@ object MovieBoxClient {
      * A recipe with no `tabs` at all means one plain home page, which is what every build
      * before 1.2.1 has always drawn.
      */
-    data class Tab(val id: String, val title: String)
+    data class Tab(
+        val id: String,
+        val title: String,
+        /**
+         * The origin's own tab number, when this tab mirrors one of theirs (recipe v5).
+         * A tab that carries one opens on the origin's own curated layout for that tab —
+         * fetched live by the handset via `tab-operating`, so their day's arrangement is
+         * ours the same day — with our recipe rails appended under it. 0 means the tab is
+         * entirely our own rails, exactly as v4 drew it.
+         */
+        val originTab: Int = 0,
+        /** True for the 18+ tab: origin blocks fetched as adult, same three locks as ever. */
+        val adult: Boolean = false,
+    )
 
     /** Pure: recipe JSON in, tab strip out. Empty means "no tabs, one plain home page". */
     fun tabsOf(json: JSONObject?): List<Tab> {
@@ -884,7 +993,7 @@ object MovieBoxClient {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id").ifBlank { null } ?: continue
             val title = o.optString("title").ifBlank { null } ?: continue
-            out.add(Tab(id, title))
+            out.add(Tab(id, title, o.optInt("origin", 0), o.optBoolean("adult", false)))
         }
         return out
     }
@@ -955,6 +1064,14 @@ object MovieBoxClient {
         runCatching { MovieBoxMobile.detail(mob, subjectId) }.getOrNull()
     }
 
+    /** Every language edition of one subject, original audio first. Empty on any failure. */
+    suspend fun dubsOf(subjectId: String): List<MovieBoxMobile.Dub> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled || subjectId.isBlank()) return@withContext emptyList()
+        runCatching { MovieBoxMobile.dubs(mob, subjectId) }.getOrElse { emptyList() }
+    }
+
     /**
      * Which seasons a MovieBox series has and how many episodes are in each.
      *
@@ -1022,14 +1139,120 @@ object MovieBoxClient {
         }.getOrElse { MbPage(emptyList(), false) }
     }
 
-    /** The playable shorts of one subject, in their order. Empty on any failure. */
-    suspend fun clipsOf(subjectId: String, page: Int = 1): List<MovieBoxMobile.Clip> =
+    /** One page of one subject's shorts, with the origin's own episode total. */
+    suspend fun clipsOf(subjectId: String, page: Int = 1, perPage: Int = 20): MovieBoxMobile.ShortsPage =
+        withContext(Dispatchers.IO) {
+            val empty = MovieBoxMobile.ShortsPage(emptyList(), 0, false)
+            val r = recipe() ?: return@withContext empty
+            val mob = r.mobile ?: return@withContext empty
+            if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext empty
+            runCatching { MovieBoxMobile.shorts(mob, subjectId, page, perPage) }.getOrElse { empty }
+        }
+
+    /**
+     * The origin's own curated shorts lists — its ShortTV tab's banner, "New Arrival" and
+     * "Most Popular" — as plain rows, so the Clips feed can open on what is being pushed
+     * and what is being watched rather than on the catalogue's first page. The tab number
+     * comes from the recipe (`clips.shortTvTab`) with their current 13 as the fallback,
+     * so a renumbering on their side is a deploy, not an APK.
+     */
+    suspend fun clipsCurated(): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext emptyList()
+        val tabId = r.json.optJSONObject("clips")?.optInt("shortTvTab", 13) ?: 13
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<MbHit>()
+            val seen = mutableSetOf<String>()
+            for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
+                for (h in hitsFrom(block.subjects)) if (seen.add(h.subjectId)) out.add(h)
+            }
+            out
+        }.getOrElse { emptyList() }
+    }
+
+    /** One curated row of an origin tab: their own title, their rows, drawn our way. */
+    data class OriginRow(
+        val title: String,
+        val cards: List<Card>,
+        val hero: Boolean = false,
+        val numbered: Boolean = false,
+    )
+
+    /**
+     * The origin's own curated layout for one of its tabs, as rows of our own cards
+     * (recipe v5). The banner becomes the hero, ranking groups keep their own names, and
+     * every block that carries subject rows becomes a shelf under the origin's own title.
+     * Blocks that hold no playable rows (community posts, live fixtures, filters) simply
+     * produce nothing. Adult tabs fetch with the adult gate open so their rows arrive; on
+     * every other tab the ordinary routing applies and an adult row never comes through
+     * ([MovieBoxCards.cards]).
+     */
+    suspend fun originTab(tabId: Int, adult: Boolean = false): List<OriginRow> =
         withContext(Dispatchers.IO) {
             val r = recipe() ?: return@withContext emptyList()
             val mob = r.mobile ?: return@withContext emptyList()
-            if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext emptyList()
-            runCatching { MovieBoxMobile.shorts(mob, subjectId, page) }.getOrElse { emptyList() }
+            if (!r.enabled || tabId <= 0) return@withContext emptyList()
+            runCatching {
+                MovieBoxAdult.ensure()
+                val out = mutableListOf<OriginRow>()
+                val all = MovieBoxCards.FEATURES + MovieBoxCards.EXTRAS
+                for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
+                    val hits = hitsFrom(block.subjects)
+                    if (hits.isEmpty()) continue
+                    val made = MovieBoxCards.cards(hits, emptySet(), adult, all)
+                    if (made.isEmpty()) continue
+                    val hero = block.type == "BANNER"
+                    out.add(
+                        OriginRow(
+                            title = MovieBoxCards.cleanLabel(block.title),
+                            cards = made,
+                            hero = hero,
+                            numbered = block.type == "RANKING",
+                        )
+                    )
+                }
+                out
+            }.getOrElse { emptyList() }
         }
+
+    /**
+     * The origin's own curated Music tab, section by section, titles as they name them.
+     * =========================================================================
+     * Measured 2026-09-16 (`tab-operating?tabId=4`): two MUSIC_CHARTS blocks of ordinary
+     * subjectType-6 rows, then six CUSTOM blocks ("Evergreen Bollywood Hits"…) whose rows
+     * sit under `customData.items[].subject` and *all* say `hasResource: false` — yet
+     * play-info answers every one of them with a real 1080p stream (9 sampled across the
+     * six blocks, 9 streams). Their own app plays them too; the flag is simply wrong on
+     * that block type. So for CUSTOM music rows, and only for them, the flag is overridden
+     * to what the play endpoint actually proved — otherwise every card would wear a
+     * "Coming Soon" badge it does not deserve.
+     */
+    suspend fun musicCurated(): List<Pair<String, List<MbHit>>> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled || sectionType(r, "music", 6) <= 0) return@withContext emptyList()
+        val tabId = r.json.optJSONObject("music")?.optInt("tab", 4) ?: 4
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<Pair<String, List<MbHit>>>()
+            for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
+                var hits = hitsFrom(block.subjects)
+                if (block.type == "CUSTOM") hits = hits.map { it.copy(hasResource = true) }
+                if (hits.isNotEmpty()) out.add(MovieBoxCards.cleanLabel(block.title) to hits)
+            }
+            out
+        }.getOrElse { emptyList() }
+    }
+
+    /** Search within the music section only: the origin's results, music rows kept. */
+    suspend fun musicSearch(query: String, perPage: Int = 20): List<MbHit> {
+        val r = recipe() ?: return emptyList()
+        val st = sectionType(r, "music", 6)
+        if (st <= 0) return emptyList()
+        return catalogueSearch(query, perPage).filter { it.subjectType == st }
+    }
 
     /** One page of the music section, or empty when it is off. */
     suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {

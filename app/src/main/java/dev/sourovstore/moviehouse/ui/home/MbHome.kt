@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,7 +29,6 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBell
-import dev.sourovstore.moviehouse.ui.common.IconProfile
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
@@ -85,6 +85,11 @@ internal object MbHomeMemory {
     var openRailId: String? = null
 }
 
+/** The origin rows already fetched this session, per tab. Family Mode filters at render. */
+internal object MbOriginMemory {
+    val rows = mutableMapOf<String, List<MovieBoxClient.OriginRow>>()
+}
+
 @Composable
 fun MbHome(
     layout: MovieBoxClient.Layout,
@@ -96,9 +101,9 @@ fun MbHome(
     onProfile: () -> Unit,
     onScrolling: (Boolean) -> Unit,
 ) {
-    // The 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
+    // An 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
     // account's own switch on, and the age confirmed.
-    val tabs = layout.tabs.filter { it.id != "adult" || Settings.adultOnHome() }
+    val tabs = layout.tabs.filter { (!it.adult && it.id != "adult") || Settings.adultOnHome() }
     if (tabs.isEmpty()) return
     var tabId by remember {
         mutableStateOf(MbHomeMemory.tab?.takeIf { id -> tabs.any { it.id == id } } ?: tabs.first().id)
@@ -108,6 +113,28 @@ fun MbHome(
     val shelves = layout.rails.filter {
         it.tab == tabId && (!it.adult || Settings.adultOnHome())
     }
+    /*
+     * The origin's own curated layout for this tab (recipe v5, `tabs[].origin`): their
+     * banner is the face of the tab and their lists come first under their own names, our
+     * recipe rails following. Fetched by the handset so their day's arrangement is ours
+     * the same day, and kept for the session so switching tabs does not refetch.
+     */
+    val tab = tabs.firstOrNull { it.id == tabId }
+    var originRows by remember(tabId) {
+        mutableStateOf(MbOriginMemory.rows[tabId] ?: emptyList())
+    }
+    LaunchedEffect(tabId, Settings.familyMode) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.originTab <= 0 || originRows.isNotEmpty()) return@LaunchedEffect
+        val got = runCatching { MovieBoxClient.originTab(t.originTab, t.adult) }
+            .getOrElse { emptyList() }
+        if (got.isNotEmpty()) {
+            originRows = got
+            MbOriginMemory.rows[tabId] = got
+        }
+    }
+    val originHero = originRows.firstOrNull { it.hero }?.cards?.let(::allowed).orEmpty()
+    val originShelves = originRows.filter { !it.hero }
     var openRail by remember {
         mutableStateOf(layout.rails.firstOrNull { it.id == MbHomeMemory.openRailId })
     }
@@ -131,8 +158,15 @@ fun MbHome(
                 // The face of the page is the top of this tab's first shelf, so it is this
                 // library's own choice of what is big today and it changes when theirs does.
                 item(key = "hero:$tabId") {
-                    shelves.firstOrNull()?.let { first -> MbHero(first, topInset, onOpen) }
-                        ?: Spacer(Modifier.height(topInset + 92.dp))
+                    if (originHero.isNotEmpty()) {
+                        MbHeroCards(originHero, topInset, onOpen)
+                    } else {
+                        shelves.firstOrNull()?.let { first -> MbHero(first, topInset, onOpen) }
+                            ?: Spacer(Modifier.height(topInset + 92.dp))
+                    }
+                }
+                itemsIndexed(originShelves, key = { ix, _ -> "o:$tabId:$ix" }) { _, row ->
+                    MbOriginRail(row, onOpen)
                 }
                 items(shelves) { r ->
                     MbRail(r, onOpen) { openRail = r }
@@ -141,28 +175,45 @@ fun MbHome(
             }
         }
         // The bar and the strip sit above the page, so switching tabs never scrolls away
-        // from them and the search, notifications and account entries stay where they are
-        // on every tab.
-        Column(Modifier.fillMaxWidth()) {
-            MbTopBar(topInset, openRail?.title, onSearch, onNotifications, onProfile)
+        // from them and the search and notification entries stay where they are on every
+        // tab. Over the hero they are a translucent wash; as the page scrolls they turn
+        // solid black, exactly the behaviour the owner asked to match (2026-09-15). One
+        // gradient covers bar and strip together — the two stacked gradients this used
+        // to be drew a visible band between them.
+        val solid by remember {
+            derivedStateOf {
+                if (active.firstVisibleItemIndex > 0) 1f
+                else (active.firstVisibleItemScrollOffset / 220f).coerceIn(0f, 1f)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Color.Black.copy(alpha = solid))
+                .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000))))
+        ) {
+            MbTopBar(topInset, openRail?.title, onSearch, onNotifications)
             if (openRail == null) MbTabStrip(tabs, tabId) { tabId = it }
         }
     }
 }
 
-/** The tab strip: the library's own tabs, in the recipe's order, with ours selected. */
-/** Our own bar: the logo, and the way to search, to notifications and to the account. */
+/**
+ * Our own bar: the logo, the search box, and notifications.
+ *
+ * The account entry that used to sit here is gone on purpose: the bottom bar's My Space
+ * is the one way to the account (owner, 2026-09-15 — two Profile buttons was one too
+ * many). Search is a visible box rather than a bare icon, the arrangement the owner
+ * pointed at, and the bottom bar's Search tab is gone in exchange.
+ */
 @Composable
 private fun MbTopBar(
     topInset: Dp,
     heading: String?,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
-    onProfile: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000))))
             .padding(top = topInset + 6.dp, start = 14.dp, end = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -173,29 +224,35 @@ private fun MbTopBar(
                 heading, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
             )
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
+        } else {
+            Spacer(Modifier.width(12.dp))
+            Row(
+                Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(17.dp))
+                    .background(Color(0x2EFFFFFF)).clickable { onSearch() }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconSearch(16.dp, Color(0xFFCFCFCF))
+                Spacer(Modifier.width(8.dp))
+                Text("Search", color = Color(0xFFB4B4B4), fontSize = 13.sp, maxLines = 1)
+            }
         }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
         Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
-        Box(
-            Modifier.padding(start = 4.dp).size(25.dp).clip(RoundedCornerShape(4.dp))
-                .background(MhRed).clickable { onProfile() },
-            contentAlignment = Alignment.Center,
-        ) { IconProfile(16.dp, Color.White, filled = true) }
     }
 }
 
+/** The tab strip: the library's own tabs, in the recipe's order, with ours selected. */
 @Composable
 private fun MbTabStrip(
     tabs: List<MovieBoxClient.Tab>,
     selected: String,
     onPick: (String) -> Unit,
 ) {
-    Box(
-        Modifier.fillMaxWidth().background(
-            Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000)))
-        )
-    ) {
+    // No background of its own: the shared wash behind bar-and-strip lives in MbHome,
+    // where it can turn solid with the scroll as one surface.
+    Box(Modifier.fillMaxWidth()) {
         LazyRow(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -251,9 +308,19 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         Spacer(Modifier.height(topInset + 92.dp))
         return
     }
+    MbHeroCards(cards, topInset, onOpen)
+}
+
+/**
+ * The billboard itself, from rows already in hand — the origin's own banner when the tab
+ * mirrors one of theirs (recipe v5), a shelf's first page otherwise. Rotates every seven
+ * seconds either way.
+ */
+@Composable
+internal fun MbHeroCards(cards: List<Card>, topInset: Dp, onOpen: (Card) -> Unit) {
     val pool = cards.take(8)
-    var at by remember(rail.id, pool.size) { mutableIntStateOf(0) }
-    LaunchedEffect(rail.id, pool.size) {
+    var at by remember(pool.firstOrNull()?.id, pool.size) { mutableIntStateOf(0) }
+    LaunchedEffect(pool.firstOrNull()?.id, pool.size) {
         if (pool.size > 1) {
             while (true) {
                 delay(7000)
@@ -280,6 +347,20 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         Column(
             Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
         ) {
+            // The origin's own language mark, worn where their hero wears it — the same
+            // `corner` field the poster cards carry (owner's rule 2026-09-15: the marks
+            // stay on the artwork, and the name shown is the name that plays).
+            val mark = show.corner
+            if (!mark.isNullOrBlank()) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(topStart = 4.dp, bottomEnd = 6.dp))
+                        .background(Color(0xE6D3320F))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(mark, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             Text(
                 MovieBoxCards.plainTitle(show.title),
                 color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
@@ -393,6 +474,43 @@ private fun MbRail(
                         CircularProgressIndicator(
                             color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * One of the origin's own curated lists: finite (their list is the whole list), titled the
+ * way they title it, drawn with the same cards as every shelf. A ranking list wears its
+ * place numbers, exactly as the origin draws its TOP lists.
+ */
+@Composable
+private fun MbOriginRail(row: MovieBoxClient.OriginRow, onOpen: (Card) -> Unit) {
+    val cards = row.cards.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+    if (cards.isEmpty()) return
+    Column(Modifier.padding(top = 18.dp)) {
+        Text(
+            row.title.ifBlank { "For You" },
+            color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+            itemsIndexed(cards, key = { ix, c -> "" + c.id + ":" + ix }) { ix, c ->
+                Box(Modifier.padding(horizontal = 4.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        if (row.numbered) {
+                            Text(
+                                "" + (ix + 1),
+                                color = Color(0xFF3A3A3A), fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 2.dp),
+                            )
+                        }
+                        PosterCardTitled(c, onOpen, modifier = Modifier.width(108.dp))
                     }
                 }
             }

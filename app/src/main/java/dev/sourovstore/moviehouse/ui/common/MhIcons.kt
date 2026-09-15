@@ -51,6 +51,21 @@ fun IconCheck(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = 
     }
 
 @Composable
+fun IconBookmark(size: Dp = 22.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val p = Path().apply {
+            moveTo(w * 0.24f, w * 0.10f)
+            lineTo(w * 0.76f, w * 0.10f)
+            lineTo(w * 0.76f, w * 0.90f)
+            lineTo(w * 0.50f, w * 0.68f)
+            lineTo(w * 0.24f, w * 0.90f)
+            close()
+        }
+        if (filled) drawPath(p, tint) else drawPath(p, tint, style = Stroke(width = w * 0.09f))
+    }
+
+@Composable
 fun IconDownload(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
     Canvas(modifier.size(size)) {
         val w = this.size.width

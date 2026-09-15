@@ -601,7 +601,22 @@ object MovieBoxMobile {
         val url: String,
         val cover: String?,
         val seconds: Int,
+        /**
+         * Every size the origin publishes for this clip, smallest first. Measured
+         * 2026-09-16 on the live endpoint: `video.addressList` carries one entry per
+         * resolution — e.g. 480/720/1080, each with its own signed URL, its width and
+         * height and its byte size — and `videoAddress` is simply the largest of them.
+         * The earlier reading that shorts were single-quality came from looking only at
+         * `videoAddress`; the owner caught it on 2026-09-16 with a 1080p short.
+         */
+        val srcs: List<ClipSrc> = emptyList(),
     )
+
+    /** One size of one clip: its own signed URL and its real pixel shape. */
+    class ClipSrc(val url: String, val height: Int, val width: Int, val bytes: Long)
+
+    /** One page of a subject's shorts, with the origin's own episode total. */
+    class ShortsPage(val clips: List<Clip>, val total: Int, val hasMore: Boolean)
 
     /**
      * The shorts of one subject, in their own order.
@@ -613,13 +628,16 @@ object MovieBoxMobile {
      */
     suspend fun shorts(
         cfg: Cfg, subjectId: String, page: Int = 1, perPage: Int = 10,
-    ): List<Clip> = withContext(Dispatchers.IO) {
-        if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+    ): ShortsPage = withContext(Dispatchers.IO) {
+        val empty = ShortsPage(emptyList(), 0, false)
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext empty
         val path = cfg.path("shortsMini", "/wefeed-mobile-bff/shorts/mini-list/v2") +
             "?page=" + page.coerceAtLeast(1) + "&perPage=" + perPage.coerceIn(1, PER_PAGE_MAX) +
             "&subjectId=" + subjectId
-        val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
-        val items = r.second.optJSONObject("data")?.optJSONArray("items") ?: return@withContext emptyList()
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext empty
+        val data = r.second.optJSONObject("data") ?: return@withContext empty
+        val items = data.optJSONArray("items") ?: return@withContext empty
+        val pager = data.optJSONObject("pager")
         val out = mutableListOf<Clip>()
         for (i in 0 until items.length()) {
             val o = items.optJSONObject(i) ?: continue
@@ -627,6 +645,16 @@ object MovieBoxMobile {
             val address = video.optJSONObject("videoAddress")
             val url = address?.optString("url").orEmpty()
             if (url.isBlank()) continue
+            val listed = video.optJSONArray("addressList")
+            val srcs = mutableListOf<ClipSrc>()
+            for (k in 0 until (listed?.length() ?: 0)) {
+                val a = listed?.optJSONObject(k) ?: continue
+                val u = a.optString("url")
+                val h = a.optString("resolution").toIntOrNull() ?: a.optInt("height", 0)
+                if (u.isBlank() || h <= 0) continue
+                srcs.add(ClipSrc(u, h, a.optInt("width", 0), a.optLong("size", 0)))
+            }
+            srcs.sortBy { it.height }
             out.add(
                 Clip(
                     miniId = o.optString("miniId"),
@@ -636,8 +664,65 @@ object MovieBoxMobile {
                     url = url,
                     cover = video.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() },
                     seconds = address.optInt("duration", 0),
+                    srcs = srcs,
                 )
             )
+        }
+        ShortsPage(out, pager?.optInt("totalCount", out.size) ?: out.size, pager?.optBoolean("hasMore", false) ?: false)
+    }
+
+    /**
+     * One curated block of a tab, exactly as `tab-operating` hands it out: the block's own
+     * type (BANNER, PLAY_LIST, SUBJECTS_MOVIE…), its title, and the subject rows inside it —
+     * both the plain `subjects` array and the rows a BANNER wraps one level deeper.
+     */
+    class TabBlock(val type: String, val title: String, val subjects: org.json.JSONArray)
+
+    /**
+     * The origin's own curated layout for one of its tabs (`tab-operating?tabId=N`).
+     * Measured 2026-09-16: `data.items[]`, each with `type`, `title`, `subjects[]`, and for
+     * BANNER a `banner.banners[]` whose entries each wrap one `subject`. The ShortTV tab
+     * (tabId 13) is a BANNER plus two PLAY_LISTs of ordinary subjectType-7 rows, which is
+     * what lets Clips fold that tab in rather than duplicating it.
+     */
+    suspend fun tabOperating(cfg: Cfg, tabId: Int): List<TabBlock> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+        val path = cfg.path("tabOperating", "/wefeed-mobile-bff/tab-operating") + "?tabId=" + tabId
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
+        val items = r.second.optJSONObject("data")?.optJSONArray("items") ?: return@withContext emptyList()
+        val out = mutableListOf<TabBlock>()
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val type = o.optString("type")
+            // A ranking block is several lists in one: each group ("TOP Movies", "TOP
+            // Anime"...) becomes its own block, named by its own title.
+            if (type == "RANKING_LIST_MULTI_TAB") {
+                val groups = o.optJSONObject("rankingListData")?.optJSONArray("items")
+                for (g in 0 until (groups?.length() ?: 0)) {
+                    val grp = groups?.optJSONObject(g) ?: continue
+                    val subs = grp.optJSONArray("subjects") ?: continue
+                    if (subs.length() == 0) continue
+                    out.add(TabBlock("RANKING", grp.optString("title").ifBlank { o.optString("title") }, subs))
+                }
+                continue
+            }
+            val direct = o.optJSONArray("subjects")
+            val subjects = if (direct != null && direct.length() > 0) direct else {
+                // BANNER and CUSTOM blocks keep their rows one level deeper: one `subject`
+                // per banner entry, and one per `customData.items[]` entry (measured
+                // 2026-09-16 on their Music tab, whose six CUSTOM blocks hold 20 rows each).
+                val arr = org.json.JSONArray()
+                val banners = o.optJSONObject("banner")?.optJSONArray("banners")
+                for (k in 0 until (banners?.length() ?: 0)) {
+                    banners?.optJSONObject(k)?.optJSONObject("subject")?.let { arr.put(it) }
+                }
+                val custom = o.optJSONObject("customData")?.optJSONArray("items")
+                for (k in 0 until (custom?.length() ?: 0)) {
+                    custom?.optJSONObject(k)?.optJSONObject("subject")?.let { arr.put(it) }
+                }
+                arr
+            }
+            out.add(TabBlock(type, o.optString("title"), subjects))
         }
         out
     }
@@ -714,6 +799,8 @@ object MovieBoxMobile {
         val viewers: Int,
         val seasonCount: Int,
         val still: String,
+        /** How many people have this on their list (`wantToSeeCount`) — the bookmark count. */
+        val wantToSee: Int = 0,
     )
 
     /** One name on a title: an actor with the part they played, or a director or writer. */
@@ -763,6 +850,7 @@ object MovieBoxMobile {
             viewers = data.optInt("viewers", 0),
             seasonCount = data.optInt("seNum", 0),
             still = data.optJSONObject("stills")?.optString("url").orEmpty(),
+            wantToSee = data.optInt("wantToSeeCount", 0),
         )
     }
 

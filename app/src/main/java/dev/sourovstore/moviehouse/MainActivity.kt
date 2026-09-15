@@ -53,6 +53,7 @@ import dev.sourovstore.moviehouse.data.Handoff
 import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.PlayResponse
 import dev.sourovstore.moviehouse.data.ClipTaste
+import dev.sourovstore.moviehouse.data.ClipPrefs
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
@@ -112,6 +113,8 @@ class MainActivity : ComponentActivity() {
         Settings.init(applicationContext)
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
+        // The viewer's own Clips choices: picture size, speed, bookmarks (see ClipPrefs).
+        ClipPrefs.init(applicationContext)
         Account.init(applicationContext)
         CodeGuard.init(applicationContext)
         // কোড চাওয়ার পর অ্যাপ বন্ধ হলেও ইউজার যেন ঐ ধাপেই ফেরে (মেইল বাঁচে)

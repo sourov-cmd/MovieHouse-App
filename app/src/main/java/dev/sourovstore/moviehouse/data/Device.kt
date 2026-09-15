@@ -40,6 +40,31 @@ object Device {
     val av1: Boolean by lazy { canDecode(MediaFormat.MIMETYPE_VIDEO_AV1) }
     val vp9: Boolean by lazy { canDecode(MediaFormat.MIMETYPE_VIDEO_VP9) }
 
+    /**
+     * Whether a *hardware* decoder exists for a MIME — the battery question, distinct from
+     * the "can it play at all" question above. `findDecoderForFormat` happily returns
+     * `c2.android.hevc.decoder`, the software fallback that ships on every phone, and a
+     * film decoded in software runs the CPU flat out for its whole length. That is the
+     * likeliest engine behind the owner's battery report (2026-09-16: 16% in 7 minutes of
+     * foreground use, zero background use — the cost was the playing itself). HEVC is only
+     * *preferred* when the phone decodes it in silicon; with software-only HEVC the phone
+     * still plays everything, it just is not steered into the expensive copy first.
+     */
+    private fun hardwareDecoder(mime: String): Boolean = try {
+        codecs.codecInfos.any { info ->
+            !info.isEncoder &&
+                info.supportedTypes.any { it.equals(mime, true) } &&
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isHardwareAccelerated
+                // Before Q the flag does not exist; the software decoders are the ones
+                // Android itself ships, and they are all named for it.
+                else !(info.name.startsWith("OMX.google.") || info.name.startsWith("c2.android."))
+        }
+    } catch (_: Throwable) {
+        false
+    }
+
+    val hevcHw: Boolean by lazy { hardwareDecoder(MediaFormat.MIMETYPE_VIDEO_HEVC) }
+
     /** E-AC3 (Dolby Digital Plus) is the audio on the vast majority of FebBox 4K files. */
     val eac3: Boolean by lazy {
         canDecodeAudio(MediaFormat.MIMETYPE_AUDIO_EAC3) ||
@@ -63,7 +88,10 @@ object Device {
      *  older builds of the gateway simply ignore the extra params, so this is safe to send
      *  even before the gateway understands it. */
     fun capabilityQuery(): String =
-        "&hevc=" + (if (hevc) "1" else "0") +
+        // hevc=1 means "prefer HEVC for this phone": that is only true of a hardware
+        // decoder. A software-only phone still plays HEVC when nothing else exists —
+        // the flag decides ordering, not ability (see hevcHw).
+        "&hevc=" + (if (hevcHw) "1" else "0") +
         "&av1=" + (if (av1) "1" else "0") +
         "&vp9=" + (if (vp9) "1" else "0") +
         "&eac3=" + (if (eac3) "1" else "0") +

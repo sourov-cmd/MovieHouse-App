@@ -40,6 +40,14 @@ data class Card(
      * clear (measured 2026-09-12), so "not marked adult" is not evidence of being safe.
      */
     val unrated: Boolean = false,
+    /**
+     * The language badge the origin library itself puts on this card — "Hindi",
+     * "Bengali" — measured present on 53–60 of 60 sampled rows (2026-09-15). Drawn on
+     * the poster so what the card says is what plays: the card for "Toxic [Hindi]"
+     * shows "Toxic" with a Hindi mark, exactly as the origin's own app draws it.
+     * Null when they publish none, and null draws nothing — never an invented badge.
+     */
+    val corner: String? = null,
     /** Genre and country MovieBox publishes for its own catalogue rows. */
     val mbGenres: List<String> = emptyList(),
     /**

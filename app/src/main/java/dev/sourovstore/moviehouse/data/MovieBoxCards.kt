@@ -106,6 +106,9 @@ object MovieBoxCards {
             source = "moviebox",
             mbId = hit.subjectId,
             mbPath = hit.detailPath,
+            // Their badge when they publish one; the title's own "[Hindi]" tag when they
+            // do not, so an edition is never drawn as if it were the plain original.
+            corner = hit.corner ?: languageTag(hit.title)?.replaceFirstChar { it.uppercase() },
             mbGenres = hit.genres,
             mbCountry = hit.country,
             comingSoon = !hit.hasResource,
@@ -156,6 +159,13 @@ object MovieBoxCards {
         val out = mutableListOf<Card>()
         for (h in hits) {
             if (h.kind !in kinds) continue
+            // An adult title never sits in an ordinary shelf — measured 2026-09-15: the
+            // origin's own Indian Movies and Trending shelves carry pornography with
+            // `restrictKid` set, and until now it was drawn there for everyone, only
+            // blurred when Family Mode was on (the owner's report). This is routing, not
+            // deletion: the adult rails ask with `fromAdultRail = true` and still get
+            // every one of these rows, in the tab whose name says what it holds.
+            if (!fromAdultRail && isAdult(h)) continue
             val key = norm(plainTitle(h.title))
             if (key.isEmpty()) continue
             // A language edition is its own title, not a duplicate of ours.
@@ -228,4 +238,24 @@ object MovieBoxCards {
 
     /** Title comparison that ignores case, spacing and punctuation. */
     fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * A heading fit for our UI out of one of the origin's own block titles: their curated
+     * lists arrive with emoji in the names ("New Arrival[emoji]", "Most Popular[emoji]"),
+     * and the owner's standing rule is that our UI carries none. Symbols go, the words
+     * stay. Written on codepoints rather than a regex of escapes, so NoEmojiInUiTest can
+     * keep scanning sources for emoji escapes without tripping over its own guard.
+     */
+    fun cleanLabel(s: String): String {
+        val sb = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            val emoji = cp >= 0x1F000 || cp == 0xFE0F || cp == 0x20E3 ||
+                Character.getType(cp) == Character.OTHER_SYMBOL.toInt()
+            if (!emoji) sb.appendCodePoint(cp)
+            i += Character.charCount(cp)
+        }
+        return sb.toString().trim()
+    }
 }
