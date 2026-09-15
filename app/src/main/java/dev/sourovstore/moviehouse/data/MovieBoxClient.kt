@@ -106,7 +106,9 @@ object MovieBoxClient {
                 if (!r.isSuccessful) return@runCatching null
                 val j = JSONObject(r.body?.string().orEmpty())
                 // A recipe from the future is refused rather than half-understood.
-                if (j.optInt("version") > 3) return@runCatching null
+                // 4 is the generation that carries `tabs`, `classify` and `sort`; the
+                // gateway only sends it to a build that asks for it by User-Agent.
+                if (j.optInt("version") > 4) return@runCatching null
                 Recipe(j).also { cached = it; cachedAt = now }
             }
         }.getOrNull()
@@ -750,6 +752,25 @@ object MovieBoxClient {
         val mapType: String = "",
         val mapGenre: Int = 0,
         /**
+         * The audio edition this shelf is made of, exactly as their server spells it
+         * ("Bengali dub", "Tamil dub"). Blank means every edition.
+         *
+         * See [MovieBoxMobile.listBody] for the rule that governs this field: a value
+         * their server does not know is accepted and silently ignored, so a language shelf
+         * built on a guess would quietly show the general catalogue under a language name.
+         * Only measured values may reach here, and they come from the recipe.
+         */
+        val classify: String = "",
+        /** Their own ordering: "ForYou" (their default) or "Latest" (newest first). */
+        val sort: String = "",
+        /** One year, when the shelf is a year shelf. Blank means every year. */
+        val year: String = "",
+        /**
+         * Which tab of our own home this shelf belongs to, by [Tab.id]. Blank means the
+         * shelf is not on any tab and is reachable from Categories only.
+         */
+        val tab: String = "",
+        /**
          * True when we have no category of our own for this slice, so it is listed as a
          * category in its own right — named the way MovieBox names it.
          */
@@ -814,10 +835,84 @@ object MovieBoxClient {
                     mapType = o.optString("mapType"),
                     mapGenre = o.optInt("mapGenre", 0),
                     extra = o.optBoolean("extra", false),
+                    classify = o.optString("classify"),
+                    sort = o.optString("sort"),
+                    year = o.optString("year"),
+                    tab = o.optString("tab"),
                 )
             )
         }
         return if (out.isEmpty()) DEFAULT_RAILS else out
+    }
+
+    /**
+     * One tab of our own home page.
+     *
+     * MovieBox's library is not a flat list of shelves: their app puts it under tabs
+     * (Trending, Movie, TV, Anime, Indian, Kids …), each tab holding its own categories,
+     * and the owner's rule for 1.2.1 is that our home is arranged the way theirs is. The
+     * arrangement therefore has to be data, not code: the tab strip, its order and which
+     * shelves hang under which tab all come from the recipe, so it can be corrected with a
+     * Worker deploy instead of an app release that half the installed base never takes.
+     *
+     * A recipe with no `tabs` at all means one plain home page, which is what every build
+     * before 1.2.1 has always drawn.
+     */
+    data class Tab(val id: String, val title: String)
+
+    /** Pure: recipe JSON in, tab strip out. Empty means "no tabs, one plain home page". */
+    fun tabsOf(json: JSONObject?): List<Tab> {
+        val arr = json?.optJSONArray("tabs") ?: return emptyList()
+        val out = mutableListOf<Tab>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").ifBlank { null } ?: continue
+            val title = o.optString("title").ifBlank { null } ?: continue
+            out.add(Tab(id, title))
+        }
+        return out
+    }
+
+    /**
+     * Whether the home page still draws our older rows — the TMDB-backed shelves and the
+     * legacy sources' own sections — beside the MovieBox ones.
+     *
+     * The owner's decision on 2026-09-15 was that home runs on MovieBox alone for now, and
+     * his condition was that the older arrangement must be able to come back at any moment,
+     * exactly as it was. So it is not deleted anywhere: it is one boolean in the recipe.
+     * `home.legacyVisible: true` brings every one of those rows back on every phone within
+     * the recipe's own six hours, with no app release and nothing to install.
+     *
+     * The default is `true` on purpose. A phone that cannot read the recipe, or an older
+     * gateway that has no `home` block, must keep the home page it has always had rather
+     * than lose its rows to a missing field.
+     */
+    fun legacyVisibleOf(json: JSONObject?): Boolean =
+        json?.optJSONObject("home")?.optBoolean("legacyVisible", true) ?: true
+
+    /** Whether a card shows its title under the poster. The owner asked for it in 1.2.1. */
+    fun posterTitlesOf(json: JSONObject?): Boolean =
+        json?.optJSONObject("home")?.optBoolean("posterTitles", false) ?: false
+
+    /** Everything the home page needs about its own shape, in one read. */
+    data class Layout(
+        val rails: List<Rail>,
+        val tabs: List<Tab>,
+        val legacyVisible: Boolean,
+        val posterTitles: Boolean,
+    )
+
+    /** The shape of home, from the live recipe. Falls back to today's home on any failure. */
+    suspend fun layout(): Layout = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext Layout(DEFAULT_RAILS, emptyList(), true, false)
+        if (!r.enabled) return@withContext Layout(emptyList(), emptyList(), true, false)
+        runCatching { MovieBoxAdult.ensure() }
+        Layout(
+            rails = railsOf(r.json),
+            tabs = tabsOf(r.json),
+            legacyVisible = legacyVisibleOf(r.json),
+            posterTitles = posterTitlesOf(r.json),
+        )
     }
 
     /** The rows this build should show, from the live recipe. */
@@ -874,10 +969,75 @@ object MovieBoxClient {
                 MovieBoxAdult.ensure()
                 val p = MovieBoxMobile.catalogue(
                     mob, rail.subjectType, rail.genre, page, perPage, rail.country,
+                    rail.classify, rail.sort, rail.year,
                 )
                 MbPage(hitsFrom(p.items), p.hasMore)
             }.getOrElse { MbPage(emptyList(), false) }
         }
+
+    /**
+     * Clips and Music: their own sections, and not on the home page.
+     * =========================================================================
+     * The owner's rule, 2026-09-15: the shorts go in a section of their own called Clips,
+     * with Music in a section beside it, and neither of them may appear among the home
+     * shelves — *"এগুলো Moviebox এর মতো Homepage এ দেখানো যাবে না"*. The recipe therefore
+     * marks both `home: false` and names their section numbers here rather than in the APK,
+     * so a change of theirs is a deploy.
+     *
+     * Both are off unless the recipe says otherwise: an older gateway has no `clips` or
+     * `music` block and its phones simply have no such sections.
+     */
+    private fun sectionType(r: Recipe, block: String, fallback: Int): Int {
+        val o = r.json.optJSONObject(block) ?: return 0
+        if (!o.optBoolean("enabled", false)) return 0
+        return o.optInt("subjectType", fallback)
+    }
+
+    /** One page of the shorts catalogue, or empty when the section is off. */
+    suspend fun clipsShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext MbPage(emptyList(), false)
+        val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
+        val st = sectionType(r, "clips", 7)
+        if (!r.enabled || st <= 0) return@withContext MbPage(emptyList(), false)
+        runCatching {
+            MovieBoxAdult.ensure()
+            val p = MovieBoxMobile.catalogue(mob, st, "", page, MovieBoxMobile.PER_PAGE_MAX)
+            MbPage(hitsFrom(p.items), p.hasMore)
+        }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /** The playable shorts of one subject, in their order. Empty on any failure. */
+    suspend fun clipsOf(subjectId: String, page: Int = 1): List<MovieBoxMobile.Clip> =
+        withContext(Dispatchers.IO) {
+            val r = recipe() ?: return@withContext emptyList()
+            val mob = r.mobile ?: return@withContext emptyList()
+            if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext emptyList()
+            runCatching { MovieBoxMobile.shorts(mob, subjectId, page) }.getOrElse { emptyList() }
+        }
+
+    /** One page of the music section, or empty when it is off. */
+    suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext MbPage(emptyList(), false)
+        val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
+        val st = sectionType(r, "music", 6)
+        if (!r.enabled || st <= 0) return@withContext MbPage(emptyList(), false)
+        runCatching {
+            MovieBoxAdult.ensure()
+            val p = MovieBoxMobile.catalogue(mob, st, "", page, MovieBoxMobile.PER_PAGE_MAX)
+            MbPage(hitsFrom(p.items), p.hasMore)
+        }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /** True when the recipe offers that section at all, so the bar can leave it out. */
+    suspend fun hasClips(): Boolean = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext false
+        r.enabled && r.mobile != null && sectionType(r, "clips", 7) > 0
+    }
+
+    suspend fun hasMusic(): Boolean = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext false
+        r.enabled && r.mobile != null && sectionType(r, "music", 6) > 0
+    }
 
     /** Guest JWT, minted once a day and shared by resolve() and catalogueSearch(). */
     private fun guestJwt(r: Recipe): String? {

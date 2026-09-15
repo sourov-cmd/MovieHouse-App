@@ -20,13 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.ui.common.IconClips
 import dev.sourovstore.moviehouse.ui.common.IconDownloads
+import dev.sourovstore.moviehouse.ui.common.IconMusic
 import dev.sourovstore.moviehouse.ui.common.IconHome
 import dev.sourovstore.moviehouse.ui.common.IconProfile
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
-enum class Tab { HOME, SEARCH, DOWNLOADS, PROFILE }
+enum class Tab { HOME, CLIPS, MUSIC, SEARCH, DOWNLOADS, PROFILE }
 
 /**
  * A floating pill that clears the system navigation bar, the way Netflix does it, so the
@@ -38,6 +40,8 @@ fun BottomBar(
     selected: Tab,
     visible: Boolean,
     bottomInset: Dp,
+    clips: Boolean = false,
+    music: Boolean = false,
     onSelect: (Tab) -> Unit,
 ) {
     AnimatedVisibility(
@@ -54,6 +58,21 @@ fun BottomBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Item("Home", selected == Tab.HOME, { onSelect(Tab.HOME) }) { t -> IconHome(21.dp, t, filled = selected == Tab.HOME) }
+                /*
+                 * Clips and Music, side by side, as their own sections — the owner asked for
+                 * exactly this on 2026-09-15 with a screenshot of Netflix's own Clips tab,
+                 * and asked twice that neither appear among the home shelves.
+                 *
+                 * They are drawn only when the gateway offers them, so a phone whose recipe
+                 * has no such sections keeps the four-entry bar it has today rather than two
+                 * entries that lead nowhere.
+                 */
+                if (clips) {
+                    Item("Clips", selected == Tab.CLIPS, { onSelect(Tab.CLIPS) }) { t -> IconClips(21.dp, t, filled = selected == Tab.CLIPS) }
+                }
+                if (music) {
+                    Item("Music", selected == Tab.MUSIC, { onSelect(Tab.MUSIC) }) { t -> IconMusic(21.dp, t, filled = selected == Tab.MUSIC) }
+                }
                 Item("Search", selected == Tab.SEARCH, { onSelect(Tab.SEARCH) }) { t -> IconSearch(21.dp, t) }
                 Item("Downloads", selected == Tab.DOWNLOADS, { onSelect(Tab.DOWNLOADS) }) { t -> IconDownloads(21.dp, t) }
                 Item("My Space", selected == Tab.PROFILE, { onSelect(Tab.PROFILE) }) { t -> IconProfile(21.dp, t, filled = selected == Tab.PROFILE) }

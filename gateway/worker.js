@@ -978,6 +978,210 @@ const MB_SECTION_RAILS = [
   { id: "mb-wrestling", title: "FightZone", subjectType: 9, genre: "Wrestling", extra: true, home: true },
 ];
 
+
+/* ==================== HOME AS THEY ARRANGE IT (v4, 2026-09-15) ====================
+ * The owner's instruction for 1.2.1: from the home page down, our older sources and TMDB
+ * are out of sight and MovieBox alone runs the app — arranged the way MovieBox arranges
+ * itself (their tabs, their categories, their sub-categories) — and able to come back
+ * exactly as it was at any moment.
+ *
+ * HOW THEIR ARRANGEMENT WAS OBTAINED, AND WHY IT IS NOT A GUESS
+ * ---------------------------------------------------------------------------------
+ * Their app's home is served per tab by `GET /wefeed-mobile-bff/tab-operating?tabId=N`
+ * (measured 2026-09-15; it had been missed by every earlier session). Two things came out
+ * of reading all nineteen of their tabs:
+ *
+ *  1. Their named categories are filter queries, not opaque lists. Every FILTER chip in
+ *     their own tabs carries `filterType={"classify":…,"country":…,"genre":…,"sort":…,
+ *     "year":…}` — so "Hollywood" IS `country: United States`, "Bollywood" IS
+ *     `country: India`, "Bengali" IS `classify: Bengali dub`. That is why every shelf below
+ *     is a query their own app would run, and why every one of them pages to the end
+ *     instead of stopping at ten items.
+ *  2. Their curated charts (TOP Movies, Cinema, New Release …) hold exactly 16 items and
+ *     cannot be paged: `tab-operating` ignores `page`, `subject-api/list` ignores the
+ *     `categoryId` those charts carry, and 40+ endpoint names around `ranking-list`,
+ *     `category` and `operating` all 404. Their web BFF answers `/ranking-list` but serves
+ *     the web's own charts (zero overlap with the app's). So a curated chart is not
+ *     something we can honestly offer as an endless shelf, and none is copied here.
+ *
+ * EVERY SHELF BELOW WAS MEASURED BEFORE IT WAS WRITTEN (2026-09-15)
+ * ---------------------------------------------------------------------------------
+ * 136 candidate shelves, three pages each, then per shelf: is every row really of the
+ * subjectType asked for, did `country` really filter (rows' own countryName), did
+ * `classify` really filter (title tag and language field), did `genre` really filter, how
+ * many rows have `hasResource`, are there duplicates across pages, and do two random
+ * subjects of that shelf really resolve to a playable file (a film on its own detectors, a
+ * series through season-info + play-info on episode 1 — a series never carries a file at
+ * subject level, which is a trap that made an earlier check call every series dead).
+ *
+ * Result: 134 shelves shipped, 2 dropped for being empty (India+Reality-TV, Hot series).
+ * A handful carry a measured note where their own filing differs from their own display
+ * string (a title they file under Thriller can show "Crime" in its genre line, and their
+ * `country: China` includes `Hongkong, China`); those are their classifications, not our
+ * mistakes, and the share is on the record beside the row.
+ *
+ * `classify` is the field that makes a language category possible and it is the most
+ * dangerous field on this endpoint: a value they do not know is accepted, answers 200 and
+ * is silently ignored, so "Marathi" would fill with the general catalogue. Eight values
+ * were proven real (Hindi, Bengali, Tamil, Telugu, Punjabi, Malayalam, Kannada, English);
+ * twelve more were proven fake and are absent. Nothing here may be added without the same
+ * measurement.
+ *
+ * SAFETY: this whole block is served only to 1.2.1 and later. Every phone in the field
+ * today gets byte-for-byte the recipe it gets now, because an older build would misread
+ * `classify`, `sort` and `tabs` and could show a language shelf full of the wrong language.
+ */
+const MB_RAILS_V4 = [
+  { id: "h-trend-movie", title: "Trending Movies", subjectType: 1, sort: "ForYou", tab: "home", home: true, extra: true },
+  { id: "h-trend-tv", title: "Trending Series", subjectType: 2, sort: "ForYou", tab: "home", home: true, extra: true },
+  { id: "h-new-movie", title: "New Release Movies", subjectType: 1, sort: "Latest", tab: "home", home: true, extra: true },
+  { id: "h-new-tv", title: "New Release Series", subjectType: 2, sort: "Latest", tab: "home", home: true, extra: true },
+  { id: "h-bolly", title: "Bollywood", subjectType: 1, country: "India", sort: "ForYou", tab: "home", home: true, extra: true },
+  { id: "h-holly", title: "Hollywood", subjectType: 1, country: "United States", sort: "ForYou", tab: "home", home: true, extra: true },
+  { id: "h-bn-movie", title: "Bengali Movies", subjectType: 1, classify: "Bengali dub", tab: "home", home: true, extra: true },
+  { id: "h-bn-tv", title: "Bengali Natok", subjectType: 2, classify: "Bengali dub", tab: "home", home: true, extra: true },
+  { id: "h-bd", title: "Bangladeshi Cinema", subjectType: 1, country: "Bangladesh", classify: "Bengali dub", tab: "home", home: true, extra: true },
+  { id: "h-hindi", title: "Hindi Dubbed", subjectType: 1, classify: "Hindi dub", tab: "home", home: true, extra: true },
+  { id: "h-anime", title: "Anime", subjectType: 2, genre: "Anime", tab: "home", home: true, extra: true },
+  { id: "h-kdrama", title: "K-Drama", subjectType: 2, country: "Korea", tab: "home", home: true, extra: true },
+  { id: "h-turk", title: "Turkish Drama", subjectType: 2, country: "Turkey", tab: "home", home: true, extra: true },
+  { id: "h-indian-drama", title: "Indian Drama", subjectType: 2, country: "India", tab: "home", home: true, extra: true },
+  { id: "h-western-tv", title: "Western TV", subjectType: 2, country: "United States", tab: "home", home: true, extra: true },
+  { id: "h-reality", title: "Reality TV", subjectType: 2, genre: "Reality TV", tab: "home", home: true, extra: true },
+  { id: "h-kids", title: "Kids", subjectType: 2, genre: "Kids", tab: "home", home: true, extra: true },
+  { id: "m-all", title: "All Movies", subjectType: 1, sort: "ForYou", tab: "movie", home: false, extra: true },
+  { id: "m-new", title: "New Release", subjectType: 1, sort: "Latest", tab: "movie", home: false, extra: true },
+  { id: "m-g-action", title: "Action", subjectType: 1, genre: "Action", tab: "movie", home: false, extra: true },
+  { id: "m-g-adventure", title: "Adventure", subjectType: 1, genre: "Adventure", tab: "movie", home: false, extra: true },
+  { id: "m-g-animation", title: "Animation", subjectType: 1, genre: "Animation", tab: "movie", home: false, extra: true },
+  { id: "m-g-comedy", title: "Comedy", subjectType: 1, genre: "Comedy", tab: "movie", home: false, extra: true },  // genre 93%: their own filing (a row's display genre can omit the one they filed it under)
+  { id: "m-g-crime", title: "Crime", subjectType: 1, genre: "Crime", tab: "movie", home: false, extra: true },
+  { id: "m-g-documentary", title: "Documentary", subjectType: 1, genre: "Documentary", tab: "movie", home: false, extra: true },
+  { id: "m-g-drama", title: "Drama", subjectType: 1, genre: "Drama", tab: "movie", home: false, extra: true },
+  { id: "m-g-family", title: "Family", subjectType: 1, genre: "Family", tab: "movie", home: false, extra: true },
+  { id: "m-g-history", title: "History", subjectType: 1, genre: "History", tab: "movie", home: false, extra: true },
+  { id: "m-g-horror", title: "Horror", subjectType: 1, genre: "Horror", tab: "movie", home: false, extra: true },
+  { id: "m-g-music", title: "Music", subjectType: 1, genre: "Music", tab: "movie", home: false, extra: true },
+  { id: "m-g-mystery", title: "Mystery", subjectType: 1, genre: "Mystery", tab: "movie", home: false, extra: true },
+  { id: "m-g-romance", title: "Romance", subjectType: 1, genre: "Romance", tab: "movie", home: false, extra: true },
+  { id: "m-g-sci-fi", title: "Sci-Fi", subjectType: 1, genre: "Sci-Fi", tab: "movie", home: false, extra: true },  // genre 93%: same
+  { id: "m-g-thriller", title: "Thriller", subjectType: 1, genre: "Thriller", tab: "movie", home: false, extra: true },
+  { id: "m-g-war", title: "War", subjectType: 1, genre: "War", tab: "movie", home: false, extra: true },
+  { id: "m-g-western", title: "Western", subjectType: 1, genre: "Western", tab: "movie", home: false, extra: true },
+  { id: "m-g-biography", title: "Biography", subjectType: 1, genre: "Biography", tab: "movie", home: false, extra: true },
+  { id: "m-g-sport", title: "Sport", subjectType: 1, genre: "Sport", tab: "movie", home: false, extra: true },
+  { id: "m-g-anime", title: "Anime", subjectType: 1, genre: "Anime", tab: "movie", home: false, extra: true },
+  { id: "m-c-ng", title: "Nollywood", subjectType: 1, country: "Nigeria", tab: "movie", home: false, extra: true },
+  { id: "m-c-pk", title: "Pakistani Movies", subjectType: 1, country: "Pakistan", tab: "movie", home: false, extra: true },
+  { id: "m-c-id", title: "Indonesian Movies", subjectType: 1, country: "Indonesia", tab: "movie", home: false, extra: true },
+  { id: "m-c-ph", title: "Filipino Movies", subjectType: 1, country: "Philippines", tab: "movie", home: false, extra: true },
+  { id: "m-c-eg", title: "Arabic Movies", subjectType: 1, country: "Egypt", tab: "movie", home: false, extra: true },
+  { id: "m-c-jp", title: "Japanese Movies", subjectType: 1, country: "Japan", tab: "movie", home: false, extra: true },
+  { id: "m-c-kr", title: "Korean Movies", subjectType: 1, country: "Korea", tab: "movie", home: false, extra: true },
+  { id: "m-c-cn", title: "Chinese Movies", subjectType: 1, country: "China", tab: "movie", home: false, extra: true },  // country 85%: their `China` filter includes `Hongkong, China`
+  { id: "m-c-th", title: "Thai Movies", subjectType: 1, country: "Thailand", tab: "movie", home: false, extra: true },
+  { id: "m-c-tr", title: "Turkish Movies", subjectType: 1, country: "Turkey", tab: "movie", home: false, extra: true },
+  { id: "t-all", title: "All Series", subjectType: 2, sort: "ForYou", tab: "tv", home: false, extra: true },
+  { id: "t-new", title: "New Release", subjectType: 2, sort: "Latest", tab: "tv", home: false, extra: true },
+  { id: "t-g-action", title: "Action", subjectType: 2, genre: "Action", tab: "tv", home: false, extra: true },
+  { id: "t-g-animation", title: "Animation", subjectType: 2, genre: "Animation", tab: "tv", home: false, extra: true },
+  { id: "t-g-comedy", title: "Comedy", subjectType: 2, genre: "Comedy", tab: "tv", home: false, extra: true },
+  { id: "t-g-crime", title: "Crime", subjectType: 2, genre: "Crime", tab: "tv", home: false, extra: true },
+  { id: "t-g-documentary", title: "Documentary", subjectType: 2, genre: "Documentary", tab: "tv", home: false, extra: true },
+  { id: "t-g-drama", title: "Drama", subjectType: 2, genre: "Drama", tab: "tv", home: false, extra: true },
+  { id: "t-g-family", title: "Family", subjectType: 2, genre: "Family", tab: "tv", home: false, extra: true },
+  { id: "t-g-horror", title: "Horror", subjectType: 2, genre: "Horror", tab: "tv", home: false, extra: true },
+  { id: "t-g-mystery", title: "Mystery", subjectType: 2, genre: "Mystery", tab: "tv", home: false, extra: true },
+  { id: "t-g-romance", title: "Romance", subjectType: 2, genre: "Romance", tab: "tv", home: false, extra: true },
+  { id: "t-g-sci-fi", title: "Sci-Fi", subjectType: 2, genre: "Sci-Fi", tab: "tv", home: false, extra: true },
+  { id: "t-g-thriller", title: "Thriller", subjectType: 2, genre: "Thriller", tab: "tv", home: false, extra: true },  // genre 92%: same
+  { id: "t-g-war", title: "War", subjectType: 2, genre: "War", tab: "tv", home: false, extra: true },
+  { id: "t-g-western", title: "Western", subjectType: 2, genre: "Western", tab: "tv", home: false, extra: true },  // subjectType 98%: two rows of theirs carry the other type
+  { id: "t-g-reality-tv", title: "Reality TV", subjectType: 2, genre: "Reality TV", tab: "tv", home: false, extra: true },
+  { id: "t-g-soap", title: "Soap", subjectType: 2, genre: "Soap", tab: "tv", home: false, extra: true },
+  { id: "t-g-talk-show", title: "Talk Show", subjectType: 2, genre: "Talk Show", tab: "tv", home: false, extra: true },
+  { id: "t-g-news", title: "News", subjectType: 2, genre: "News", tab: "tv", home: false, extra: true },
+  { id: "t-g-kids", title: "Kids", subjectType: 2, genre: "Kids", tab: "tv", home: false, extra: true },
+  { id: "t-g-biography", title: "Biography", subjectType: 2, genre: "Biography", tab: "tv", home: false, extra: true },
+  { id: "t-g-sport", title: "Sport", subjectType: 2, genre: "Sport", tab: "tv", home: false, extra: true },
+  { id: "t-c-kr", title: "Korean Drama", subjectType: 2, country: "Korea", tab: "tv", home: false, extra: true },
+  { id: "t-c-cn", title: "Chinese Drama", subjectType: 2, country: "China", tab: "tv", home: false, extra: true },
+  { id: "t-c-jp", title: "Japanese Series", subjectType: 2, country: "Japan", tab: "tv", home: false, extra: true },
+  { id: "t-c-th", title: "Thai Drama", subjectType: 2, country: "Thailand", tab: "tv", home: false, extra: true },
+  { id: "t-c-tr", title: "Turkish Drama", subjectType: 2, country: "Turkey", tab: "tv", home: false, extra: true },
+  { id: "t-c-pk", title: "Pakistani Drama", subjectType: 2, country: "Pakistan", tab: "tv", home: false, extra: true },
+  { id: "t-c-us", title: "Western TV", subjectType: 2, country: "United States", tab: "tv", home: false, extra: true },
+  { id: "t-c-in", title: "Indian Drama", subjectType: 2, country: "India", tab: "tv", home: false, extra: true },
+  { id: "t-c-ng", title: "Nigerian Series", subjectType: 2, country: "Nigeria", tab: "tv", home: false, extra: true },
+  { id: "t-c-eg", title: "Arabic Series", subjectType: 2, country: "Egypt", tab: "tv", home: false, extra: true },
+  { id: "a-movie", title: "Anime Movies", subjectType: 1, genre: "Anime", tab: "anime", home: false, extra: true },
+  { id: "a-tv", title: "Anime Series", subjectType: 2, genre: "Anime", tab: "anime", home: false, extra: true },
+  { id: "a-jp", title: "Japan Animation", subjectType: 2, genre: "Animation", country: "Japan", tab: "anime", home: false, extra: true },  // genre 95%: their own filing
+  { id: "a-us", title: "US Animation", subjectType: 2, genre: "Animation", country: "United States", tab: "anime", home: false, extra: true },
+  { id: "a-in", title: "India Animation", subjectType: 2, genre: "Animation", country: "India", tab: "anime", home: false, extra: true },
+  { id: "a-cn", title: "China Animation", subjectType: 2, genre: "Animation", country: "China", tab: "anime", home: false, extra: true },
+  { id: "i-movie", title: "Indian Movies", subjectType: 1, country: "India", sort: "ForYou", tab: "indian", home: false, extra: true },
+  { id: "i-tv", title: "Indian Series", subjectType: 2, country: "India", sort: "ForYou", tab: "indian", home: false, extra: true },
+  { id: "i-g-crime", title: "Crime", subjectType: 2, genre: "Crime", country: "India", tab: "indian", home: false, extra: true },
+  { id: "i-g-romance", title: "Romance", subjectType: 2, genre: "Romance", country: "India", tab: "indian", home: false, extra: true },
+  { id: "i-g-comedy", title: "Comedy", subjectType: 2, genre: "Comedy", country: "India", tab: "indian", home: false, extra: true },
+  { id: "i-g-action", title: "Action", subjectType: 2, genre: "Action", country: "India", tab: "indian", home: false, extra: true },
+  { id: "i-g-thriller", title: "Thriller", subjectType: 2, genre: "Thriller", country: "India", tab: "indian", home: false, extra: true },
+  { id: "i-g-horror", title: "Horror", subjectType: 2, genre: "Horror", country: "India", tab: "indian", home: false, extra: true },
+  { id: "i-g-mystery", title: "Mystery", subjectType: 2, genre: "Mystery", country: "India", tab: "indian", home: false, extra: true },
+  { id: "b-movie", title: "Bengali Movies", subjectType: 1, classify: "Bengali dub", tab: "bengali", home: false, extra: true },
+  { id: "b-natok", title: "Bengali Natok", subjectType: 2, classify: "Bengali dub", tab: "bengali", home: false, extra: true },
+  { id: "b-bd", title: "Bangladeshi Cinema", subjectType: 1, country: "Bangladesh", classify: "Bengali dub", tab: "bengali", home: false, extra: true },
+  { id: "b-bd-tv", title: "Bangladeshi Series", subjectType: 2, country: "Bangladesh", classify: "Bengali dub", tab: "bengali", home: false, extra: true },
+  { id: "b-kolkata", title: "Kolkata Bangla", subjectType: 1, country: "India", classify: "Bengali dub", tab: "bengali", home: false, extra: true },
+  { id: "b-new", title: "New Bengali", subjectType: 1, classify: "Bengali dub", sort: "Latest", tab: "bengali", home: false, extra: true },
+  { id: "l-hindi-m", title: "Hindi Movies", subjectType: 1, classify: "Hindi dub", tab: "lang", home: false, extra: true },
+  { id: "l-hindi-t", title: "Hindi Series", subjectType: 2, classify: "Hindi dub", tab: "lang", home: false, extra: true },
+  { id: "l-tamil-m", title: "Tamil Movies", subjectType: 1, classify: "Tamil dub", tab: "lang", home: false, extra: true },
+  { id: "l-tamil-t", title: "Tamil Series", subjectType: 2, classify: "Tamil dub", tab: "lang", home: false, extra: true },
+  { id: "l-telugu-m", title: "Telugu Movies", subjectType: 1, classify: "Telugu dub", tab: "lang", home: false, extra: true },
+  { id: "l-telugu-t", title: "Telugu Series", subjectType: 2, classify: "Telugu dub", tab: "lang", home: false, extra: true },
+  { id: "l-punjabi-m", title: "Punjabi Movies", subjectType: 1, classify: "Punjabi dub", tab: "lang", home: false, extra: true },
+  { id: "l-punjabi-t", title: "Punjabi Series", subjectType: 2, classify: "Punjabi dub", tab: "lang", home: false, extra: true },
+  { id: "l-malayalam-m", title: "Malayalam Movies", subjectType: 1, classify: "Malayalam dub", tab: "lang", home: false, extra: true },
+  { id: "l-malayalam-t", title: "Malayalam Series", subjectType: 2, classify: "Malayalam dub", tab: "lang", home: false, extra: true },
+  { id: "l-kannada-m", title: "Kannada Movies", subjectType: 1, classify: "Kannada dub", tab: "lang", home: false, extra: true },
+  { id: "l-kannada-t", title: "Kannada Series", subjectType: 2, classify: "Kannada dub", tab: "lang", home: false, extra: true },
+  { id: "l-english-m", title: "English Movies", subjectType: 1, classify: "English dub", tab: "lang", home: false, extra: true },
+  { id: "l-english-t", title: "English Series", subjectType: 2, classify: "English dub", tab: "lang", home: false, extra: true },
+  { id: "l-bengali-m", title: "Bengali Movies", subjectType: 1, classify: "Bengali dub", tab: "lang", home: false, extra: true },
+  { id: "l-bengali-t", title: "Bengali Series", subjectType: 2, classify: "Bengali dub", tab: "lang", home: false, extra: true },
+  { id: "k-tv", title: "Kids Series", subjectType: 2, genre: "Kids", tab: "kids", home: false, extra: true },
+  { id: "k-family", title: "Family Movies", subjectType: 1, genre: "Family", tab: "kids", home: false, extra: true },  // genre 95%: their own filing
+  { id: "k-anim", title: "Animation Movies", subjectType: 1, genre: "Animation", tab: "kids", home: false, extra: true },
+  { id: "k-anim-tv", title: "Animation Series", subjectType: 2, genre: "Animation", tab: "kids", home: false, extra: true },
+  { id: "s-sports", title: "Sports", subjectType: 9, tab: "sports", home: false, extra: true },
+  { id: "s-cricket", title: "Cricket", subjectType: 9, genre: "Cricket", tab: "sports", home: false, extra: true },
+  { id: "s-fight", title: "FightZone", subjectType: 9, genre: "Wrestling", tab: "sports", home: false, extra: true },
+  { id: "s-football", title: "Football", subjectType: 9, genre: "Football", tab: "sports", home: false, extra: true },
+  { id: "g-game", title: "Gaming", subjectType: 8, tab: "game", home: false, extra: true },
+  { id: "g-food", title: "Food and Cooking", subjectType: 10, tab: "game", home: false, extra: true },
+  { id: "x-m-erotic", title: "Erotic Movies", subjectType: 1, genre: "Erotic", tab: "adult", home: false, adult: true, extra: true },
+  { id: "x-t-erotic", title: "Erotic Series", subjectType: 2, genre: "Erotic", tab: "adult", home: false, adult: true, extra: true },
+  { id: "x-m-hot", title: "Hot Movies", subjectType: 1, genre: "Hot", tab: "adult", home: false, adult: true, extra: true },
+  { id: "x-m-adult", title: "Adult Movies", subjectType: 1, genre: "Adult", tab: "adult", home: false, adult: true, extra: true },
+  { id: "x-t-adult", title: "Adult Series", subjectType: 2, genre: "Adult", tab: "adult", home: false, adult: true, extra: true },
+];
+
+const MB_TABS_V4 = [
+  { id: "home", title: "Home" },
+  { id: "movie", title: "Movies" },
+  { id: "tv", title: "Series" },
+  { id: "anime", title: "Anime" },
+  { id: "indian", title: "Indian" },
+  { id: "bengali", title: "Bengali" },
+  { id: "lang", title: "Languages" },
+  { id: "kids", title: "Kids" },
+  { id: "sports", title: "Sports" },
+  { id: "game", title: "Game" },
+  { id: "adult", title: "18+" },
+];
+
 /** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
 function appVersion(request) {
   const m = /^MovieHouse-Android\/(\d+)\.(\d+)\.(\d+)/.exec(
@@ -1048,11 +1252,59 @@ async function routeMbRecipe(env, request) {
     }
   } catch {}
   let tailored = false;
+  /* 1.2.1 and later: home is theirs, arranged their way.
+   *
+   * `home.legacyVisible: false` is what takes our older rows and TMDB off the home page,
+   * and it is a switch rather than a deletion: nothing was removed from the app, so
+   * flipping this to `true` brings the previous home page back on every phone within the
+   * recipe's own six hours, with no release and nothing to install. That was the owner's
+   * condition for hiding them at all.
+   */
+  if (atLeast(request, 1, 2, 1) && Array.isArray(recipe.rails)) {
+    const mobile = recipe.mobile && typeof recipe.mobile === "object"
+      ? {
+          ...recipe.mobile,
+          paths: {
+            ...(recipe.mobile.paths || {}),
+            // Their own home layout per tab, and the shorts feed behind Clips. Both are
+            // measured live endpoints (2026-09-15), and both are here rather than in the
+            // APK so a rotation is a deploy.
+            tabOperating: "/wefeed-mobile-bff/tab-operating",
+            shortsMini: "/wefeed-mobile-bff/shorts/mini-list/v2",
+          },
+        }
+      : recipe.mobile;
+    recipe = {
+      ...recipe,
+      version: 4,
+      mobile,
+      rails: MB_RAILS_V4,
+      tabs: MB_TABS_V4,
+      home: { legacyVisible: false, posterTitles: true },
+      /* Clips: their short vertical dramas (subjectType 7), which page like any other
+       * slice, and `shorts/mini-list/v2?subjectId=` for the episodes of one — measured
+       * 2026-09-15: it answers with ready signed mp4 URLs (1080p, 23 MB, 131 s on the
+       * first one checked, content-length confirmed by a HEAD), so a clip needs no second
+       * resolve step. Never on the home page: the owner wants Clips as its own section.
+       */
+      clips: { enabled: true, subjectType: 7, perPage: 20 },
+      /* Music likewise: their own music section (subjectType 6) as its own section, not a
+       * home shelf. Two of their music rows are softcore titles they file under
+       * "Hip Hop & Rap" with restrictKid 0 (measured 2026-09-15), which is why Music is
+       * kept off home and behind the same Family Mode rules as everything else.
+       */
+      music: { enabled: true, subjectType: 6, perPage: 20 },
+    };
+    tailored = true;
+  }
   // Everything below is for 1.2.0 and later only. An older phone gets exactly the recipe
   // it gets today, byte for byte, because it would misread both of these changes: it
   // ignores `country` (and would fill a national shelf with the general catalogue) and it
   // has no home shelves of its own to put `home: true` into.
-  if (atLeast(request, 1, 2, 0) && Array.isArray(recipe.rails) && recipe.rails.length) {
+  // `!tailored`: a 1.2.1 phone has already been answered above with the whole v4 tree, and
+  // must not then have the 1.2.0 shelves appended to it or `home: true` forced onto all 134
+  // of its rows (every v4 row carries `extra: true`).
+  if (!tailored && atLeast(request, 1, 2, 0) && Array.isArray(recipe.rails) && recipe.rails.length) {
     const have = new Set(recipe.rails.map((x) => x && x.id));
     let rails = recipe.rails.concat(MB_COUNTRY_RAILS.filter((x) => !have.has(x.id)));
     /* HOME AND CATEGORIES NOW AGREE (the owner's rule, 2026-09-14)

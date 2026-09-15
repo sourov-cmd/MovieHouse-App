@@ -25,6 +25,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.PosterCard
+import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 
@@ -68,7 +69,7 @@ private fun visible(cards: List<Card>): List<Card> =
 suspend fun mbFill(rail: MovieBoxClient.Rail, page: Int, have: Set<String>): Pair<List<Card>, Boolean> {
     val got = runCatching { MovieBoxClient.cataloguePage(rail, page) }.getOrNull()
         ?: return emptyList<Card>() to false
-    return visible(MovieBoxCards.cards(got.hits, have, rail.adult)) to got.hasMore
+    return visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail))) to got.hasMore
 }
 
 /**
@@ -94,7 +95,13 @@ fun MovieBoxHomeRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
     LaunchedEffect(rail.id, Settings.familyMode) {
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull() ?: return@LaunchedEffect
-        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult))
+        // Which kinds this shelf may draw. This line is the fix for a bug the recipe
+        // deploy of 2026-09-15 exposed: shelves for their own sections (Sports, Cricket,
+        // FightZone, Gaming, Food and Cooking, Music — subjectTypes 6, 8, 9 and 10) were
+        // published to every phone and drew NOTHING, because cards() defaults to films and
+        // series and silently dropped every row. A shelf with no cards is not drawn, so
+        // the shelves simply never appeared and nothing anywhere said why.
+        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail)))
         if (made.isNotEmpty()) { cards = made; MbMemory.rememberHome(rail.id, made) }
     }
     // A shelf that has nothing in it is not drawn at all, rather than left as an empty
@@ -148,7 +155,7 @@ fun MovieBoxGrid(
         val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult))
+            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail)))
             page = next
             more = got.hasMore
         } else more = false
@@ -163,7 +170,7 @@ fun MovieBoxGrid(
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
                 row.forEach { c ->
                     Box(Modifier.weight(1f).padding(horizontal = 3.dp)) {
-                        PosterCard(c, null, onOpen, modifier = Modifier.fillMaxWidth())
+                        PosterCardTitled(c, onOpen, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 3.dp)) }
