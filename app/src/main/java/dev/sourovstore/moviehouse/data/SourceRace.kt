@@ -196,15 +196,21 @@ object SourceRace {
      * mobile line runs out of first. A file still plays and still downloads, so it is kept
      * — just not chosen while something better is reachable.
      */
-    fun shapeRank(s: PlaySource): Int {
+    fun shapeRank(
+        s: PlaySource,
+        /**
+         * Whether this phone decodes HEVC in silicon ([Device.hevcHw]); a parameter so the
+         * rule is testable off a handset. HEVC leads only when this is true: on a
+         * software-only phone the same file decodes on the CPU for its entire length —
+         * the battery cost the owner measured (2026-09-16) — so there HEVC ranks with
+         * plain DASH and wins nothing for its codec.
+         */
+        hevcInHardware: Boolean = Device.hevcHw,
+    ): Int {
         val t = s.type.lowercase()
         val hevc = (s.codec ?: "").lowercase().let { it.contains("hev") || it.contains("h265") || it.contains("hvc") }
         return when {
-            // HEVC leads only on a phone that decodes it in silicon. On a software-only
-            // phone the same file decodes on the CPU for its entire length — the battery
-            // cost the owner measured (2026-09-16) — so there HEVC ranks with plain DASH
-            // and wins nothing for its codec.
-            t == "dash" && hevc && Device.hevcHw -> 0
+            t == "dash" && hevc && hevcInHardware -> 0
             t == "dash" -> 1
             t == "hls" || t == "m3u8" -> 2
             else -> 3
