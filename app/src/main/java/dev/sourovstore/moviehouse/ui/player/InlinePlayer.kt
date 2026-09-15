@@ -182,7 +182,7 @@ fun InlinePlayer(
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (mbFound.isNotEmpty()) {
             val merged = (mbFound + sources).distinctBy { it.url }
-            val ordered = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+            val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
             val pick = bestOf(ordered)

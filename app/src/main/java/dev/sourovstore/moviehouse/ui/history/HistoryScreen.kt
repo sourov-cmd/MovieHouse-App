@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.HistoryEntry
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.sourovstore.moviehouse.data.HistorySync
+import kotlinx.coroutines.launch
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -36,6 +40,18 @@ fun HistoryScreen(
     onResume: (HistoryEntry) -> Unit,
 ) {
     var items by remember { mutableStateOf(Settings.history()) }
+    val scope = rememberCoroutineScope()
+
+    /*
+     * অ্যাকাউন্টের ইতিহাস, এই পর্দাটা খোলার সময়েই।
+     * -------------------------------------------------------------------------
+     * সাইন-ইন থাকলে অন্য ফোনে দেখা সারিগুলোও এখানে আসে (নতুনটাই থাকে), আর এই ফোনের
+     * সারিগুলো সার্ভারে ওঠে। সাইন-ইন না থাকলে বা নেট না থাকলে কিছুই বদলায় না — তখন
+     * ইতিহাস আগের মতোই কেবল এই ফোনের।
+     */
+    LaunchedEffect(Unit) {
+        if (HistorySync.sync() > 0) items = Settings.history()
+    }
 
     Column(Modifier.fillMaxSize().background(MhBlack)) {
         Row(
@@ -50,7 +66,12 @@ fun HistoryScreen(
                     color = MhRed,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { Settings.clearHistory(); items = emptyList() }
+                    modifier = Modifier.clickable {
+                        Settings.clearHistory()
+                        items = emptyList()
+                        // অ্যাকাউন্টেও মোছা, নইলে পরের সিঙ্কেই সব ফিরে আসত।
+                        scope.launch { HistorySync.clearRemote() }
+                    }
                 )
             }
         }

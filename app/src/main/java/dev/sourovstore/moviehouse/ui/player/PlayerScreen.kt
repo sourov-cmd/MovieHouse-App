@@ -316,6 +316,9 @@ fun PlayerScreen(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window?.attributes = window?.attributes?.apply { screenBrightness = -1f }
             Settings.saveProgress(type, id, season, episode, player.currentPosition, player.duration, mbId)
+            // যা দেখা হলো তা অ্যাকাউন্টেও উঠুক — মিনিটে একবারের বেশি নয়, তাই এটা
+            // দেখা বন্ধ করে না আর ডেটাও খায় না। সাইন-ইন না থাকলে কিছুই যায় না।
+            HistorySync.pushLater()
             player.release()
         }
     }
@@ -336,7 +339,7 @@ fun PlayerScreen(
     // Resolve. A measured list is used the moment it exists; otherwise the full measured
     // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
-        Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
+        Settings.recordHistory(type, id, titleHint, posterHint, season, episode, mbId)
         // A download needs nothing resolved: it is already here.
         if (offline != null) return@LaunchedEffect
         if (chosen == null && sources.any { it.usable }) {
@@ -364,7 +367,15 @@ fun PlayerScreen(
         // It runs concurrently with the gateway rather than after it, because it is the
         // quicker of the two by a wide margin (about 100 ms against 12-24 s cold), and
         // the owner's requirement is that a title starts on the tap.
+        /*
+         * Their identity for this title: from the registry, and failing that from the id
+         * the screen was opened with. Watch History passes it, which is what makes a row
+         * from a previous run play instead of falling back to a search by name.
+         */
         val mbEntry = MbRegistry.get(id)
+            ?: mbId?.takeIf { it.isNotBlank() }?.let {
+                MbRegistry.Entry(it, "", titleHint, null)
+            }
         val mbOnly = mbEntry != null
         // What our own catalogue says this runs for, in minutes: a film's runtime, or this
         // episode's. Used only to refuse an answer of grossly the wrong length, so one
@@ -422,7 +433,7 @@ fun PlayerScreen(
                     // phone settles the top of that order for itself, because these CDNs
                     // treat a datacentre and a handset on a mobile network very
                     // differently, and because a signed URL can expire between the two.
-                    val ordered = runCatching { SourceRace.order(it.sources) }.getOrDefault(it.sources)
+                    val ordered = runCatching { SourceRace.order(it.sources, want = SourceRace.wantedEdition(titleHint)) }.getOrDefault(it.sources)
                     sources = ordered
                     // The race has just told us which of these this phone can really open,
                     // so the first survivor is started even when the gateway proved none of
@@ -468,7 +479,7 @@ fun PlayerScreen(
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (mbFound.isNotEmpty()) {
             val merged = (mbFound + sources).distinctBy { it.url }
-            val ordered = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+            val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
             val pick = bestOf(ordered)
@@ -503,12 +514,26 @@ fun PlayerScreen(
         // resolve already has in hand, the mobile API answers with real signed .srt files:
         // Game of Thrones season 1 episode 1 carries English and বাংলা, Animal carries ten.
         // These are ADDED to whatever our own service returns, never instead of it.
-        val originSubs = chosen?.let { c ->
-            runCatching { MovieBoxClient.captionsFor(c) }.getOrNull().orEmpty()
-        }.orEmpty()
+        //
+        // Asked of more than one of their files, too. They keep every dubbed edition as
+        // its own subject with its own resource, and the caption sets are per resource —
+        // measured 2026-09-15: the same film answered with ten tracks under one resource
+        // and with nothing under another. The captions of a sibling edition are the
+        // captions of the same film, so when the playing file has none, the next two
+        // origin files in the list are asked as well before giving up on subtitles.
+        val originSubs = buildList {
+            val tried = mutableSetOf<String>()
+            val order = listOfNotNull(chosen) + sources.filter { it.origin && it.url != chosen?.url }
+            for (c in order) {
+                if (!c.origin) continue
+                if (!tried.add(MovieBoxClient.originKey(c.id)?.subjectId ?: c.id)) continue
+                addAll(runCatching { MovieBoxClient.captionsFor(c) }.getOrNull().orEmpty())
+                if (isNotEmpty() || tried.size >= 3) break
+            }
+        }.distinctBy { it.url }
         if (originSubs.isNotEmpty()) subs = (subs + originSubs).distinctBy { it.url }
         if (subsId > 0) runCatching { Api.subtitles(type, subsId, season, episode) }.onSuccess { list ->
-            subs = (originSubs + list.subtitles).distinctBy { it.url }
+            subs = (subs + originSubs + list.subtitles).distinctBy { it.url }
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded
             // a few seconds after it started, every single time, for everybody.

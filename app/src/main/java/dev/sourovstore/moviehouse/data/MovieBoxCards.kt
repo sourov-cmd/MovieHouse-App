@@ -108,6 +108,7 @@ object MovieBoxCards {
             mbPath = hit.detailPath,
             mbGenres = hit.genres,
             mbCountry = hit.country,
+            comingSoon = !hit.hasResource,
         )
     }
 

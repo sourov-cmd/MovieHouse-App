@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -457,4 +458,61 @@ fun IconDot(size: Dp = 16.dp, tint: Color = Color.White, modifier: Modifier = Mo
     Canvas(modifier.size(size)) {
         val w = this.size.width
         drawCircle(tint, radius = w * 0.28f, center = Offset(w / 2f, w / 2f), style = Stroke(width = w * 0.12f))
+    }
+
+/**
+ * Clips: a short vertical film, the way the short-video sections mark themselves — a tall
+ * frame with a play mark inside it. Drawn here rather than imported so the whole bar keeps
+ * one line weight and one geometry.
+ */
+@Composable
+fun IconClips(size: Dp = 24.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        val left = w * 0.24f
+        val right = w * 0.76f
+        val top = w * 0.13f
+        val bottom = w * 0.87f
+        if (filled) {
+            drawRoundRect(
+                tint,
+                topLeft = Offset(left, top),
+                size = Size(right - left, bottom - top),
+                cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+            )
+        } else {
+            drawRoundRect(
+                tint,
+                topLeft = Offset(left, top),
+                size = Size(right - left, bottom - top),
+                cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                style = Stroke(t),
+            )
+        }
+        val play = Path().apply {
+            moveTo(w * 0.43f, w * 0.36f)
+            lineTo(w * 0.43f, w * 0.64f)
+            lineTo(w * 0.63f, w * 0.50f)
+            close()
+        }
+        drawPath(play, if (filled) Color.Black else tint)
+    }
+
+/** Music: one note, same weight as the rest of the bar. */
+@Composable
+fun IconMusic(size: Dp = 24.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.08f
+        drawLine(tint, Offset(w * 0.42f, w * 0.20f), Offset(w * 0.42f, w * 0.70f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.72f, w * 0.14f), Offset(w * 0.72f, w * 0.60f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.42f, w * 0.20f), Offset(w * 0.72f, w * 0.14f), t, StrokeCap.Round)
+        if (filled) {
+            drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.30f, w * 0.72f))
+            drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.60f, w * 0.62f))
+        } else {
+            drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.30f, w * 0.72f), style = Stroke(t))
+            drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.60f, w * 0.62f), style = Stroke(t))
+        }
     }

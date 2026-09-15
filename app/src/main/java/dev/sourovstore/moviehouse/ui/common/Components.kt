@@ -18,11 +18,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -81,6 +83,40 @@ fun AgeBadge(cert: String?, adult: Boolean, mature: Boolean = false, modifier: M
  * on, so this is the second line of defence for anything reached another way: the art is
  * blurred, covered and made unopenable.
  */
+/**
+ * A poster with its name under it, one line, cut with an ellipsis when it will not fit.
+ *
+ * The owner's rule for 1.2.1, in his own words: the name goes under the poster, a long one
+ * is shown as `xxxx…`, and it must never take two or three lines. Two lines would also
+ * make the cards in one row different heights, which is why the height is fixed here
+ * rather than left to the text.
+ *
+ * The name shown is the plain one — a title MovieBox publishes as "Toxic [Hindi]" is drawn
+ * as "Toxic", because the edition is chosen inside the title, not by reading its heading.
+ */
+@Composable
+fun PosterCardTitled(
+    card: Card,
+    onOpen: (Card) -> Unit,
+    modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+) {
+    Column(modifier) {
+        PosterCard(card, null, onOpen, modifier = Modifier.fillMaxWidth())
+        if (showTitle) {
+            Text(
+                MovieBoxCards.plainTitle(card.title),
+                color = Color(0xFFE6E6E6),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 5.dp, start = 1.dp, end = 1.dp),
+            )
+        }
+    }
+}
+
 @Composable
 fun PosterCard(
     card: Card,
@@ -125,7 +161,22 @@ fun PosterCard(
                 AgeBadge(card.cert, card.adult, card.mature)
             }
         }
-        if (card.score != null && !blocked) {
+        // Coming Soon, said on the card rather than discovered by tapping it. Their own
+        // app marks these the same way, and ours must not look like it can play one.
+        if (card.comingSoon && !blocked) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Coming Soon",
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+            }
+        }
+        if (card.score != null && !blocked && !card.comingSoon) {
             Box(
                 Modifier.align(Alignment.BottomStart).padding(4.dp)
                     .clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.66f))

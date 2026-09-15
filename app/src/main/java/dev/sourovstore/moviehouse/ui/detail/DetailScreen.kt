@@ -225,7 +225,7 @@ fun DetailScreen(
                 )
             }.getOrNull().orEmpty()
             if (mbOnly.isNotEmpty()) {
-                val raced = runCatching { SourceRace.order(mbOnly) }.getOrNull() ?: mbOnly
+                val raced = runCatching { SourceRace.order(mbOnly, want = SourceRace.wantedEdition(d.title)) }.getOrNull() ?: mbOnly
                 PlayCache.put(d.type, d.id, sn, ep, PlayResponse(sources = raced))
             }
             return@LaunchedEffect
@@ -256,13 +256,13 @@ fun DetailScreen(
             if (mb.isNotEmpty()) {
                 val soFar = PlayCache.get(d.type, d.id, sn, ep)?.sources.orEmpty()
                 val merged = soFar + mb.filter { m -> soFar.none { it.url == m.url } }
-                val raced = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+                val raced = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(d.title)) }.getOrNull() ?: merged
                 PlayCache.put(d.type, d.id, sn, ep, PlayResponse(sources = raced))
             }
             val full = deep.await()
             if (full != null && full.sources.isNotEmpty()) {
                 val merged = full.sources + mb.filter { m -> full.sources.none { it.url == m.url } }
-                val raced = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+                val raced = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(d.title)) }.getOrNull() ?: merged
                 PlayCache.put(d.type, d.id, sn, ep, full.copy(sources = raced))
             }
         }
@@ -285,7 +285,31 @@ fun DetailScreen(
     // regularly surfaces titles with nothing in common (measured 2026-09-04: Fight
     // Club's `similar` opened with four unrelated dramas). recommendations goes first
     // and similar only tops up the row when recommendations runs short.
-    val more = (d.recommendations + d.similar).distinctBy { it.id }
+    val tmdbMore = (d.recommendations + d.similar).distinctBy { it.id }
+    /*
+     * When our own catalogue has no "like this" for this title, the library it came from
+     * does (see MovieBoxClient.moreLikeThis). That is the case for every title only they
+     * carry, which is what the owner reported as "More Like This does not work here".
+     */
+    var mbMore by remember(d.id) { mutableStateOf<List<Card>>(emptyList()) }
+    LaunchedEffect(d.id, mbCard?.mbId, tmdbMore.size) {
+        if (tmdbMore.isNotEmpty()) return@LaunchedEffect
+        val sid = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId ?: return@LaunchedEffect
+        val hits = runCatching {
+            MovieBoxClient.moreLikeThis(
+                subjectId = sid,
+                type = d.type,
+                genres = d.genres.ifEmpty { mbCard?.mbGenres.orEmpty() },
+                country = d.countries.firstOrNull() ?: mbCard?.mbCountry,
+                title = d.title,
+            )
+        }.getOrNull().orEmpty()
+        if (hits.isNotEmpty()) {
+            mbMore = MovieBoxCards.cards(hits, emptySet(), false)
+                .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        }
+    }
+    val more = if (tmdbMore.isNotEmpty()) tmdbMore else mbMore
 
     downloadFor?.let { t ->
         DownloadSheet(

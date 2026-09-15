@@ -42,6 +42,7 @@ import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.update.UpdateScreen
 import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.update.WhatsNewScreen
+import dev.sourovstore.moviehouse.data.HistorySync
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
@@ -51,6 +52,7 @@ import dev.sourovstore.moviehouse.data.SeasonRef
 import dev.sourovstore.moviehouse.data.Handoff
 import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.PlayResponse
+import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
@@ -66,6 +68,8 @@ import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
+import dev.sourovstore.moviehouse.ui.music.MusicScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Screen
 import dev.sourovstore.moviehouse.ui.nav.Tab
@@ -106,6 +110,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         readIntent(intent)
         Settings.init(applicationContext)
+        // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
+        ClipTaste.init(applicationContext)
         Account.init(applicationContext)
         CodeGuard.init(applicationContext)
         // কোড চাওয়ার পর অ্যাপ বন্ধ হলেও ইউজার যেন ঐ ধাপেই ফেরে (মেইল বাঁচে)
@@ -148,6 +154,9 @@ class MainActivity : ComponentActivity() {
                     // restarts the 30 days) and learn what the account's other phones hold.
                     // Signed out or offline, this does nothing at all.
                     runCatching { DownloadSync.sync(applicationContext) }
+                    // এবং ইতিহাসও অ্যাকাউন্টের: অন্য ফোনে যা দেখা হয়েছে তা এখানে আসে,
+                    // আর এখানে যা দেখা হয়েছে তা ওখানে যায়। সাইন-ইন না থাকলে কিছুই হয় না।
+                    runCatching { HistorySync.sync() }
                 }
                 var tab by remember { mutableStateOf(Tab.HOME) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
@@ -208,6 +217,9 @@ class MainActivity : ComponentActivity() {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 var scrolling by remember { mutableStateOf(false) }
+                // Whether this gateway offers the Clips and Music sections (see BottomBar).
+                var hasClips by remember { mutableStateOf(false) }
+                var hasMusic by remember { mutableStateOf(false) }
                 var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
                 var seasonList by remember { mutableStateOf<List<SeasonRef>>(emptyList()) }
                 var nextUp by remember { mutableStateOf<Card?>(null) }
@@ -232,7 +244,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }.getOrNull().orEmpty()
                             if (mb.isNotEmpty()) {
-                                val raced = runCatching { SourceRace.order(mb) }.getOrNull() ?: mb
+                                val raced = runCatching { SourceRace.order(mb, want = SourceRace.wantedEdition(c.title)) }.getOrNull() ?: mb
                                 PlayCache.put(c.type, c.id, sn, ep, PlayResponse(sources = raced))
                             }
                         }
@@ -359,6 +371,13 @@ class MainActivity : ComponentActivity() {
                     Screen.Admin -> AdminScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
                     Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBlack)) {
+                        // Whether the gateway offers Clips and Music at all. Asked once, and
+                        // false until it answers: a bar entry that leads nowhere is worse
+                        // than one that appears a moment late.
+                        LaunchedEffect(Unit) {
+                            runCatching { MovieBoxClient.hasClips() }.onSuccess { hasClips = it }
+                            runCatching { MovieBoxClient.hasMusic() }.onSuccess { hasMusic = it }
+                        }
                         // প্রতিটি ট্যাবের নিজের অবস্থান আলাদা করে জমা থাকে — ট্যাব বদলে
                         // ফিরে এলেও হোমের স্ক্রল যেখানে ছিল সেখানেই।
                         screenState.SaveableStateProvider("shell:" + tab.name) {
@@ -372,6 +391,20 @@ class MainActivity : ComponentActivity() {
                                 onNotifications = { push(Screen.Notifications) },
                                 onProfile = { tab = Tab.PROFILE },
                                 onScrolling = { scrolling = it }
+                            )
+                            /*
+                             * Clips and Music: their own sections, side by side, exactly as
+                             * the owner asked on 2026-09-15 — and off the home page.
+                             */
+                            Tab.CLIPS -> ClipsScreen(
+                                topInset = topInset,
+                                bottomInset = bottomInset,
+                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
+                            )
+                            Tab.MUSIC -> MusicScreen(
+                                topInset = topInset,
+                                bottomInset = bottomInset,
+                                onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                             )
                             Tab.SEARCH -> SearchScreen(
                                 trending = feed?.rows?.firstOrNull { it.id == "trending" }?.items
@@ -408,6 +441,10 @@ class MainActivity : ComponentActivity() {
                                 selected = tab,
                                 visible = !scrolling,
                                 bottomInset = bottomInset,
+                                // Drawn only when the gateway really offers them, so an
+                                // entry never leads to an empty section.
+                                clips = hasClips,
+                                music = hasMusic,
                                 onSelect = { tab = it; scrolling = false }
                             )
                         }
@@ -442,7 +479,7 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onResume = { h ->
                             lastPoster = h.poster
-                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title))
+                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId))
                         }
                     )
 

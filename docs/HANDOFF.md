@@ -66,6 +66,92 @@ home-এ; 1.1.9 → আগের ৪৬ rails হুবহু; `/`, `/v1/health`
 **পরের আপডেটে (স্ক্রিন লাগবে):** Clips (ShortTV — শুধু TV BFF-এই চলে), Live TV (147 দেশ,
 914 চ্যানেল), আর মালিকের বাগ-তালিকা।
 
+### ⚠️ সংশোধন (2026-09-15, একই দিনে ধরা পড়েছে)
+
+উপরের ছয়টা শেলফ **ফোনে খালি দেখাত** — recipe ঠিকই গিয়েছিল, কিন্তু অ্যাপ ওগুলো আঁকতে পারত না।
+কারণ `MovieBoxCards.cards()`-এর ডিফল্ট `kinds = FEATURES` (film + series), আর subjectType
+৬/৭/৮/৯/১০ → `MUSIC`/`SHORT_DRAMA`/`CLIP` kind, তাই প্রতিটি row চুপচাপ বাদ পড়ত; আর কার্ড
+শূন্য হলে শেলফ আঁকাই হয় না, তাই কোথাও কোনো এরর ছিল না। **শিক্ষা:** recipe smoke test
+(`/v1/mb-recipe` ঠিক আছে) ≠ ফোনে দেখা যাচ্ছে। 1.2.1-এ `kindsFor(rail)` দিয়ে ঠিক করা হয়েছে
+(`ui/home/MbHome.kt`), আর subjectType ৬/৭ এখন আলাদা সেকশন (Music/Clips)।
+
+## ১খ. 1.2.1 (versionCode 23) — Homepage পুরোপুরি MovieBox-এর সাজে
+
+**মালিকের নির্দেশ (2026-09-15):** Homepage থেকে শুরু করে আগের সোর্স ও TMDB বর্তমানে বাদ,
+শুধু origin library-র সাজেই চলবে, Clips ও Music আলাদা সেকশনে, পোস্টারের নিচে ১ লাইনে নাম,
+আর যেকোনো সময় আগের অবস্থায় ফেরানো যেতে হবে।
+
+### ওদের সাজটা কোথা থেকে পাওয়া গেল (আগের সেশনগুলো এটা মিস করেছিল)
+
+`GET /wefeed-mobile-bff/tab-operating?tabId=N` — signed mobile BFF, ওদের অ্যাপের প্রতিটি ট্যাবের
+হোম-লেআউট এখান থেকেই আসে। দুটো বড় জিনিস বেরিয়েছে:
+
+1. **ওদের নামের ক্যাটাগরিগুলো আসলে filter query** — প্রতিটা FILTER চিপে
+   `filterType={"classify":…,"country":…,"genre":…,"sort":…,"year":…}` থাকে। তাই "Hollywood"
+   = `country: United States`, "Bollywood" = `country: India`, "Bengali" = `classify: Bengali dub`।
+   ফলে ওদের সাজ নকল করা যায় **এবং অসীম পেজিংও** পাওয়া যায়।
+2. **ওদের curated চার্ট (TOP Movies, Cinema, New Release…) পেজ করা যায় না** — ১৬টা আইটেম,
+   `tab-operating`-এ `page` উপেক্ষিত, `subject-api/list` `categoryId`/`rankingListId` উপেক্ষা করে,
+   আর `ranking-list*`/`category*`/`operating*` নামে ৪০+ endpoint ৪০৪। H5-এর `/ranking-list`
+   ২০০ দেয় কিন্তু ওয়েবের নিজের চার্ট (overlap ০)। **এটা মীমাংসিত, আবার খোঁজার দরকার নেই।**
+   তাই curated চার্ট কপি করা হয়নি; প্রতিটা শেলফ = প্রমাণিত filter query।
+
+### কোন tabId-তে সত্যিই কনটেন্ট আছে
+
+আসল: 1 Trending (২৮ সেকশন), 2 Movie (১৮), 5 TV (১৮), 8 Anime (২০), 9 Midnight🔞 (১৬),
+20 Indian (১৬), 3 Education (৩০), 4 Music (৮), 23 Kids (৬), 11 Game (৫), 13 ShortTV (৩),
+42 TV Channel, 32 Cricket, 33 Football, 37 FightZone, 28 Nollywood।
+**Echo (নিজের কনটেন্ট নেই, Trending-এরটাই ফেরত দেয়):** 24 Tamil, 25 Telugu, 27 Live,
+30 BuzzBox, 31 Novels। **খালি:** 15 Hindi। তাই ভাষার ট্যাবগুলো `classify` দিয়ে বানানো হয়েছে,
+ওদের ট্যাব কপি করে নয় — নাহলে এক ক্যাটাগরিতে আরেকটার জিনিস ঢুকে যেত।
+
+### শিপের আগে যা মাপা হয়েছে
+
+১৩৬টা candidate শেলফ, প্রতিটির ৩ পেজ; প্রতি শেলফে যাচাই: subjectType, `country` সত্যিই ফিল্টার
+করল কি না (row-র নিজের countryName), `classify` করল কি না (title tag + language), `genre`,
+`hasResource`, পেজজুড়ে ডুপ্লিকেট, আর ২টা random subject আসল ফাইলে রিজলভ হয় কি না।
+**১৩৪টা শিপ হয়েছে, ২টা বাদ (খালি: India+Reality-TV, Hot series)।**
+⚠️ **সিরিজের প্লে-চেক subject level-এ করা যায় না** — subjectType 2-তে subject-level type-0
+detector থাকে না, `season-info` → `play-info(se,ep)` দিয়ে দেখতে হয়। প্রথম পাসে এই ভুলেই
+প্রতিটা সিরিজ "চলে না" দেখাচ্ছিল; শুধরে দেখা গেল ৩/৩ চলে। পুনঃপরীক্ষায় ৪০টা title-এর ৪০টাই চলে
+(আগের ব্যর্থতা = ক্ষণস্থায়ী host hiccup, ~২%)।
+
+### `classify` — সবচেয়ে বিপজ্জনক ফিল্ড
+
+অজানা মান দিলে **200 দেয় আর চুপচাপ উপেক্ষা করে**, মানে "Marathi" শেলফে সাধারণ (হিন্দি-ভারী)
+ক্যাটালগ ভরে যেত। ৬০ row করে প্রোফাইল করে প্রমাণিত মাত্র ৮টা: Hindi/Tamil/Telugu/Punjabi/
+Malayalam/Kannada/English/Bengali `dub`। প্রমাণিত ভুয়া: Marathi, Bhojpuri, Gujarati, Odia,
+Assamese, Nepali, Urdu, Korean, Japanese, Chinese, Thai, Turkish (সবগুলোই bogus control-এর
+মতো একই মিশ্রণ ফেরত দেয়)। `gateway/railsv4.test.mjs` এই ৮টার বাইরে কিছু ঢুকতে দেবে না।
+
+### গেটওয়ে
+
+- recipe **version 4**, শুধু **UA ≥ 1.2.1**-কে; পুরনো ফোন আগের বডি হুবহু পায়
+  (লাইভে যাচাই: 1.1.9 → ৪৬ rails, 1.2.0 → ৬৯ rails, দুটোই v3)।
+- `home.legacyVisible: false` = TMDB + আগের সোর্স হোম থেকে লুকানো। **এটা ডিলিট নয়, সুইচ** —
+  `true` করলেই ৬ ঘণ্টার মধ্যে সব ফোনে আগের হোম ফিরে আসে, APK ছাড়াই।
+- `home.posterTitles: true`, `tabs[]` (১১টা), `rails[]` (১৩৪টা), `clips{subjectType 7}`,
+  `music{subjectType 6}`, আর `paths.tabOperating` / `paths.shortsMini`।
+
+### অ্যাপে যা হলো
+
+| কাজ | কোথায় |
+|---|---|
+| নতুন হোম (ট্যাব স্ট্রিপ, ওদের ব্যানার, শেলফ, অসীম swipe) | `ui/home/MbHome.kt` (পুরনো `HomeScreen` অটুট, `legacyVisible` দেখে সুইচ) |
+| পোস্টারের নিচে ১ লাইনে নাম + ellipsis | `ui/common/Components.kt` → `PosterCardTitled` |
+| Clips (subjectType 7 + `shorts/mini-list/v2`, signed mp4 সরাসরি) | `ui/clips/ClipsScreen.kt`, `data/ClipTaste.kt` |
+| Music (subjectType 6) | `ui/music/MusicScreen.kt` |
+| **ভাষা ঠিক করা** — `[Bengali]` লেখা থাকলে Bengali-ই চলবে | `data/SourceRace.kt` → `wantedEdition` + `editionRank` (reachability-র পরে, preference-এর আগে) |
+| Watch History থেকে origin টাইটেল চলা | `Settings.recordHistory(mbId)` + `MbRegistry` ডিস্কে (`Settings.rememberMbIdentity`) |
+| More Like This (origin টাইটেলের জন্য) | `MovieBoxClient.moreLikeThis` (ওদের genre + country) |
+| ক্যাটাগরি আটকে যাওয়া | `MovieBoxGrid`-এ ব্যর্থতায় আর `more = false` করা হয় না |
+| ডাউনলোডের GB/MB | `DownloadSheet` — track estimate না থাকলে origin-এর নিজের `size` ("Up to" যখন DASH) |
+| Coming Soon ব্যাজ | `MbHit.hasResource` → `Card.comingSoon` → `PosterCard` |
+
+**সব ফিচার সবার জন্য ফ্রি — লাইভ D1 থেকে যাচাই (2026-09-15):** `plans` টেবিলের তিনটা প্ল্যানেই
+`stream_quality: max`, `download_quality: max`, `ads: 0`, `max_downloads: 0` (= সীমাহীন),
+`max_devices: 5`। গেটওয়ের `features.plans: false`। মানে গেটিং কোথাও নেই।
+
 ## ২. 1.2.0-তে যা গেছে (PR #18 `feat/moviebox-primary`, PR #19 `feat/apk-parts`)
 
 - **Origin (MovieBox) সোর্স প্রতিটি টাইটেল ও প্রতিটি এপিসোডের জন্য** গেটওয়ের পাশাপাশি সমান্তরালে চাওয়া হয়, পুরনো সোর্স **বদলে দেয় না — যোগ হয়**। `PlaySource.origin` + `vipLabel = "VIP"` (টেক্সট, ইমোজি নয়), `SourceRace.originRank` reachability-র পরে কিন্তু shape-এর আগে → VIP আগে চলে, নষ্ট হলে পুরনোগুলোয় নিজে থেকে নেমে যায়।
@@ -939,3 +1025,55 @@ policy দিয়ে টেস্ট।
   `wefeed-mobile-bff/...` স্ট্রিং grep করা।
 - egress (Vercel) — Workers থেকে MovieBox API 440 দেয়, তাই পুরনো ভার্সনের ফোন ও VidNest-এর
   জন্য এখনো দরকার; ড্রাফট মালিকের অনুমোদনের অপেক্ষায়।
+
+## ২১. ১.২.১ রাউন্ড — সাবটাইটেল, স্টল, ফ্রেম ও অ্যাকাউন্ট-ভিত্তিক Watch History (২০২৬-০৯-১৫)
+
+### ২১.১ সাবটাইটেল কেন আসত না (মাপা, অনুমান নয়)
+`get-ext-captions`-এর জন্য **subjectId + resourceId** দুটোই লাগে, আর উত্তরটা
+**নির্ভরযোগ্য নয়** — একই টাইটেল, একই হোস্ট, কয়েক মিনিটের ব্যবধানে একবার ১০টা আসল ট্র্যাক
+(৯৩–১৫৪ KB), আরেকবার শুধু একটা **৩৪ বাইটের ফাঁকা `.srt`**
+(`.../aa348f2541d13ffe1a8ea6f9e14f3ed5.srt`, `lan:"en"`, `lanName:"IN"`) — যেটা পুরো
+লাইব্রেরিতে একই ফাইল, সম্পর্কহীন টাইটেলেও একই লিঙ্ক। অ্যাপ ওটাকেই "English" ভেবে
+দেখাত, তাই সাবটাইটেল থাকত কিন্তু কিছু দেখা যেত না।
+
+ঠিক করা হয়েছে (`MovieBoxMobile.captions`): ওই হ্যাশ বা ৫০০ বাইটের ছোট ফাইল বাদ
+(`placeholderCaption`), ফাঁকা উত্তর হলে **অন্য হোস্ট ধরে ৪ বার** (`CAPTION_ATTEMPTS`)
+চেষ্টা, ভালো উত্তর subject/se/ep ধরে ক্যাশ, আর URL ধরে ডিডুপ। `PlayerScreen` এখন
+চালু সোর্সের সাথে আরও ২টা সোর্স (একই ছবির অন্য ডাব) থেকেও ক্যাপশন জোগাড় করে, আর
+আগের জোগাড় করা `subs` আর মুছে ফেলে না। নমুনা: ৪৮টার ৩৪টায় ≥১টা আসল ট্র্যাক আছে।
+
+### ২১.২ শেলফ/ক্যাটাগরি মাঝপথে থেমে যাওয়া
+`MovieBoxGrid` ও `MbRail` — দুটোতেই এখন `tries` কাউন্টার, একটা পেজ ব্যর্থ হলে
+৬০০/৮০০ ms পরে নিজে থেকেই আবার চায়। আগে একবার ব্যর্থ হলে ওই শেলফ ওখানেই বসে থাকত,
+অ্যাপ বন্ধ করে ঢোকা ছাড়া উপায় ছিল না।
+
+### ২১.৩ ভিডিওর ফ্রেম কাটে কি না — উত্তর: না
+ডিফল্ট `Fit.FIT` + `fillScreen=true`, আর autoFill স্কেল =
+`min(boxW/contentW, boxH/contentH)` — মানে সবসময় ছোট দিকটাই মানা হয়, তাই ছবি বড়জোর
+পর্দার চেয়ে ছোট হয়, কাটে না। **৪৬২টা পর্দা×ফাইল সমন্বয়ে** টেস্ট করা হয়েছে
+(`FrameNeverCutTest`) — একটাতেও কাটেনি। Zoom/Crop হাতে বেছে নিলে অবশ্যই কাটবে, ওটা
+ইচ্ছাকৃত।
+
+### ২১.৪ Watch History এখন অ্যাকাউন্টের সাথে
+- D1 `watch_progress` (মাইগ্রেশন `0006`) — সাইন-ইন থাকলে সার্ভারে, না থাকলে আগের মতোই
+  শুধু ফোনে। নতুন module `gateway/account/progress.js`, রুট `/v1/progress` (GET/POST) ও
+  `/v1/progress/clear`; ২৫টা টেস্ট (`progress.test.mjs`) + লাইভ ১০টা চেক পাস।
+- অ্যাপে `HistorySync` — লগইনের পরে একবার মিলিয়ে নেয়, তারপর প্রতি ৬০ সেকেন্ডে পাঠায়;
+  পুরোনো `updated` কখনো নতুনটাকে হারাতে পারে না (লাইভ মেপে দেখা হয়েছে)।
+- লাইভ প্রমাণ: আসল সেশন নিয়ে ২টা সারি পাঠানো → ফেরত পড়া → পুরোনো আপডেট হারল →
+  ঠিক ওই ২টাই মুছে ফেলা → ডিভাইস রিলিজ। শেষে `watch_progress` আবার ০ সারি।
+
+### ২১.৫ ⚠️ লাইভ mh-account আর repo এখনো আলাদা
+লাইভটা `mh-account-2026-09-09a` + এই রাউন্ডের progress রুট। **repo-র `main` এগিয়ে আছে**
+এবং সেগুলো ইচ্ছে করেই ডিপ্লয় করা হয়নি:
+`/v1/internal/session-check`, অ্যাডমিন প্যানেলের step-up লগইন (অ্যাপ-সেশনে সোজা ঢোকা বন্ধ),
+`downloads.js`-এর UA/লিমিট, আর `config.js`-এর `api_auth`। অ্যাডমিন step-up লাইভ করার আগে
+প্যানেলের পাসওয়ার্ড বসানো আছে কি না নিশ্চিত হতে হবে, নইলে মালিক নিজেই প্যানেলে ঢুকতে
+পারবেন না। ডিপ্লয়ের নিয়ম আগের মতোই: **লাইভ বাইট নামিয়ে তার উপরেই প্যাচ**।
+
+### ২১.৬ ইমেইল কোড পড়ার রাস্তা (ops)
+Gmail সার্চে `mailtao.me`-র মেইল পাওয়া যায় না, কিন্তু Brevo-র
+`GET /smtp/statistics/events?email=…` ইভেন্টের **subject-এই** কোডটা থাকে
+("512897 is your MovieHouse sign-in code")। এন্ড-টু-এন্ড টেস্টে এটাই ব্যবহার করা হয়েছে।
+পাশের তথ্য: সাইন-ইন কোড ইমেইলের সাবজেক্টে কোড থাকা মানে নোটিফিকেশনেও দেখা যায় —
+পরে সাবজেক্ট থেকে কোড সরানো ভালো।

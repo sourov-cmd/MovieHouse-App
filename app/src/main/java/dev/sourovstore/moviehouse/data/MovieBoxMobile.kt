@@ -513,12 +513,13 @@ object MovieBoxMobile {
 
     suspend fun catalogue(
         cfg: Cfg, subjectType: Int, genre: String = "", page: Int = 1, perPage: Int = PER_PAGE_MAX,
-        country: String = "",
+        country: String = "", classify: String = "", sort: String = "", year: String = "",
     ): Page = withContext(Dispatchers.IO) {
         val empty = Page(JSONArray(), false)
         if (!cfg.usable || !ensureToken(cfg)) return@withContext empty
         val r = rotate(cfg, cfg.path("list", "/wefeed-mobile-bff/subject-api/list"), "POST",
-            listBody(subjectType, genre, page, perPage, country)) ?: return@withContext empty
+            listBody(subjectType, genre, page, perPage, country, classify, sort, year))
+            ?: return@withContext empty
         val data = r.second.optJSONObject("data") ?: return@withContext empty
         val items = data.optJSONArray("items") ?: JSONArray()
         val more = data.optJSONObject("pager")?.optBoolean("hasMore") ?: false
@@ -545,7 +546,10 @@ object MovieBoxMobile {
      * server does not know returns zero rows (Vietnam, Taiwan and "Hongkong, China" all do),
      * which is the same rule already applied to genres.
      */
-    fun listBody(subjectType: Int, genre: String, page: Int, perPage: Int, country: String = ""): String {
+    fun listBody(
+        subjectType: Int, genre: String, page: Int, perPage: Int, country: String = "",
+        classify: String = "", sort: String = "", year: String = "",
+    ): String {
         val j = JSONObject()
             .put("page", page.coerceAtLeast(1))
             .put("perPage", perPage.coerceIn(1, PER_PAGE_MAX))
@@ -553,7 +557,89 @@ object MovieBoxMobile {
         if (genre.isNotBlank()) j.put("genre", genre)
         // Blank is not the same as absent here, exactly as with `genre`: see the class note.
         if (country.isNotBlank()) j.put("country", country)
+        /*
+         * `classify` is the audio edition, and it is the field a language category is made
+         * of. MovieBox does not put several audio tracks in one file (see [Dub]): a Bengali
+         * or a Tamil edition is its own subject, and `classify: "Bengali dub"` is how their
+         * own app asks for those subjects — measured 2026-09-15 out of the `filterType` in
+         * their own category chips, then verified row by row (60 of 60 rows Bengali audio
+         * for films, 59 of 60 for series).
+         *
+         * The danger here is the same one `country` has, and worse: a value their server
+         * does not know is **accepted, answers 200 and is silently ignored**, so a shelf
+         * headed "Marathi" would fill with the general Hindi-heavy catalogue. Measured on
+         * 2026-09-15, exactly eight values are real for us — Hindi, Bengali, Tamil, Telugu,
+         * Punjabi, Malayalam, Kannada and English `dub` — and Marathi, Bhojpuri, Gujarati,
+         * Odia, Assamese, Nepali, Urdu, Korean, Japanese, Chinese, Thai and Turkish are all
+         * silently ignored. Nothing here is invented, and a value that was not measured
+         * must never be put in the recipe.
+         *
+         * `sort` is their own ordering ("ForYou" is their default, "Latest" is newest
+         * first) and `year` narrows a shelf to one year; both come from the same
+         * `filterType` object, so both are the recipe's to set.
+         */
+        if (classify.isNotBlank()) j.put("classify", classify)
+        if (sort.isNotBlank()) j.put("sort", sort)
+        if (year.isNotBlank()) j.put("year", year)
         return j.toString()
+    }
+
+    /**
+     * One short, ready to play.
+     *
+     * Their short vertical dramas are not resolved the way a film is: the shorts endpoint
+     * hands back a signed file URL directly, with its own cover and duration (measured
+     * 2026-09-15 — 1080p, 23 MB, 131 s on the first one read, and a HEAD on that URL
+     * answered 200 video/mp4 with a matching content-length). So a clip needs one call and
+     * no race, which is what makes a feed of them scroll like the short-video apps do.
+     */
+    class Clip(
+        val miniId: String,
+        val subjectId: String,
+        val se: Int,
+        val ep: Int,
+        val url: String,
+        val cover: String?,
+        val seconds: Int,
+    )
+
+    /**
+     * The shorts of one subject, in their own order.
+     *
+     * `subjectId` is required — asking without one is refused with PARAMS_ERROR, which is
+     * how this endpoint says "a feed is made of a subject's episodes, not of everything".
+     * The feed screen therefore walks the shorts catalogue (subjectType 7) and asks this
+     * for each subject in turn.
+     */
+    suspend fun shorts(
+        cfg: Cfg, subjectId: String, page: Int = 1, perPage: Int = 10,
+    ): List<Clip> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+        val path = cfg.path("shortsMini", "/wefeed-mobile-bff/shorts/mini-list/v2") +
+            "?page=" + page.coerceAtLeast(1) + "&perPage=" + perPage.coerceIn(1, PER_PAGE_MAX) +
+            "&subjectId=" + subjectId
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
+        val items = r.second.optJSONObject("data")?.optJSONArray("items") ?: return@withContext emptyList()
+        val out = mutableListOf<Clip>()
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val video = o.optJSONObject("video") ?: continue
+            val address = video.optJSONObject("videoAddress")
+            val url = address?.optString("url").orEmpty()
+            if (url.isBlank()) continue
+            out.add(
+                Clip(
+                    miniId = o.optString("miniId"),
+                    subjectId = o.optString("subjectId").ifBlank { subjectId },
+                    se = o.optInt("se", 1),
+                    ep = o.optInt("ep", 1),
+                    url = url,
+                    cover = video.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() },
+                    seconds = address.optInt("duration", 0),
+                )
+            )
+        }
+        out
     }
 
     /**
@@ -730,24 +816,77 @@ object MovieBoxMobile {
      */
     suspend fun captions(
         cfg: Cfg, subjectId: String, resourceId: String, se: Int, ep: Int,
+        attempts: Int = CAPTION_ATTEMPTS,
     ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
-        val out = mutableListOf<SubtitleTrack>()
-        if (!cfg.usable || subjectId.isBlank() || resourceId.isBlank()) return@withContext out
-        if (!ensureToken(cfg)) return@withContext out
+        if (!cfg.usable || subjectId.isBlank() || resourceId.isBlank()) return@withContext emptyList()
+        val key = "$subjectId/$se/$ep"
+        captionCache[key]?.let { return@withContext it }
+        if (!ensureToken(cfg)) return@withContext emptyList()
         var p = cfg.path("captions", "/wefeed-mobile-bff/subject-api/get-ext-captions") +
             "?subjectId=$subjectId&resourceId=$resourceId"
         if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
-        val arr = rotate(cfg, p, "GET", null)?.second
-            ?.optJSONObject("data")?.optJSONArray("extCaptions")
+        /*
+         * Asked more than once, on purpose.
+         * ---------------------------------------------------------------------
+         * The owner's report, 2026-09-15: *"অনেক ভিডিওর কিন্তু Subtitle পাওয়া যাচ্ছে না
+         * যেখানে নাকি Moviebox নিজেও Subtitle দেয়"*. Measured the same day, against the
+         * live endpoint: this call is not deterministic. John Wick: Chapter 4 [Hindi],
+         * same subject and same resourceId, minutes apart on the same host, answered
+         * with ten real tracks (93–154 KB each) on some calls and with nothing but the
+         * placeholder on others — and the placeholder is the same 34-byte file for every
+         * title in their library (…/aa348f2541d13ffe1a8ea6f9e14f3ed5.srt: one cue, no
+         * text). So a single call was a coin toss, and losing it looked to a viewer like
+         * "this title has no subtitles" while their own app had them.
+         *
+         * Hence: ask again while the answer is empty (each attempt is a fresh pick of
+         * their hosts), never show the placeholder, and keep the good answer for the
+         * session so a title that once had subtitles cannot lose them mid-film.
+         */
+        var found: List<SubtitleTrack> = emptyList()
+        for (attempt in 0 until attempts.coerceAtLeast(1)) {
+            val arr = rotate(cfg, p, "GET", null)?.second
+                ?.optJSONObject("data")?.optJSONArray("extCaptions")
+            found = tracksOf(arr)
+            if (found.isNotEmpty()) break
+        }
+        if (found.isNotEmpty()) captionCache[key] = found
+        found
+    }
+
+    /** How many times a caption answer is asked for before it is believed to be empty. */
+    private const val CAPTION_ATTEMPTS = 4
+
+    /**
+     * A caption file this small carries no words. Their global placeholder is 34 bytes;
+     * a real track measured on 2026-09-15 was 93,598 bytes at the smallest, and the
+     * shortest plausible real subtitle (a handful of lines) is still over 500.
+     */
+    private const val CAPTION_MIN_BYTES = 500
+
+    /** Their one placeholder file, by name. Same URL on unrelated titles (measured). */
+    private const val CAPTION_PLACEHOLDER = "aa348f2541d13ffe1a8ea6f9e14f3ed5"
+
+    private val captionCache = java.util.concurrent.ConcurrentHashMap<String, List<SubtitleTrack>>()
+
+    /** True when this row is their empty placeholder rather than a subtitle. */
+    internal fun placeholderCaption(url: String, size: Long): Boolean =
+        url.contains(CAPTION_PLACEHOLDER) || (size in 1 until CAPTION_MIN_BYTES)
+
+    /** Their caption rows as tracks, with the placeholder and the duplicates removed. */
+    internal fun tracksOf(arr: JSONArray?): List<SubtitleTrack> {
+        val out = mutableListOf<SubtitleTrack>()
         val seen = mutableSetOf<String>()
         for (i in 0 until (arr?.length() ?: 0)) {
             val c = arr!!.optJSONObject(i) ?: continue
             val url = c.optString("url")
             if (url.isBlank() || !url.startsWith("http")) continue
+            if (placeholderCaption(url, c.optString("size").toLongOrNull() ?: 0L)) continue
             if (!seen.add(url.substringBefore('?'))) continue
             val code = c.optString("lan").ifBlank { "und" }
             // Their own name for the language is used as given — "বাংলা" is what a Bengali
             // viewer is looking for, and translating it into "Bengali" would help nobody.
+            // "IN" is not a language name and only ever appears on the placeholder, which
+            // is already gone by here.
             val name = c.optString("lanName").ifBlank { code.uppercase() }
             out.add(
                 SubtitleTrack(
@@ -761,7 +900,7 @@ object MovieBoxMobile {
                 )
             )
         }
-        out
+        return out
     }
 
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */

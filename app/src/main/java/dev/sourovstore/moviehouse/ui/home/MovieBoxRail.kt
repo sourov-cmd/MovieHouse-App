@@ -25,8 +25,10 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.PosterCard
+import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import kotlinx.coroutines.delay
 
 /**
  * The extra library on our own pages.
@@ -68,7 +70,7 @@ private fun visible(cards: List<Card>): List<Card> =
 suspend fun mbFill(rail: MovieBoxClient.Rail, page: Int, have: Set<String>): Pair<List<Card>, Boolean> {
     val got = runCatching { MovieBoxClient.cataloguePage(rail, page) }.getOrNull()
         ?: return emptyList<Card>() to false
-    return visible(MovieBoxCards.cards(got.hits, have, rail.adult)) to got.hasMore
+    return visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail))) to got.hasMore
 }
 
 /**
@@ -94,7 +96,13 @@ fun MovieBoxHomeRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
     LaunchedEffect(rail.id, Settings.familyMode) {
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull() ?: return@LaunchedEffect
-        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult))
+        // Which kinds this shelf may draw. This line is the fix for a bug the recipe
+        // deploy of 2026-09-15 exposed: shelves for their own sections (Sports, Cricket,
+        // FightZone, Gaming, Food and Cooking, Music — subjectTypes 6, 8, 9 and 10) were
+        // published to every phone and drew NOTHING, because cards() defaults to films and
+        // series and silently dropped every row. A shelf with no cards is not drawn, so
+        // the shelves simply never appeared and nothing anywhere said why.
+        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail)))
         if (made.isNotEmpty()) { cards = made; MbMemory.rememberHome(rail.id, made) }
     }
     // A shelf that has nothing in it is not drawn at all, rather than left as an empty
@@ -140,6 +148,16 @@ fun MovieBoxGrid(
     var page by remember(rail.id) { mutableIntStateOf(0) }
     var more by remember(rail.id) { mutableStateOf(true) }
     var loading by remember(rail.id) { mutableStateOf(false) }
+    /*
+     * Counts the tries, so a failed page is tried again by itself.
+     * -------------------------------------------------------------------------
+     * Leaving paging open (below) was only half of the fix for the owner's report that a
+     * category stops after a few titles. The loader below runs on `cards.size`, and a
+     * failed page does not change it — so nothing asked again until the finger moved,
+     * and a category the viewer was already at the end of just sat there. This counter
+     * changes on every attempt, which is what makes the next try happen on its own.
+     */
+    var tries by remember(rail.id) { mutableIntStateOf(0) }
 
     suspend fun loadNext() {
         if (loading || !more) return
@@ -148,10 +166,24 @@ fun MovieBoxGrid(
         val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult))
+            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail)))
             page = next
             more = got.hasMore
-        } else more = false
+        } else {
+            /*
+             * A moment's failure is not the end of the category.
+             * -----------------------------------------------------------------
+             * The owner's report, 2026-09-15: a category sometimes shows a few titles and
+             * then will not load any more, and closing the app and coming back fixes it.
+             * This line was it — `more = false` on a failed page closed the category for
+             * good, and only a fresh process reopened it. Their hosts rotate and about 2%
+             * of calls need a second try (measured 2026-09-15), so a failure leaves paging
+             * open and the next scroll asks again. `more` is only ever closed by their own
+             * `hasMore`, or by a first page that genuinely came back empty.
+             */
+            more = cards.isNotEmpty()
+        }
+        tries += 1
         loading = false
     }
 
@@ -163,7 +195,7 @@ fun MovieBoxGrid(
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
                 row.forEach { c ->
                     Box(Modifier.weight(1f).padding(horizontal = 3.dp)) {
-                        PosterCard(c, null, onOpen, modifier = Modifier.fillMaxWidth())
+                        PosterCardTitled(c, onOpen, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 3.dp)) }
@@ -171,7 +203,13 @@ fun MovieBoxGrid(
         }
         if (more) {
             item {
-                LaunchedEffect(cards.size) { loadNext() }
+                // A short wait before a retry: their hosts rotate, and asking again at once
+                // would only meet the same one. A page that succeeded goes on immediately,
+                // because `tries` and `cards.size` both changed and the wait is per attempt.
+                LaunchedEffect(cards.size, tries) {
+                    if (tries > 0) delay(600)
+                    loadNext()
+                }
                 Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
                     CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                 }

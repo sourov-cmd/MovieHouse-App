@@ -79,11 +79,36 @@ fun HomeScreen(
     // each one fills, and which of them are categories in their own right. Empty when the
     // extra catalogue is off or unreachable, and then every page is what it was before it.
     var mbRails by remember { mutableStateOf<List<MovieBoxClient.Rail>>(emptyList()) }
+    /*
+     * The shape of home, from the recipe: the shelves, the tab strip, whether our older
+     * rows are shown at all, and whether a poster carries its name.
+     *
+     * Null until it arrives. While it is null the page below is drawn exactly as it always
+     * was, so a phone that cannot reach the gateway keeps the home page it has rather than
+     * an empty one — the recipe decides what home looks like, but it is never a dependency
+     * for home existing.
+     */
+    var layout by remember { mutableStateOf<MovieBoxClient.Layout?>(null) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyListState()
 
     LaunchedEffect(Unit) { runCatching { Api.genres() }.onSuccess { genres = it } }
-    LaunchedEffect(Unit) { runCatching { MovieBoxClient.rails() }.onSuccess { mbRails = it } }
+    LaunchedEffect(Unit) {
+        runCatching { MovieBoxClient.layout() }.onSuccess { l -> layout = l; mbRails = l.rails }
+    }
+
+    /*
+     * 1.2.1: one library, arranged its way (see MbHome).
+     *
+     * `legacyVisible` is the owner's switch, not a deletion — everything below this branch
+     * is the previous home page, untouched, and flipping `home.legacyVisible` back to true
+     * in the recipe restores it on every phone within six hours with nothing to install.
+     */
+    val l = layout
+    if (l != null && !l.legacyVisible && l.tabs.isNotEmpty()) {
+        MbHome(l, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling)
+        return
+    }
 
     val active = if (mode is Mode.Rails) listState else gridState
 

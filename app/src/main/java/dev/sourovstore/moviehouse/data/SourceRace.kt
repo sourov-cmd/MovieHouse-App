@@ -60,14 +60,67 @@ object SourceRace {
      *
      * [budgetMs] is the whole race, not one probe: it returns as soon as a winner appears.
      */
-    suspend fun order(sources: List<PlaySource>, limit: Int = 24, budgetMs: Long = 3500): List<PlaySource> {
+    /**
+     * The audio edition the viewer asked for, out of the name they tapped.
+     * -------------------------------------------------------------------------
+     * The owner's report, 2026-09-15: *"কিছু কিছুতে [Bengali], [Hindi] ইত্যাদি এরকম বলা
+     * থাকলেও সেগুলো অন্য ভাষায় চলতেছে ... কখনো টাইটেল ধরেন Plain আছে কিন্তু Video চালু
+     * করলে সেটা [Hindi],[Bengali],[Tamil] এমন হয়ে যাচ্ছে"*.
+     *
+     * This is why, and it was in this file. The origin keeps every dubbed edition as its
+     * own subject and the app resolves them all at once so the audio menu is real — so the
+     * list handed to [order] holds the Bengali file, the Hindi file and the original side
+     * by side. The ordering then chose between them on reachability, origin and picture
+     * shape and *never looked at which edition they were*, so the fastest one won and a
+     * card marked [Bengali] could open in Hindi. Nothing was mislabelled: the wrong file
+     * was simply first.
+     *
+     * A plain name means the original audio, which is the other half of his report: a
+     * plain title must not open as a dub either.
+     */
+    fun wantedEdition(title: String): String {
+        val tag = Regex("\\[([^\\]]+)\\]").findAll(title)
+            .map { it.groupValues[1].trim().lowercase() }
+            .firstOrNull { it !in FORMAT_TAGS }
+        return tag ?: "original"
+    }
+
+    /** Print-quality markers describe the copy, not the audience: never an edition. */
+    private val FORMAT_TAGS = setOf("cam", "hdcam", "ts", "hdts", "tc", "hdtc", "hq", "sd", "hd", "4k")
+
+    /**
+     * 0 for the edition that was asked for, 1 for anything else.
+     *
+     * Deliberately placed after reachability and before every preference: a viewer who
+     * asked for Bengali would rather have Bengali at 720p than Hindi at 1080p, but would
+     * rather have *something* than a Bengali server this phone cannot open — the owner's
+     * "video must never stop" still wins over his "right language", because a stopped
+     * picture is the worse failure and the audio menu is one tap away.
+     */
+    fun editionRank(s: PlaySource, want: String): Int {
+        val label = s.label.lowercase()
+        if (label.isBlank()) return 1
+        if (want == "original") {
+            return if (label.contains("original")) 0 else 1
+        }
+        return if (label.contains(want)) 0 else 1
+    }
+
+    suspend fun order(
+        sources: List<PlaySource>, limit: Int = 24, budgetMs: Long = 3500,
+        /** The edition the viewer asked for, from [wantedEdition]. Null means no preference. */
+        want: String? = null,
+    ): List<PlaySource> {
         if (sources.size < 2) return sources
         val head = sources.take(limit)
         val found = probeUntilWinner(head, budgetMs)
         // Nothing answered in the budget: the shape order still applies, because it is a
         // preference and not a measurement, and it is all there is to go on here.
         if (found.isEmpty()) return sources.sortedWith(
-            compareBy({ originRank(it) }, { shapeRank(it) }, { -(it.height ?: 0) })
+            compareBy(
+                { want?.let { w -> editionRank(it, w) } ?: 0 },
+                { originRank(it) }, { shapeRank(it) }, { -(it.height ?: 0) },
+            )
         )
         val byUrl = found.associateBy { it.url }
         val rank = { s: PlaySource ->
@@ -88,6 +141,7 @@ object SourceRace {
         return sources.sortedWith(
             compareBy(
                 { rank(it) },
+                { want?.let { w -> editionRank(it, w) } ?: 0 },
                 { originRank(it) },
                 { shapeRank(it) },
                 { -(it.height ?: 0) },
