@@ -28,6 +28,7 @@ import dev.sourovstore.moviehouse.ui.common.PosterCard
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import kotlinx.coroutines.delay
 
 /**
  * The extra library on our own pages.
@@ -147,6 +148,16 @@ fun MovieBoxGrid(
     var page by remember(rail.id) { mutableIntStateOf(0) }
     var more by remember(rail.id) { mutableStateOf(true) }
     var loading by remember(rail.id) { mutableStateOf(false) }
+    /*
+     * Counts the tries, so a failed page is tried again by itself.
+     * -------------------------------------------------------------------------
+     * Leaving paging open (below) was only half of the fix for the owner's report that a
+     * category stops after a few titles. The loader below runs on `cards.size`, and a
+     * failed page does not change it — so nothing asked again until the finger moved,
+     * and a category the viewer was already at the end of just sat there. This counter
+     * changes on every attempt, which is what makes the next try happen on its own.
+     */
+    var tries by remember(rail.id) { mutableIntStateOf(0) }
 
     suspend fun loadNext() {
         if (loading || !more) return
@@ -172,6 +183,7 @@ fun MovieBoxGrid(
              */
             more = cards.isNotEmpty()
         }
+        tries += 1
         loading = false
     }
 
@@ -191,7 +203,13 @@ fun MovieBoxGrid(
         }
         if (more) {
             item {
-                LaunchedEffect(cards.size) { loadNext() }
+                // A short wait before a retry: their hosts rotate, and asking again at once
+                // would only meet the same one. A page that succeeded goes on immediately,
+                // because `tries` and `cards.size` both changed and the wait is per attempt.
+                LaunchedEffect(cards.size, tries) {
+                    if (tries > 0) delay(600)
+                    loadNext()
+                }
                 Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
                     CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                 }

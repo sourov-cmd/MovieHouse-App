@@ -43,7 +43,7 @@ KEEP = ["secret_text", "kv_namespace", "d1", "plain_text"]
 SRC_DIR = Path(__file__).resolve().parent.parent / "gateway" / "account"
 MODULES = [
     "account-worker.js", "auth.js", "admin.js", "app.js",
-    "downloads.js", "config.js", "secrets.js", "brand-assets.js",
+    "downloads.js", "progress.js", "config.js", "secrets.js", "brand-assets.js",
 ]
 BASE = "https://account.sourovstore.dev"
 

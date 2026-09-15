@@ -317,6 +317,9 @@ private fun MbRail(
     var page by remember(rail.id) { mutableIntStateOf(MbMemory.pageOf(rail.id)) }
     var more by remember(rail.id) { mutableStateOf(MbMemory.moreOf(rail.id)) }
     var loading by remember(rail.id) { mutableStateOf(false) }
+    /** Attempts, so a page that failed is asked again without waiting for the finger. */
+    var tries by remember(rail.id) { mutableIntStateOf(0) }
+    var failedAt by remember(rail.id) { mutableIntStateOf(-1) }
     val state = rememberLazyListState()
 
     suspend fun loadNext() {
@@ -334,13 +337,24 @@ private fun MbRail(
             if (next == 1) MbMemory.rememberHome(rail.id, cards)
         } else {
             // A moment's failure is not the end of the shelf: their hosts rotate, and about
-            // 2% of calls need a second try (measured 2026-09-15). Paging stays open.
+            // 2% of calls need a second try (measured 2026-09-15). Paging stays open, and
+            // the retry below happens on its own — the viewer's finger is already at the
+            // end of the shelf, so nothing else would ask again.
             more = cards.isNotEmpty()
+            failedAt = tries
         }
+        tries += 1
         loading = false
     }
 
     LaunchedEffect(rail.id, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    // One unhurried retry per failure: long enough for their host rotation to move on,
+    // short enough that a viewer holding at the end of the shelf sees it fill.
+    LaunchedEffect(rail.id, failedAt) {
+        if (failedAt < 0 || !more) return@LaunchedEffect
+        delay(800)
+        loadNext()
+    }
     LaunchedEffect(rail.id) {
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (more && !loading && last >= cards.size - 5) loadNext() }

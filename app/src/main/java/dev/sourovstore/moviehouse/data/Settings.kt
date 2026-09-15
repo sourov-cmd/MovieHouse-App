@@ -300,7 +300,56 @@ object Settings {
         if (!::sp.isInitialized || durationMs <= 0) return
         // Finished means finished: do not offer to resume the last few seconds.
         val v = if (ms > durationMs - 15_000) 0L else ms
-        sp.edit().putLong(progressKey(type, id, season, episode, mbId), v).apply()
+        sp.edit()
+            .putLong(progressKey(type, id, season, episode, mbId), v)
+            // How long the thing is, kept next to where it was left. Only the account sync
+            // needs it (a position without a length says nothing on another phone), and it
+            // is one number per title.
+            .putLong("dur_" + progressKey(type, id, season, episode, mbId), durationMs)
+            .apply()
+    }
+
+    fun loadDuration(type: String, id: Int, season: Int?, episode: Int?, mbId: String? = null): Long =
+        if (::sp.isInitialized) sp.getLong("dur_" + progressKey(type, id, season, episode, mbId), 0L) else 0L
+
+    /**
+     * অ্যাকাউন্ট থেকে আসা ইতিহাস এই ফোনের ইতিহাসে মেশানো।
+     * -------------------------------------------------------------------------
+     * মালিকের চাওয়া, ২০২৬-০৯-১৫: ইতিহাস যেন অ্যাকাউন্টের হয়, বড় প্লাটফর্মগুলোর মতো।
+     * মেশানোর নিয়ম একটাই — যেটা নতুন, সেটাই থাকে। তাই দুই ফোনে একই অ্যাকাউন্ট চললেও
+     * কারো দেখা হারায় না, আর সার্ভারের পুরনো সারি এই ফোনের নতুন সারি মুছে দিতে পারে না।
+     *
+     * ফেরত দেয় কতগুলো সারি সত্যিই বদলাল — শূন্য হলে ইউআই আর নতুন করে আঁকে না।
+     */
+    fun mergeRemoteHistory(rows: List<HistoryEntry>): Int {
+        if (!::sp.isInitialized || rows.isEmpty()) return 0
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val byKey = linkedMapOf<String, Pair<String, Long>>()   // key -> (line, at)
+        for (l in lines) {
+            val key = l.substringBefore("|")
+            val at = l.split("|").getOrNull(3)?.toLongOrNull() ?: 0L
+            byKey[key] = l to at
+        }
+        var changed = 0
+        val ed = sp.edit()
+        for (r in rows) {
+            val key = "${r.type}:${r.id}:${r.season ?: 0}:${r.episode ?: 0}"
+            val mine = byKey[key]
+            if (mine != null && mine.second >= r.at) continue
+            byKey[key] = listOf(
+                key, r.title.replace("|", " "), r.poster.orEmpty(), r.at.toString(),
+                r.mbId.orEmpty().replace("|", ""),
+            ).joinToString("|") to r.at
+            // অবস্থানও নেওয়া হয়, কিন্তু শুধু এগিয়ে: অন্য ফোনে যদি কম দেখা হয়ে থাকে তবে
+            // এই ফোনের এগিয়ে থাকা জায়গা পিছিয়ে যাবে না।
+            val pk = progressKey(r.type, r.id, r.season, r.episode, r.mbId)
+            if (r.positionMs > sp.getLong(pk, 0L)) ed.putLong(pk, r.positionMs)
+            changed++
+        }
+        if (changed == 0) return 0
+        val out = byKey.values.sortedByDescending { it.second }.take(200).map { it.first }
+        ed.putString(K_HIST_LIST, out.joinToString("\n")).apply()
+        return changed
     }
 
     fun loadProgress(type: String, id: Int, season: Int?, episode: Int?, mbId: String? = null): Long =

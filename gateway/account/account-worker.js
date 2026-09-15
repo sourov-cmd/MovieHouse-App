@@ -21,6 +21,7 @@ import { mhLogoResponse, MH_BRAND } from "./brand-assets.js";
 import { mhSecret } from "./secrets.js";
 import { adminRoute, adAdminList } from "./admin.js";
 import { appRoute, mhVersionGate } from "./app.js";
+import { progressRoute } from "./progress.js";
 
 const BUILD = "mh-account-2026-09-09b";
 
@@ -89,13 +90,16 @@ export default {
     // অ্যাডমিন প্যানেল এখন সম্পূর্ণ অ্যাপের ভেতরে — এখানে শুধু JSON API।
     if (p.startsWith("/v1/admin")) return adminRoute(request, env, ctx, p);
 
-    // পুরনো ভার্সন হলে এখানেই থামে: অ্যাকাউন্ট বা ডাউনলোডের কিছুই কাজ করবে না।
-    if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads")) {
+    // পুরনো ভার্সন হলে এখানেই থামে: অ্যাকাউন্ট, ডাউনলোড বা ইতিহাসের কিছুই কাজ করবে না।
+    if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads") || p.startsWith("/v1/progress")) {
       const gate = await mhVersionGate(request, env);
       if (gate) return gate;
     }
     if (p.startsWith("/v1/auth")) return authRoute(request, env, ctx, p);
     if (p.startsWith("/v1/downloads")) return downloadsRoute(request, env, ctx, p);
+    // অ্যাকাউন্ট অনুযায়ী Watch History (USE_PROGRESS=1 হলেই)
+    const pgRes = progressRoute(request, env, ctx, p);
+    if (pgRes) return pgRes;
 
     return new Response(JSON.stringify({ error: "not_found" }), {
       status: 404,

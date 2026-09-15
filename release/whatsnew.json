@@ -50,6 +50,14 @@
     {
      "title": "Bengali, split properly",
      "body": "Bengali Movies, Bengali Natok and Bangladeshi Cinema are separate categories, alongside Hindi, Tamil, Telugu, Punjabi, Malayalam, Kannada and English."
+    },
+    {
+     "title": "Subtitles that are really there",
+     "body": "Many titles used to offer a subtitle that showed nothing: the library answers with an empty 34-byte placeholder file, and it is now recognised and ignored. When their real subtitles do not come on the first ask, they are asked for again, and a sibling copy of the same film is asked too."
+    },
+    {
+     "title": "Watch History belongs to the account",
+     "body": "Signed in, what you watch is kept with your account, so another phone — or the same phone after a reinstall — carries on where you left off. Signed out, history stays on the phone only, exactly as before, and clearing it clears it everywhere."
     }
    ]
   },

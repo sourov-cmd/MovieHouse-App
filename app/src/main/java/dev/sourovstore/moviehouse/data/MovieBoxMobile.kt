@@ -816,24 +816,77 @@ object MovieBoxMobile {
      */
     suspend fun captions(
         cfg: Cfg, subjectId: String, resourceId: String, se: Int, ep: Int,
+        attempts: Int = CAPTION_ATTEMPTS,
     ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
-        val out = mutableListOf<SubtitleTrack>()
-        if (!cfg.usable || subjectId.isBlank() || resourceId.isBlank()) return@withContext out
-        if (!ensureToken(cfg)) return@withContext out
+        if (!cfg.usable || subjectId.isBlank() || resourceId.isBlank()) return@withContext emptyList()
+        val key = "$subjectId/$se/$ep"
+        captionCache[key]?.let { return@withContext it }
+        if (!ensureToken(cfg)) return@withContext emptyList()
         var p = cfg.path("captions", "/wefeed-mobile-bff/subject-api/get-ext-captions") +
             "?subjectId=$subjectId&resourceId=$resourceId"
         if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
-        val arr = rotate(cfg, p, "GET", null)?.second
-            ?.optJSONObject("data")?.optJSONArray("extCaptions")
+        /*
+         * Asked more than once, on purpose.
+         * ---------------------------------------------------------------------
+         * The owner's report, 2026-09-15: *"অনেক ভিডিওর কিন্তু Subtitle পাওয়া যাচ্ছে না
+         * যেখানে নাকি Moviebox নিজেও Subtitle দেয়"*. Measured the same day, against the
+         * live endpoint: this call is not deterministic. John Wick: Chapter 4 [Hindi],
+         * same subject and same resourceId, minutes apart on the same host, answered
+         * with ten real tracks (93–154 KB each) on some calls and with nothing but the
+         * placeholder on others — and the placeholder is the same 34-byte file for every
+         * title in their library (…/aa348f2541d13ffe1a8ea6f9e14f3ed5.srt: one cue, no
+         * text). So a single call was a coin toss, and losing it looked to a viewer like
+         * "this title has no subtitles" while their own app had them.
+         *
+         * Hence: ask again while the answer is empty (each attempt is a fresh pick of
+         * their hosts), never show the placeholder, and keep the good answer for the
+         * session so a title that once had subtitles cannot lose them mid-film.
+         */
+        var found: List<SubtitleTrack> = emptyList()
+        for (attempt in 0 until attempts.coerceAtLeast(1)) {
+            val arr = rotate(cfg, p, "GET", null)?.second
+                ?.optJSONObject("data")?.optJSONArray("extCaptions")
+            found = tracksOf(arr)
+            if (found.isNotEmpty()) break
+        }
+        if (found.isNotEmpty()) captionCache[key] = found
+        found
+    }
+
+    /** How many times a caption answer is asked for before it is believed to be empty. */
+    private const val CAPTION_ATTEMPTS = 4
+
+    /**
+     * A caption file this small carries no words. Their global placeholder is 34 bytes;
+     * a real track measured on 2026-09-15 was 93,598 bytes at the smallest, and the
+     * shortest plausible real subtitle (a handful of lines) is still over 500.
+     */
+    private const val CAPTION_MIN_BYTES = 500
+
+    /** Their one placeholder file, by name. Same URL on unrelated titles (measured). */
+    private const val CAPTION_PLACEHOLDER = "aa348f2541d13ffe1a8ea6f9e14f3ed5"
+
+    private val captionCache = java.util.concurrent.ConcurrentHashMap<String, List<SubtitleTrack>>()
+
+    /** True when this row is their empty placeholder rather than a subtitle. */
+    internal fun placeholderCaption(url: String, size: Long): Boolean =
+        url.contains(CAPTION_PLACEHOLDER) || (size in 1 until CAPTION_MIN_BYTES)
+
+    /** Their caption rows as tracks, with the placeholder and the duplicates removed. */
+    internal fun tracksOf(arr: JSONArray?): List<SubtitleTrack> {
+        val out = mutableListOf<SubtitleTrack>()
         val seen = mutableSetOf<String>()
         for (i in 0 until (arr?.length() ?: 0)) {
             val c = arr!!.optJSONObject(i) ?: continue
             val url = c.optString("url")
             if (url.isBlank() || !url.startsWith("http")) continue
+            if (placeholderCaption(url, c.optString("size").toLongOrNull() ?: 0L)) continue
             if (!seen.add(url.substringBefore('?'))) continue
             val code = c.optString("lan").ifBlank { "und" }
             // Their own name for the language is used as given — "বাংলা" is what a Bengali
             // viewer is looking for, and translating it into "Bengali" would help nobody.
+            // "IN" is not a language name and only ever appears on the placeholder, which
+            // is already gone by here.
             val name = c.optString("lanName").ifBlank { code.uppercase() }
             out.add(
                 SubtitleTrack(
@@ -847,7 +900,7 @@ object MovieBoxMobile {
                 )
             )
         }
-        out
+        return out
     }
 
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */

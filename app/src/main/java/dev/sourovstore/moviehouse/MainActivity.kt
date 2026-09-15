@@ -42,6 +42,7 @@ import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.update.UpdateScreen
 import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.update.WhatsNewScreen
+import dev.sourovstore.moviehouse.data.HistorySync
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
@@ -153,6 +154,9 @@ class MainActivity : ComponentActivity() {
                     // restarts the 30 days) and learn what the account's other phones hold.
                     // Signed out or offline, this does nothing at all.
                     runCatching { DownloadSync.sync(applicationContext) }
+                    // এবং ইতিহাসও অ্যাকাউন্টের: অন্য ফোনে যা দেখা হয়েছে তা এখানে আসে,
+                    // আর এখানে যা দেখা হয়েছে তা ওখানে যায়। সাইন-ইন না থাকলে কিছুই হয় না।
+                    runCatching { HistorySync.sync() }
                 }
                 var tab by remember { mutableStateOf(Tab.HOME) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
