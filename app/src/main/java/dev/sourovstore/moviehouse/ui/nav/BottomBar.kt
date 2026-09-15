@@ -25,7 +25,6 @@ import dev.sourovstore.moviehouse.ui.common.IconDownloads
 import dev.sourovstore.moviehouse.ui.common.IconMusic
 import dev.sourovstore.moviehouse.ui.common.IconHome
 import dev.sourovstore.moviehouse.ui.common.IconProfile
-import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
 enum class Tab { HOME, CLIPS, MUSIC, SEARCH, DOWNLOADS, PROFILE }
@@ -73,7 +72,12 @@ fun BottomBar(
                 if (music) {
                     Item("Music", selected == Tab.MUSIC, { onSelect(Tab.MUSIC) }) { t -> IconMusic(21.dp, t, filled = selected == Tab.MUSIC) }
                 }
-                Item("Search", selected == Tab.SEARCH, { onSelect(Tab.SEARCH) }) { t -> IconSearch(21.dp, t) }
+                /*
+                 * No Search entry: search moved to the box in home's own top bar on
+                 * 2026-09-16 (the owner pointed at the arrangement he wanted — search
+                 * above, not below), and the same page had two ways to the same search.
+                 * Tab.SEARCH itself stays: the top-bar box selects it.
+                 */
                 Item("Downloads", selected == Tab.DOWNLOADS, { onSelect(Tab.DOWNLOADS) }) { t -> IconDownloads(21.dp, t) }
                 Item("My Space", selected == Tab.PROFILE, { onSelect(Tab.PROFILE) }) { t -> IconProfile(21.dp, t, filled = selected == Tab.PROFILE) }
             }

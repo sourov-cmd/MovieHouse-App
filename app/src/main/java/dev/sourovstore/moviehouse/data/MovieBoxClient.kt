@@ -94,10 +94,53 @@ object MovieBoxClient {
     @Volatile private var cachedAt = 0L
     private const val RECIPE_TTL = 6 * 60 * 60 * 1000L
 
+    /**
+     * The last recipe this phone has seen, on disk.
+     *
+     * The recipe used to live in memory alone, and that one fact produced two of the
+     * owner's 2026-09-15 reports: every cold start drew the legacy home for a moment
+     * (layout is null until the network answers, and null means "draw the old page"),
+     * and an offline phone showed the old home outright. The shape of home must not
+     * depend on the network having answered *this* run, so the recipe is written here
+     * every time it is fetched and read back before the first frame needs it.
+     */
+    @Volatile private var diskFile: java.io.File? = null
+
+    /** Wired from Application.onCreate, before any UI asks for the layout. */
+    fun init(ctx: android.content.Context) {
+        diskFile = java.io.File(ctx.filesDir, "mb-recipe.json")
+    }
+
+    private fun diskRead(): Pair<JSONObject, Long>? = runCatching {
+        val f = diskFile ?: return null
+        if (!f.exists()) return null
+        val j = JSONObject(f.readText())
+        val at = j.optLong("_fetchedAt")
+        j.remove("_fetchedAt")
+        j to at
+    }.getOrNull()
+
+    private fun diskWrite(j: JSONObject, at: Long) {
+        runCatching {
+            val f = diskFile ?: return
+            // A copy so the cached object never carries the private field.
+            val copy = JSONObject(j.toString()).put("_fetchedAt", at)
+            val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(copy.toString())
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+    }
+
     private fun recipe(): Recipe? {
         val now = System.currentTimeMillis()
         cached?.let { if (now - cachedAt < RECIPE_TTL) return it }
-        return runCatching {
+        // A fresh-enough copy on disk serves a cold start without a network round trip.
+        if (cached == null) diskRead()?.let { (j, at) ->
+            if (now - at < RECIPE_TTL) {
+                val r = Recipe(j); cached = r; cachedAt = at; return r
+            }
+        }
+        val fetched = runCatching {
             val req = Request.Builder()
                 .url(BuildConfig.API_BASE + "/v1/mb-recipe")
                 .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
@@ -109,9 +152,16 @@ object MovieBoxClient {
                 // 4 is the generation that carries `tabs`, `classify` and `sort`; the
                 // gateway only sends it to a build that asks for it by User-Agent.
                 if (j.optInt("version") > 4) return@runCatching null
+                diskWrite(j, now)
                 Recipe(j).also { cached = it; cachedAt = now }
             }
         }.getOrNull()
+        if (fetched != null) return fetched
+        // Offline, or the gateway did not answer: the last-known recipe, whatever its
+        // age. A stale shape of home is the same home the viewer saw yesterday; the
+        // legacy page coming back because the network blinked is a regression.
+        cached?.let { return it }
+        return diskRead()?.let { (j, at) -> Recipe(j).also { cached = it; cachedAt = at } }
     }
 
     /**
@@ -363,7 +413,7 @@ object MovieBoxClient {
                 runCatching { MovieBoxMobile.dubs(cfg, primary) }.getOrElse { emptyList() }
             }
             val firstCall = async {
-                MovieBoxMobile.sources(cfg, primary, se, ep, targets.first().second, 1, expectMin)
+                sourcesSeasonMapped(cfg, primary, se, ep, targets.first().second, 1, expectMin)
             }
             val dubs = dubCall.await()
             for (d in dubs) {
@@ -374,7 +424,7 @@ object MovieBoxClient {
             val rest = targets.drop(1).take((cfg.maxVariants - 1).coerceAtLeast(0))
             val restCalls = rest.map { (sid, label) ->
                 async {
-                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1, expectMin) }
+                    runCatching { sourcesSeasonMapped(cfg, sid, se, ep, label, 1, expectMin) }
                         .getOrElse { emptyList() }
                 }
             }
@@ -390,6 +440,49 @@ object MovieBoxClient {
             season, episode, out.size, started, if (out.isEmpty()) "no streams" else "",
         )
         return out
+    }
+
+    /**
+     * [MovieBoxMobile.sources], but resilient to MovieBox's own season numbering.
+     *
+     * Measured 2026-09-16: some series exist on their side under season numbers that
+     * match nothing anyone else uses. `season-info` for Heart Beat [Tamil] declares
+     * only se=2 (100 eps) and se=3 (28 eps) — there is no season 1 at all — and Asur
+     * keeps one stray episode in se=1 with the real run in se=2. Asking with our
+     * season number gets an empty answer, which is exactly the "episode 1 plays,
+     * episode 2 does not" and "season 2 does not play" the owner reported.
+     *
+     * So: ask exactly as before first — 12 of 14 sampled series answer correctly and
+     * pay nothing extra. Only when a series answer comes back empty is `season-info`
+     * consulted, and the request retried with the season MovieBox itself declares:
+     * the requested season if declared, else the Nth declared season for our Nth
+     * (ordinal mapping), else the only season that has enough episodes. Every retry
+     * still goes through the same identity/decoy/duration gates as the first ask, so
+     * nothing wrongly-labelled can slip in through this path.
+     */
+    private suspend fun sourcesSeasonMapped(
+        cfg: MovieBoxMobile.Cfg, subjectId: String, se: Int, ep: Int, label: String,
+        startIndex: Int, expectMin: Int?,
+    ): List<PlaySource> {
+        val direct = MovieBoxMobile.sources(cfg, subjectId, se, ep, label, startIndex, expectMin)
+        if (direct.isNotEmpty() || se <= 0) return direct
+        val declared = runCatching { MovieBoxMobile.seasons(cfg, subjectId) }.getOrElse { emptyMap() }
+        if (declared.isEmpty()) return direct
+        val ordered = declared.keys.sorted()
+        val mapped = when {
+            // Declared with room for this episode: the empty answer was real, not a
+            // numbering problem. (Asur declares se=1 with maxEp=1, so its se=1 ep=2
+            // must NOT stop here — the run continues in se=2.)
+            (declared[se] ?: 0) >= ep -> se
+            // Our Nth season = their Nth declared season (Heart Beat: our 1 = their 2).
+            se in 1..ordered.size && (declared[ordered[se - 1]] ?: 0) >= ep -> ordered[se - 1]
+            // Last resort: the earliest declared season that even has this episode.
+            else -> ordered.firstOrNull { (declared[it] ?: 0) >= ep } ?: return direct
+        }
+        if (mapped == se) return direct
+        // The episode must exist in the mapped season, or this is not that episode.
+        if (ep > (declared[mapped] ?: 0)) return direct
+        return MovieBoxMobile.sources(cfg, subjectId, mapped, ep, label, startIndex, expectMin)
     }
 
     private fun seasonFromTitle(title: String): Int? =
@@ -681,6 +774,7 @@ object MovieBoxClient {
                     seasons = o.optInt("seNum", 0),
                     cam = o.optBoolean("isCam", false),
                     durationSeconds = o.optInt("durationSeconds", 0),
+                    corner = o.optString("corner").ifBlank { null },
                 )
             )
         }
@@ -730,6 +824,8 @@ object MovieBoxClient {
         val seasons: Int = 0,
         val cam: Boolean = false,
         val durationSeconds: Int = 0,
+        /** Their own language mark for the card face — "Hindi", "Bengali" — or null. */
+        val corner: String? = null,
     )
 
     /** One page of a catalogue row, with MovieBox's own word on whether more exist. */

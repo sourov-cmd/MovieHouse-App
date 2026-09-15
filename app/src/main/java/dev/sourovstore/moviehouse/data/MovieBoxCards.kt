@@ -106,6 +106,9 @@ object MovieBoxCards {
             source = "moviebox",
             mbId = hit.subjectId,
             mbPath = hit.detailPath,
+            // Their badge when they publish one; the title's own "[Hindi]" tag when they
+            // do not, so an edition is never drawn as if it were the plain original.
+            corner = hit.corner ?: languageTag(hit.title)?.replaceFirstChar { it.uppercase() },
             mbGenres = hit.genres,
             mbCountry = hit.country,
             comingSoon = !hit.hasResource,

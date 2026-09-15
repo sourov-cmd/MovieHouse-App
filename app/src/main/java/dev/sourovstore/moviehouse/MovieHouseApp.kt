@@ -19,6 +19,14 @@ import coil3.request.crossfade
  * costs the viewer storage they cannot see us using.
  */
 class MovieHouseApp : Application(), SingletonImageLoader.Factory {
+
+    override fun onCreate() {
+        super.onCreate()
+        // Before any UI exists: the first frame of home reads the recipe's last-known
+        // copy from disk, and the download service resolves sources with no activity.
+        dev.sourovstore.moviehouse.data.MovieBoxClient.init(applicationContext)
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .crossfade(true)

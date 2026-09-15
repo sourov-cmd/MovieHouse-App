@@ -161,6 +161,23 @@ fun PosterCard(
                 AgeBadge(card.cert, card.adult, card.mature)
             }
         }
+        // The origin's own language mark — "Hindi", "Bengali" — drawn where their app
+        // draws it, top-left. This is the owner's "what the card says is what plays"
+        // rule made visible: the plain title below the poster names the work, the mark
+        // names the edition. Nothing is drawn when they publish none.
+        if (card.corner != null && !blocked) {
+            Box(
+                Modifier.align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(topStart = 4.dp, bottomEnd = 6.dp))
+                    .background(Color(0xE6D3320F))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    card.corner, color = Color.White, fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+            }
+        }
         // Coming Soon, said on the card rather than discovered by tapping it. Their own
         // app marks these the same way, and ours must not look like it can play one.
         if (card.comingSoon && !blocked) {

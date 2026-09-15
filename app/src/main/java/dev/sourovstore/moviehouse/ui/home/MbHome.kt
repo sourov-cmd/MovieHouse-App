@@ -28,7 +28,6 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBell
-import dev.sourovstore.moviehouse.ui.common.IconProfile
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
@@ -141,28 +140,45 @@ fun MbHome(
             }
         }
         // The bar and the strip sit above the page, so switching tabs never scrolls away
-        // from them and the search, notifications and account entries stay where they are
-        // on every tab.
-        Column(Modifier.fillMaxWidth()) {
-            MbTopBar(topInset, openRail?.title, onSearch, onNotifications, onProfile)
+        // from them and the search and notification entries stay where they are on every
+        // tab. Over the hero they are a translucent wash; as the page scrolls they turn
+        // solid black, exactly the behaviour the owner asked to match (2026-09-15). One
+        // gradient covers bar and strip together — the two stacked gradients this used
+        // to be drew a visible band between them.
+        val solid by remember {
+            derivedStateOf {
+                if (active.firstVisibleItemIndex > 0) 1f
+                else (active.firstVisibleItemScrollOffset / 220f).coerceIn(0f, 1f)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Color.Black.copy(alpha = solid))
+                .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000))))
+        ) {
+            MbTopBar(topInset, openRail?.title, onSearch, onNotifications)
             if (openRail == null) MbTabStrip(tabs, tabId) { tabId = it }
         }
     }
 }
 
-/** The tab strip: the library's own tabs, in the recipe's order, with ours selected. */
-/** Our own bar: the logo, and the way to search, to notifications and to the account. */
+/**
+ * Our own bar: the logo, the search box, and notifications.
+ *
+ * The account entry that used to sit here is gone on purpose: the bottom bar's My Space
+ * is the one way to the account (owner, 2026-09-15 — two Profile buttons was one too
+ * many). Search is a visible box rather than a bare icon, the arrangement the owner
+ * pointed at, and the bottom bar's Search tab is gone in exchange.
+ */
 @Composable
 private fun MbTopBar(
     topInset: Dp,
     heading: String?,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
-    onProfile: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000))))
             .padding(top = topInset + 6.dp, start = 14.dp, end = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -173,29 +189,35 @@ private fun MbTopBar(
                 heading, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
             )
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
+        } else {
+            Spacer(Modifier.width(12.dp))
+            Row(
+                Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(17.dp))
+                    .background(Color(0x2EFFFFFF)).clickable { onSearch() }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconSearch(16.dp, Color(0xFFCFCFCF))
+                Spacer(Modifier.width(8.dp))
+                Text("Search", color = Color(0xFFB4B4B4), fontSize = 13.sp, maxLines = 1)
+            }
         }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
         Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
-        Box(
-            Modifier.padding(start = 4.dp).size(25.dp).clip(RoundedCornerShape(4.dp))
-                .background(MhRed).clickable { onProfile() },
-            contentAlignment = Alignment.Center,
-        ) { IconProfile(16.dp, Color.White, filled = true) }
     }
 }
 
+/** The tab strip: the library's own tabs, in the recipe's order, with ours selected. */
 @Composable
 private fun MbTabStrip(
     tabs: List<MovieBoxClient.Tab>,
     selected: String,
     onPick: (String) -> Unit,
 ) {
-    Box(
-        Modifier.fillMaxWidth().background(
-            Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000)))
-        )
-    ) {
+    // No background of its own: the shared wash behind bar-and-strip lives in MbHome,
+    // where it can turn solid with the scroll as one surface.
+    Box(Modifier.fillMaxWidth()) {
         LazyRow(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
             modifier = Modifier.fillMaxWidth(),
