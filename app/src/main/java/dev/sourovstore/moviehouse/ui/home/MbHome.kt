@@ -134,7 +134,7 @@ fun MbHome(
                     shelves.firstOrNull()?.let { first -> MbHero(first, topInset, onOpen) }
                         ?: Spacer(Modifier.height(topInset + 92.dp))
                 }
-                items(shelves, key = { it.id }) { r ->
+                items(shelves) { r ->
                     MbRail(r, onOpen) { openRail = r }
                 }
                 item { Spacer(Modifier.height(bottomInset + 96.dp)) }
@@ -363,7 +363,12 @@ private fun MbRail(
             Text("›", color = Color(0xFFB4B4B4), fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
         LazyRow(state = state, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            items(cards, key = { it.type + ":" + it.id + ":" + it.title }) { c ->
+            // No item key on purpose. A key must be unique or Compose throws, and two
+            // editions of one title can arrive on different pages with the same local id
+            // (their ids are hashed from a subject id, and a title can be listed twice
+            // under two names). Losing scroll position on an append is a small cost; a
+            // crash on a home shelf is not a cost anybody would accept.
+            items(cards) { c ->
                 Box(Modifier.padding(horizontal = 4.dp).width(108.dp)) {
                     PosterCardTitled(c, onOpen)
                 }

@@ -172,14 +172,15 @@ fun ClipsScreen(topInset: Dp, bottomInset: Dp, onOpen: (Card) -> Unit) {
         Box(Modifier.fillMaxSize()) {
             if (index == pager.currentPage) {
                 AndroidView(
-                    factory = { c ->
-                        SurfaceView(c).also { sv ->
-                            player.setVideoSurfaceView(sv)
-                            // Fitted, never cropped — the owner's rule that a video must
-                            // not lose its edges to fill a screen. A short is portrait
-                            // anyway, so on a phone this fills it without cutting.
-                            player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-                        }
+                    factory = { c -> SurfaceView(c) },
+                    update = { sv ->
+                        // Rebound on every recomposition of the current page, so a surface
+                        // recreated by the pager is not left blank with audio playing.
+                        player.setVideoSurfaceView(sv)
+                        // Fitted, never cropped — the owner's rule that a video must not
+                        // lose its edges to fill a screen. A short is portrait anyway, so
+                        // on a phone this fills it without cutting.
+                        player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                     },
                     modifier = Modifier.matchParentSize(),
                 )
