@@ -138,7 +138,7 @@ object SourceRace {
         // the shorter one inside the same shape. That is why some titles used to open at
         // their worst quality: the list was left in whatever order it arrived, so a 480p
         // file that answered a few milliseconds sooner won the tap.
-        return sources.sortedWith(
+        val ordered = sources.sortedWith(
             compareBy(
                 { rank(it) },
                 { want?.let { w -> editionRank(it, w) } ?: 0 },
@@ -148,7 +148,28 @@ object SourceRace {
                 { byUrl[it.url]?.ms ?: Int.MAX_VALUE },
                 { index[it.url] ?: 0 },
             )
-        )
+        ).toMutableList()
+        /*
+         * The first frame now, the preferred shape a moment later.
+         * -----------------------------------------------------------------------
+         * The owner's report, 2026-09-15: the origin's titles start slower here than in
+         * their own app — and their app starts on the instantly-answering signed file, not
+         * on the nicest manifest. The sort above puts the preferred *shape* first even
+         * when a plainer source of the same edition proved faster on this phone, so the
+         * tap used to wait on a manifest walk it did not need. So: of the sources this
+         * phone just proved, the quickest one of the right edition opens the picture, and
+         * the preference order stands right behind it for the player's quality upgrade
+         * (see InlinePlayer) and for failover. Nothing is dropped, nothing reordered
+         * beyond that one pin.
+         */
+        val fastest = ordered.filter {
+            byUrl[it.url]?.ok == true && (want == null || editionRank(it, want) == 0)
+        }.minByOrNull { byUrl[it.url]?.ms ?: Int.MAX_VALUE }
+        if (fastest != null && ordered.indexOf(fastest) > 0) {
+            ordered.remove(fastest)
+            ordered.add(0, fastest)
+        }
+        return ordered
     }
 
     /**
@@ -179,7 +200,11 @@ object SourceRace {
         val t = s.type.lowercase()
         val hevc = (s.codec ?: "").lowercase().let { it.contains("hev") || it.contains("h265") || it.contains("hvc") }
         return when {
-            t == "dash" && hevc -> 0
+            // HEVC leads only on a phone that decodes it in silicon. On a software-only
+            // phone the same file decodes on the CPU for its entire length — the battery
+            // cost the owner measured (2026-09-16) — so there HEVC ranks with plain DASH
+            // and wins nothing for its codec.
+            t == "dash" && hevc && Device.hevcHw -> 0
             t == "dash" -> 1
             t == "hls" || t == "m3u8" -> 2
             else -> 3

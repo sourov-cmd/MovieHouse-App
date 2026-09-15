@@ -199,6 +199,33 @@ fun InlinePlayer(
         }
     }
 
+    /*
+     * One step up after the start, never a step down, never a different edition.
+     * -------------------------------------------------------------------------
+     * The start pins the fastest proven source (SourceRace.order), which is what makes the
+     * tap instant — and it can be a 480p file while a 1080p of the same edition sits right
+     * behind it, proven and reachable. The owner's rule (2026-09-15): never leave a viewer
+     * on a lower picture when a higher one of the same edition is reachable. So once the
+     * picture is up and has had a few seconds to settle, the best taller proven source of
+     * the same edition takes over at the same position. Once per title: a second swap
+     * would mean the list changed under us, and failover already handles that.
+     */
+    var upgraded by remember { mutableStateOf(false) }
+    LaunchedEffect(ready, sources) {
+        if (!ready || upgraded) return@LaunchedEffect
+        val cur = chosen ?: return@LaunchedEffect
+        delay(4000)
+        if (!ready || chosen?.url != cur.url) return@LaunchedEffect
+        val better = sources.filter {
+            it.url != cur.url && !it.brokenUpstream && it.ok == true &&
+                it.label == cur.label && (it.height ?: 0) > (cur.height ?: 0)
+        }.sortedWith(compareBy({ SourceRace.shapeRank(it) }, { -(it.height ?: 0) })).firstOrNull()
+        if (better != null) {
+            upgraded = true
+            chosen = better; attempt = 0; containerAttempt = 0
+        }
+    }
+
     LaunchedEffect(chosen?.url, attempt, containerAttempt) {
         val s = chosen ?: return@LaunchedEffect
         val http = httpFactory(s.headers)

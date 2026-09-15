@@ -302,6 +302,20 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         Column(
             Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
         ) {
+            // The origin's own language mark, worn where their hero wears it — the same
+            // `corner` field the poster cards carry (owner's rule 2026-09-15: the marks
+            // stay on the artwork, and the name shown is the name that plays).
+            val mark = show.corner
+            if (!mark.isNullOrBlank()) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(topStart = 4.dp, bottomEnd = 6.dp))
+                        .background(Color(0xE6D3320F))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(mark, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             Text(
                 MovieBoxCards.plainTitle(show.title),
                 color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
