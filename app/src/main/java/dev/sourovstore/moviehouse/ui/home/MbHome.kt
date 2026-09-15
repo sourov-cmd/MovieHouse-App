@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,6 +85,11 @@ internal object MbHomeMemory {
     var openRailId: String? = null
 }
 
+/** The origin rows already fetched this session, per tab. Family Mode filters at render. */
+internal object MbOriginMemory {
+    val rows = mutableMapOf<String, List<MovieBoxClient.OriginRow>>()
+}
+
 @Composable
 fun MbHome(
     layout: MovieBoxClient.Layout,
@@ -95,9 +101,9 @@ fun MbHome(
     onProfile: () -> Unit,
     onScrolling: (Boolean) -> Unit,
 ) {
-    // The 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
+    // An 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
     // account's own switch on, and the age confirmed.
-    val tabs = layout.tabs.filter { it.id != "adult" || Settings.adultOnHome() }
+    val tabs = layout.tabs.filter { (!it.adult && it.id != "adult") || Settings.adultOnHome() }
     if (tabs.isEmpty()) return
     var tabId by remember {
         mutableStateOf(MbHomeMemory.tab?.takeIf { id -> tabs.any { it.id == id } } ?: tabs.first().id)
@@ -107,6 +113,28 @@ fun MbHome(
     val shelves = layout.rails.filter {
         it.tab == tabId && (!it.adult || Settings.adultOnHome())
     }
+    /*
+     * The origin's own curated layout for this tab (recipe v5, `tabs[].origin`): their
+     * banner is the face of the tab and their lists come first under their own names, our
+     * recipe rails following. Fetched by the handset so their day's arrangement is ours
+     * the same day, and kept for the session so switching tabs does not refetch.
+     */
+    val tab = tabs.firstOrNull { it.id == tabId }
+    var originRows by remember(tabId) {
+        mutableStateOf(MbOriginMemory.rows[tabId] ?: emptyList())
+    }
+    LaunchedEffect(tabId, Settings.familyMode) {
+        val t = tab ?: return@LaunchedEffect
+        if (t.originTab <= 0 || originRows.isNotEmpty()) return@LaunchedEffect
+        val got = runCatching { MovieBoxClient.originTab(t.originTab, t.adult) }
+            .getOrElse { emptyList() }
+        if (got.isNotEmpty()) {
+            originRows = got
+            MbOriginMemory.rows[tabId] = got
+        }
+    }
+    val originHero = originRows.firstOrNull { it.hero }?.cards?.let(::allowed).orEmpty()
+    val originShelves = originRows.filter { !it.hero }
     var openRail by remember {
         mutableStateOf(layout.rails.firstOrNull { it.id == MbHomeMemory.openRailId })
     }
@@ -130,8 +158,15 @@ fun MbHome(
                 // The face of the page is the top of this tab's first shelf, so it is this
                 // library's own choice of what is big today and it changes when theirs does.
                 item(key = "hero:$tabId") {
-                    shelves.firstOrNull()?.let { first -> MbHero(first, topInset, onOpen) }
-                        ?: Spacer(Modifier.height(topInset + 92.dp))
+                    if (originHero.isNotEmpty()) {
+                        MbHeroCards(originHero, topInset, onOpen)
+                    } else {
+                        shelves.firstOrNull()?.let { first -> MbHero(first, topInset, onOpen) }
+                            ?: Spacer(Modifier.height(topInset + 92.dp))
+                    }
+                }
+                itemsIndexed(originShelves, key = { ix, _ -> "o:$tabId:$ix" }) { _, row ->
+                    MbOriginRail(row, onOpen)
                 }
                 items(shelves) { r ->
                     MbRail(r, onOpen) { openRail = r }
@@ -273,9 +308,19 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         Spacer(Modifier.height(topInset + 92.dp))
         return
     }
+    MbHeroCards(cards, topInset, onOpen)
+}
+
+/**
+ * The billboard itself, from rows already in hand — the origin's own banner when the tab
+ * mirrors one of theirs (recipe v5), a shelf's first page otherwise. Rotates every seven
+ * seconds either way.
+ */
+@Composable
+internal fun MbHeroCards(cards: List<Card>, topInset: Dp, onOpen: (Card) -> Unit) {
     val pool = cards.take(8)
-    var at by remember(rail.id, pool.size) { mutableIntStateOf(0) }
-    LaunchedEffect(rail.id, pool.size) {
+    var at by remember(pool.firstOrNull()?.id, pool.size) { mutableIntStateOf(0) }
+    LaunchedEffect(pool.firstOrNull()?.id, pool.size) {
         if (pool.size > 1) {
             while (true) {
                 delay(7000)
@@ -429,6 +474,43 @@ private fun MbRail(
                         CircularProgressIndicator(
                             color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * One of the origin's own curated lists: finite (their list is the whole list), titled the
+ * way they title it, drawn with the same cards as every shelf. A ranking list wears its
+ * place numbers, exactly as the origin draws its TOP lists.
+ */
+@Composable
+private fun MbOriginRail(row: MovieBoxClient.OriginRow, onOpen: (Card) -> Unit) {
+    val cards = row.cards.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+    if (cards.isEmpty()) return
+    Column(Modifier.padding(top = 18.dp)) {
+        Text(
+            row.title.ifBlank { "For You" },
+            color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+            itemsIndexed(cards, key = { ix, c -> "" + c.id + ":" + ix }) { ix, c ->
+                Box(Modifier.padding(horizontal = 4.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        if (row.numbered) {
+                            Text(
+                                "" + (ix + 1),
+                                color = Color(0xFF3A3A3A), fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 2.dp),
+                            )
+                        }
+                        PosterCardTitled(c, onOpen, modifier = Modifier.width(108.dp))
                     }
                 }
             }

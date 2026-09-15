@@ -7,6 +7,41 @@
  },
  "releases": [
   {
+   "versionCode": 24,
+   "versionName": "1.3.0",
+   "date": "2026-09-16",
+   "highlights": [
+    {
+     "title": "Titles start faster",
+     "body": "Tapping play opens the quickest working copy first, then quietly steps the picture up. No more waiting on a slow server while a fast one sits ready."
+    },
+    {
+     "title": "Nineteen tabs, including theirs and ours",
+     "body": "Trending, Fight Zone, Football, Cricket, Education, Hindi, Tamil, Telugu and Midnight 18+ join the tabs you already had, each opening on that section's own picks of the day."
+    },
+    {
+     "title": "Clips grown up",
+     "body": "Pause with a tap, scrub the bar, change speed and picture quality, jump to any episode, switch the audio language, bookmark, download and share - and the picture always keeps its true shape."
+    },
+    {
+     "title": "Music looks like a music app",
+     "body": "Curated shelves up top, the whole catalogue below, and a search that answers only with music."
+    },
+    {
+     "title": "Every episode of every season",
+     "body": "Series where a later season or episode would not open now play through, start to finish."
+    },
+    {
+     "title": "Kinder to your battery",
+     "body": "The player now prefers the copies your phone decodes in hardware, so long films cost noticeably less charge."
+    },
+    {
+     "title": "Opens on the latest look, even offline",
+     "body": "The app remembers its own home page, so it never flashes an old layout at the start and still shows your home page without a connection."
+    }
+   ]
+  },
+  {
    "versionCode": 23,
    "versionName": "1.2.1",
    "date": "2026-09-15",

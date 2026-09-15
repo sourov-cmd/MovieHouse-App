@@ -149,9 +149,9 @@ object MovieBoxClient {
                 if (!r.isSuccessful) return@runCatching null
                 val j = JSONObject(r.body?.string().orEmpty())
                 // A recipe from the future is refused rather than half-understood.
-                // 4 is the generation that carries `tabs`, `classify` and `sort`; the
+                // 5 is the generation that carries origin tabs (`tabs[].origin`); the
                 // gateway only sends it to a build that asks for it by User-Agent.
-                if (j.optInt("version") > 4) return@runCatching null
+                if (j.optInt("version") > 5) return@runCatching null
                 diskWrite(j, now)
                 Recipe(j).also { cached = it; cachedAt = now }
             }
@@ -970,7 +970,20 @@ object MovieBoxClient {
      * A recipe with no `tabs` at all means one plain home page, which is what every build
      * before 1.2.1 has always drawn.
      */
-    data class Tab(val id: String, val title: String)
+    data class Tab(
+        val id: String,
+        val title: String,
+        /**
+         * The origin's own tab number, when this tab mirrors one of theirs (recipe v5).
+         * A tab that carries one opens on the origin's own curated layout for that tab —
+         * fetched live by the handset via `tab-operating`, so their day's arrangement is
+         * ours the same day — with our recipe rails appended under it. 0 means the tab is
+         * entirely our own rails, exactly as v4 drew it.
+         */
+        val originTab: Int = 0,
+        /** True for the 18+ tab: origin blocks fetched as adult, same three locks as ever. */
+        val adult: Boolean = false,
+    )
 
     /** Pure: recipe JSON in, tab strip out. Empty means "no tabs, one plain home page". */
     fun tabsOf(json: JSONObject?): List<Tab> {
@@ -980,7 +993,7 @@ object MovieBoxClient {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id").ifBlank { null } ?: continue
             val title = o.optString("title").ifBlank { null } ?: continue
-            out.add(Tab(id, title))
+            out.add(Tab(id, title, o.optInt("origin", 0), o.optBoolean("adult", false)))
         }
         return out
     }
@@ -1159,6 +1172,51 @@ object MovieBoxClient {
         }.getOrElse { emptyList() }
     }
 
+    /** One curated row of an origin tab: their own title, their rows, drawn our way. */
+    data class OriginRow(
+        val title: String,
+        val cards: List<Card>,
+        val hero: Boolean = false,
+        val numbered: Boolean = false,
+    )
+
+    /**
+     * The origin's own curated layout for one of its tabs, as rows of our own cards
+     * (recipe v5). The banner becomes the hero, ranking groups keep their own names, and
+     * every block that carries subject rows becomes a shelf under the origin's own title.
+     * Blocks that hold no playable rows (community posts, live fixtures, filters) simply
+     * produce nothing. Adult tabs fetch with the adult gate open so their rows arrive; on
+     * every other tab the ordinary routing applies and an adult row never comes through
+     * ([MovieBoxCards.cards]).
+     */
+    suspend fun originTab(tabId: Int, adult: Boolean = false): List<OriginRow> =
+        withContext(Dispatchers.IO) {
+            val r = recipe() ?: return@withContext emptyList()
+            val mob = r.mobile ?: return@withContext emptyList()
+            if (!r.enabled || tabId <= 0) return@withContext emptyList()
+            runCatching {
+                MovieBoxAdult.ensure()
+                val out = mutableListOf<OriginRow>()
+                val all = MovieBoxCards.FEATURES + MovieBoxCards.EXTRAS
+                for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
+                    val hits = hitsFrom(block.subjects)
+                    if (hits.isEmpty()) continue
+                    val made = MovieBoxCards.cards(hits, emptySet(), adult, all)
+                    if (made.isEmpty()) continue
+                    val hero = block.type == "BANNER"
+                    out.add(
+                        OriginRow(
+                            title = MovieBoxCards.cleanLabel(block.title),
+                            cards = made,
+                            hero = hero,
+                            numbered = block.type == "RANKING",
+                        )
+                    )
+                }
+                out
+            }.getOrElse { emptyList() }
+        }
+
     /**
      * The origin's own curated Music tab, section by section, titles as they name them.
      * =========================================================================
@@ -1182,7 +1240,7 @@ object MovieBoxClient {
             for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
                 var hits = hitsFrom(block.subjects)
                 if (block.type == "CUSTOM") hits = hits.map { it.copy(hasResource = true) }
-                if (hits.isNotEmpty()) out.add(block.title to hits)
+                if (hits.isNotEmpty()) out.add(MovieBoxCards.cleanLabel(block.title) to hits)
             }
             out
         }.getOrElse { emptyList() }

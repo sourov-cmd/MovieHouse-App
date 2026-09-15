@@ -1182,6 +1182,59 @@ const MB_TABS_V4 = [
   { id: "adult", title: "18+" },
 ];
 
+/* Recipe v5 (app 1.3.0+): the origin's own tabs beside ours, nothing of theirs dropped.
+ * ---------------------------------------------------------------------------------
+ * `origin` is the origin's tab number: the handset fetches that tab's curated layout live
+ * (`tab-operating?tabId=N`, measured 2026-09-15/16 across all nineteen of their tabs) and
+ * draws it above our own rails for the same tab. The mapping, measured:
+ *   Trending 1 · Movie 2 · TV 5 · Anime 8 · Midnight 9 · Kids 23 · Education 3 · Game 11 ·
+ *   Indian 20 · Football 33 · Cricket 32 · Fight Zone 37 (their bottom bar's operateTabId).
+ * Left out on the owner's word (2026-09-16): NovelHub and BuzzBox (out), Live (27, a
+ * webview) and TV Channel (42) postponed. ShortTV (13) is folded into Clips and Music (4)
+ * into the Music section, both of which are their own bottom-bar sections here.
+ * Their Hindi/Tamil/Telugu tabs (15/24/25, type SubjTab) are broken on their own server —
+ * 15 answers zero blocks and 24/25 answer Trending's blocks as a fallback (measured
+ * 2026-09-15) — so those three are built as our own rails on their measured `classify`
+ * values instead, which is what their app renders those tabs from anyway.
+ */
+const MB_TABS_V5 = [
+  { id: "home", title: "Home" },
+  { id: "trending", title: "Trending", origin: 1 },
+  { id: "movie", title: "Movies", origin: 2 },
+  { id: "tv", title: "Series", origin: 5 },
+  { id: "anime", title: "Anime", origin: 8 },
+  { id: "fightzone", title: "Fight Zone", origin: 37 },
+  { id: "football", title: "Football", origin: 33 },
+  { id: "cricket", title: "Cricket", origin: 32 },
+  { id: "sports", title: "Sports" },
+  { id: "indian", title: "Indian", origin: 20 },
+  { id: "bengali", title: "Bengali" },
+  { id: "hindi", title: "Hindi" },
+  { id: "tamil", title: "Tamil" },
+  { id: "telugu", title: "Telugu" },
+  { id: "lang", title: "Languages" },
+  { id: "kids", title: "Kids", origin: 23 },
+  { id: "education", title: "Education", origin: 3 },
+  { id: "game", title: "Game", origin: 11 },
+  { id: "adult", title: "Midnight 18+", origin: 9, adult: true },
+];
+
+/* The rails only v5 adds: the origin's Hindi/Tamil/Telugu tabs rebuilt on measured
+ * `classify` values (their own tabs are server-broken, see above), and an Education shelf
+ * so that tab has our rows under their curated ones. Everything else v5 shows comes from
+ * MB_RAILS_V4 unchanged plus the origin tabs fetched by the handset. */
+const MB_RAILS_V5_EXTRA = [
+  { id: "hi-movie", title: "Hindi Movies", subjectType: 1, classify: "Hindi dub", tab: "hindi", home: false, extra: true },
+  { id: "hi-tv", title: "Hindi Series", subjectType: 2, classify: "Hindi dub", tab: "hindi", home: false, extra: true },
+  { id: "hi-new", title: "New in Hindi", subjectType: 1, classify: "Hindi dub", sort: "Latest", tab: "hindi", home: false, extra: true },
+  { id: "ta-movie", title: "Tamil Movies", subjectType: 1, classify: "Tamil dub", tab: "tamil", home: false, extra: true },
+  { id: "ta-tv", title: "Tamil Series", subjectType: 2, classify: "Tamil dub", tab: "tamil", home: false, extra: true },
+  { id: "ta-new", title: "New in Tamil", subjectType: 1, classify: "Tamil dub", sort: "Latest", tab: "tamil", home: false, extra: true },
+  { id: "te-movie", title: "Telugu Movies", subjectType: 1, classify: "Telugu dub", tab: "telugu", home: false, extra: true },
+  { id: "te-tv", title: "Telugu Series", subjectType: 2, classify: "Telugu dub", tab: "telugu", home: false, extra: true },
+  { id: "te-new", title: "New in Telugu", subjectType: 1, classify: "Telugu dub", sort: "Latest", tab: "telugu", home: false, extra: true },
+];
+
 /** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
 function appVersion(request) {
   const m = /^MovieHouse-Android\/(\d+)\.(\d+)\.(\d+)/.exec(
@@ -1260,7 +1313,34 @@ async function routeMbRecipe(env, request) {
    * recipe's own six hours, with no release and nothing to install. That was the owner's
    * condition for hiding them at all.
    */
-  if (atLeast(request, 1, 2, 1) && Array.isArray(recipe.rails)) {
+  /* 1.3.0 and later: recipe v5 — the origin's own tabs beside ours. Same mobile paths as
+   * v4 (tabOperating was already served there); the differences are the tab list with
+   * `origin` numbers, the three rebuilt language tabs, `clips.shortTvTab` so the Clips
+   * feed can fold their ShortTV lists in, and `music.tab` for the curated Music page. */
+  if (atLeast(request, 1, 3, 0) && Array.isArray(recipe.rails)) {
+    const mobile = recipe.mobile && typeof recipe.mobile === "object"
+      ? {
+          ...recipe.mobile,
+          paths: {
+            ...(recipe.mobile.paths || {}),
+            tabOperating: "/wefeed-mobile-bff/tab-operating",
+            shortsMini: "/wefeed-mobile-bff/shorts/mini-list/v2",
+          },
+        }
+      : recipe.mobile;
+    recipe = {
+      ...recipe,
+      version: 5,
+      mobile,
+      rails: MB_RAILS_V4.concat(MB_RAILS_V5_EXTRA),
+      tabs: MB_TABS_V5,
+      home: { legacyVisible: false, posterTitles: true },
+      clips: { enabled: true, subjectType: 7, perPage: 20, shortTvTab: 13 },
+      music: { enabled: true, subjectType: 6, perPage: 20, tab: 4 },
+    };
+    tailored = true;
+  }
+  if (!tailored && atLeast(request, 1, 2, 1) && Array.isArray(recipe.rails)) {
     const mobile = recipe.mobile && typeof recipe.mobile === "object"
       ? {
           ...recipe.mobile,

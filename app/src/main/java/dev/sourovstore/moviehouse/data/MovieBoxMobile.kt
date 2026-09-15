@@ -694,6 +694,18 @@ object MovieBoxMobile {
         for (i in 0 until items.length()) {
             val o = items.optJSONObject(i) ?: continue
             val type = o.optString("type")
+            // A ranking block is several lists in one: each group ("TOP Movies", "TOP
+            // Anime"...) becomes its own block, named by its own title.
+            if (type == "RANKING_LIST_MULTI_TAB") {
+                val groups = o.optJSONObject("rankingListData")?.optJSONArray("items")
+                for (g in 0 until (groups?.length() ?: 0)) {
+                    val grp = groups?.optJSONObject(g) ?: continue
+                    val subs = grp.optJSONArray("subjects") ?: continue
+                    if (subs.length() == 0) continue
+                    out.add(TabBlock("RANKING", grp.optString("title").ifBlank { o.optString("title") }, subs))
+                }
+                continue
+            }
             val direct = o.optJSONArray("subjects")
             val subjects = if (direct != null && direct.length() > 0) direct else {
                 // BANNER and CUSTOM blocks keep their rows one level deeper: one `subject`

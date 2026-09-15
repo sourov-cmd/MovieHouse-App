@@ -238,4 +238,13 @@ object MovieBoxCards {
 
     /** Title comparison that ignores case, spacing and punctuation. */
     fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * A heading fit for our UI out of one of the origin's own block titles: their curated
+     * lists arrive with emoji in the names ("New Arrival[emoji]", "Most Popular[emoji]"),
+     * and the owner's standing rule is that our UI carries none. Symbols and surrogate
+     * pairs go, the words stay.
+     */
+    fun cleanLabel(s: String): String =
+        Regex("[\\p{So}\\p{Cs}\\uFE0F\\u20E3]").replace(s, "").trim()
 }
