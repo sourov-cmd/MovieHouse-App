@@ -1051,6 +1051,14 @@ object MovieBoxClient {
         runCatching { MovieBoxMobile.detail(mob, subjectId) }.getOrNull()
     }
 
+    /** Every language edition of one subject, original audio first. Empty on any failure. */
+    suspend fun dubsOf(subjectId: String): List<MovieBoxMobile.Dub> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled || subjectId.isBlank()) return@withContext emptyList()
+        runCatching { MovieBoxMobile.dubs(mob, subjectId) }.getOrElse { emptyList() }
+    }
+
     /**
      * Which seasons a MovieBox series has and how many episodes are in each.
      *
@@ -1118,14 +1126,38 @@ object MovieBoxClient {
         }.getOrElse { MbPage(emptyList(), false) }
     }
 
-    /** The playable shorts of one subject, in their order. Empty on any failure. */
-    suspend fun clipsOf(subjectId: String, page: Int = 1): List<MovieBoxMobile.Clip> =
+    /** One page of one subject's shorts, with the origin's own episode total. */
+    suspend fun clipsOf(subjectId: String, page: Int = 1, perPage: Int = 20): MovieBoxMobile.ShortsPage =
         withContext(Dispatchers.IO) {
-            val r = recipe() ?: return@withContext emptyList()
-            val mob = r.mobile ?: return@withContext emptyList()
-            if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext emptyList()
-            runCatching { MovieBoxMobile.shorts(mob, subjectId, page) }.getOrElse { emptyList() }
+            val empty = MovieBoxMobile.ShortsPage(emptyList(), 0, false)
+            val r = recipe() ?: return@withContext empty
+            val mob = r.mobile ?: return@withContext empty
+            if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext empty
+            runCatching { MovieBoxMobile.shorts(mob, subjectId, page, perPage) }.getOrElse { empty }
         }
+
+    /**
+     * The origin's own curated shorts lists — its ShortTV tab's banner, "New Arrival" and
+     * "Most Popular" — as plain rows, so the Clips feed can open on what is being pushed
+     * and what is being watched rather than on the catalogue's first page. The tab number
+     * comes from the recipe (`clips.shortTvTab`) with their current 13 as the fallback,
+     * so a renumbering on their side is a deploy, not an APK.
+     */
+    suspend fun clipsCurated(): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled || sectionType(r, "clips", 7) <= 0) return@withContext emptyList()
+        val tabId = r.json.optJSONObject("clips")?.optInt("shortTvTab", 13) ?: 13
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<MbHit>()
+            val seen = mutableSetOf<String>()
+            for (block in MovieBoxMobile.tabOperating(mob, tabId)) {
+                for (h in hitsFrom(block.subjects)) if (seen.add(h.subjectId)) out.add(h)
+            }
+            out
+        }.getOrElse { emptyList() }
+    }
 
     /** One page of the music section, or empty when it is off. */
     suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
