@@ -84,14 +84,24 @@ fun SearchScreen(
         if (q.isEmpty()) { results = emptyList(); loading = false; return@LaunchedEffect }
         loading = true
         delay(140)
-        runCatching { Api.search(q) }
-            .onSuccess {
-                if (query.trim() == q) {
-                    results = it.results.sortedBy { c -> relevance(c.title, q) }
-                    corrected = it.corrected; loading = false
+        // Home's switch is search's switch. With the legacy home hidden the owner found
+        // the old sources still answering here (2026-09-15): a TMDB row names a title the
+        // page then cannot play from the origin, which is worse than not listing it. So
+        // when `legacyVisible` is off, search asks the origin library alone — and the day
+        // that recipe flag flips back, this very code path brings TMDB back unchanged.
+        val legacy = runCatching { MovieBoxClient.layout().legacyVisible }.getOrDefault(true)
+        if (legacy) {
+            runCatching { Api.search(q) }
+                .onSuccess {
+                    if (query.trim() == q) {
+                        results = it.results.sortedBy { c -> relevance(c.title, q) }
+                        corrected = it.corrected; loading = false
+                    }
                 }
-            }
-            .onFailure { loading = false }
+                .onFailure { loading = false }
+        } else {
+            corrected = null
+        }
 
         // MovieBox carries titles TMDB has never heard of, and the gateway cannot ask for
         // them: MovieBox answers Cloudflare's IPs with 429 on the JWT mint. So the handset
@@ -101,15 +111,19 @@ fun SearchScreen(
         if (query.trim() == q) {
             runCatching { MovieBoxClient.catalogueSearch(q) }
                 .onSuccess { hits ->
-                    if (query.trim() != q || hits.isEmpty()) return@onSuccess
+                    if (query.trim() != q) return@onSuccess
                     // Card mapping and the adult flags live in MovieBoxCards, so a
                     // title cannot be adult in one screen and clean in another.
                     val have = results.map { MovieBoxCards.norm(it.title) }.toSet()
                     val extra = MovieBoxCards.cards(hits, have = have)
-                    if (extra.isNotEmpty()) {
-                        results = (results + extra).sortedBy { c -> relevance(c.title, q) }
+                    results = if (legacy) {
+                        if (extra.isEmpty()) results
+                        else (results + extra).sortedBy { c -> relevance(c.title, q) }
+                    } else {
+                        extra.sortedBy { c -> relevance(c.title, q) }
                     }
                 }
+            loading = false
         }
     }
 

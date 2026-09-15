@@ -159,6 +159,13 @@ object MovieBoxCards {
         val out = mutableListOf<Card>()
         for (h in hits) {
             if (h.kind !in kinds) continue
+            // An adult title never sits in an ordinary shelf — measured 2026-09-15: the
+            // origin's own Indian Movies and Trending shelves carry pornography with
+            // `restrictKid` set, and until now it was drawn there for everyone, only
+            // blurred when Family Mode was on (the owner's report). This is routing, not
+            // deletion: the adult rails ask with `fromAdultRail = true` and still get
+            // every one of these rows, in the tab whose name says what it holds.
+            if (!fromAdultRail && isAdult(h)) continue
             val key = norm(plainTitle(h.title))
             if (key.isEmpty()) continue
             // A language edition is its own title, not a duplicate of ours.
