@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }.getOrNull().orEmpty()
                             if (mb.isNotEmpty()) {
-                                val raced = runCatching { SourceRace.order(mb) }.getOrNull() ?: mb
+                                val raced = runCatching { SourceRace.order(mb, want = SourceRace.wantedEdition(c.title)) }.getOrNull() ?: mb
                                 PlayCache.put(c.type, c.id, sn, ep, PlayResponse(sources = raced))
                             }
                         }
@@ -475,7 +475,7 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onResume = { h ->
                             lastPoster = h.poster
-                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title))
+                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId))
                         }
                     )
 

@@ -191,8 +191,39 @@ fun DownloadSheet(
                     )
 
                     Spacer(Modifier.height(14.dp))
-                    val bytes = planBytes(p.plan, quality, audio)
+                    /*
+                     * How big it is, and where that number comes from.
+                     * ---------------------------------------------------------------
+                     * The owner's report, 2026-09-15: a download from the origin library
+                     * does not say how many GB or MB it will be, where the older sources
+                     * did. The estimate above is bitrate × duration read out of the
+                     * stream's own tracks, and the origin's DASH manifests often declare
+                     * no bitrate at all, so it came back null and the line simply said
+                     * "Saved on this phone".
+                     *
+                     * The origin does publish the real size — `size` on its play-info
+                     * stream and on every entry of its file list (measured 2026-09-15: a
+                     * 1080p HEVC film 2,230,293,520 bytes, its 720p copy 1,487,211,349).
+                     * That number is carried on the source as `bytes`, so it is used when
+                     * the track estimate has nothing. Their own figure beats our estimate,
+                     * and neither is invented: with no size from either, the line still
+                     * says nothing rather than a guess.
+                     */
+                    val src = candidates.getOrNull(candidateIndex)
+                    val srcBytes = src?.bytes?.takeIf { it > 0 }
+                    val estimate = planBytes(p.plan, quality, audio)
+                    val bytes = estimate ?: srcBytes
                     val sizeLine = sizeText(bytes)
+                    /*
+                     * "About" when the number is for the picture that was chosen, "Up to"
+                     * when it is the whole file's size and the chosen rung may be smaller.
+                     * An adaptive manifest carries several pictures behind one size, so
+                     * saying "about 2.2 GB" for its 480p rung would be a number we know to
+                     * be wrong. Their size is still worth showing — it is the ceiling.
+                     */
+                    val exact = estimate != null ||
+                        src?.type?.lowercase() == "mp4" ||
+                        (quality?.height ?: 0) >= (src?.height ?: 0)
                     // What it will take, against what this phone actually has left. Read from
                     // the volume the downloads are written to, so the number is this
                     // download's own truth and not a figure about some other storage.
@@ -200,7 +231,13 @@ fun DownloadSheet(
                     val fits = TransferRate.fitsOnDisk(bytes, free)
                     Text(
                         buildString {
-                            append(if (sizeLine != null) "About $sizeLine on this phone" else "Saved on this phone")
+                            append(
+                                when {
+                                    sizeLine == null -> "Saved on this phone"
+                                    exact -> "About $sizeLine on this phone"
+                                    else -> "Up to $sizeLine on this phone"
+                                }
+                            )
                             TransferRate.freeText(free)?.let { append("  ·  ").append(it) }
                         },
                         color = MhTextDim, fontSize = 11.sp

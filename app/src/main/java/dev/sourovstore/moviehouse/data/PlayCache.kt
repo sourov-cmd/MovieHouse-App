@@ -83,9 +83,26 @@ object MbRegistry {
     fun put(id: Int, subjectId: String, detailPath: String, title: String, year: String?) {
         if (subjectId.isBlank() || detailPath.isBlank()) return
         map[id] = Entry(subjectId, detailPath, title, year)
+        Settings.rememberMbIdentity(id, subjectId, detailPath, title, year)
     }
 
-    fun get(id: Int): Entry? = map[id]
+    /**
+     * Their identity for one of our local ids, from this run or from the last one.
+     * -------------------------------------------------------------------------
+     * The owner's report, 2026-09-15: *"এখানে Moviebox এর গুলো Watch History তে দেখাচ্ছে
+     * ওইগুলো থেকে Play করলে আবার চলে না কিন্তু এমনিতেই অন্য যায়গা থেকে চলে"*.
+     *
+     * This map was the reason. A title that exists only in that library has no TMDB id, so
+     * the app invents a local number for it — and everything that can actually play it (the
+     * subject id and its detail path) lived here, in memory, put down when the card was
+     * tapped. Watch History is on disk and outlives the process, so after a restart it held
+     * a row whose number pointed at nothing: the player had no subject to ask for, fell
+     * back to searching by a name it had no year for, and the row would not play. Opening
+     * the same title from a shelf worked, because that put the identity back first.
+     *
+     * So the identity is written next to the position it belongs with, and read back here.
+     */
+    fun get(id: Int): Entry? = map[id] ?: Settings.mbIdentity(id)?.also { map[id] = it }
 }
 
 /**

@@ -675,6 +675,7 @@ object MovieBoxClient {
                     country = o.optString("countryName").ifBlank { null },
                     restrictKid = o.optInt("restrictKid", 0) == 1,
                     contentRating = o.optString("contentRating").ifBlank { null },
+                    hasResource = o.optBoolean("hasResource", true),
                     subjectType = st,
                     kind = MbIdentity.kindOf(st),
                     seasons = o.optInt("seNum", 0),
@@ -708,6 +709,21 @@ object MovieBoxClient {
         val contentRating: String? = null,
         /** Their section number, exactly as they publish it. */
         val subjectType: Int = 1,
+        /**
+         * Whether they hold a file for this title yet.
+         * ---------------------------------------------------------------------
+         * The owner's question, 2026-09-15: their app shows some titles as "Coming Soon" —
+         * are those really absent, and what should ours do so a viewer is not left tapping
+         * something that cannot play?
+         *
+         * Measured answer: they really are absent. Their own row says `hasResource: false`
+         * and, asked for it anyway, play-info returns no stream. It is also why our shelves
+         * do not contain them: all 136 measured shelves came back 100% `hasResource: true`,
+         * because their filter endpoint only lists titles with a file. Search does return
+         * them, so the flag travels this far and the card says "Coming Soon" instead of
+         * looking like everything else and then failing.
+         */
+        val hasResource: Boolean = true,
         /** What that section number means, so a screen never has to read the number. */
         val kind: MbIdentity.Kind = MbIdentity.Kind.FILM,
         /** Seasons they list; 0 when they publish none. */
@@ -1026,6 +1042,60 @@ object MovieBoxClient {
             val p = MovieBoxMobile.catalogue(mob, st, "", page, MovieBoxMobile.PER_PAGE_MAX)
             MbPage(hitsFrom(p.items), p.hasMore)
         }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /**
+     * More like this, for a title that exists only in the origin library.
+     * =========================================================================
+     * The owner's report, 2026-09-15: *"এখানে এখনো কিন্তু More Like This এইখানে কাজ করে না
+     * যেমনটা হওয়ার কথা যে সেই ভিডিও অনুযায়ী সঠিকগুলো এখানে দেখাবে"* — the row is empty, or
+     * holds titles with nothing in common.
+     *
+     * The reason is that the row was TMDB's `recommendations` and `similar` lists, and a
+     * title TMDB has never heard of has neither. So for those titles the row is built from
+     * the library the title itself came from, out of the two facts it publishes about it:
+     * its own genre and its own country, asked for in their own ordering. That is a real
+     * "like this" — same kind of thing, same place it came from — and it needs nothing we do
+     * not already have.
+     *
+     * The title itself is excluded, and so is every other edition of it: a viewer looking
+     * at Toxic does not want a row of Toxic [Hindi], Toxic [Tamil], Toxic [Bengali].
+     */
+    suspend fun moreLikeThis(
+        subjectId: String, type: String, genres: List<String>, country: String?,
+        title: String = "", limit: Int = 18,
+    ): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled) return@withContext emptyList()
+        val st = if (type == "tv") 2 else 1
+        val genre = genres.firstOrNull { it.isNotBlank() }.orEmpty()
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<MbHit>()
+            val seen = mutableSetOf(subjectId)
+            val ownKey = MovieBoxCards.norm(MovieBoxCards.plainTitle(title))
+            // Their genre AND their country first, because that is the closest thing they
+            // publish to "like this"; then the genre alone, so a country with few titles
+            // still fills the row rather than showing three cards.
+            val asks = listOf(
+                Triple(genre, country.orEmpty(), 1),
+                Triple(genre, "", 1),
+                Triple(genre, "", 2),
+            )
+            for ((g, c, page) in asks) {
+                if (out.size >= limit) break
+                val p = MovieBoxMobile.catalogue(mob, st, g, page, MovieBoxMobile.PER_PAGE_MAX, c, "", "ForYou")
+                for (h in hitsFrom(p.items)) {
+                    if (out.size >= limit) break
+                    if (!seen.add(h.subjectId)) continue
+                    if (ownKey.isNotEmpty() &&
+                        MovieBoxCards.norm(MovieBoxCards.plainTitle(h.title)) == ownKey) continue
+                    out.add(h)
+                }
+            }
+            out
+        }.getOrElse { emptyList() }
     }
 
     /** True when the recipe offers that section at all, so the bar can leave it out. */

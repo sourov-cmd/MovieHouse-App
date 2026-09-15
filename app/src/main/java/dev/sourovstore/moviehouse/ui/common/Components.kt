@@ -161,7 +161,22 @@ fun PosterCard(
                 AgeBadge(card.cert, card.adult, card.mature)
             }
         }
-        if (card.score != null && !blocked) {
+        // Coming Soon, said on the card rather than discovered by tapping it. Their own
+        // app marks these the same way, and ours must not look like it can play one.
+        if (card.comingSoon && !blocked) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Coming Soon",
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+            }
+        }
+        if (card.score != null && !blocked && !card.comingSoon) {
             Box(
                 Modifier.align(Alignment.BottomStart).padding(4.dp)
                     .clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.66f))

@@ -42,6 +42,13 @@ data class Card(
     val unrated: Boolean = false,
     /** Genre and country MovieBox publishes for its own catalogue rows. */
     val mbGenres: List<String> = emptyList(),
+    /**
+     * True when the origin library lists this title but holds no file for it yet — what
+     * their own app marks "Coming Soon". Such a card says so and does not pretend it will
+     * play (the owner's point, 2026-09-15: a viewer who taps something that cannot play may
+     * simply leave). Always false for our own titles, which are only listed when playable.
+     */
+    val comingSoon: Boolean = false,
     val mbCountry: String? = null,
 )
 

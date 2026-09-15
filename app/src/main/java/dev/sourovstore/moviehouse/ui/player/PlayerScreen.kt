@@ -336,7 +336,7 @@ fun PlayerScreen(
     // Resolve. A measured list is used the moment it exists; otherwise the full measured
     // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
-        Settings.recordHistory(type, id, titleHint, posterHint, season, episode)
+        Settings.recordHistory(type, id, titleHint, posterHint, season, episode, mbId)
         // A download needs nothing resolved: it is already here.
         if (offline != null) return@LaunchedEffect
         if (chosen == null && sources.any { it.usable }) {
@@ -364,7 +364,15 @@ fun PlayerScreen(
         // It runs concurrently with the gateway rather than after it, because it is the
         // quicker of the two by a wide margin (about 100 ms against 12-24 s cold), and
         // the owner's requirement is that a title starts on the tap.
+        /*
+         * Their identity for this title: from the registry, and failing that from the id
+         * the screen was opened with. Watch History passes it, which is what makes a row
+         * from a previous run play instead of falling back to a search by name.
+         */
         val mbEntry = MbRegistry.get(id)
+            ?: mbId?.takeIf { it.isNotBlank() }?.let {
+                MbRegistry.Entry(it, "", titleHint, null)
+            }
         val mbOnly = mbEntry != null
         // What our own catalogue says this runs for, in minutes: a film's runtime, or this
         // episode's. Used only to refuse an answer of grossly the wrong length, so one
@@ -422,7 +430,7 @@ fun PlayerScreen(
                     // phone settles the top of that order for itself, because these CDNs
                     // treat a datacentre and a handset on a mobile network very
                     // differently, and because a signed URL can expire between the two.
-                    val ordered = runCatching { SourceRace.order(it.sources) }.getOrDefault(it.sources)
+                    val ordered = runCatching { SourceRace.order(it.sources, want = SourceRace.wantedEdition(titleHint)) }.getOrDefault(it.sources)
                     sources = ordered
                     // The race has just told us which of these this phone can really open,
                     // so the first survivor is started even when the gateway proved none of
@@ -468,7 +476,7 @@ fun PlayerScreen(
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (mbFound.isNotEmpty()) {
             val merged = (mbFound + sources).distinctBy { it.url }
-            val ordered = runCatching { SourceRace.order(merged) }.getOrNull() ?: merged
+            val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
             val pick = bestOf(ordered)

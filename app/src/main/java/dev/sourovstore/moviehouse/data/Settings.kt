@@ -21,6 +21,12 @@ data class HistoryEntry(
     val poster: String?,
     val at: Long,
     val positionMs: Long,
+    /**
+     * Their own subject id when this row came from that library. Without it a history row
+     * of such a title cannot be played back at all — its numeric id is a local invention
+     * that means nothing to anybody else (see MbRegistry.get).
+     */
+    val mbId: String? = null,
 )
 
 object Settings {
@@ -204,12 +210,20 @@ object Settings {
      * Watch history lives on the device, in the user's own storage. It costs the project
      * nothing and never leaves the phone until there is an account to sync it to.
      */
-    fun recordHistory(type: String, id: Int, title: String, poster: String?, season: Int?, episode: Int?) {
+    fun recordHistory(
+        type: String, id: Int, title: String, poster: String?, season: Int?, episode: Int?,
+        /** Their subject id, when the title came from that library. */
+        mbId: String? = null,
+    ) {
         if (!::sp.isInitialized || !keepHistory) return
         val key = "$type:$id:${season ?: 0}:${episode ?: 0}"
         val existing = sp.getString(K_HIST_LIST, "") ?: ""
-        val line = listOf(key, title.replace("|", " "), poster ?: "", System.currentTimeMillis().toString())
-            .joinToString("|")
+        // A fifth field, appended: a line written by an older build has four and still
+        // reads, which is why this is added at the end and not in the middle.
+        val line = listOf(
+            key, title.replace("|", " "), poster ?: "", System.currentTimeMillis().toString(),
+            mbId.orEmpty().replace("|", ""),
+        ).joinToString("|")
         val kept = existing.split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
         val out = (listOf(line) + kept).take(200).joinToString("\n")
         sp.edit().putString(K_HIST_LIST, out).apply()
@@ -228,12 +242,40 @@ object Settings {
                 episode = k[3].toIntOrNull()?.takeIf { it > 0 },
                 title = p[1], poster = p[2].ifBlank { null },
                 at = p[3].toLongOrNull() ?: 0L,
-                positionMs = sp.getLong(progressKey(k[0], k[1].toIntOrNull() ?: 0, k[2].toIntOrNull()?.takeIf { it > 0 }, k[3].toIntOrNull()?.takeIf { it > 0 }), 0L)
+                positionMs = sp.getLong(
+                    progressKey(
+                        k[0], k[1].toIntOrNull() ?: 0,
+                        k[2].toIntOrNull()?.takeIf { it > 0 }, k[3].toIntOrNull()?.takeIf { it > 0 },
+                        p.getOrNull(4)?.ifBlank { null },
+                    ),
+                    0L,
+                ),
+                mbId = p.getOrNull(4)?.ifBlank { null },
             )
         }
     }
 
     fun clearHistory() { if (::sp.isInitialized) sp.edit().remove(K_HIST_LIST).apply() }
+
+    /**
+     * Their identity for a local id, kept so a history row still plays after a restart.
+     * Four fields, tab separated, under one key per id — small, and thrown away with the
+     * app's own data like everything else here.
+     */
+    fun rememberMbIdentity(id: Int, subjectId: String, detailPath: String, title: String, year: String?) {
+        if (!::sp.isInitialized || subjectId.isBlank()) return
+        val line = listOf(subjectId, detailPath, title.replace("\t", " "), year.orEmpty()).joinToString("\t")
+        sp.edit().putString(K_MBID + id, line).apply()
+    }
+
+    fun mbIdentity(id: Int): MbRegistry.Entry? {
+        if (!::sp.isInitialized) return null
+        val p = (sp.getString(K_MBID + id, "") ?: "").split("\t")
+        if (p.size < 2 || p[0].isBlank() || p[1].isBlank()) return null
+        return MbRegistry.Entry(p[0], p[1], p.getOrNull(2).orEmpty(), p.getOrNull(3)?.ifBlank { null })
+    }
+
+    private const val K_MBID = "mbident_"
     private const val K_HIST_LIST = "history_v1"
 
     /**

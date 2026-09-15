@@ -158,7 +158,20 @@ fun MovieBoxGrid(
             cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail)))
             page = next
             more = got.hasMore
-        } else more = false
+        } else {
+            /*
+             * A moment's failure is not the end of the category.
+             * -----------------------------------------------------------------
+             * The owner's report, 2026-09-15: a category sometimes shows a few titles and
+             * then will not load any more, and closing the app and coming back fixes it.
+             * This line was it — `more = false` on a failed page closed the category for
+             * good, and only a fresh process reopened it. Their hosts rotate and about 2%
+             * of calls need a second try (measured 2026-09-15), so a failure leaves paging
+             * open and the next scroll asks again. `more` is only ever closed by their own
+             * `hasMore`, or by a first page that genuinely came back empty.
+             */
+            more = cards.isNotEmpty()
+        }
         loading = false
     }
 
