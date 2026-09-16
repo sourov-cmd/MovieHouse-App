@@ -1089,6 +1089,27 @@ object MovieBoxClient {
             }.getOrElse { MbPage(emptyList(), false) }
         }
 
+    /** Their filter chips per channel, held for the session — the lists barely change. */
+    private val filterRowCache =
+        java.util.concurrent.ConcurrentHashMap<Int, List<MovieBoxMobile.FilterRow>>()
+
+    /**
+     * The chip rows a catalogue grid of this type may offer, from their own filter page.
+     * Films live on their tab 2, series on their tab 5 (measured 2026-09-16); any other
+     * type has no filter page of theirs, so it gets no chips rather than guessed ones.
+     */
+    suspend fun filterRows(subjectType: Int): List<MovieBoxMobile.FilterRow> =
+        withContext(Dispatchers.IO) {
+            filterRowCache[subjectType]?.let { return@withContext it }
+            val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+            val mob = r.mobile ?: return@withContext emptyList()
+            val tabId = when (subjectType) { 1 -> 2; 2 -> 5; else -> return@withContext emptyList() }
+            val rows = runCatching { MovieBoxMobile.filterItems(mob, tabId, subjectType) }
+                .getOrElse { emptyList() }
+            if (rows.isNotEmpty()) filterRowCache[subjectType] = rows
+            rows
+        }
+
     /**
      * One tab page of theirs feeds many rails, so its answer is held for ten minutes —
      * without this, drawing the Midnight tab would fetch the same page thirteen times.

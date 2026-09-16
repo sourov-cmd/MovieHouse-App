@@ -1071,6 +1071,53 @@ object MovieBoxMobile {
         return out
     }
 
+    /** One chip row of their own filter page: which field, its shown title, its values. */
+    data class FilterRow(val type: String, val title: String, val vals: List<String>)
+
+    /**
+     * Pure so it can be tested off-network: their `filter-items` answer, as chip rows for
+     * one channel. Only rows whose field [listBody] really sends are kept — a chip whose
+     * value the list endpoint would silently ignore (the known danger with this API) must
+     * never be offered.
+     */
+    internal fun filterRowsOf(root: JSONObject?, subjectType: Int): List<FilterRow> {
+        val known = setOf("genre", "country", "year", "classify", "sort")
+        val types = root?.optJSONObject("data")?.optJSONArray("typeList") ?: return emptyList()
+        for (i in 0 until types.length()) {
+            val t = types.optJSONObject(i) ?: continue
+            if (t.optInt("subjectType", -1) != subjectType) continue
+            val items = t.optJSONArray("items") ?: return emptyList()
+            val out = mutableListOf<FilterRow>()
+            for (k in 0 until items.length()) {
+                val row = items.optJSONObject(k) ?: continue
+                val type = row.optString("filterType")
+                if (type !in known) continue
+                val va = row.optJSONArray("filterVals")
+                val vals = mutableListOf<String>()
+                for (v in 0 until (va?.length() ?: 0)) {
+                    va!!.optString(v).takeIf { it.isNotBlank() }?.let(vals::add)
+                }
+                if (vals.size > 1) out.add(FilterRow(type, row.optString("title").ifBlank { type }, vals))
+            }
+            return out
+        }
+        return emptyList()
+    }
+
+    /**
+     * Their filter page's own chips for one tab, live. Measured 2026-09-16:
+     * `filter-items?tabId=2` answers the Movie channel (genre/country/year/classify/sort,
+     * with the exact values), `tabId=5` the Series channel; the values change what `list`
+     * returns (Action vs Romance verified row-distinct the same day).
+     */
+    suspend fun filterItems(cfg: Cfg, tabId: Int, subjectType: Int): List<FilterRow> =
+        withContext(Dispatchers.IO) {
+            if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+            val p = cfg.path("filterItems", "/wefeed-mobile-bff/subject-api/filter-items") + "?tabId=$tabId"
+            val r = rotate(cfg, p, "GET", null) ?: return@withContext emptyList()
+            filterRowsOf(r.second, subjectType)
+        }
+
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
     suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
         val out = mutableMapOf<Int, Int>()

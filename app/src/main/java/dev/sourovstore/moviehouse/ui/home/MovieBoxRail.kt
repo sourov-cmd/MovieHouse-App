@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.data.MovieBoxMobile
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.PosterCard
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
@@ -144,10 +146,43 @@ fun MovieBoxGrid(
     bottomInset: Dp,
     onOpen: (Card) -> Unit,
 ) {
-    var cards by remember(rail.id) { mutableStateOf<List<Card>>(emptyList()) }
-    var page by remember(rail.id) { mutableIntStateOf(0) }
-    var more by remember(rail.id) { mutableStateOf(true) }
-    var loading by remember(rail.id) { mutableStateOf(false) }
+    /*
+     * The chips are MovieBox's own filter page carried over: rows and values come from
+     * their `filter-items` answer for this channel, never from a hardcoded list, and a
+     * pick re-asks their list endpoint with the picked value (the owner's rule: every
+     * tab's categories AND sub-categories, exactly as the original has them). Shelves
+     * that are their hand-curated tab sections or ranking categories have no filter
+     * page of their own, so those grids stay chipless.
+     */
+    val plain = rail.cat.isBlank() && rail.srcTab == 0 && !rail.adult
+    var rows by remember(rail.id) { mutableStateOf<List<MovieBoxMobile.FilterRow>>(emptyList()) }
+    var picks by remember(rail.id) { mutableStateOf(mapOf<String, String>()) }
+    LaunchedEffect(rail.id) {
+        if (plain) rows = runCatching { MovieBoxClient.filterRows(rail.subjectType) }.getOrNull().orEmpty()
+    }
+    fun base(type: String) = when (type) {
+        "genre" -> rail.genre; "country" -> rail.country; "classify" -> rail.classify
+        "sort" -> rail.sort; "year" -> rail.year; else -> ""
+    }
+    /** What this grid asks their list for: the rail's own slice, refined by the picks. */
+    fun query(): MovieBoxClient.Rail {
+        if (picks.isEmpty()) return rail
+        fun v(type: String): String {
+            val p = picks[type] ?: return base(type)
+            // "All" and the default sort mean "unfiltered", which this API spells by
+            // omission — sending a value it does not know is silently ignored instead.
+            return if (p == "All" || (type == "sort" && p == "ForYou")) "" else p
+        }
+        return rail.copy(
+            genre = v("genre"), country = v("country"), classify = v("classify"),
+            sort = v("sort"), year = v("year"),
+        )
+    }
+
+    var cards by remember(rail.id, picks) { mutableStateOf<List<Card>>(emptyList()) }
+    var page by remember(rail.id, picks) { mutableIntStateOf(0) }
+    var more by remember(rail.id, picks) { mutableStateOf(true) }
+    var loading by remember(rail.id, picks) { mutableStateOf(false) }
     /*
      * Counts the tries, so a failed page is tried again by itself.
      * -------------------------------------------------------------------------
@@ -157,13 +192,13 @@ fun MovieBoxGrid(
      * and a category the viewer was already at the end of just sat there. This counter
      * changes on every attempt, which is what makes the next try happen on its own.
      */
-    var tries by remember(rail.id) { mutableIntStateOf(0) }
+    var tries by remember(rail.id, picks) { mutableIntStateOf(0) }
 
     suspend fun loadNext() {
         if (loading || !more) return
         loading = true
         val next = page + 1
-        val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
+        val got = runCatching { MovieBoxClient.cataloguePage(query(), next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
             cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
@@ -187,10 +222,42 @@ fun MovieBoxGrid(
         loading = false
     }
 
-    LaunchedEffect(rail.id, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(rail.id, picks, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
 
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
         item { Spacer(Modifier.height(topInset + 92.dp)) }
+        if (rows.isNotEmpty()) {
+            item(key = "mb-chips") {
+                Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                    rows.forEach { row ->
+                        LazyRow(
+                            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            items(row.vals) { v ->
+                                val chosen = picks[row.type] ?: base(row.type).ifBlank { row.vals.first() }
+                                val on = chosen == v
+                                Box(
+                                    Modifier.padding(end = 8.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (on) Color(0x2EE50914) else MhCard)
+                                        .clickable { if (!on) picks = picks + (row.type to v) }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        v,
+                                        color = if (on) MhRed else Color(0xFFCFCFCF),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         items(cards.chunked(3)) { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
                 row.forEach { c ->
