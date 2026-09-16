@@ -1168,6 +1168,54 @@ const MB_RAILS_V4 = [
   { id: "x-t-adult", title: "Adult Series", subjectType: 2, genre: "Adult", tab: "adult", home: false, adult: true, extra: true },
 ];
 
+/*
+ * Their own hand-curated shelves, for builds that can read them (1.2.2 adds `srcTab`/`cat`
+ * to the rail shape; an older build fed one of these would run it through subject/filter,
+ * whose habit of silently ignoring unknown fields would put the GENERAL catalogue under a
+ * Midnight name — so these ship only to 1.2.2+, see the recipe handler).
+ *
+ * Every title and category id below is read off their live tab pages (tab 37 = FightZone,
+ * tab 9 = Midnight, 2026-09-16), not composed: a rail finds its shelf by this exact
+ * trimmed title, and a `cat` is the `category=` of that shelf's own deeplink, paged by
+ * their unsigned h5 ranking endpoint. Late-night Shorts, Chinese 18+ and Porn Top Videos
+ * carry only a `categoryType` deeplink with no endpoint behind it, so they carry no cat ON
+ * PURPOSE and hold the ten rows their tab page itself serves.
+ */
+const MB_RAILS_FIGHT = [
+  { id: "fz-cena", title: "Fight Stars: Cena Action Night", subjectType: 9, srcTab: 37, tab: "fight", home: false, extra: true },
+  { id: "fz-hot", title: "Hot Fight Moments", subjectType: 9, srcTab: 37, tab: "fight", home: false, extra: true },
+  { id: "fz-swg", title: "SWG Moments", subjectType: 9, srcTab: 37, tab: "fight", home: false, extra: true },
+  { id: "fz-women", title: "Women’s Ring Showdowns", subjectType: 9, srcTab: 37, tab: "fight", home: false, extra: true },
+  { id: "fz-wild", title: "Wild Wrestling Secrets", subjectType: 9, srcTab: 37, tab: "fight", home: false, extra: true },
+  // The tab's own catalogue slice closes the page: everything wrestling, paged without end.
+  { id: "fz-all", title: "All Wrestling", subjectType: 9, genre: "Wrestling", tab: "fight", home: false, extra: true },
+];
+
+const MB_RAILS_MIDNIGHT = [
+  { id: "mn-ullu-d", title: "UllU Drama List", subjectType: 2, srcTab: 9, cat: "7462810956096595192", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-ullu-m", title: "UllU Movie List", subjectType: 1, srcTab: 9, cat: "3613148068369032104", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-late", title: "Late-night Shorts", subjectType: 7, srcTab: 9, tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-hentai", title: "Hentai Anime", subjectType: 2, srcTab: 9, cat: "1846783103277105520", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-indian", title: "Indian 18+", subjectType: 1, srcTab: 9, cat: "4534646032008989032", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-japan", title: "Japanese 18+", subjectType: 1, srcTab: 9, cat: "7364316894532720656", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-korea", title: "Korea 18+", subjectType: 1, srcTab: 9, cat: "4105487575106966448", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-china", title: "Chinese 18+", subjectType: 1, srcTab: 9, tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-vivamax", title: "Vivamax Movies", subjectType: 1, srcTab: 9, cat: "8170622407217234072", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-tbonx", title: "Tbonx Collection", subjectType: 1, srcTab: 9, cat: "4543422163096946912", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-cinepop", title: "Cinepop Collection", subjectType: 1, srcTab: 9, cat: "8805880198798493664", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-dramas", title: "18+ Dramas", subjectType: 1, srcTab: 9, cat: "8448366367312612120", tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-porntop", title: "Porn Top Videos", subjectType: 1, srcTab: 9, tab: "adult", adult: true, home: false, extra: true },
+];
+
+/** 1.2.2+: the same rails with their curated shelves woven in — FightZone as its own tab,
+ *  and Midnight's named collections ahead of the plain genre listings. */
+const MB_RAILS_V5 = [
+  ...MB_RAILS_V4.filter((r) => r.tab !== "adult"),
+  ...MB_RAILS_FIGHT,
+  ...MB_RAILS_MIDNIGHT,
+  ...MB_RAILS_V4.filter((r) => r.tab === "adult"),
+];
+
 const MB_TABS_V4 = [
   { id: "home", title: "Home" },
   { id: "movie", title: "Movies" },
@@ -1180,6 +1228,22 @@ const MB_TABS_V4 = [
   { id: "sports", title: "Sports" },
   { id: "game", title: "Game" },
   { id: "adult", title: "18+" },
+];
+
+/** 1.2.2+: FightZone stands as its own tab, the way the original carries it (their tab 37). */
+const MB_TABS_V5 = [
+  { id: "home", title: "Home" },
+  { id: "movie", title: "Movies" },
+  { id: "tv", title: "Series" },
+  { id: "anime", title: "Anime" },
+  { id: "indian", title: "Indian" },
+  { id: "bengali", title: "Bengali" },
+  { id: "lang", title: "Languages" },
+  { id: "kids", title: "Kids" },
+  { id: "sports", title: "Sports" },
+  { id: "fight", title: "FightZone" },
+  { id: "game", title: "Game" },
+  { id: "adult", title: "Midnight" },
 ];
 
 /** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
@@ -1271,6 +1335,9 @@ async function routeMbRecipe(env, request) {
             // APK so a rotation is a deploy.
             tabOperating: "/wefeed-mobile-bff/tab-operating",
             shortsMini: "/wefeed-mobile-bff/shorts/mini-list/v2",
+            // Their unsigned web endpoint that pages a curated category (full URL: it
+            // lives on their h5 host, not the app API hosts). Measured 2026-09-16.
+            ranking: "https://movie-box.co/wefeed-h5api-bff/ranking-list/content",
           },
         }
       : recipe.mobile;
@@ -1278,8 +1345,11 @@ async function routeMbRecipe(env, request) {
       ...recipe,
       version: 4,
       mobile,
-      rails: MB_RAILS_V4,
-      tabs: MB_TABS_V4,
+      /* The curated shelves (srcTab/cat rails, FightZone tab) go only to builds that
+       * understand those fields; a 1.2.1 phone would push them through subject/filter
+       * and show the general catalogue under a Midnight name. */
+      rails: atLeast(request, 1, 2, 2) ? MB_RAILS_V5 : MB_RAILS_V4,
+      tabs: atLeast(request, 1, 2, 2) ? MB_TABS_V5 : MB_TABS_V4,
       home: { legacyVisible: false, posterTitles: true },
       /* Clips: their short vertical dramas (subjectType 7), which page like any other
        * slice, and `shorts/mini-list/v2?subjectId=` for the episodes of one — measured

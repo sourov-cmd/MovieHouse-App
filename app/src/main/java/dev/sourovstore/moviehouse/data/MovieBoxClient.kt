@@ -715,6 +715,7 @@ object MovieBoxClient {
                     seasons = o.optInt("seNum", 0),
                     cam = o.optBoolean("isCam", false),
                     durationSeconds = o.optInt("durationSeconds", 0),
+                    corner = o.optString("corner").ifBlank { null },
                 )
             )
         }
@@ -763,6 +764,8 @@ object MovieBoxClient {
         /** Seasons they list; 0 when they publish none. */
         val seasons: Int = 0,
         val cam: Boolean = false,
+        /** Their poster ribbon text ("Hindi", "Bengali"), verbatim off the row. */
+        val corner: String? = null,
         val durationSeconds: Int = 0,
     )
 
@@ -825,6 +828,22 @@ object MovieBoxClient {
          * category in its own right — named the way MovieBox names it.
          */
         val extra: Boolean = false,
+        /**
+         * When set, this shelf is one of THEIR OWN tab page's named sections rather than a
+         * catalogue filter: the first page is read off their `/tab-operating` answer for
+         * this tab id, matched by this rail's exact (trimmed) title. This is what carries
+         * their hand-curated shelves — all of FightZone, the named Midnight collections —
+         * which no genre query can reproduce.
+         */
+        val srcTab: Int = 0,
+        /**
+         * Their category id for the same shelf (out of its deeplink's `category=`), which
+         * is what pages beyond the first ten rows via their ranking endpoint. Blank means
+         * the shelf holds only what the tab page itself carries — the three Midnight
+         * sections whose deeplinks name no category are blank ON PURPOSE; see
+         * [MovieBoxMobile.ranking] for why a guessed id must never be sent instead.
+         */
+        val cat: String = "",
     )
 
     /**
@@ -889,6 +908,8 @@ object MovieBoxClient {
                     sort = o.optString("sort"),
                     year = o.optString("year"),
                     tab = o.optString("tab"),
+                    srcTab = o.optInt("srcTab", 0),
+                    cat = o.optString("cat"),
                 )
             )
         }
@@ -1017,6 +1038,19 @@ object MovieBoxClient {
             if (!r.enabled) return@withContext MbPage(emptyList(), false)
             runCatching {
                 MovieBoxAdult.ensure()
+                // Their hand-curated shelves first: a category id pages through their
+                // ranking endpoint, a bare srcTab shelf holds what their tab page carries
+                // and nothing more. Only a plain rail is a catalogue filter.
+                if (rail.cat.isNotBlank()) {
+                    val p = MovieBoxMobile.ranking(mob, rail.cat, page, 20)
+                    return@runCatching MbPage(hitsFrom(p.items), p.hasMore)
+                }
+                if (rail.srcTab > 0) {
+                    if (page > 1) return@runCatching MbPage(emptyList(), false)
+                    val shelf = tabShelvesCached(mob, rail.srcTab)
+                        .firstOrNull { it.title == rail.title.trim() }
+                    return@runCatching MbPage(hitsFrom(shelf?.subjects), false)
+                }
                 val p = MovieBoxMobile.catalogue(
                     mob, rail.subjectType, rail.genre, page, perPage, rail.country,
                     rail.classify, rail.sort, rail.year,
@@ -1024,6 +1058,21 @@ object MovieBoxClient {
                 MbPage(hitsFrom(p.items), p.hasMore)
             }.getOrElse { MbPage(emptyList(), false) }
         }
+
+    /**
+     * One tab page of theirs feeds many rails, so its answer is held for ten minutes —
+     * without this, drawing the Midnight tab would fetch the same page thirteen times.
+     */
+    private val tabShelves = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<MovieBoxMobile.TabShelf>>>()
+    private const val TAB_TTL = 10 * 60 * 1000L
+
+    private suspend fun tabShelvesCached(mob: MovieBoxMobile.Cfg, tabId: Int): List<MovieBoxMobile.TabShelf> {
+        val now = System.currentTimeMillis()
+        tabShelves[tabId]?.let { (at, list) -> if (now - at < TAB_TTL && list.isNotEmpty()) return list }
+        val fresh = MovieBoxMobile.tabShelves(mob, tabId)
+        if (fresh.isNotEmpty()) tabShelves[tabId] = now to fresh
+        return fresh
+    }
 
     /**
      * Clips and Music: their own sections, and not on the home page.

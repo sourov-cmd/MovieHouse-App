@@ -633,6 +633,80 @@ object MovieBoxMobile {
      * The feed screen therefore walks the shorts catalogue (subjectType 7) and asks this
      * for each subject in turn.
      */
+    /** One named shelf of one of their own tab pages, with the rows it carries. */
+    class TabShelf(val title: String, val subjects: JSONArray)
+
+    /**
+     * Pure and therefore testable: their tab page in, its named shelves out.
+     *
+     * Their `/tab-operating` answer is a list of sections in two shapes that carry rows —
+     * `SUBJECTS_MOVIE` holds them in `subjects`, `CUSTOM` (their hand-curated collections,
+     * which is all of FightZone's) nests one full `subject` inside each `customData.items`
+     * entry. Banners, community posts and rank widgets carry no shelf and are passed over.
+     * Titles arrive with stray spaces on some sections ("Fight Stars: Cena Action Night ")
+     * and are trimmed, because a recipe rail finds its shelf by this exact name.
+     */
+    fun tabShelvesOf(json: JSONObject?): List<TabShelf> {
+        val items = json?.optJSONObject("data")?.optJSONArray("items") ?: return emptyList()
+        val out = mutableListOf<TabShelf>()
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val title = o.optString("title").trim()
+            if (title.isBlank()) continue
+            val direct = o.optJSONArray("subjects")
+            if (direct != null && direct.length() > 0) {
+                out.add(TabShelf(title, direct))
+                continue
+            }
+            val curated = o.optJSONObject("customData")?.optJSONArray("items") ?: continue
+            val subjects = JSONArray()
+            for (k in 0 until curated.length()) {
+                curated.optJSONObject(k)?.optJSONObject("subject")?.let { subjects.put(it) }
+            }
+            if (subjects.length() > 0) out.add(TabShelf(title, subjects))
+        }
+        return out
+    }
+
+    /** The named shelves of one of their tab pages. Empty on any failure. */
+    suspend fun tabShelves(cfg: Cfg, tabId: Int): List<TabShelf> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+        val path = cfg.path("tabOperating", "/wefeed-mobile-bff/tab-operating") + "?tabId=" + tabId
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
+        tabShelvesOf(r.second)
+    }
+
+    /** Pure: their ranking-list answer in, a page out. `hasMore` is a full page's worth. */
+    fun rankingPageOf(json: JSONObject?, perPage: Int): Page {
+        val list = json?.optJSONObject("data")?.optJSONArray("subjectList") ?: JSONArray()
+        return Page(list, list.length() >= perPage)
+    }
+
+    /**
+     * One page of one of their curated categories — what stands behind a tab shelf's
+     * "More". Their tab page names each category in a deeplink (`category=<id>`), and this
+     * endpoint pages it out; it lives on their web host, unsigned and tokenless (measured
+     * 2026-09-16), so it is addressed by the full URL the recipe carries. The three shelves
+     * whose deeplinks carry only `categoryType` have no such endpoint — a rail for one of
+     * those must carry no category at all rather than a guessed one, because their list API
+     * silently ignores fields it does not know and would answer with the general catalogue.
+     */
+    suspend fun ranking(cfg: Cfg, category: String, page: Int, perPage: Int = 20): Page =
+        withContext(Dispatchers.IO) {
+            val base = cfg.path("ranking", "")
+            if (base.isBlank() || category.isBlank()) return@withContext Page(JSONArray(), false)
+            val url = base + "?id=" + category + "&page=" + page.coerceAtLeast(1) +
+                "&perPage=" + perPage.coerceIn(1, PER_PAGE_MAX)
+            val answer = runCatching {
+                client.newCall(Request.Builder().url(url).build()).execute()
+                    .use { r -> Answer(r.code, r.body?.string()) }
+            }.getOrElse { Answer(-1, null) }
+            if (answer.code != 200) return@withContext Page(JSONArray(), false)
+            val j = runCatching { JSONObject(answer.body.orEmpty()) }.getOrNull()
+            if (j?.optInt("code", -1) != 0) return@withContext Page(JSONArray(), false)
+            rankingPageOf(j, perPage)
+        }
+
     suspend fun shorts(
         cfg: Cfg, subjectId: String, page: Int = 1, perPage: Int = 10,
     ): List<Clip> = withContext(Dispatchers.IO) {
