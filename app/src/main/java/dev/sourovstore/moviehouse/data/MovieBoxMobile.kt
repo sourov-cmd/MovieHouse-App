@@ -470,12 +470,23 @@ object MovieBoxMobile {
      * card-building code needs no second implementation. `data.results[]` groups the
      * hits by topic, and every group's `subjects[]` is what we want.
      */
-    suspend fun searchItems(cfg: Cfg, keyword: String, perPage: Int = 20): JSONArray =
+    suspend fun searchItems(cfg: Cfg, keyword: String, perPage: Int = 20, page: Int = 1): JSONArray =
         withContext(Dispatchers.IO) {
             val out = JSONArray()
             if (!cfg.usable || keyword.isBlank() || !ensureToken(cfg)) return@withContext out
+            /*
+             * `subjectType` and `tabId` stay "All" on purpose, and a caller that wants one
+             * kind must filter what comes back.
+             *
+             * Measured 2026-09-16: this endpoint IGNORES `subjectType` — the same query
+             * answers the identical twenty-one rows with "All", with 6 and with "6" — and
+             * `tabId: 4` (their music channel) answers nothing at all. Sending either and
+             * believing it would mean showing films on a music search and calling it
+             * filtered. Their own list endpoint behaves the same way with `categoryId`,
+             * so this is their house style, not a one-off.
+             */
             val body = JSONObject()
-                .put("keyword", keyword).put("page", 1).put("perPage", perPage)
+                .put("keyword", keyword).put("page", page.coerceAtLeast(1)).put("perPage", perPage)
                 .put("subjectType", "All").put("tabId", "All").toString()
             val r = rotate(cfg, cfg.path("search", "/wefeed-mobile-bff/subject-api/search/v2"), "POST", body)
                 ?: return@withContext out

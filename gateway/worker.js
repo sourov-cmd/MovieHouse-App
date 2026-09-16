@@ -1487,8 +1487,17 @@ async function routeMbRecipe(env, request) {
        * home shelf. Two of their music rows are softcore titles they file under
        * "Hip Hop & Rap" with restrictKid 0 (measured 2026-09-15), which is why Music is
        * kept off home and behind the same Family Mode rules as everything else.
+       *
+       * `srcTab: 4` is their own music channel, and it is what turns the section from a
+       * flat grid into a music page: measured 2026-09-16, tab-operating for it answers
+       * eight named shelves — two chart shelves that page through the ranking endpoint
+       * (Most-Watched Music Videos, Most-Watched Mix Videos) and six curated rows of
+       * twenty (Trending Music Videos in India, Evergreen Bollywood Hits, Trending Desi
+       * Hits, Trending Pop Hits, Trending HipHop Hits, Trending Rock Hits). The genre
+       * chips on that page come from their own filter page for the same channel, so
+       * neither the shelves nor the words are written down in the app.
        */
-      music: { enabled: true, subjectType: 6, perPage: 20 },
+      music: { enabled: true, subjectType: 6, perPage: 20, srcTab: 4 },
     };
     tailored = true;
   }

@@ -1327,6 +1327,100 @@ object MovieBoxClient {
     }
 
     /**
+     * Their music channel as a tab, so the music section can be built from their own
+     * shelves rather than from one flat list.
+     *
+     * Their music tab (operateTabId 4, measured 2026-09-16) carries eight named shelves:
+     * two chart shelves that page through their ranking endpoint (Most-Watched Music
+     * Videos, Most-Watched Mix Videos) and six curated ones of twenty rows each
+     * (Trending Music Videos in India, Evergreen Bollywood Hits, Trending Desi Hits,
+     * Trending Pop Hits, Trending HipHop Hits, Trending Rock Hits). The id comes from the
+     * recipe so a renumbering on their side is a deploy, not a release.
+     */
+    private fun musicTab(r: Recipe): Tab? {
+        val o = r.json.optJSONObject("music") ?: return null
+        if (!o.optBoolean("enabled", false)) return null
+        val src = o.optInt("srcTab", 0)
+        if (src <= 0) return null
+        return Tab(id = "music", title = o.optString("title").ifBlank { "Music" }, srcTab = src)
+    }
+
+    /** Their music shelves, live — the same machinery a home tab uses. */
+    suspend fun musicShelves(): List<Rail> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val tab = musicTab(r) ?: return@withContext emptyList()
+        shelfRails(tab)
+    }
+
+    /**
+     * The genres their own music channel offers, for the chip row.
+     *
+     * From their filter page for that channel (`filter-items?tabId=4`), so the words are
+     * theirs: Afrobeats, Gospel, Amapiano, Hip Hop & Rap, R&B, Electronic, Reggae,
+     * Folk & Country, Pop, Punjabi, Bhangra, Bollywood, Ghazal, Sufi, Qawwali
+     * (measured 2026-09-16). Empty when they answer nothing — the row then draws nothing
+     * rather than a list we made up.
+     */
+    suspend fun musicGenres(): List<String> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val st = sectionType(r, "music", 6)
+        val tabId = musicTab(r)?.srcTab ?: 0
+        if (st <= 0 || tabId <= 0) return@withContext emptyList()
+        runCatching {
+            MovieBoxMobile.filterItems(mob, tabId, st)
+                .firstOrNull { it.type.equals("genre", true) }
+                ?.vals.orEmpty()
+                .filter { it.isNotBlank() && !it.equals("All", true) }
+        }.getOrElse { emptyList() }
+    }
+
+    /** One page of one music genre, straight from their music section. */
+    suspend fun musicGenre(genre: String, page: Int = 1): MbPage = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext MbPage(emptyList(), false)
+        val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
+        val st = sectionType(r, "music", 6)
+        if (!r.enabled || st <= 0) return@withContext MbPage(emptyList(), false)
+        runCatching {
+            MovieBoxAdult.ensure()
+            val p = MovieBoxMobile.catalogue(mob, st, genre, page, MovieBoxMobile.PER_PAGE_MAX)
+            MbPage(hitsFrom(p.items), p.hasMore)
+        }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /**
+     * A search of the music section alone — the owner's rule of 2026-09-16: *"Music এর
+     * সার্চ সিস্টেম সম্পূর্ণ আলাদা হবে"*.
+     *
+     * Separate, but not a second search engine: it is their own search, with everything
+     * that is not a music row dropped here. Their endpoint cannot do that filtering —
+     * measured 2026-09-16, it ignores `subjectType` entirely and answers `tabId: 4` with
+     * nothing — so the pages are walked and the music rows kept. Their search puts three
+     * or four music rows in the first three pages of a music query, so a few pages are
+     * read rather than one; the walk stops early the moment a page comes back short.
+     */
+    suspend fun musicSearch(query: String, pages: Int = 5): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val st = sectionType(r, "music", 6)
+        if (!r.enabled || st <= 0 || query.isBlank()) return@withContext emptyList()
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<MbHit>()
+            val seen = mutableSetOf<String>()
+            for (page in 1..pages.coerceAtLeast(1)) {
+                val items = MovieBoxMobile.searchItems(mob, query, MovieBoxMobile.PER_PAGE_MAX, page)
+                if (items.length() == 0) break
+                for (h in hitsFrom(items)) {
+                    if (h.subjectType == st && seen.add(h.subjectId)) out.add(h)
+                }
+                if (items.length() < MovieBoxMobile.PER_PAGE_MAX) break
+            }
+            out
+        }.getOrElse { emptyList() }
+    }
+
+    /**
      * More like this, for a title that exists only in the origin library.
      * =========================================================================
      * The owner's report, 2026-09-15: *"এখানে এখনো কিন্তু More Like This এইখানে কাজ করে না
