@@ -205,5 +205,92 @@ object Api {
             }.getOrElse { emptyMap() }
         }
 
+    /**
+     * COMING SOON: WHAT OUR OWN VIEWERS HAVE ASKED FOR (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"ইউজাররাও বুঝতে পারবে কোনটাতে কত রিকোয়েস্ট পরলো"*
+     *
+     * The origin publishes a reservation number of its own but no way to add to it (four
+     * candidate endpoints, all 404 on 2026-09-16), so these are our viewers' own asks,
+     * counted in the gateway: one phone, one ask, whatever it taps. Empty on any failure —
+     * a page that cannot reach the count simply shows the button without a number.
+     */
+    suspend fun titleRequests(ids: List<String>): Map<String, Int> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        runCatching {
+            val body = get("/v1/requests?ids=" + ids.take(40).joinToString(",") { enc(it) })
+            val items = org.json.JSONObject(body).optJSONObject("items") ?: return@runCatching emptyMap()
+            val out = mutableMapOf<String, Int>()
+            for (k in items.keys()) out[k] = items.optInt(k)
+            out.toMap()
+        }.getOrElse { emptyMap() }
+    }
+
+    /**
+     * This viewer asks for one title. Returns the count the request book now holds, or 0
+     * when it could not be reached — never a number this phone worked out for itself.
+     *
+     * [who] is the phone's own device key, which is already a hash of ANDROID_ID and is
+     * hashed again with the title inside the gateway, so the row cannot be traced back.
+     */
+    suspend fun requestTitle(
+        subjectId: String,
+        title: String,
+        poster: String?,
+        releaseDate: String?,
+        who: String,
+    ): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = "{\"subjectId\":" + quote(subjectId) + ",\"title\":" + quote(title) +
+                ",\"poster\":" + quote(poster.orEmpty()) + ",\"releaseDate\":" + quote(releaseDate.orEmpty()) +
+                ",\"who\":" + quote(who) + "}"
+            val req = Request.Builder()
+                .url(BuildConfig.API_BASE + "/v1/request")
+                .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
+                .apply { sessionToken()?.let { header("Authorization", "Bearer $it") } }
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { res ->
+                org.json.JSONObject(res.body?.string().orEmpty()).optInt("count", 0)
+            }
+        }.getOrElse { 0 }
+    }
+
+    /** The whole request book, most-wanted first: what the owner's panel reads. */
+    suspend fun topRequests(limit: Int = 100): List<TitleRequest> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = get("/v1/requests/top?limit=" + limit.coerceIn(1, 200))
+            val items = org.json.JSONObject(body).optJSONArray("items") ?: return@runCatching emptyList()
+            val out = mutableListOf<TitleRequest>()
+            for (i in 0 until items.length()) {
+                val o = items.optJSONObject(i) ?: continue
+                val sid = o.optString("subjectId")
+                if (sid.isBlank()) continue
+                out.add(
+                    TitleRequest(
+                        subjectId = sid,
+                        title = o.optString("title"),
+                        poster = o.optString("poster").ifBlank { null },
+                        releaseDate = o.optString("releaseDate").ifBlank { null },
+                        count = o.optInt("count"),
+                        last = o.optLong("last").takeIf { it > 0 },
+                    )
+                )
+            }
+            out.toList()
+        }.getOrElse { emptyList() }
+    }
+
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
+
+/** One line of the request book: a title our viewers asked for, and how many asked. */
+data class TitleRequest(
+    val subjectId: String,
+    val title: String,
+    val poster: String?,
+    val releaseDate: String?,
+    val count: Int,
+    /** When the last person asked, in seconds since the epoch; null when unknown. */
+    val last: Long?,
+)

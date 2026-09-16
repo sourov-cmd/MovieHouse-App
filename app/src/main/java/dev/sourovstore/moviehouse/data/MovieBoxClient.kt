@@ -782,7 +782,7 @@ object MovieBoxClient {
                     title = title,
                     year = o.optString("releaseDate").take(4).ifBlank { null },
                     poster = cover,
-                    type = if (st == 2) "tv" else "movie",
+                    type = typeOf(st),
                     rating = o.optString("imdbRatingValue").toDoubleOrNull(),
                     overview = o.optString("description").ifBlank { null },
                     genres = o.optString("genre").split(",")
@@ -809,6 +809,26 @@ object MovieBoxClient {
         }
         return out
     }
+
+    /*
+     * WHY A SHORT DRAMA IS AN EPISODE TITLE, NOT A FILM (owner, 2026-09-16)
+     * ---------------------------------------------------------------
+     * *"এখানে যে hot short tv ক্যাটাগরিটা আছে সেগুলোর ভিডিও চলে না কেনো"*
+     *
+     * This line was the bug, and it was ours. Their vertical serials are
+     * `subjectType` 7, so everything that was not a series arrived here as
+     * a film — and a film is asked for its stream with no season and no
+     * episode, which for one of these answers with **nothing at all**.
+     * Measured 2026-09-16 over six of them (Raj Tilak, Bhikhari Boss,
+     * Golden Boy Ki Love Story, Love In Paris, Fake Doctor, Too much Mr
+     * husband): a flat ask returns 0 streams every time, and season 1
+     * episode 1 returns 3 (480, 720 and 1080) every time. They are real
+     * serials — Raj Tilak alone lists 44 episodes of 100 to 200 seconds —
+     * so they are episode titles here, which is what makes the whole
+     * category playable and downloadable instead of dead.
+     */
+    internal fun typeOf(subjectType: Int): String =
+        if (subjectType == 2 || subjectType == 7) "tv" else "movie"
 
     /** One catalogue row from MovieBox's own library. */
     data class MbHit(
@@ -1369,6 +1389,61 @@ object MovieBoxClient {
             val p = MovieBoxMobile.catalogue(mob, st, "", page, MovieBoxMobile.PER_PAGE_MAX)
             MbPage(hitsFrom(p.items), p.hasMore)
         }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /**
+     * THE SHORTS THEIR OWN TABS ARE FEATURING (owner, 2026-09-16)
+     * =========================================================================
+     * *"এখানে কি শুধু বিদেশি টাইটেলেরগুলোই দেখাবে নাকি এখানে আমাদের যতকিছু আছে সেগুলোর দেখাবে না"*
+     *
+     * A correction of my own earlier answer. Their short-drama section, asked plainly, comes
+     * back in *their* default order, and a sample of a hundred titles from it was 96 English
+     * and 4 French — from which I told him there were no Indian shorts to show. That was the
+     * sample speaking, not the library: their own tab pages carry shelves of short dramas
+     * that are entirely Indian (their Hot Short TV shelf, whose own name carries a flame
+     * glyph: ten rows, every one `countryName India`,
+     * 43 to 53 episodes each, measured 2026-09-16).
+     *
+     * So the feed starts with the shelves they are featuring themselves, whatever those are
+     * on the day — nothing is hard-coded to a country or to a shelf name, because a name of
+     * theirs can change overnight — and then continues into the general section as before.
+     * A viewer therefore meets what the library is actually promoting first, which today
+     * means desi short serials rather than only foreign ones.
+     */
+    suspend fun clipsFeatured(): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val shortType = sectionType(r, "clips", 7)
+        if (shortType <= 0) return@withContext emptyList()
+        runCatching {
+            MovieBoxAdult.ensure()
+            val seen = LinkedHashMap<String, MbHit>()
+            // Their own tab pages: the ones our tab strip mirrors, home first.
+            val tabIds = tabsOf(r.json).map { it.srcTab }.filter { it > 0 }.distinct().take(4)
+            for (tabId in tabIds) {
+                for (shelf in tabShelvesCached(mob, tabId)) {
+                    // A shelf of short dramas and nothing else: mixed shelves belong to the
+                    // pages that draw them, not to this feed.
+                    if (shelf.types.isEmpty() || shelf.types.any { it != shortType }) continue
+                    val rows = hitsFrom(shelf.subjects)
+                    // The whole shelf, not the ten its tab page shows: their category pages
+                    // hold far more (Hot Short TV holds 52).
+                    val all = if (shelf.cat.isNotBlank()) {
+                        val out = mutableListOf<MbHit>()
+                        var page = 1
+                        while (page <= 4) {
+                            val p = MovieBoxMobile.ranking(mob, shelf.cat, page, 20)
+                            if (p.items.length() == 0) break
+                            out.addAll(hitsFrom(p.items))
+                            page++
+                        }
+                        if (out.isEmpty()) rows else out
+                    } else rows
+                    for (hit in all) if (hit.subjectId.isNotBlank()) seen.putIfAbsent(hit.subjectId, hit)
+                }
+            }
+            seen.values.toList()
+        }.getOrElse { emptyList() }
     }
 
     /** The playable shorts of one subject, in their order. Empty on any failure. */

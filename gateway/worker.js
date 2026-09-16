@@ -2327,6 +2327,154 @@ async function routeClipReact(env, request) {
   }
 }
 
+/*
+ * =============================================================================
+ * WHAT OUR VIEWERS ASK FOR — THE COMING SOON REQUEST BOOK (owner, 2026-09-16)
+ * =============================================================================
+ * *"Coming Soon গুলোর ক্ষেত্রে যেনো কখনোই Play ও Download Option না থাকে … সেখানে
+ * moviebox এর মতো থাকে যেখান থেকে ইউজাররা admin কে রিকোয়েস্ট করতে পারবে আর admin panel
+ * থেকেও বুঝা যাবে যে ইউজাররা রিকোয়েস্ট করছে … আর ইউজাররাও বুঝতে পারবে কোনটাতে কত রিকোয়েস্ট
+ * পরলো"*
+ *
+ * Measured first, 2026-09-16: their own calendar section carries 41 titles today, and 39
+ * of them truly hold no file — every one was asked for a stream twice (flat, and season 1
+ * episode 1) and answered with none, while the two the section marks as having one really
+ * do play. So a Coming Soon page must not offer Play or Download at all; what it offers
+ * instead is this.
+ *
+ * There is no request API of theirs to write to (four candidate paths, all 404 the same
+ * day), and their yellow "+2363" badge is not a request count — no such field exists in
+ * their answer — so nothing here is copied from them or invented. These numbers are our
+ * own viewers': one row per title per phone, so one person counts once and counts once
+ * only, however many times they tap.
+ *
+ * `who` is never stored as sent: the phone sends the id it already uses for its device
+ * slot (itself a SHA-256 of ANDROID_ID) and this hashes it again with the title, so a row
+ * cannot be traced back to a handset even from inside the database. What the panel reads
+ * is the count and nothing else.
+ */
+let REQ_TABLE_READY = false;
+
+async function ensureRequestTable(env) {
+  if (REQ_TABLE_READY || !env.STORE) return REQ_TABLE_READY;
+  try {
+    await env.STORE.prepare(
+      `CREATE TABLE IF NOT EXISTS title_requests (
+         subject_id TEXT NOT NULL,
+         who TEXT NOT NULL,
+         title TEXT,
+         poster TEXT,
+         release_date TEXT,
+         created_at INTEGER,
+         PRIMARY KEY (subject_id, who)
+       )`).run();
+    REQ_TABLE_READY = true;
+  } catch {}
+  return REQ_TABLE_READY;
+}
+
+/** One-way hash of a phone id, salted with the title so rows cannot be joined up. */
+async function requestWho(subjectId, raw) {
+  const seed = "mhreq:" + subjectId + ":" + String(raw || "");
+  try {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+  } catch {
+    // No WebCrypto (never on Workers): still never store the raw id.
+    let h = 0;
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
+    return "x" + (h >>> 0).toString(16);
+  }
+}
+
+/** How many people asked for each of up to forty titles: one round trip for a shelf. */
+async function routeTitleRequests(env, url) {
+  const ids = (url.searchParams.get("ids") || "")
+    .split(",").map((x) => x.trim()).filter(Boolean).slice(0, 40);
+  const empty = { items: {} };
+  if (!ids.length || !env.STORE) return json(empty, 200, { "cache-control": "no-store" });
+  if (!(await ensureRequestTable(env))) return json(empty, 200, { "cache-control": "no-store" });
+  try {
+    const marks = ids.map((_, i) => "?" + (i + 1)).join(",");
+    const rs = await env.STORE.prepare(
+      `SELECT subject_id, COUNT(*) AS n FROM title_requests
+       WHERE subject_id IN (${marks}) GROUP BY subject_id`).bind(...ids).all();
+    const items = {};
+    for (const row of (rs && rs.results) || []) items[row.subject_id] = row.n;
+    return json({ items }, 200, { "cache-control": "no-store" });
+  } catch {
+    return json(empty, 200, { "cache-control": "no-store" });
+  }
+}
+
+/**
+ * This viewer asks for one title. Idempotent by design: a second tap from the same phone
+ * changes nothing and still answers with the true count, so the number on screen is the
+ * book's own and not something the phone added up.
+ */
+async function routeTitleRequest(env, request) {
+  let body = {};
+  try { body = await request.json(); } catch {}
+  const subjectId = String(body.subjectId || "").trim().slice(0, 64);
+  const who = String(body.who || "").trim().slice(0, 128);
+  if (!subjectId || !who) return json({ error: "bad_request" }, 400);
+  if (!env.STORE || !(await ensureRequestTable(env))) return json({ count: 0, mine: false });
+  const title = String(body.title || "").trim().slice(0, 200);
+  const poster = String(body.poster || "").trim().slice(0, 400);
+  const releaseDate = String(body.releaseDate || "").trim().slice(0, 32);
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    const key = await requestWho(subjectId, who);
+    await env.STORE.prepare(
+      `INSERT INTO title_requests (subject_id, who, title, poster, release_date, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT(subject_id, who) DO UPDATE SET
+         title = COALESCE(NULLIF(?3, ''), title_requests.title),
+         poster = COALESCE(NULLIF(?4, ''), title_requests.poster),
+         release_date = COALESCE(NULLIF(?5, ''), title_requests.release_date)`)
+      .bind(subjectId, key, title, poster, releaseDate, now).run();
+    const rs = await env.STORE.prepare(
+      `SELECT COUNT(*) AS n FROM title_requests WHERE subject_id = ?1`).bind(subjectId).first();
+    return json({ count: (rs && rs.n) || 0, mine: true }, 200, { "cache-control": "no-store" });
+  } catch {
+    return json({ count: 0, mine: false }, 200, { "cache-control": "no-store" });
+  }
+}
+
+/**
+ * The request book itself, most-wanted first — what the panel shows the owner.
+ *
+ * Aggregates only: a title, how many asked, when the last one asked. No `who` column
+ * leaves this worker, so the list says what to go and get and nothing about anybody.
+ */
+async function routeTopRequests(env, url) {
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 100) || 100));
+  const empty = { items: [] };
+  if (!env.STORE || !(await ensureRequestTable(env))) return json(empty, 200, { "cache-control": "no-store" });
+  try {
+    const rs = await env.STORE.prepare(
+      `SELECT subject_id,
+              MAX(title) AS title,
+              MAX(poster) AS poster,
+              MAX(release_date) AS release_date,
+              COUNT(*) AS n,
+              MAX(created_at) AS last
+       FROM title_requests GROUP BY subject_id
+       ORDER BY n DESC, last DESC LIMIT ?1`).bind(limit).all();
+    const items = ((rs && rs.results) || []).map((r) => ({
+      subjectId: r.subject_id,
+      title: r.title || "",
+      poster: r.poster || null,
+      releaseDate: r.release_date || null,
+      count: r.n,
+      last: r.last || null,
+    }));
+    return json({ items }, 200, { "cache-control": "no-store" });
+  } catch {
+    return json(empty, 200, { "cache-control": "no-store" });
+  }
+}
+
 async function routeSearch(env, url, country, ctx) {
   const q = url.searchParams.get("q");
   const family = familyOn(url);
@@ -6096,6 +6244,9 @@ export default {
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
       if (p === "/v1/clips/reactions") return routeClipReactions(env, url);
       if (p === "/v1/clips/react" && request.method === "POST") return routeClipReact(env, request);
+      if (p === "/v1/requests/top") return routeTopRequests(env, url);
+      if (p === "/v1/requests") return routeTitleRequests(env, url);
+      if (p === "/v1/request" && request.method === "POST") return routeTitleRequest(env, request);
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);

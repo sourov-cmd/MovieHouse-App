@@ -101,6 +101,7 @@ object Settings {
     private const val K_HISTORY = "keep_history"
     private const val K_RECENTQ = "recent_searches_v1"
     private const val K_CLIPREACT = "clip_reactions"
+    private const val K_ASKED = "asked_for"
 
     private fun put(k: String, v: Boolean) { if (::sp.isInitialized) sp.edit().putBoolean(k, v).apply() }
     private fun put(k: String, v: String) { if (::sp.isInitialized) sp.edit().putString(k, v).apply() }
@@ -401,6 +402,28 @@ object Settings {
         val kept = clipReactList().filter { !it.startsWith("$miniId\t") }
         val out = if (kind == null) kept else listOf("$miniId\t$kind") + kept
         sp.edit().putString(K_CLIPREACT, out.take(CLIP_REACT_MAX).joinToString("\n")).apply()
+    }
+
+    /**
+     * Which titles this phone has asked for on a Coming Soon page.
+     *
+     * The count belongs to the gateway — one phone, one ask, and the number on screen is
+     * always the book's own. What is kept here is only whether the button on *this* phone
+     * should read "Requested", so it still reads that after the app is closed and opened
+     * again. Two hundred entries, oldest dropped.
+     */
+    private const val ASKED_MAX = 200
+
+    private fun askedList(): List<String> =
+        if (!::sp.isInitialized) emptyList()
+        else (sp.getString(K_ASKED, "") ?: "").split("\n").filter { it.isNotBlank() }
+
+    fun askedFor(subjectId: String): Boolean = askedList().contains(subjectId)
+
+    fun markAsked(subjectId: String) {
+        if (!::sp.isInitialized || subjectId.isBlank() || askedFor(subjectId)) return
+        val out = listOf(subjectId) + askedList()
+        sp.edit().putString(K_ASKED, out.take(ASKED_MAX).joinToString("\n")).apply()
     }
 
     fun blocked(adult: Boolean) = familyMode && adult

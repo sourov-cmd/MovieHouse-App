@@ -90,6 +90,20 @@ fun DetailScreen(
     var inline by remember(type, id) { mutableStateOf(Handoff.matchesTitle(type, id)) }
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
 
+    /*
+     * NOT RELEASED YET: NO PLAY, NO DOWNLOAD, NO EPISODE LIST (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"Coming Soon গুলোর ক্ষেত্রে যেনো কখনোই Play ও Download Option না থাকে নাহলে বেকার
+     * ইউজাররা বিভ্রান্ত হবে"*
+     *
+     * The mark is the origin's own `hasResource`, carried onto the card untouched, and it
+     * was checked against real playback for all 41 titles in their release calendar on
+     * 2026-09-16: the 39 marked have no stream at all, flat or by episode, and the 2
+     * unmarked ones really play. So this is not a guess about what might work — it is the
+     * one case where the library itself says there is no file, and the page says so too.
+     */
+    val comingSoon = mbCard?.comingSoon == true
+
     LaunchedEffect(type, id) {
         // A MovieBox-only title has no TMDB record, so asking /v1/title for it would
         // 404. Everything the page needs already came back with the search result.
@@ -192,7 +206,7 @@ fun DetailScreen(
     }
     LaunchedEffect(detail?.id, season) {
         val d = detail ?: return@LaunchedEffect
-        if (d.type != "tv") return@LaunchedEffect
+        if (d.type != "tv" || comingSoon) return@LaunchedEffect
         episodes = null
         // A MovieBox-only series has no TMDB id, so its placeholder would send the
         // gateway a negative id and take a 404 back. Asking at all leaves the list
@@ -223,6 +237,9 @@ fun DetailScreen(
     // real video bytes out of, and the first frame costs no round trip at all.
     LaunchedEffect(detail?.id, season) {
         val d = detail ?: return@LaunchedEffect
+        // Nothing to resolve for a title the library holds no file for: measured, all 39
+        // of those answer with no stream, so this would be 39 round trips for nothing.
+        if (comingSoon) return@LaunchedEffect
         val ep = if (d.type == "tv") 1 else null
         val sn = if (d.type == "tv") season else null
         if (PlayCache.get(d.type, d.id, sn, ep) != null) return@LaunchedEffect
@@ -298,7 +315,7 @@ fun DetailScreen(
     }
 
     val isTv = d.type == "tv"
-    val tabs = if (isTv) listOf("EPISODES", "TRAILERS & MORE", "MORE LIKE THIS")
+    val tabs = if (isTv && !comingSoon) listOf("EPISODES", "TRAILERS & MORE", "MORE LIKE THIS")
     else listOf("TRAILERS & MORE", "MORE LIKE THIS")
     // recommendations is TMDB's behaviour-based list; similar is genre/keyword and
     // regularly surfaces titles with nothing in common (measured 2026-09-04: Fight
@@ -370,7 +387,9 @@ fun DetailScreen(
                         )
                     }
                 } else {
-                    Hero(d) { inline = true }
+                    // Tapping the artwork starts the title — so on a page with nothing to
+                    // start, tapping it does nothing at all.
+                    Hero(d, playable = !comingSoon) { inline = true }
                 }
             }
             item {
@@ -378,15 +397,26 @@ fun DetailScreen(
                     Spacer(Modifier.height(6.dp))
                     MetaRow(d)
                     Spacer(Modifier.height(14.dp))
-                    BigButton("Play", Color.White, Color.Black) { onPlay(d, if (isTv) season else null, if (isTv) 1 else null) }
-                    Spacer(Modifier.height(8.dp))
-                    BigButton("Download", ButtonGrey, Color.White, download = true) {
-                        // A series' own Download button takes the first episode of the season
-                        // being read; every other episode has its own button in the list.
-                        downloadFor = if (isTv) {
-                            val first = episodes?.episodes?.firstOrNull()
-                            DownloadTarget(season, first?.number ?: 1, first?.name, first?.runtime)
-                        } else DownloadTarget(null, null, null, null)
+                    if (comingSoon && mbCard != null) {
+                        ComingSoonPanel(
+                            subjectId = mbCard.mbId.orEmpty(),
+                            title = d.title,
+                            poster = d.poster,
+                            // Their published date, or none: a year on its own is not a
+                            // release date and must not be shown as one.
+                            releaseDate = d.releaseDate,
+                        )
+                    } else {
+                        BigButton("Play", Color.White, Color.Black) { onPlay(d, if (isTv) season else null, if (isTv) 1 else null) }
+                        Spacer(Modifier.height(8.dp))
+                        BigButton("Download", ButtonGrey, Color.White, download = true) {
+                            // A series' own Download button takes the first episode of the season
+                            // being read; every other episode has its own button in the list.
+                            downloadFor = if (isTv) {
+                                val first = episodes?.episodes?.firstOrNull()
+                                DownloadTarget(season, first?.number ?: 1, first?.name, first?.runtime)
+                            } else DownloadTarget(null, null, null, null)
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     d.tagline?.takeIf { it.isNotBlank() }?.let {
@@ -469,8 +499,11 @@ private fun BackChip(onBack: () -> Unit) {
 }
 
 @Composable
-private fun Hero(d: TitleDetail, onPlayHere: () -> Unit) {
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clickable { onPlayHere() }) {
+private fun Hero(d: TitleDetail, playable: Boolean = true, onPlayHere: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+            .then(if (playable) Modifier.clickable { onPlayHere() } else Modifier)
+    ) {
         WideArtwork(
             backdrop = d.backdrop,
             poster = d.posterOrNull(),
@@ -489,9 +522,12 @@ private fun Hero(d: TitleDetail, onPlayHere: () -> Unit) {
                 )
             )
         )
-        Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
-            IconPlay(24.dp, Color.White)
+        // The play badge is drawn only where there is something to play.
+        if (playable) {
+            Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
+                IconPlay(24.dp, Color.White)
+            }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (d.logo != null) {

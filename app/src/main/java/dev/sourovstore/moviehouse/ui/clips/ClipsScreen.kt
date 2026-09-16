@@ -129,6 +129,7 @@ fun ClipsScreen(
     var nextSubject by remember { mutableIntStateOf(ClipsMemory.nextSubject) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var featuredDone by remember { mutableStateOf(ClipsMemory.featuredDone) }
     /** Each title's own episode list, as their endpoint gave it, for the picker and the next episode. */
     val episodes = ClipsMemory.episodes
     /** Clips whose next episode has already been queued, so it is queued once and not per loop. */
@@ -169,6 +170,23 @@ fun ClipsScreen(
         }
         player.addListener(l)
         onDispose { player.removeListener(l) }
+    }
+
+    /**
+     * The shelves the library is featuring itself, once, before the general section.
+     *
+     * This is what makes the feed desi rather than only foreign — see
+     * MovieBoxClient.clipsFeatured for the measurement and for the mistake it corrects.
+     */
+    suspend fun loadFeatured() {
+        if (featuredDone) return
+        featuredDone = true
+        val hits = runCatching { MovieBoxClient.clipsFeatured() }.getOrNull().orEmpty()
+        if (hits.isEmpty()) return
+        val made = MovieBoxCards.cards(
+            hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
+        ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        subjects = ClipTaste.order(made) + subjects
     }
 
     /** Their next page of shorts, ordered for this viewer, adult titles routed away. */
@@ -224,7 +242,8 @@ fun ClipsScreen(
 
     LaunchedEffect(Settings.familyMode) {
         if (feed.isEmpty()) {
-            loadSubjects()
+            loadFeatured()
+            if (subjects.isEmpty()) loadSubjects()
             fillFeed()
         }
     }
@@ -248,12 +267,13 @@ fun ClipsScreen(
         if (pager.currentPage >= feed.size - 4) fillFeed()
     }
     // Everything worth resuming, written back as it changes.
-    LaunchedEffect(feed, subjects, page, nextSubject, more) {
+    LaunchedEffect(feed, subjects, page, nextSubject, more, featuredDone) {
         ClipsMemory.subjects = subjects
         ClipsMemory.feed = feed
         ClipsMemory.page = page
         ClipsMemory.nextSubject = nextSubject
         ClipsMemory.more = more
+        ClipsMemory.featuredDone = featuredDone
     }
     LaunchedEffect(pager.currentPage) { ClipsMemory.at = pager.currentPage }
 
@@ -764,6 +784,8 @@ internal object ClipsMemory {
     var page: Int = 0
     var nextSubject: Int = 0
     var more: Boolean = true
+    /** True once the featured shelves have been read: they are read once per app run. */
+    var featuredDone: Boolean = false
     /** Which clip the viewer was on. */
     var at: Int = 0
     val episodes = mutableStateMapOf<String, List<MovieBoxMobile.Clip>>()

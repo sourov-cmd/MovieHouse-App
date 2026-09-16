@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.account.MhButton
 import dev.sourovstore.moviehouse.account.MhField
 import dev.sourovstore.moviehouse.account.MhPasswordField
+import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.TitleRequest
 import dev.sourovstore.moviehouse.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -43,7 +45,7 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         return
     }
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Overview", "Users", "Downloads", "Controls", "Security", "Audit")
+    val tabs = listOf("Overview", "Users", "Requests", "Downloads", "Controls", "Security", "Audit")
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(MhBlack)) {
@@ -78,9 +80,10 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
             when (tab) {
                 0 -> OverviewTab(bottomInset)
                 1 -> UsersTab(bottomInset)
-                2 -> DownloadsTab(bottomInset)
-                3 -> ControlsTab(bottomInset)
-                4 -> SecurityTab(bottomInset)
+                2 -> RequestsTab(bottomInset)
+                3 -> DownloadsTab(bottomInset)
+                4 -> ControlsTab(bottomInset)
+                5 -> SecurityTab(bottomInset)
                 else -> AuditTab(bottomInset)
             }
         }
@@ -500,6 +503,71 @@ private fun DownloadsTab(bottomInset: Dp) {
             if (rows.isEmpty()) Text("No downloads yet.", color = MhTextDim, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
             Spacer(Modifier.height(bottomInset + 40.dp))
         }
+    }
+}
+
+/* --------------------------------------------------------------- requests */
+
+/**
+ * WHAT THE VIEWERS ARE ASKING FOR (owner, 2026-09-16)
+ * =========================================================================
+ * *"admin panel থেকেও বুঝা যাবে যে ইউজাররা রিকোয়েস্ট করছে সেটার জন্য"*
+ *
+ * Titles our own viewers asked for on a Coming Soon page, most-wanted first, with the date
+ * the library expects each one. One phone counts once, so the order is people and not taps.
+ *
+ * This list is aggregates only — a title, a count, when the last person asked. Who asked is
+ * not stored in a readable form anywhere, so there is nothing here to leak and nothing to
+ * moderate; it is a shopping list.
+ */
+@Composable
+private fun RequestsTab(bottomInset: Dp) {
+    var rows by remember { mutableStateOf<List<TitleRequest>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    fun load() { loading = true; scope.launch { rows = Api.topRequests(200); loading = false } }
+    LaunchedEffect(Unit) { load() }
+
+    if (loading) { Loading(); return }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (rows.isEmpty()) "Nobody has asked for a title yet."
+                    else "" + rows.sumOf { it.count } + " requests across " + rows.size + " titles",
+                    color = MhTextDim, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                )
+                Text("Refresh", color = MhRed, fontSize = 12.sp, modifier = Modifier.clickable { load() })
+            }
+            HorizontalDivider(color = MhCard)
+        }
+        items(rows) { r ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        r.title.ifBlank { r.subjectId },
+                        color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (r.count == 1) "1 ask" else "" + r.count + " asks",
+                        color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    listOfNotNull(
+                        r.releaseDate?.takeIf { it.isNotBlank() }?.let { "expected " + it },
+                        // The book keeps seconds; this panel's clock speaks milliseconds.
+                        r.last?.let { "last asked " + ts(it * 1000) },
+                    ).joinToString(" · ").ifBlank { r.subjectId },
+                    color = MhTextDim, fontSize = 11.sp,
+                )
+            }
+            HorizontalDivider(color = MhCard)
+        }
+        item { Spacer(Modifier.height(bottomInset + 40.dp)) }
     }
 }
 
