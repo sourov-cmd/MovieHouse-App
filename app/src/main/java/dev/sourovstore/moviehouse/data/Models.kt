@@ -56,6 +56,15 @@ data class Card(
      */
     val comingSoon: Boolean = false,
     val mbCountry: String? = null,
+    /**
+     * How long the origin says this row runs, in seconds. 0 when they publish nothing.
+     *
+     * Carried for the music section, where a running time is part of what a row IS — a
+     * three-minute song and a ninety-minute audio jukebox look identical otherwise, and
+     * their own music rows publish it (measured 2026-09-16: 164 s for a single, 6,096 s
+     * for a jukebox). Never invented, never rounded up from a guess.
+     */
+    val durationSeconds: Int = 0,
 )
 
 /** True when this card exists only in MovieBox's library, so TMDB routes do not apply. */

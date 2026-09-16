@@ -7,6 +7,41 @@
  },
  "releases": [
   {
+   "versionCode": 25,
+   "versionName": "1.2.3",
+   "date": "2026-09-16",
+   "highlights": [
+    {
+     "title": "Every category the library has",
+     "body": "Each tab now carries all of its own collections, read fresh as you open it — so a new collection appears the day it does, and each one pages as deep as it goes."
+    },
+    {
+     "title": "New tabs: Education, Cricket, Football, Game",
+     "body": "Four more sections join Home, FightZone and Midnight, each filled from the library's own listings."
+    },
+    {
+     "title": "Hindi, Tamil and Telugu of their own",
+     "body": "Language tabs now hold titles in that language, not a copy of Trending."
+    },
+    {
+     "title": "Music, rebuilt as a music app",
+     "body": "Charts, genre chips, quick picks with running times and its own search — and a song still opens in the player you already know, with its audio tracks and subtitles."
+    },
+    {
+     "title": "One card per title",
+     "body": "A film with five language editions is one card again, with the languages inside the player's Audio menu, and posters carry their language mark."
+    },
+    {
+     "title": "18+ stays where it belongs",
+     "body": "Midnight keeps its own collections, and adult titles no longer appear on ordinary shelves or in ordinary results."
+    },
+    {
+     "title": "Kinder to your battery",
+     "body": "A download that cannot continue now waits for you instead of retrying in the background."
+    }
+   ]
+  },
+  {
    "versionCode": 24,
    "versionName": "1.2.2",
    "date": "2026-09-16",

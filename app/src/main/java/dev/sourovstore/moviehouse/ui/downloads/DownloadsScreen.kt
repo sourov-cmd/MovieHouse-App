@@ -367,7 +367,18 @@ internal fun stateLine(
     }
     Download.STATE_QUEUED ->
         if (Settings.wifiOnlyDownloads) "Waiting for Wi-Fi" else "Waiting to start"
-    Download.STATE_STOPPED -> listOfNotNull("Paused", onDisk?.let { "$it saved" }).joinToString("  ·  ")
+    // Stopped by the viewer, or stopped by the app after four failed revivals — the same
+    // state to the engine, two different things to say. See Downloads.STOP_REASON_GAVE_UP:
+    // the app stops trying by itself so a dead download cannot keep waking the phone.
+    Download.STATE_STOPPED ->
+        if (download.stopReason == Downloads.STOP_REASON_GAVE_UP) {
+            listOfNotNull(
+                "Waiting for you — press Resume to carry on",
+                onDisk?.let { "$it saved" },
+            ).joinToString("  ·  ")
+        } else {
+            listOfNotNull("Paused", onDisk?.let { "$it saved" }).joinToString("  ·  ")
+        }
     Download.STATE_FAILED -> "Stopped by the server. Press Resume to carry on from where it got to."
     Download.STATE_REMOVING -> "Deleting"
     Download.STATE_RESTARTING -> "Restarting"

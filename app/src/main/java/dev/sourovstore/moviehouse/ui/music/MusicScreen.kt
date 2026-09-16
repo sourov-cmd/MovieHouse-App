@@ -34,6 +34,14 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
  * the ordinary title page, so playing, downloading, subtitles and the audio menu all behave
  * exactly as they do everywhere else rather than through a second, half-built player.
  *
+ * TWO LAYERS, since 1.2.3. The owner asked for a music app's arrangement rather than a
+ * grid of posters (*"Design YouTube Music এর মতো হবে"*, 2026-09-16), and that page is
+ * [MusicHome]: their music channel's own shelves, their genre chips, quick picks as rows
+ * with running times, and the section's own search. This flat grid stays underneath as the
+ * fallback for the one case that would otherwise leave the section blank — their music
+ * channel answering nothing — because the section's own catalogue call is a different
+ * request and does not fail with it.
+ *
  * Family Mode applies here as everywhere: two rows in their music section are softcore
  * titles they file under "Hip Hop & Rap" with `restrictKid: 0` (measured 2026-09-15), and
  * nothing in their own data marks them, which is why this page hides unrated rows under
@@ -41,6 +49,22 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
  */
 @Composable
 fun MusicScreen(topInset: Dp, bottomInset: Dp, onOpen: (Card) -> Unit) {
+    // Their music channel, as a music app arranges it. `null` while it is being asked for,
+    // false when they answered nothing — only then is the flat grid below drawn.
+    var haveShelves by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        haveShelves = runCatching { MovieBoxClient.musicShelves() }.getOrNull().orEmpty().isNotEmpty()
+    }
+    if (haveShelves != false) {
+        MusicHome(topInset, bottomInset, onOpen)
+        return
+    }
+    MusicGrid(topInset, bottomInset, onOpen)
+}
+
+/** The flat section grid: every music row of theirs, paged to the end. The fallback. */
+@Composable
+private fun MusicGrid(topInset: Dp, bottomInset: Dp, onOpen: (Card) -> Unit) {
     var cards by remember { mutableStateOf<List<Card>>(emptyList()) }
     var page by remember { mutableIntStateOf(0) }
     var more by remember { mutableStateOf(true) }

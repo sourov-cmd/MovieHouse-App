@@ -25,15 +25,63 @@ import dev.sourovstore.moviehouse.data.PlaySource
 @UnstableApi
 object DownloadRefresher {
 
-    /** How many automatic revivals one download gets per app session, before it waits for a tap. */
+    /** How many automatic revivals one download gets before it waits for a tap. */
     private const val MAX_AUTO = 4
 
     private val attempts = HashMap<String, Int>()
+
+    /*
+     * The count is REMEMBERED ON DISK, and that is a battery fix rather than tidiness.
+     * =========================================================================
+     * The owner's report, 2026-09-16: *"App এর Info থেকে Battery ... ২২৪% ... অ্যাপ ব্যাবহার
+     * না করেও একটু পরে দেখি ২৩৯% খেয়েছে"* — the app spending power while it was not being
+     * used at all.
+     *
+     * This is where that can come from. The download engine is allowed to run without the
+     * app (it has to be: a film is bigger than one sitting), the system restarts its
+     * service whenever the network conditions are met again, and a cap held only in memory
+     * is reset to zero by every one of those restarts. A download whose file has genuinely
+     * gone could therefore be resolved again -- a login, a play-info, a full resolve walk,
+     * several segment attempts -- every time the phone changed networks, for ever, with
+     * nothing on screen to show it was happening.
+     *
+     * Written down, the cap survives the restart: four attempts is four attempts, and after
+     * them the download waits for a tap. `reset` is what a tap does.
+     */
+    private const val PREFS = "mh_download_retries"
+
+    @Volatile private var loaded = false
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun load(context: Context) {
+        if (loaded) return
+        synchronized(attempts) {
+            if (loaded) return
+            runCatching {
+                prefs(context).all.forEach { (k, v) ->
+                    (v as? Int)?.let { attempts[k] = it }
+                }
+            }
+            loaded = true
+        }
+    }
 
     fun attemptsFor(id: String): Int = synchronized(attempts) { attempts[id] ?: 0 }
 
     fun reset(id: String) {
         synchronized(attempts) { attempts.remove(id) }
+        appRef?.let { ctx -> runCatching { prefs(ctx).edit().remove(id).apply() } }
+    }
+
+    /** Set once the engine exists, so the count can be written without a screen. */
+    @Volatile private var appRef: Context? = null
+
+    /** True when this download has used up its automatic revivals. */
+    fun givenUp(context: Context, id: String): Boolean {
+        load(context)
+        return attemptsFor(id) >= MAX_AUTO
     }
 
     /** The directory a signed URL and all its segments live under. */
@@ -48,10 +96,13 @@ object DownloadRefresher {
     suspend fun refresh(context: Context, download: Download, auto: Boolean): Boolean {
         val meta = DownloadMeta.fromBytes(download.request.data) ?: return false
         val id = download.request.id
+        appRef = context.applicationContext
+        load(context)
         if (auto) {
             val used = synchronized(attempts) { (attempts[id] ?: 0) + 1 }
             if (used > MAX_AUTO) return false
             synchronized(attempts) { attempts[id] = used }
+            runCatching { prefs(context).edit().putInt(id, used).apply() }
         }
         val prefix = prefixOf(download.request.uri.toString())
 

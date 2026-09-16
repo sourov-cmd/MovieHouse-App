@@ -104,11 +104,42 @@ fun MbHome(
     }
     LaunchedEffect(tabId) { MbHomeMemory.tab = tabId }
 
-    val shelves = layout.rails.filter {
-        it.tab == tabId && (!it.adult || Settings.adultOnHome())
+    /*
+     * THEIR OWN SHELVES FOR THIS TAB, LIVE (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * "প্রতিটা Tab এর Category এবংকি Category এর Sub Category থাকলে সেগুলোও সব থাকবে" — so a
+     * tab is not the handful of shelves a recipe was written for. When the recipe gives the
+     * tab one of their tab ids, every shelf that tab really carries is read from them as
+     * the tab is opened (see MovieBoxClient.shelfRails) and drawn in their order, ahead of
+     * our own rows for the same tab. Their names, without their pictographs.
+     *
+     * Kept per tab for as long as the screen lives, so coming back to a tab does not
+     * re-fetch it; a shelf they have withdrawn simply stops being drawn.
+     */
+    val liveShelves = remember { mutableStateMapOf<String, List<MovieBoxClient.Rail>>() }
+    val openTab = tabs.firstOrNull { it.id == tabId }
+    LaunchedEffect(tabId, openTab?.srcTab) {
+        val t = openTab ?: return@LaunchedEffect
+        if (t.srcTab <= 0 || liveShelves.containsKey(t.id)) return@LaunchedEffect
+        runCatching { MovieBoxClient.shelfRails(t) }
+            .onSuccess { if (it.isNotEmpty()) liveShelves[t.id] = it }
     }
+    val ours = layout.rails.filter { it.tab == tabId && (!it.adult || Settings.adultOnHome()) }
+    val theirs = (liveShelves[tabId] ?: emptyList())
+        .filter { !it.adult || Settings.adultOnHome() }
+    // One shelf, one place on the page: a recipe rail written for a shelf they also serve
+    // would otherwise be drawn twice under the same name. Theirs wins, because it is the
+    // one that is still true today.
+    val alsoTheirs = theirs.map { MovieBoxCards.norm(it.title) }.toSet()
+    val shelves = theirs + ours.filter { MovieBoxCards.norm(it.title) !in alsoTheirs }
     var openRail by remember {
         mutableStateOf(layout.rails.firstOrNull { it.id == MbHomeMemory.openRailId })
+    }
+    // A live shelf can be the one that was open when the viewer left the screen.
+    LaunchedEffect(shelves) {
+        if (openRail == null && MbHomeMemory.openRailId != null) {
+            openRail = shelves.firstOrNull { it.id == MbHomeMemory.openRailId }
+        }
     }
     LaunchedEffect(openRail) { MbHomeMemory.openRailId = openRail?.id }
 

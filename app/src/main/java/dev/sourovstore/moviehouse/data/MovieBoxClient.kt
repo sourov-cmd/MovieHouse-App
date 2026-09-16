@@ -108,7 +108,29 @@ object MovieBoxClient {
     @Volatile private var recipeFile: java.io.File? = null
 
     fun init(ctx: android.content.Context) {
-        recipeFile = java.io.File(ctx.filesDir, "mb_recipe.json")
+        val f = java.io.File(ctx.filesDir, "mb_recipe.json")
+        recipeFile = f
+        /*
+         * FIRST RUN AND FIRST RUN OFFLINE (owner's reports, 2026-09-16)
+         * --------------------------------------------------------------------------
+         * "প্রথমে আগেরমতো Homepage দেখিয়ে হঠাৎ নতুনটা হয়ে যাচ্ছে" and "Offline এ app এ
+         * ঢুকলে ওই আগেরটার মতোই দেখাচ্ছে". Keeping the last recipe on disk fixed the
+         * second launch onwards, but a phone that has never had an answer — a fresh
+         * install, or a fresh install with no network — still had no shape for home and
+         * fell through to the older page. So the shape ships WITH the app: the asset below
+         * is a copy of what the gateway serves this build, written to the same file the
+         * network writes, and only when that file does not exist yet. The network is still
+         * the authority — the very next `recipe()` overwrites this with the live answer —
+         * but there is no longer a launch in which home has no shape at all.
+         */
+        if (!f.exists()) runCatching {
+            ctx.assets.open("mb_recipe.json").use { input ->
+                val text = input.readBytes().decodeToString()
+                // Only a recipe this build can actually read is seeded.
+                if (JSONObject(text).optInt("version") <= 4) f.writeText(text)
+            }
+        }
+        runCatching { Sources.init(ctx) }
     }
 
     private fun recipeFromDisk(): Recipe? = runCatching {
@@ -116,6 +138,7 @@ object MovieBoxClient {
         if (!f.exists()) return null
         val j = JSONObject(f.readText())
         if (j.optInt("version") > 4) return null
+        Sources.remember(j)
         Recipe(j)
     }.getOrNull()
 
@@ -136,6 +159,7 @@ object MovieBoxClient {
                 // gateway only sends it to a build that asks for it by User-Agent.
                 if (j.optInt("version") > 4) return@runCatching null
                 runCatching { recipeFile?.writeText(body) }
+                Sources.remember(j)
                 Recipe(j).also { cached = it; cachedAt = now }
             }
         }.getOrNull()
@@ -874,6 +898,15 @@ object MovieBoxClient {
          * [MovieBoxMobile.ranking] for why a guessed id must never be sent instead.
          */
         val cat: String = "",
+        /**
+         * Their own spelling of the shelf name, kept only for matching their tab answer.
+         *
+         * [title] is what the viewer reads and it has their pictographs taken out (see
+         * [UiText.clean]); their `/tab-operating` answer still calls the shelf
+         * "a fire pictograph glued to "Trending Now"", so a shelf found by name must be found by THIS string. Blank
+         * means the title is already their exact name.
+         */
+        val shelf: String = "",
     )
 
     /**
@@ -959,7 +992,30 @@ object MovieBoxClient {
      * A recipe with no `tabs` at all means one plain home page, which is what every build
      * before 1.2.1 has always drawn.
      */
-    data class Tab(val id: String, val title: String)
+    data class Tab(
+        val id: String,
+        val title: String,
+        /**
+         * Their own tab id, when this tab of ours mirrors one of theirs. The app then draws
+         * every named shelf that tab really carries, in their order, live — which is the
+         * only way "their categories and their sub-categories, all of them" can stay true
+         * as they add and rename shelves (Midnight held sixteen shelves on 2026-09-15 and
+         * thirteen on 2026-09-16; a hand-written list would already be wrong).
+         *
+         * 0 means the tab is made of recipe rails alone.
+         *
+         * NOT every tab of theirs may be asked this way, and the difference is measured,
+         * not assumed: their Hindi, Tamil and Telugu tabs are `SubjTab`s, and
+         * `tab-operating` answers those with the TRENDING page — the identical eighteen
+         * shelves (verified 2026-09-16 for tabs 15, 24 and 25). Wiring those to their tab
+         * id would therefore put Trending's rows under a language name, which is exactly
+         * the "one category's titles inside another" the owner reported. Those tabs carry
+         * `srcTab: 0` and are built from a `classify` filter instead.
+         */
+        val srcTab: Int = 0,
+        /** True for the 18+ tab: it passes Family Mode, the account switch and the age. */
+        val adult: Boolean = false,
+    )
 
     /** Pure: recipe JSON in, tab strip out. Empty means "no tabs, one plain home page". */
     fun tabsOf(json: JSONObject?): List<Tab> {
@@ -969,7 +1025,14 @@ object MovieBoxClient {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id").ifBlank { null } ?: continue
             val title = o.optString("title").ifBlank { null } ?: continue
-            out.add(Tab(id, title))
+            out.add(
+                Tab(
+                    id = id,
+                    title = title,
+                    srcTab = o.optInt("srcTab", 0),
+                    adult = o.optBoolean("adult", id == "adult"),
+                )
+            )
         }
         return out
     }
@@ -1077,8 +1140,11 @@ object MovieBoxClient {
                 }
                 if (rail.srcTab > 0) {
                     if (page > 1) return@runCatching MbPage(emptyList(), false)
+                    val name = rail.shelf.ifBlank { rail.title }.trim()
                     val shelf = tabShelvesCached(mob, rail.srcTab)
-                        .firstOrNull { it.title == rail.title.trim() }
+                        .firstOrNull { it.title == name }
+                        ?: tabShelvesCached(mob, rail.srcTab)
+                            .firstOrNull { UiText.clean(it.title) == UiText.clean(name) }
                     return@runCatching MbPage(hitsFrom(shelf?.subjects), false)
                 }
                 val p = MovieBoxMobile.catalogue(
@@ -1088,6 +1154,57 @@ object MovieBoxClient {
                 MbPage(hitsFrom(p.items), p.hasMore)
             }.getOrElse { MbPage(emptyList(), false) }
         }
+
+    /**
+     * Every shelf one of their tabs really carries right now, as rails.
+     * =========================================================================
+     * The owner's report of 2026-09-16: *"Moviebox এর প্রতিটা Tab এর যেরকম Catagory এবংকি
+     * Catagory এর Sub Catagory থাকলে সেগুলোও সব থাকবে কিন্তু এখনো সব নেওয়া হয় নাই"* — our
+     * tabs held the handful of shelves a recipe had been written for, so everything else
+     * they file under that tab was simply absent.
+     *
+     * A recipe cannot fix that by growing: their shelves change (Midnight had sixteen on
+     * 2026-09-15 and thirteen on 2026-09-16, Education carries twenty-nine), so a written
+     * list is stale the day after it is written. The tab is therefore read from them at the
+     * moment it is opened, every shelf of it, in their order — held for ten minutes so that
+     * drawing thirteen shelves is one request, not thirteen.
+     *
+     * Each shelf becomes a rail that pages: the deeplink's own id goes into [Rail.cat],
+     * which pages through their ranking endpoint (measured 2026-09-16: twenty rows a page,
+     * no repeats, for both `category=` and `categoryType=` shelves). A shelf whose deeplink
+     * is one subject's episode list carries no id and holds exactly what their tab page
+     * serves — never a guessed query, because their list API accepts an unknown field
+     * silently and would answer with the general catalogue under a curated name.
+     *
+     * The names are theirs with the pictographs removed ([UiText.clean]); [Rail.shelf]
+     * keeps their exact spelling so the shelf can still be found in their answer.
+     */
+    suspend fun shelfRails(tab: Tab): List<Rail> = withContext(Dispatchers.IO) {
+        if (tab.srcTab <= 0) return@withContext emptyList()
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        runCatching {
+            MovieBoxAdult.ensure()
+            tabShelvesCached(mob, tab.srcTab).mapIndexedNotNull { i, shelf ->
+                val title = UiText.clean(shelf.title)
+                if (title.isBlank()) return@mapIndexedNotNull null
+                Rail(
+                    // Stable across reloads (their order is stable within a tab) and unique
+                    // per tab, so opening a shelf and coming back finds the same rail.
+                    id = "src${tab.srcTab}-$i",
+                    title = title,
+                    shelf = shelf.title,
+                    // The kind of card to draw comes from the rows themselves, not the name.
+                    subjectType = shelf.types.firstOrNull() ?: 1,
+                    srcTab = tab.srcTab,
+                    cat = shelf.cat,
+                    tab = tab.id,
+                    adult = tab.adult,
+                    extra = true,
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
 
     /** Their filter chips per channel, held for the session — the lists barely change. */
     private val filterRowCache =
@@ -1178,6 +1295,24 @@ object MovieBoxClient {
         runCatching { MovieBoxMobile.dubs(mob, subjectId) }.getOrElse { emptyList() }
     }
 
+    /**
+     * Their own most-searched titles — what their search page opens on.
+     *
+     * With the older sources off (see [Sources]) the search page had nothing to show before
+     * a key was pressed but a TMDB trending list, which is the mixing the owner asked to
+     * stop. This is the origin's own list, so an idle search page belongs to the same
+     * library as everything the viewer can actually play.
+     */
+    suspend fun topSearched(): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled) return@withContext emptyList()
+        runCatching {
+            MovieBoxAdult.ensure()
+            hitsFrom(MovieBoxMobile.searchRank(mob))
+        }.getOrElse { emptyList() }
+    }
+
     /** One page of the music section, or empty when it is off. */
     suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext MbPage(emptyList(), false)
@@ -1189,6 +1324,100 @@ object MovieBoxClient {
             val p = MovieBoxMobile.catalogue(mob, st, "", page, MovieBoxMobile.PER_PAGE_MAX)
             MbPage(hitsFrom(p.items), p.hasMore)
         }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /**
+     * Their music channel as a tab, so the music section can be built from their own
+     * shelves rather than from one flat list.
+     *
+     * Their music tab (operateTabId 4, measured 2026-09-16) carries eight named shelves:
+     * two chart shelves that page through their ranking endpoint (Most-Watched Music
+     * Videos, Most-Watched Mix Videos) and six curated ones of twenty rows each
+     * (Trending Music Videos in India, Evergreen Bollywood Hits, Trending Desi Hits,
+     * Trending Pop Hits, Trending HipHop Hits, Trending Rock Hits). The id comes from the
+     * recipe so a renumbering on their side is a deploy, not a release.
+     */
+    private fun musicTab(r: Recipe): Tab? {
+        val o = r.json.optJSONObject("music") ?: return null
+        if (!o.optBoolean("enabled", false)) return null
+        val src = o.optInt("srcTab", 0)
+        if (src <= 0) return null
+        return Tab(id = "music", title = o.optString("title").ifBlank { "Music" }, srcTab = src)
+    }
+
+    /** Their music shelves, live — the same machinery a home tab uses. */
+    suspend fun musicShelves(): List<Rail> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val tab = musicTab(r) ?: return@withContext emptyList()
+        shelfRails(tab)
+    }
+
+    /**
+     * The genres their own music channel offers, for the chip row.
+     *
+     * From their filter page for that channel (`filter-items?tabId=4`), so the words are
+     * theirs: Afrobeats, Gospel, Amapiano, Hip Hop & Rap, R&B, Electronic, Reggae,
+     * Folk & Country, Pop, Punjabi, Bhangra, Bollywood, Ghazal, Sufi, Qawwali
+     * (measured 2026-09-16). Empty when they answer nothing — the row then draws nothing
+     * rather than a list we made up.
+     */
+    suspend fun musicGenres(): List<String> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val st = sectionType(r, "music", 6)
+        val tabId = musicTab(r)?.srcTab ?: 0
+        if (st <= 0 || tabId <= 0) return@withContext emptyList()
+        runCatching {
+            MovieBoxMobile.filterItems(mob, tabId, st)
+                .firstOrNull { it.type.equals("genre", true) }
+                ?.vals.orEmpty()
+                .filter { it.isNotBlank() && !it.equals("All", true) }
+        }.getOrElse { emptyList() }
+    }
+
+    /** One page of one music genre, straight from their music section. */
+    suspend fun musicGenre(genre: String, page: Int = 1): MbPage = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext MbPage(emptyList(), false)
+        val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
+        val st = sectionType(r, "music", 6)
+        if (!r.enabled || st <= 0) return@withContext MbPage(emptyList(), false)
+        runCatching {
+            MovieBoxAdult.ensure()
+            val p = MovieBoxMobile.catalogue(mob, st, genre, page, MovieBoxMobile.PER_PAGE_MAX)
+            MbPage(hitsFrom(p.items), p.hasMore)
+        }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /**
+     * A search of the music section alone — the owner's rule of 2026-09-16: *"Music এর
+     * সার্চ সিস্টেম সম্পূর্ণ আলাদা হবে"*.
+     *
+     * Separate, but not a second search engine: it is their own search, with everything
+     * that is not a music row dropped here. Their endpoint cannot do that filtering —
+     * measured 2026-09-16, it ignores `subjectType` entirely and answers `tabId: 4` with
+     * nothing — so the pages are walked and the music rows kept. Their search puts three
+     * or four music rows in the first three pages of a music query, so a few pages are
+     * read rather than one; the walk stops early the moment a page comes back short.
+     */
+    suspend fun musicSearch(query: String, pages: Int = 5): List<MbHit> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val st = sectionType(r, "music", 6)
+        if (!r.enabled || st <= 0 || query.isBlank()) return@withContext emptyList()
+        runCatching {
+            MovieBoxAdult.ensure()
+            val out = mutableListOf<MbHit>()
+            val seen = mutableSetOf<String>()
+            for (page in 1..pages.coerceAtLeast(1)) {
+                val items = MovieBoxMobile.searchItems(mob, query, MovieBoxMobile.PER_PAGE_MAX, page)
+                if (items.length() == 0) break
+                for (h in hitsFrom(items)) {
+                    if (h.subjectType == st && seen.add(h.subjectId)) out.add(h)
+                }
+                if (items.length() < MovieBoxMobile.PER_PAGE_MAX) break
+            }
+            out
+        }.getOrElse { emptyList() }
     }
 
     /**

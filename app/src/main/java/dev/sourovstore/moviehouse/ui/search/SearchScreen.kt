@@ -40,9 +40,10 @@ import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.data.Settings
-import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.data.Sources
+import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.search.relevance
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
@@ -77,9 +78,27 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     var recents by remember { mutableStateOf(Settings.recentSearches()) }
     var top by remember { mutableStateOf<TopSearches?>(null) }
+    /*
+     * What an idle search page shows, from the origin itself.
+     *
+     * With one library (owner, 2026-09-16) the page may not open on a TMDB trending list:
+     * the titles a viewer sees before typing must be titles this app can actually play.
+     * `search-rank` is their own search page's opening list (ten films, ten series, plus
+     * their "everyone is searching" rows when they have any), so this is theirs, not ours.
+     */
+    var originTop by remember { mutableStateOf<List<Card>>(emptyList()) }
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LaunchedEffect(Unit) { runCatching { Api.searches() }.onSuccess { top = it } }
+    LaunchedEffect(Unit) {
+        if (Sources.legacy) return@LaunchedEffect
+        runCatching { MovieBoxClient.topSearched() }.onSuccess { hits ->
+            originTop = MovieBoxCards.cards(
+                hits, have = emptySet(), collapseEditions = true,
+                adultAllowed = Settings.adultOnHome(),
+            )
+        }
+    }
 
     LaunchedEffect(query) {
         val q = query.trim()
@@ -109,7 +128,15 @@ fun SearchScreen(
                 compareBy({ c -> relevance(c.title, q) }, { c -> if (c.isMovieBox) 0 else 1 })
             )
         }
+        /*
+         * One library (owner, 2026-09-16 12:16). `Sources.legacy` is the switch, so the
+         * whole TMDB half of this screen is still here, still compiled, and comes back the
+         * moment the recipe says so — but while it is off, a search asks the origin only.
+         * That is what stops a TMDB row from standing in for a title the origin does not
+         * carry, which is how one title's video ended up under another title's name.
+         */
         val fromTmdb = launch {
+            if (!Sources.legacy) return@launch
             runCatching { Api.search(q) }.onSuccess {
                 if (query.trim() == q) { tmdb = it.results; corrected = it.corrected; show() }
             }
@@ -183,7 +210,8 @@ fun SearchScreen(
         // result list to split.
         var kind by remember { mutableStateOf("all") }
         LaunchedEffect(query.isBlank()) { if (query.isBlank()) kind = "all" }
-        val found = if (query.isBlank()) trending else results
+        val idle = if (!Sources.legacy && originTop.isNotEmpty()) originTop else trending
+        val found = if (query.isBlank()) idle else results
         val showing = when (kind) {
             "movie" -> found.filter { it.type == "movie" }
             "tv" -> found.filter { it.type == "tv" }

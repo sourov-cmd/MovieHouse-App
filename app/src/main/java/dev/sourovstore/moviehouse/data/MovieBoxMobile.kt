@@ -470,12 +470,23 @@ object MovieBoxMobile {
      * card-building code needs no second implementation. `data.results[]` groups the
      * hits by topic, and every group's `subjects[]` is what we want.
      */
-    suspend fun searchItems(cfg: Cfg, keyword: String, perPage: Int = 20): JSONArray =
+    suspend fun searchItems(cfg: Cfg, keyword: String, perPage: Int = 20, page: Int = 1): JSONArray =
         withContext(Dispatchers.IO) {
             val out = JSONArray()
             if (!cfg.usable || keyword.isBlank() || !ensureToken(cfg)) return@withContext out
+            /*
+             * `subjectType` and `tabId` stay "All" on purpose, and a caller that wants one
+             * kind must filter what comes back.
+             *
+             * Measured 2026-09-16: this endpoint IGNORES `subjectType` — the same query
+             * answers the identical twenty-one rows with "All", with 6 and with "6" — and
+             * `tabId: 4` (their music channel) answers nothing at all. Sending either and
+             * believing it would mean showing films on a music search and calling it
+             * filtered. Their own list endpoint behaves the same way with `categoryId`,
+             * so this is their house style, not a one-off.
+             */
             val body = JSONObject()
-                .put("keyword", keyword).put("page", 1).put("perPage", perPage)
+                .put("keyword", keyword).put("page", page.coerceAtLeast(1)).put("perPage", perPage)
                 .put("subjectType", "All").put("tabId", "All").toString()
             val r = rotate(cfg, cfg.path("search", "/wefeed-mobile-bff/subject-api/search/v2"), "POST", body)
                 ?: return@withContext out
@@ -633,8 +644,48 @@ object MovieBoxMobile {
      * The feed screen therefore walks the shorts catalogue (subjectType 7) and asks this
      * for each subject in turn.
      */
-    /** One named shelf of one of their own tab pages, with the rows it carries. */
-    class TabShelf(val title: String, val subjects: JSONArray)
+    /**
+     * One named shelf of one of their own tab pages, with the rows it carries.
+     *
+     * `cat` is how that shelf pages beyond what the tab page itself serves. Their tab
+     * answer gives each shelf a deeplink, and there are two kinds (measured 2026-09-16 on
+     * all seventeen of their tabs):
+     *
+     *  • `type=/rank/all&category=<id>` — a curated chart;
+     *  • `type=/home/category&categoryType=<id>` — a curated category.
+     *
+     * Both page through the same unsigned endpoint, twenty rows a page with no repeats
+     * (verified to page 3 on four shelves of both kinds, 2026-09-16). An earlier session
+     * recorded that `categoryType` shelves "have no endpoint behind them" and hard-coded
+     * three of them to their first ten rows; that is now measured to be wrong, so those
+     * shelves page like the rest.
+     *
+     * A deeplink of the third kind — `type=/movie/detail&id=…` — is not a category at all:
+     * that shelf is one subject's own episode list (their Cricket and Football tabs are
+     * built of those), so it carries no `cat` and holds exactly what the tab page serves.
+     *
+     * `types` is every `subjectType` really present in the shelf, so a shelf can be drawn
+     * with the right kind of card without guessing from its name.
+     */
+    class TabShelf(
+        val title: String,
+        val subjects: JSONArray,
+        val cat: String = "",
+        val types: List<Int> = emptyList(),
+    )
+
+    /** Pure: the paging id out of one of their deeplinks, or "" when it is not a category. */
+    fun shelfCatOf(deeplink: String?): String {
+        val dl = deeplink ?: return ""
+        for (key in arrayOf("category=", "categoryType=")) {
+            val at = dl.indexOf(key)
+            if (at < 0) continue
+            val rest = dl.substring(at + key.length)
+            val id = rest.takeWhile { it.isDigit() }
+            if (id.length >= 6) return id
+        }
+        return ""
+    }
 
     /**
      * Pure and therefore testable: their tab page in, its named shelves out.
@@ -646,6 +697,35 @@ object MovieBoxMobile {
      * Titles arrive with stray spaces on some sections ("Fight Stars: Cena Action Night ")
      * and are trimmed, because a recipe rail finds its shelf by this exact name.
      */
+    /** The first deeplink-shaped field on one of their section or item objects. */
+    private fun firstLink(o: JSONObject): String {
+        for (k in arrayOf("deepLink", "deeplink", "jumpUrl", "moreUrl", "url")) {
+            val v = o.optString(k)
+            if (!v.isNullOrBlank()) return v
+        }
+        return ""
+    }
+
+    private fun shelfCat(section: JSONObject, subjects: JSONArray?): String {
+        val own = shelfCatOf(firstLink(section))
+        if (own.isNotBlank()) return own
+        // Some sections carry the link on their rows instead of on themselves.
+        for (i in 0 until (subjects?.length() ?: 0)) {
+            val hit = shelfCatOf(subjects?.optJSONObject(i)?.let { firstLink(it) })
+            if (hit.isNotBlank()) return hit
+        }
+        return ""
+    }
+
+    private fun typesOf(subjects: JSONArray?): List<Int> {
+        val seen = LinkedHashSet<Int>()
+        for (i in 0 until (subjects?.length() ?: 0)) {
+            val t = subjects?.optJSONObject(i)?.optInt("subjectType", 0) ?: 0
+            if (t > 0) seen.add(t)
+        }
+        return seen.toList()
+    }
+
     fun tabShelvesOf(json: JSONObject?): List<TabShelf> {
         val items = json?.optJSONObject("data")?.optJSONArray("items") ?: return emptyList()
         val out = mutableListOf<TabShelf>()
@@ -655,15 +735,21 @@ object MovieBoxMobile {
             if (title.isBlank()) continue
             val direct = o.optJSONArray("subjects")
             if (direct != null && direct.length() > 0) {
-                out.add(TabShelf(title, direct))
+                out.add(TabShelf(title, direct, shelfCat(o, direct), typesOf(direct)))
                 continue
             }
             val curated = o.optJSONObject("customData")?.optJSONArray("items") ?: continue
             val subjects = JSONArray()
+            var link = ""
             for (k in 0 until curated.length()) {
-                curated.optJSONObject(k)?.optJSONObject("subject")?.let { subjects.put(it) }
+                val entry = curated.optJSONObject(k) ?: continue
+                entry.optJSONObject("subject")?.let { subjects.put(it) }
+                if (link.isBlank()) link = firstLink(entry)
             }
-            if (subjects.length() > 0) out.add(TabShelf(title, subjects))
+            if (subjects.length() > 0) {
+                val cat = shelfCatOf(firstLink(o).ifBlank { link })
+                out.add(TabShelf(title, subjects, cat, typesOf(subjects)))
+            }
         }
         return out
     }
@@ -674,6 +760,34 @@ object MovieBoxMobile {
         val path = cfg.path("tabOperating", "/wefeed-mobile-bff/tab-operating") + "?tabId=" + tabId
         val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
         tabShelvesOf(r.second)
+    }
+
+    /**
+     * Pure: their search page's own opening lists, by kind.
+     *
+     * `subject-api/search-rank` answers `{movie:[…], tv:[…], everyoneSearch:[…]}` and every
+     * row is a full card — cover, `corner`, imdb rating, `cornerBadge` — so the search page
+     * can be theirs before a key is pressed (measured 2026-09-16: ten films, ten series,
+     * `everyoneSearch` empty that day). `everyoneSearch` is read too rather than assumed
+     * dead: on a day it carries rows they belong at the top, since that is their own
+     * "what everyone is searching" list.
+     */
+    fun searchRankOf(json: JSONObject?): JSONArray {
+        val d = json?.optJSONObject("data") ?: return JSONArray()
+        val out = JSONArray()
+        for (key in arrayOf("everyoneSearch", "movie", "tv")) {
+            val arr = d.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.put(it) }
+        }
+        return out
+    }
+
+    /** Their own top-searched titles. Empty on any failure — the screen simply has none. */
+    suspend fun searchRank(cfg: Cfg): JSONArray = withContext(Dispatchers.IO) {
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext JSONArray()
+        val path = cfg.path("searchRank", "/wefeed-mobile-bff/subject-api/search-rank")
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext JSONArray()
+        searchRankOf(r.second)
     }
 
     /** Pure: their ranking-list answer in, a page out. `hasMore` is a full page's worth. */

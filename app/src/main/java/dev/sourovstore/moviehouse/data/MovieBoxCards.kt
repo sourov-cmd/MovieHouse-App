@@ -118,6 +118,7 @@ object MovieBoxCards {
             mbCountry = hit.country,
             comingSoon = !hit.hasResource,
             corner = hit.corner,
+            durationSeconds = hit.durationSeconds,
         )
     }
 

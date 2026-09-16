@@ -1177,9 +1177,15 @@ const MB_RAILS_V4 = [
  * Every title and category id below is read off their live tab pages (tab 37 = FightZone,
  * tab 9 = Midnight, 2026-09-16), not composed: a rail finds its shelf by this exact
  * trimmed title, and a `cat` is the `category=` of that shelf's own deeplink, paged by
- * their unsigned h5 ranking endpoint. Late-night Shorts, Chinese 18+ and Porn Top Videos
- * carry only a `categoryType` deeplink with no endpoint behind it, so they carry no cat ON
- * PURPOSE and hold the ten rows their tab page itself serves.
+ * their unsigned h5 ranking endpoint.
+ *
+ * CORRECTED 2026-09-16: an earlier session recorded that the three shelves whose deeplinks
+ * carry `categoryType=` instead of `category=` (Late-night Shorts, Chinese 18+, Porn Top
+ * Videos) had no endpoint behind them and capped them at the ten rows their tab page
+ * serves. Measured again on 2026-09-16, the same h5 ranking endpoint pages a `categoryType`
+ * id perfectly — twenty rows a page, no repeats, to page three on both kinds — so all
+ * thirteen Midnight shelves now page like the rest. Nothing here is a guessed id: each one
+ * is read off that shelf's own deeplink.
  */
 const MB_RAILS_FIGHT = [
   { id: "fz-cena", title: "Fight Stars: Cena Action Night", subjectType: 9, srcTab: 37, tab: "fight", home: false, extra: true },
@@ -1194,17 +1200,17 @@ const MB_RAILS_FIGHT = [
 const MB_RAILS_MIDNIGHT = [
   { id: "mn-ullu-d", title: "UllU Drama List", subjectType: 2, srcTab: 9, cat: "7462810956096595192", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-ullu-m", title: "UllU Movie List", subjectType: 1, srcTab: 9, cat: "3613148068369032104", tab: "adult", adult: true, home: false, extra: true },
-  { id: "mn-late", title: "Late-night Shorts", subjectType: 7, srcTab: 9, tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-late", title: "Late-night Shorts", subjectType: 7, srcTab: 9, cat: "4283712533380449360", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-hentai", title: "Hentai Anime", subjectType: 2, srcTab: 9, cat: "1846783103277105520", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-indian", title: "Indian 18+", subjectType: 1, srcTab: 9, cat: "4534646032008989032", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-japan", title: "Japanese 18+", subjectType: 1, srcTab: 9, cat: "7364316894532720656", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-korea", title: "Korea 18+", subjectType: 1, srcTab: 9, cat: "4105487575106966448", tab: "adult", adult: true, home: false, extra: true },
-  { id: "mn-china", title: "Chinese 18+", subjectType: 1, srcTab: 9, tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-china", title: "Chinese 18+", subjectType: 1, srcTab: 9, cat: "3628141198977782704", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-vivamax", title: "Vivamax Movies", subjectType: 1, srcTab: 9, cat: "8170622407217234072", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-tbonx", title: "Tbonx Collection", subjectType: 1, srcTab: 9, cat: "4543422163096946912", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-cinepop", title: "Cinepop Collection", subjectType: 1, srcTab: 9, cat: "8805880198798493664", tab: "adult", adult: true, home: false, extra: true },
   { id: "mn-dramas", title: "18+ Dramas", subjectType: 1, srcTab: 9, cat: "8448366367312612120", tab: "adult", adult: true, home: false, extra: true },
-  { id: "mn-porntop", title: "Porn Top Videos", subjectType: 1, srcTab: 9, tab: "adult", adult: true, home: false, extra: true },
+  { id: "mn-porntop", title: "Porn Top Videos", subjectType: 1, srcTab: 9, cat: "301656201790643456", tab: "adult", adult: true, home: false, extra: true },
 ];
 
 /** 1.2.2+: the same rails with their curated shelves woven in — FightZone as its own tab,
@@ -1244,6 +1250,100 @@ const MB_TABS_V5 = [
   { id: "fight", title: "FightZone" },
   { id: "game", title: "Game" },
   { id: "adult", title: "Midnight" },
+];
+
+/* ==================== 1.2.3: THEIR TABS, ALL OF THEM (2026-09-16) ====================
+ * The owner's report: *"Moviebox এর প্রতিটা Tab এর যেরকম Catagory এবংকি Catagory এর Sub
+ * Catagory থাকলে সেগুলোও সব থাকবে কিন্তু এখনো সব নেওয়া হয় নাই"*.
+ *
+ * MEASURED FIRST (their bottom-tab + tab-operating + filter-items, 2026-09-16)
+ * ---------------------------------------------------------------------------------
+ * Their Home carries nineteen sub-tabs and their bottom bar carries Fight Zone
+ * (operateTabId 37) beside Home, NovelHub, Downloads and Me. Of the nineteen:
+ *
+ *  • Trending 1, Movie 2, TV 5, Cricket 32, Anime 8, Midnight 9, Football 33, Kids 23,
+ *    Education 3, Music 4, Indian 20, Game 11 are `OperateTab`s — `tab-operating?tabId=N`
+ *    answers each with its own named shelves (Trending 18, Education 29, Anime 13,
+ *    Midnight 13, Indian 12 … counted on 2026-09-16). Those tabs therefore carry their
+ *    own tab id below and the app draws every shelf they hold, live, in their order.
+ *
+ *  • Hindi 15, Tamil 24 and Telugu 25 are `SubjTab`s and MUST NOT be asked that way:
+ *    `tab-operating` answers all three with the TRENDING page, the identical eighteen
+ *    shelves (verified for each of the three). Their app renders those tabs as a filtered
+ *    catalogue, so ours do too — `classify: "<Language> dub"`, which is their own filter
+ *    value out of `filter-items`. Wiring them to their tab id would have put Trending's
+ *    rows under a language name, which is precisely the "one category's titles inside
+ *    another" the owner reported.
+ *
+ *  • Not carried, and why: NovelHub and 😂BuzzBox — the owner asked for neither
+ *    ("NovelHub ও buzzbox লাগবেই না"); Live 27 and TV Channel 42 — deferred by the owner
+ *    to after this release ("Live ও Mango TV এর ট্যাবগুলো এইগুলোর পরে করবো"); ShortTV 13
+ *    and Music 4 — they are their own sections at the bottom of our app already, and the
+ *    owner's own rule is that the same thing must not be in two places.
+ *
+ * Playability was measured before a tab was added, never assumed: three subjects from
+ * each of Education (type 5), Game (8), Cricket and Football (9), Music (6) and ShortTV (7)
+ * were resolved through play-info on 2026-09-16 — Game, Cricket, Football, Music and
+ * ShortTV answered with real streams for every one, Education for some of them (their own
+ * tab has the same rows, so they are carried as they are rather than hidden).
+ */
+const MB_TABS_V6 = [
+  { id: "home", title: "Home", srcTab: 1 },
+  { id: "movie", title: "Movies", srcTab: 2 },
+  { id: "tv", title: "Series", srcTab: 5 },
+  { id: "anime", title: "Anime", srcTab: 8 },
+  { id: "indian", title: "Indian", srcTab: 20 },
+  { id: "hindi", title: "Hindi" },
+  { id: "bengali", title: "Bengali" },
+  { id: "tamil", title: "Tamil" },
+  { id: "telugu", title: "Telugu" },
+  { id: "lang", title: "Languages" },
+  { id: "kids", title: "Kids", srcTab: 23 },
+  { id: "education", title: "Education", srcTab: 3 },
+  { id: "cricket", title: "Cricket", srcTab: 32 },
+  { id: "football", title: "Football", srcTab: 33 },
+  { id: "fight", title: "Fight Zone", srcTab: 37 },
+  { id: "sports", title: "Sports" },
+  { id: "game", title: "Game", srcTab: 11 },
+  { id: "adult", title: "Midnight", srcTab: 9, adult: true },
+];
+
+/* One language tab per language they carry as a tab of its own, built the way their own
+ * SubjTab is: their `classify` filter value, which is the one field of theirs that means
+ * "this audio edition" (`filter-items` lists them: "Hindi dub", "Tamil dub", …). Genres are
+ * their own genre names, so each row is a query their app would run. */
+const MB_LANG_TABS = [
+  { tab: "hindi", classify: "Hindi dub", prefix: "lt-hi" },
+  { tab: "tamil", classify: "Tamil dub", prefix: "lt-ta" },
+  { tab: "telugu", classify: "Telugu dub", prefix: "lt-te" },
+];
+
+const MB_RAILS_LANG_TABS = MB_LANG_TABS.flatMap((l) => [
+  { id: `${l.prefix}-new-m`, title: "New Movies", subjectType: 1, classify: l.classify, sort: "Latest", tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-new-t`, title: "New Series", subjectType: 2, classify: l.classify, sort: "Latest", tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-m`, title: "Movies", subjectType: 1, classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-t`, title: "Series", subjectType: 2, classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-action`, title: "Action", subjectType: 1, genre: "Action", classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-comedy`, title: "Comedy", subjectType: 1, genre: "Comedy", classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-romance`, title: "Romance", subjectType: 1, genre: "Romance", classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-drama`, title: "Drama", subjectType: 1, genre: "Drama", classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-thriller`, title: "Thriller", subjectType: 1, genre: "Thriller", classify: l.classify, tab: l.tab, home: false, extra: true },
+  { id: `${l.prefix}-drama-t`, title: "Drama Series", subjectType: 2, genre: "Drama", classify: l.classify, tab: l.tab, home: false, extra: true },
+]);
+
+/* The sports tabs they split apart, each with its own paged catalogue under their live
+ * shelves. Their genre names for section 9 are measured: Cricket, Football and Wrestling
+ * all filter (2026-09-16). */
+const MB_RAILS_SPORT_TABS = [
+  { id: "ct-all", title: "All Cricket", subjectType: 9, genre: "Cricket", tab: "cricket", home: false, extra: true },
+  { id: "ft-all", title: "All Football", subjectType: 9, genre: "Football", tab: "football", home: false, extra: true },
+];
+
+/** 1.2.3+: every rail 1.2.2 had, plus the language tabs and the two sports tabs. */
+const MB_RAILS_V6 = [
+  ...MB_RAILS_V5,
+  ...MB_RAILS_LANG_TABS,
+  ...MB_RAILS_SPORT_TABS,
 ];
 
 /** The app version out of our own User-Agent, as [major, minor, patch]. Null if absent. */
@@ -1338,6 +1438,16 @@ async function routeMbRecipe(env, request) {
             // Their unsigned web endpoint that pages a curated category (full URL: it
             // lives on their h5 host, not the app API hosts). Measured 2026-09-16.
             ranking: "https://movie-box.co/wefeed-h5api-bff/ranking-list/content",
+            /* What their own search page opens on: `subject-api/search-rank` answers
+             * `{movie:[10], tv:[10], everyoneSearch:[]}`, each row a full card (cover,
+             * `corner`, imdb rating, `cornerBadge`). Measured 2026-09-16 — this is what
+             * replaces the TMDB-backed top-searches list now that the older sources are
+             * off, so the search page has their titles on it before a key is pressed.
+             */
+            searchRank: "/wefeed-mobile-bff/subject-api/search-rank",
+            /* Their own filter chips for one tab (categories and sub-categories):
+             * `filter-items?tabId=N`. Used by the catalogue grids. */
+            filterItems: "/wefeed-mobile-bff/subject-api/filter-items",
           },
         }
       : recipe.mobile;
@@ -1348,9 +1458,24 @@ async function routeMbRecipe(env, request) {
       /* The curated shelves (srcTab/cat rails, FightZone tab) go only to builds that
        * understand those fields; a 1.2.1 phone would push them through subject/filter
        * and show the general catalogue under a Midnight name. */
-      rails: atLeast(request, 1, 2, 2) ? MB_RAILS_V5 : MB_RAILS_V4,
-      tabs: atLeast(request, 1, 2, 2) ? MB_TABS_V5 : MB_TABS_V4,
+      rails: atLeast(request, 1, 2, 3) ? MB_RAILS_V6
+        : atLeast(request, 1, 2, 2) ? MB_RAILS_V5 : MB_RAILS_V4,
+      tabs: atLeast(request, 1, 2, 3) ? MB_TABS_V6
+        : atLeast(request, 1, 2, 2) ? MB_TABS_V5 : MB_TABS_V4,
       home: { legacyVisible: false, posterTitles: true },
+      /* ONE LIBRARY, EVERYWHERE (owner's decision, 2026-09-16 12:16)
+       * ------------------------------------------------------------------
+       * `home.legacyVisible` only ever governed the home page, so search still asked TMDB
+       * and still appended rows our older sources carry. The owner's instruction is now
+       * wider than home: nothing of the older sources is used anywhere for the time being —
+       * "যা কিছু হবে সব moviebox এর দিয়েই" — because a TMDB-matched row is what let one
+       * title's video sit under another title's name.
+       *
+       * It stays a switch, not a deletion, on his other condition: every one of those code
+       * paths is still in the app and still in this Worker, and `legacy: true` here brings
+       * them all back on every phone inside the recipe's six hours, with no release.
+       */
+      sources: { legacy: false },
       /* Clips: their short vertical dramas (subjectType 7), which page like any other
        * slice, and `shorts/mini-list/v2?subjectId=` for the episodes of one — measured
        * 2026-09-15: it answers with ready signed mp4 URLs (1080p, 23 MB, 131 s on the
@@ -1362,8 +1487,17 @@ async function routeMbRecipe(env, request) {
        * home shelf. Two of their music rows are softcore titles they file under
        * "Hip Hop & Rap" with restrictKid 0 (measured 2026-09-15), which is why Music is
        * kept off home and behind the same Family Mode rules as everything else.
+       *
+       * `srcTab: 4` is their own music channel, and it is what turns the section from a
+       * flat grid into a music page: measured 2026-09-16, tab-operating for it answers
+       * eight named shelves — two chart shelves that page through the ranking endpoint
+       * (Most-Watched Music Videos, Most-Watched Mix Videos) and six curated rows of
+       * twenty (Trending Music Videos in India, Evergreen Bollywood Hits, Trending Desi
+       * Hits, Trending Pop Hits, Trending HipHop Hits, Trending Rock Hits). The genre
+       * chips on that page come from their own filter page for the same channel, so
+       * neither the shelves nor the words are written down in the app.
        */
-      music: { enabled: true, subjectType: 6, perPage: 20 },
+      music: { enabled: true, subjectType: 6, perPage: 20, srcTab: 4 },
     };
     tailored = true;
   }
