@@ -94,7 +94,11 @@ fun HomeScreen(
 
     LaunchedEffect(Unit) { runCatching { Api.genres() }.onSuccess { genres = it } }
     LaunchedEffect(Unit) {
-        runCatching { MovieBoxClient.layout() }.onSuccess { l -> layout = l; mbRails = l.rails }
+        runCatching { MovieBoxClient.layout() }
+            .onSuccess { l -> layout = l; mbRails = l.rails }
+            // layout() answers a legacy shape on every failure it knows about; this arm
+            // exists so that nothing unforeseen can hold the black frame below forever.
+            .onFailure { layout = MovieBoxClient.Layout(emptyList(), emptyList(), true, false) }
     }
 
     /*
@@ -107,6 +111,19 @@ fun HomeScreen(
     val l = layout
     if (l != null && !l.legacyVisible && l.tabs.isNotEmpty()) {
         MbHome(l, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling)
+        return
+    }
+    /*
+     * Not known yet — hold a plain dark frame for the beat it takes.
+     *
+     * The recipe now lives on disk (see MovieBoxClient.init), so this beat is a file read,
+     * not a network round trip. Drawing the legacy tree here instead is what the owner saw
+     * as the app "opening on the old home and then flipping": the first frame must never
+     * be a home the next frame replaces. A phone with no saved recipe at all — first run,
+     * or freshly offline — falls through to the legacy page below within one layout() call.
+     */
+    if (l == null) {
+        Box(Modifier.fillMaxSize().background(MhBlack))
         return
     }
 

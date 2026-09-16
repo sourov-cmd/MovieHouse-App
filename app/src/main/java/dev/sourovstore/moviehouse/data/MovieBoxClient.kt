@@ -93,25 +93,59 @@ object MovieBoxClient {
     @Volatile private var cached: Recipe? = null
     @Volatile private var cachedAt = 0L
     private const val RECIPE_TTL = 6 * 60 * 60 * 1000L
+    /** How soon a recipe served from disk is asked for again over the network. */
+    private const val RECIPE_RETRY = 90 * 1000L
+
+    /**
+     * The last recipe this phone ever got, on disk.
+     *
+     * Two owner reports of 2026-09-16 come down to this file not existing: the app opened
+     * on the OLD home for a beat and then flipped to the new one (the first frame rendered
+     * before the network answered), and offline it stayed on the old home altogether
+     * (`layout()` fell back to the legacy defaults). The recipe describes what home IS, so
+     * it is kept the way settings are kept — the network refreshes it, never gates it.
+     */
+    @Volatile private var recipeFile: java.io.File? = null
+
+    fun init(ctx: android.content.Context) {
+        recipeFile = java.io.File(ctx.filesDir, "mb_recipe.json")
+    }
+
+    private fun recipeFromDisk(): Recipe? = runCatching {
+        val f = recipeFile ?: return null
+        if (!f.exists()) return null
+        val j = JSONObject(f.readText())
+        if (j.optInt("version") > 4) return null
+        Recipe(j)
+    }.getOrNull()
 
     private fun recipe(): Recipe? {
         val now = System.currentTimeMillis()
         cached?.let { if (now - cachedAt < RECIPE_TTL) return it }
-        return runCatching {
+        val fresh = runCatching {
             val req = Request.Builder()
                 .url(BuildConfig.API_BASE + "/v1/mb-recipe")
                 .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
                 .build()
             client.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) return@runCatching null
-                val j = JSONObject(r.body?.string().orEmpty())
+                val body = r.body?.string().orEmpty()
+                val j = JSONObject(body)
                 // A recipe from the future is refused rather than half-understood.
                 // 4 is the generation that carries `tabs`, `classify` and `sort`; the
                 // gateway only sends it to a build that asks for it by User-Agent.
                 if (j.optInt("version") > 4) return@runCatching null
+                runCatching { recipeFile?.writeText(body) }
                 Recipe(j).also { cached = it; cachedAt = now }
             }
         }.getOrNull()
+        if (fresh != null) return fresh
+        // The network said no. The saved shape keeps home whole, and the short stamp
+        // below means the next call asks the network again soon rather than in six hours.
+        val disk = recipeFromDisk() ?: return null
+        cached = disk
+        cachedAt = now - RECIPE_TTL + RECIPE_RETRY
+        return disk
     }
 
     /**

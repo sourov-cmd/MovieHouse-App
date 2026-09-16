@@ -110,6 +110,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         readIntent(intent)
         Settings.init(applicationContext)
+        // The saved recipe, so the first frame of home is already the right home — no
+        // flash of the old page while the network answers, and offline keeps the shape.
+        MovieBoxClient.init(applicationContext)
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
         Account.init(applicationContext)
