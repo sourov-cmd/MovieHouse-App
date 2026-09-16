@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import dev.sourovstore.moviehouse.data.*
@@ -58,7 +59,23 @@ fun DetailScreen(
     onDetailLoaded: (TitleDetail) -> Unit = {},
     onFullscreen: (TitleDetail, Int?, Int?) -> Unit = { _, _, _ -> },
 ) {
-    var detail by remember(type, id) { mutableStateOf<TitleDetail?>(null) }
+    /*
+     * BACK FROM A FILM LANDS WHERE IT STARTED (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"যদি কথাও থেকে কোনো ভিডিও চালু করা হয় আর কোনো কারনে ভিডিও থেকে বের হয়ে যাওয়া হয় তখন অনেক
+     * ক্ষেত্রে … সেই আগের সেই যায়গায় ফিরিয়ে দেওয়া হয় না"*
+     *
+     * The scroll position of this page was always saved (the navigator holds it per title),
+     * but it could not be *applied*: coming back from the player, this page started with no
+     * detail at all, so its list had one row in it, and a saved offset of "1400 pixels down"
+     * was clamped to the top before the real rows arrived a second later. The page was
+     * remembering correctly and landing wrongly.
+     *
+     * So the page it already had is kept in [DetailMemory] and drawn immediately, and the
+     * network answer still arrives and replaces it. Nothing is stale for longer than a
+     * round trip, and the offset now has rows to land on.
+     */
+    var detail by remember(type, id) { mutableStateOf(DetailMemory.get(type, id)) }
     // Download asks two questions before it starts anything, and both answers come out of
     // the stream itself — see DownloadSheet.
     // Which thing the download sheet is for: a film, or one exact episode with its own name.
@@ -268,6 +285,8 @@ fun DetailScreen(
         }
     }
 
+    LaunchedEffect(detail) { detail?.let { DetailMemory.put(type, id, it) } }
+
     val d = detail
     if (d == null) {
         Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
@@ -417,7 +436,7 @@ fun DetailScreen(
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
                             row.forEach { c ->
                                 AsyncImage(
-                                    model = c.poster,
+                                    model = MbImg.poster(c.poster),
                                     contentDescription = c.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
@@ -682,7 +701,7 @@ private fun EpisodeRow(e: Episode, onPlay: () -> Unit, onDownload: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
                 AsyncImage(
-                    model = e.still,
+                    model = MbImg.thumb(e.still),
                     contentDescription = e.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.width(126.dp).aspectRatio(16f / 9f)
@@ -753,7 +772,7 @@ private fun TrailersAndAbout(d: TitleDetail, onTrailer: (String?) -> Unit) {
                     ) { IconClose(13.dp, Color.White) }
                 } else {
                     AsyncImage(
-                        model = d.backdrop,
+                        model = MbImg.wide(d.backdrop),
                         contentDescription = "Trailer",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize()
@@ -817,7 +836,7 @@ private fun CastRail(cast: List<CastMember>) {
                 Column(Modifier.width(74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (c.photo != null) {
                         AsyncImage(
-                            model = c.photo,
+                            model = MbImg.thumb(c.photo),
                             contentDescription = c.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(64.dp).clip(CircleShape).background(MhCard)
@@ -886,3 +905,26 @@ internal data class DownloadTarget(
     val episodeTitle: String?,
     val runtimeMin: Int?,
 )
+
+/**
+ * The last few title pages, as they were last drawn.
+ *
+ * Twelve of them, oldest dropped: enough that a viewer moving between a title, its player and
+ * back finds the page instantly, small enough that it can never be the reason this app is
+ * holding memory. Process-lifetime on purpose — a new session should ask the gateway again.
+ */
+internal object DetailMemory {
+    private const val MAX = 12
+    private val byKey = LinkedHashMap<String, TitleDetail>()
+
+    private fun key(type: String, id: Int) = "$type:$id"
+
+    fun get(type: String, id: Int): TitleDetail? = synchronized(byKey) { byKey[key(type, id)] }
+
+    fun put(type: String, id: Int, detail: TitleDetail) = synchronized(byKey) {
+        val k = key(type, id)
+        byKey.remove(k)
+        byKey[k] = detail
+        while (byKey.size > MAX) byKey.remove(byKey.keys.first())
+    }
+}

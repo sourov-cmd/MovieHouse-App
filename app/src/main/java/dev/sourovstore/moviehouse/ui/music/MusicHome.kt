@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -228,7 +229,7 @@ internal fun SongRow(index: Int?, card: Card, onOpen: (Card) -> Unit) {
             )
         }
         AsyncImage(
-            model = card.poster,
+            model = MbImg.poster(card.poster),
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(MhCard),
@@ -287,7 +288,7 @@ private fun MusicShelf(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
 private fun ArtCard(card: Card, onOpen: (Card) -> Unit) {
     Column(Modifier.width(146.dp).clickable { onOpen(card) }) {
         AsyncImage(
-            model = card.poster,
+            model = MbImg.poster(card.poster),
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.size(146.dp).clip(RoundedCornerShape(6.dp)).background(MhCard),

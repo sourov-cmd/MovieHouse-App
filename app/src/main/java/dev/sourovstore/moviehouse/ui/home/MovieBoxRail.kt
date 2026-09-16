@@ -160,6 +160,26 @@ fun MovieBoxGrid(
     LaunchedEffect(rail.id) {
         if (plain) rows = runCatching { MovieBoxClient.filterRows(rail.subjectType) }.getOrNull().orEmpty()
     }
+    /*
+     * ORDER, ON A SHELF THAT HAS NO FILTER PAGE OF ITS OWN (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * He asked for the row of chips he sees on their own category pages — For You, Hottest,
+     * Latest, Rating — on every category page, including the curated ones like South Indian.
+     *
+     * Measured the same day: their ranking endpoint, which is what a curated shelf is made
+     * of, **ignores** `sort`, `genre`, `year` and `classify` outright — all four sorts came
+     * back as the identical rows in the identical order. So there is nothing to ask them
+     * for, and asking their list endpoint instead would fill a curated shelf with titles
+     * that are not in it.
+     *
+     * What is honest, and what this does: order the shelf's OWN titles by what they
+     * themselves publish. For You is their order untouched, Latest is by release date,
+     * Rating is by the IMDb figure on the row, and A–Z is by name. No title enters or
+     * leaves the shelf; only the order changes, and the shelf keeps loading its next pages
+     * underneath. `sortOf` is pure and is covered by MbShelfOrderTest.
+     */
+    val curated = rail.cat.isNotBlank()
+    var order by remember(rail.id) { mutableStateOf(MbShelfOrder.DEFAULT) }
     fun base(type: String) = when (type) {
         "genre" -> rail.genre; "country" -> rail.country; "classify" -> rail.classify
         "sort" -> rail.sort; "year" -> rail.year; else -> ""
@@ -179,10 +199,28 @@ fun MovieBoxGrid(
         )
     }
 
-    var cards by remember(rail.id, picks) { mutableStateOf<List<Card>>(emptyList()) }
-    var page by remember(rail.id, picks) { mutableIntStateOf(0) }
-    var more by remember(rail.id, picks) { mutableStateOf(true) }
-    var loading by remember(rail.id, picks) { mutableStateOf(false) }
+    /*
+     * WHAT THIS PAGE HAS ALREADY LOADED, KEPT OUTSIDE COMPOSITION (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"যদি কথাও থেকে কোনো ভিডিও চালু করা হয় আর কোনো কারনে ভিডিও থেকে বের হয়ে যাওয়া হয় তখন অনেক
+     * ক্ষেত্রে মনে হয় সেই আগের সেই যায়গায় ফিরিয়ে দেওয়া হয় না"* — open a title from a category
+     * page, come back, and you are at the top again.
+     *
+     * The scroll position itself was never lost (it is saved by the shell). What was lost is
+     * every page this grid had fetched: they lived in `remember`, so leaving the screen threw
+     * them away, and restoring "row 40" against a list that is twenty items long again puts
+     * the reader at the top. MbMemory is the same store the home shelves already use, keyed
+     * per shelf AND per chip selection, so a filtered page and an unfiltered one do not
+     * overwrite each other.
+     */
+    val key = remember(rail.id, picks) {
+        rail.id + (if (picks.isEmpty()) "" else picks.entries.sortedBy { it.key }
+            .joinToString(",", prefix = "|") { it.key + "=" + it.value })
+    }
+    var cards by remember(key) { mutableStateOf(MbMemory.cardsOf(key)) }
+    var page by remember(key) { mutableIntStateOf(MbMemory.pageOf(key)) }
+    var more by remember(key) { mutableStateOf(MbMemory.moreOf(key)) }
+    var loading by remember(key) { mutableStateOf(false) }
     /*
      * Counts the tries, so a failed page is tried again by itself.
      * -------------------------------------------------------------------------
@@ -192,7 +230,7 @@ fun MovieBoxGrid(
      * and a category the viewer was already at the end of just sat there. This counter
      * changes on every attempt, which is what makes the next try happen on its own.
      */
-    var tries by remember(rail.id, picks) { mutableIntStateOf(0) }
+    var tries by remember(key) { mutableIntStateOf(0) }
 
     suspend fun loadNext() {
         if (loading || !more) return
@@ -204,6 +242,7 @@ fun MovieBoxGrid(
             cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
             page = next
             more = got.hasMore
+            MbMemory.remember(key, cards, page, more)
         } else {
             /*
              * A moment's failure is not the end of the category.
@@ -222,7 +261,9 @@ fun MovieBoxGrid(
         loading = false
     }
 
-    LaunchedEffect(rail.id, picks, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(key, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    // What the grid draws: the loaded titles, in the order the chip row asks for.
+    val shown = remember(cards, order) { MbShelfOrder.sortOf(cards, order) }
 
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
         item { Spacer(Modifier.height(topInset + 92.dp)) }
@@ -258,7 +299,34 @@ fun MovieBoxGrid(
                 }
             }
         }
-        items(cards.chunked(3)) { row ->
+        if (curated) {
+            item(key = "mb-order") {
+                LazyRow(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    items(MbShelfOrder.ALL) { o ->
+                        val on = o == order
+                        Box(
+                            Modifier.padding(end = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (on) Color(0x2EE50914) else MhCard)
+                                .clickable { if (!on) order = o }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                MbShelfOrder.label(o),
+                                color = if (on) MhRed else Color(0xFFCFCFCF),
+                                fontSize = 12.sp,
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        items(shown.chunked(3)) { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
                 row.forEach { c ->
                     Box(Modifier.weight(1f).padding(horizontal = 3.dp)) {

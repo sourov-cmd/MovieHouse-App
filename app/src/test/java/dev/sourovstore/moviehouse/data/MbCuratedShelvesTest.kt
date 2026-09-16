@@ -50,8 +50,16 @@ class MbCuratedShelvesTest {
         assertTrue(MovieBoxMobile.tabShelvesOf(tabPage).any { it.title == "Fight Stars: Cena Action Night" })
     }
 
+    /**
+     * Their curated shelves do not fill their pages, so only an EMPTY page ends one.
+     *
+     * Measured 2026-09-16: South Indian answers 15, 13, 7 and then 0 rows for pages asked
+     * twenty at a time — 35 titles. The old rule ("fewer than asked for means the end")
+     * stopped that shelf at 15, which is the owner's report that a category's own page
+     * shows only what the home page already showed.
+     */
     @Test
-    fun `a ranking page is its subjectList, and a short page means the end`() {
+    fun `a short ranking page still has more, and only an empty page ends the shelf`() {
         val j = JSONObject(
             """{"code":0,"data":{"title":"UllU Drama List","subjectList":[
                  {"subjectId":"9","title":"X","subjectType":2,"genre":"Adult",
@@ -60,9 +68,12 @@ class MbCuratedShelvesTest {
         val full = MovieBoxMobile.rankingPageOf(j, 1)
         assertEquals(1, full.items.length())
         assertTrue(full.hasMore)
-        val short = MovieBoxMobile.rankingPageOf(j, 20)
-        assertFalse(short.hasMore)
+        // One row out of a page of twenty: their pages really do come back like this.
+        assertTrue(MovieBoxMobile.rankingPageOf(j, 20).hasMore)
+        val empty = JSONObject("""{"code":0,"data":{"subjectList":[]}}""")
+        assertFalse(MovieBoxMobile.rankingPageOf(empty, 20).hasMore)
         assertEquals(0, MovieBoxMobile.rankingPageOf(null, 20).items.length())
+        assertFalse(MovieBoxMobile.rankingPageOf(null, 20).hasMore)
     }
 
     @Test

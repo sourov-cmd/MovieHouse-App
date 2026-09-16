@@ -154,5 +154,56 @@ object Api {
         }
     }
 
+    /**
+     * How many people reacted to these clips, and with what.
+     *
+     * Asked for a whole feed page at once (their endpoint takes up to forty ids) because a
+     * request per clip on a vertical feed is a request per swipe. An empty map on any
+     * failure: a clip with no reaction line is a clip, a crash is not.
+     */
+    suspend fun clipReactions(ids: List<String>): Map<String, Map<String, Int>> =
+        withContext(Dispatchers.IO) {
+            if (ids.isEmpty()) return@withContext emptyMap()
+            runCatching {
+                val body = get("/v1/clips/reactions?ids=" + ids.take(40).joinToString(",") { enc(it) })
+                val items = org.json.JSONObject(body).optJSONObject("items") ?: return@runCatching emptyMap()
+                val out = mutableMapOf<String, Map<String, Int>>()
+                for (id in items.keys()) {
+                    val o = items.optJSONObject(id) ?: continue
+                    val one = mutableMapOf<String, Int>()
+                    for (k in o.keys()) one[k] = o.optInt(k)
+                    out[id] = one
+                }
+                out.toMap()
+            }.getOrElse { emptyMap() }
+        }
+
+    /**
+     * This viewer's reaction to one clip: `on` adds it, `off` takes it back.
+     * Returns every count that clip now has, so the number under the finger is the
+     * gateway's own and not a guess made on the phone.
+     */
+    suspend fun clipReact(miniId: String, kind: String, on: Boolean): Map<String, Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = "{\"miniId\":" + quote(miniId) + ",\"kind\":" + quote(kind) +
+                    ",\"delta\":" + (if (on) "1" else "-1") + "}"
+                val req = Request.Builder()
+                    .url(BuildConfig.API_BASE + "/v1/clips/react")
+                    .header("User-Agent", "MovieHouse-Android/" + BuildConfig.VERSION_NAME)
+                    .apply { sessionToken()?.let { header("Authorization", "Bearer $it") } }
+                    .post(body.toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    val counts = org.json.JSONObject(text).optJSONObject("counts")
+                        ?: return@runCatching emptyMap()
+                    val out = mutableMapOf<String, Int>()
+                    for (k in counts.keys()) out[k] = counts.optInt(k)
+                    out.toMap()
+                }
+            }.getOrElse { emptyMap() }
+        }
+
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }

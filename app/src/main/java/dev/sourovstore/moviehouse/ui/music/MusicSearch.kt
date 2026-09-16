@@ -55,10 +55,11 @@ import kotlinx.coroutines.delay
  * The music section's own search.
  *
  * Separate from the app's search, as the owner asked — a music query answers with music and
- * nothing else. It is still their library and their search endpoint: the filtering is done
- * here because theirs cannot do it (measured 2026-09-16: it ignores `subjectType` outright
- * and answers `tabId: 4` with nothing at all), so their pages are walked and only their
- * music rows are kept. See [MovieBoxClient.musicSearch].
+ * nothing else. It is their library and their search endpoint, and since 1.2.4 it is asked
+ * *as a music search*: their `tabId` takes their own tab NAME, and `"Music"` answers twenty
+ * songs a page where the numeric id we used to send answered nothing at all. That was the
+ * owner's *"Music এরটাতো সার্চ অনুযায়ী কাজই করে না"* (2026-09-16). Their suggestions are
+ * offered while typing here too. See [MovieBoxClient.musicSearch].
  *
  * A row here is a line with a running time, like everywhere else in this section, and it
  * opens the ordinary title page so the player, the download and the audio menu are the
@@ -75,11 +76,22 @@ internal fun MusicSearch(
     var results by remember { mutableStateOf<List<Card>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf("") }
+    var hints by remember { mutableStateOf<List<String>>(emptyList()) }
+    var hintsOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    // Typing is not a search. The query settles first, so a five-page walk is not started
+    // Their own suggestion words, 180 ms after the last keystroke.
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) { hints = emptyList(); return@LaunchedEffect }
+        delay(180)
+        val got = runCatching { MovieBoxClient.searchSuggest(q, 6) }.getOrNull().orEmpty()
+        if (query.trim() == q) hints = got
+    }
+
+    // Typing is not a search. The query settles first, so a three-page walk is not started
     // over on every keystroke.
     LaunchedEffect(query) {
         val q = query.trim()
@@ -118,7 +130,7 @@ internal fun MusicSearch(
                             }
                             BasicTextField(
                                 value = query,
-                                onValueChange = { query = it },
+                                onValueChange = { query = it; hintsOpen = true },
                                 singleLine = true,
                                 textStyle = LocalTextStyle.current.copy(
                                     color = Color.White, fontSize = 14.sp,
@@ -141,6 +153,21 @@ internal fun MusicSearch(
                 )
             }
             Spacer(Modifier.height(10.dp))
+            val showHints = if (hintsOpen && query.isNotBlank()) {
+                hints.filter { it.trim().lowercase() != query.trim().lowercase() }.take(5)
+            } else emptyList()
+            for (word in showHints) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { query = word; hintsOpen = false }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconSearch(size = 15.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(word, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                }
+            }
             when {
                 searching && results.isEmpty() ->
                     Box(Modifier.fillMaxWidth().height(120.dp), Alignment.Center) {
@@ -154,7 +181,9 @@ internal fun MusicSearch(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
                     )
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(results, key = { it.id }) { c -> SongRow(null, c, onOpen) }
+                    items(results, key = { it.id }) { c ->
+                        SongRow(null, c) { picked -> hintsOpen = false; onOpen(picked) }
+                    }
                     item { Spacer(Modifier.height(bottomInset + 96.dp)) }
                 }
             }

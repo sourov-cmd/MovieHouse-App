@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -171,8 +172,9 @@ fun HomeScreen(
                             // for as long as that title stayed on top of TMDB's daily list.
                             if (feed.hero.isNotEmpty()) {
                                 var heroAt by remember(feed.hero.size) { mutableIntStateOf(0) }
-                                LaunchedEffect(feed.hero.size) {
-                                    if (feed.hero.size > 1) {
+                                val heroAwake = rememberResumed()
+                                LaunchedEffect(feed.hero.size, heroAwake) {
+                                    if (feed.hero.size > 1 && heroAwake) {
                                         while (true) {
                                             delay(7000)
                                             heroAt = (heroAt + 1) % feed.hero.size
@@ -350,7 +352,7 @@ private fun HeroCard(card: Card, topInset: Dp, onOpen: () -> Unit) {
                 .clickable { onOpen() }
         ) {
             AsyncImage(
-                model = card.posterHi ?: card.backdrop,
+                model = MbImg.wide(card.posterHi ?: card.backdrop),
                 contentDescription = card.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()

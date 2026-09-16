@@ -244,7 +244,11 @@ fun InlinePlayer(
         onDispose { player.removeListener(l) }
     }
 
-    LaunchedEffect(Unit) {
+    // The clock, while somebody is looking at it (see PauseWhenAway/rememberResumed).
+    val resumed = rememberResumed()
+    PauseWhenAway(player)
+    LaunchedEffect(resumed) {
+        if (!resumed) return@LaunchedEffect
         while (true) { position = player.currentPosition; delay(800) }
     }
 
@@ -256,7 +260,8 @@ fun InlinePlayer(
     // REMUX), then advance to the next playable source carrying the position across. This
     // touches nothing that is already playing: a source that reaches STATE_READY resets the
     // counter and is left completely alone.
-    LaunchedEffect(chosen?.url) {
+    LaunchedEffect(chosen?.url, resumed) {
+        if (!resumed) return@LaunchedEffect
         var stalledFor = 0
         val grace = chosen?.stallGraceSec ?: 9
         while (true) {

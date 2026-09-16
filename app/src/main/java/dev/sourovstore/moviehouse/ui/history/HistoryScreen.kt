@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.HistoryEntry
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,7 +89,7 @@ fun HistoryScreen(
                     ) {
                         Box(Modifier.width(74.dp)) {
                             AsyncImage(
-                                model = h.poster,
+                                model = MbImg.thumb(h.poster),
                                 contentDescription = h.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)

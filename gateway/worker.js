@@ -1448,6 +1448,11 @@ async function routeMbRecipe(env, request) {
             /* Their own filter chips for one tab (categories and sub-categories):
              * `filter-items?tabId=N`. Used by the catalogue grids. */
             filterItems: "/wefeed-mobile-bff/subject-api/filter-items",
+            /* Type-ahead: `subject-api/search-suggest?keyword=` answers `data.items[].word`,
+             * twenty suggestions from four letters. Measured 2026-09-16. The signature must
+             * be computed over the RAW keyword while the request carries it encoded — see
+             * MovieBoxMobile.searchSuggest. */
+            searchSuggest: "/wefeed-mobile-bff/subject-api/search-suggest",
           },
         }
       : recipe.mobile;
@@ -2237,6 +2242,88 @@ async function routeSearches(env) {
     return json({ enough: items.length >= 6, items }, 200, { "cache-control": "public, max-age=300" });
   } catch {
     return json(empty, 200, { "cache-control": "public, max-age=60" });
+  }
+}
+
+/*
+ * REACTIONS ON CLIPS — ours, not the origin's (owner, 2026-09-16)
+ * =============================================================================
+ * *"এখানে যদি Reaction দেওয়ার সিস্টেম থাকতো তাহলে ষোলোকলা পূর্ণ হতো ভাই"*
+ *
+ * The origin has no reaction API we may write to, so the counts are this app's own: one
+ * row per clip and kind in D1, incremented by the handset. That also means they are real
+ * numbers about our own viewers rather than a decoration — and they survive a reinstall,
+ * which a number kept on the phone would not.
+ *
+ * The table is created on first use, so moving accounts needs no migration step (the same
+ * reason `storePut` heals itself). Kinds are an allowlist: an unknown kind is 400 rather
+ * than a new column of junk, and one POST moves one count by one.
+ */
+const CLIP_REACTIONS = ["like", "love", "funny", "wow"];
+let CLIP_TABLE_READY = false;
+
+async function ensureClipTable(env) {
+  if (CLIP_TABLE_READY || !env.STORE) return CLIP_TABLE_READY;
+  try {
+    await env.STORE.prepare(
+      `CREATE TABLE IF NOT EXISTS clip_reactions (
+         mini_id TEXT NOT NULL,
+         kind TEXT NOT NULL,
+         n INTEGER NOT NULL DEFAULT 0,
+         updated_at INTEGER,
+         PRIMARY KEY (mini_id, kind)
+       )`).run();
+    CLIP_TABLE_READY = true;
+  } catch {}
+  return CLIP_TABLE_READY;
+}
+
+/** The counts for up to forty clips in one round trip: a feed page asks once. */
+async function routeClipReactions(env, url) {
+  const ids = (url.searchParams.get("ids") || "")
+    .split(",").map((x) => x.trim()).filter(Boolean).slice(0, 40);
+  const empty = { items: {} };
+  if (!ids.length || !env.STORE) return json(empty, 200, { "cache-control": "no-store" });
+  if (!(await ensureClipTable(env))) return json(empty, 200, { "cache-control": "no-store" });
+  try {
+    const marks = ids.map((_, i) => "?" + (i + 1)).join(",");
+    const rs = await env.STORE.prepare(
+      `SELECT mini_id, kind, n FROM clip_reactions WHERE mini_id IN (${marks})`)
+      .bind(...ids).all();
+    const items = {};
+    for (const row of (rs && rs.results) || []) {
+      if (!items[row.mini_id]) items[row.mini_id] = {};
+      items[row.mini_id][row.kind] = row.n;
+    }
+    return json({ items }, 200, { "cache-control": "no-store" });
+  } catch {
+    return json(empty, 200, { "cache-control": "no-store" });
+  }
+}
+
+async function routeClipReact(env, request) {
+  let body = {};
+  try { body = await request.json(); } catch {}
+  const miniId = String(body.miniId || "").trim().slice(0, 64);
+  const kind = String(body.kind || "").trim().toLowerCase();
+  // A tap adds one, a second tap on the same reaction takes it back. Nothing else.
+  const delta = body.delta === -1 ? -1 : 1;
+  if (!miniId || !CLIP_REACTIONS.includes(kind)) return json({ error: "bad_request" }, 400);
+  if (!env.STORE || !(await ensureClipTable(env))) return json({ counts: {} });
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    await env.STORE.prepare(
+      `INSERT INTO clip_reactions (mini_id, kind, n, updated_at) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(mini_id, kind) DO UPDATE SET
+         n = MAX(0, clip_reactions.n + ?3), updated_at = ?4`)
+      .bind(miniId, kind, delta, now).run();
+    const rs = await env.STORE.prepare(
+      `SELECT kind, n FROM clip_reactions WHERE mini_id = ?1`).bind(miniId).all();
+    const counts = {};
+    for (const row of (rs && rs.results) || []) counts[row.kind] = row.n;
+    return json({ counts }, 200, { "cache-control": "no-store" });
+  } catch (e) {
+    return json({ counts: {} }, 200, { "cache-control": "no-store" });
   }
 }
 
@@ -6007,6 +6094,8 @@ export default {
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
+      if (p === "/v1/clips/reactions") return routeClipReactions(env, url);
+      if (p === "/v1/clips/react" && request.method === "POST") return routeClipReact(env, request);
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);

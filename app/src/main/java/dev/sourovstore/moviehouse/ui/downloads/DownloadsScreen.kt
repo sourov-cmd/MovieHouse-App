@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.download.DownloadMeta
@@ -202,7 +203,7 @@ private fun RemoteRow(row: ShelfRow, onOpen: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!row.poster.isNullOrBlank()) {
                 AsyncImage(
-                    model = row.poster,
+                    model = MbImg.thumb(row.poster),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(width = 48.dp, height = 68.dp).clip(RoundedCornerShape(6.dp))
@@ -269,7 +270,7 @@ internal fun DownloadRow(
             val poster = meta?.poster
             if (!poster.isNullOrBlank()) {
                 AsyncImage(
-                    model = poster,
+                    model = MbImg.thumb(poster),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))

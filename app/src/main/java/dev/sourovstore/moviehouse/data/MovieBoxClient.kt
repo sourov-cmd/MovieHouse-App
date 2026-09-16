@@ -696,7 +696,13 @@ object MovieBoxClient {
      * Returns [] on any failure — a search must still show its TMDB results when
      * MovieBox is unreachable, offline or rate limited.
      */
-    suspend fun catalogueSearch(query: String, perPage: Int = 20): List<MbHit> =
+    suspend fun catalogueSearch(
+        query: String,
+        perPage: Int = 20,
+        /** One of [MovieBoxMobile.SEARCH_TABS] — their own spelling. "All" is everything. */
+        tab: String = "All",
+        page: Int = 1,
+    ): List<MbHit> =
         withContext(Dispatchers.IO) {
             val out = mutableListOf<MbHit>()
             val r = recipe() ?: return@withContext out
@@ -706,11 +712,17 @@ object MovieBoxClient {
                 // The app API answers search as well, and it is the one MovieBox keeps
                 // current, so it is asked first and the web path is the fallback.
                 val mob = r.mobile
-                val appItems = if (mob != null) MovieBoxMobile.searchItems(mob, query, perPage) else null
+                val appItems =
+                    if (mob != null) MovieBoxMobile.searchItems(mob, query, perPage, page, tab) else null
                 if (appItems != null && appItems.length() > 0) {
                     out.addAll(hitsFrom(appItems))
                     return@runCatching
                 }
+                // Their older web path knows nothing of tabs or pages, so it stands in only
+                // for the first page of an unnarrowed search — otherwise a "page 3 of Music"
+                // would come back as page 1 of everything, which looks like working search
+                // and is not.
+                if (page > 1 || tab != "All") return@runCatching
                 val jwt = guestJwt(r) ?: return@runCatching
                 val tok = clientToken()
                 val body = JSONObject().put("keyword", query).put("page", 1)
@@ -729,6 +741,20 @@ object MovieBoxClient {
             out
         }
 
+    /**
+     * What to type next: their own suggestion words for a partial query.
+     *
+     * Empty on any failure and on a query they have no suggestions for — the search page
+     * then simply shows its results, exactly as it did before.
+     */
+    suspend fun searchSuggest(query: String, limit: Int = 10): List<String> =
+        withContext(Dispatchers.IO) {
+            val r = recipe() ?: return@withContext emptyList()
+            val mob = r.mobile ?: return@withContext emptyList()
+            if (!r.enabled || query.isBlank()) return@withContext emptyList()
+            runCatching { MovieBoxMobile.searchSuggest(mob, query, limit) }.getOrElse { emptyList() }
+        }
+
     /** One shape of search row, whichever MovieBox tier answered. */
     private fun hitsFrom(items: org.json.JSONArray?): List<MbHit> {
         val out = mutableListOf<MbHit>()
@@ -744,7 +770,8 @@ object MovieBoxClient {
             // screens decide where to put it. See MbIdentity.kindOf for the survey those
             // numbers come from.
             val st = o.optInt("subjectType", 1)
-            val cover = o.optJSONObject("cover")?.optString("url").orEmpty()
+            val coverObj = o.optJSONObject("cover")
+            val cover = coverObj?.optString("url").orEmpty()
             if (cover.isBlank()) continue
             val title = o.optString("title")
             if (title.isBlank()) continue
@@ -770,6 +797,13 @@ object MovieBoxClient {
                     cam = o.optBoolean("isCam", false),
                     durationSeconds = o.optInt("durationSeconds", 0),
                     corner = o.optString("corner").ifBlank { null },
+                    /*
+                     * Their own blurred preview of this very cover, 54 characters of
+                     * BlurHash (verified 2026-09-16 by decoding it: a recognisable blurred
+                     * poster). It costs nothing to carry and it is what lets a card be
+                     * coloured before the poster has downloaded — see ui.common.BlurHash.
+                     */
+                    blur = coverObj?.optString("thumbnail")?.takeIf { it.length > 6 },
                 )
             )
         }
@@ -813,6 +847,8 @@ object MovieBoxClient {
          * looking like everything else and then failing.
          */
         val hasResource: Boolean = true,
+        /** Their `cover.thumbnail`: a 5x5 BlurHash of this row's own poster. */
+        val blur: String? = null,
         /** What that section number means, so a screen never has to read the number. */
         val kind: MbIdentity.Kind = MbIdentity.Kind.FILM,
         /** Seasons they list; 0 when they publish none. */
@@ -907,7 +943,17 @@ object MovieBoxClient {
          * means the title is already their exact name.
          */
         val shelf: String = "",
+        /**
+         * The sub-tabs this shelf carries, when it is one of their multi-tab ranking
+         * sections (Trending Movies: TOP Movies / Cinema / Bollywood / …). Each one has its
+         * own pageable category id, so picking one swaps the row AND what its own page
+         * shows. Empty for every ordinary shelf, which is all of the recipe's.
+         */
+        val groups: List<RailGroup> = emptyList(),
     )
+
+    /** One sub-tab of a shelf: their name for it and the category id that pages it. */
+    data class RailGroup(val title: String, val cat: String)
 
     /**
      * Only what an older or unreachable recipe falls back to. Two rules are baked in and
@@ -1135,8 +1181,19 @@ object MovieBoxClient {
                 // ranking endpoint, a bare srcTab shelf holds what their tab page carries
                 // and nothing more. Only a plain rail is a catalogue filter.
                 if (rail.cat.isNotBlank()) {
+                    /*
+                     * Their curated shelves page unevenly (15, 13, 7, 0 for a 35-title
+                     * category), so `hasMore` here means "that page had rows", and the
+                     * shelf ends only on an empty one — see MovieBoxMobile.rankingPageOf.
+                     * A page that came back empty because their host stumbled is asked once
+                     * more before the shelf is closed: about 2% of calls need a second try
+                     * (measured 2026-09-15), and closing a category early is exactly the
+                     * complaint this change exists to fix.
+                     */
                     val p = MovieBoxMobile.ranking(mob, rail.cat, page, 20)
-                    return@runCatching MbPage(hitsFrom(p.items), p.hasMore)
+                    if (p.items.length() > 0) return@runCatching MbPage(hitsFrom(p.items), true)
+                    val again = MovieBoxMobile.ranking(mob, rail.cat, page, 20)
+                    return@runCatching MbPage(hitsFrom(again.items), again.items.length() > 0)
                 }
                 if (rail.srcTab > 0) {
                     if (page > 1) return@runCatching MbPage(emptyList(), false)
@@ -1201,6 +1258,7 @@ object MovieBoxClient {
                     tab = tab.id,
                     adult = tab.adult,
                     extra = true,
+                    groups = shelf.groups.map { g -> RailGroup(UiText.clean(g.title), g.cat) },
                 )
             }
         }.getOrElse { emptyList() }
@@ -1233,6 +1291,46 @@ object MovieBoxClient {
      */
     private val tabShelves = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<MovieBoxMobile.TabShelf>>>()
     private const val TAB_TTL = 10 * 60 * 1000L
+
+    /**
+     * Their billboard for one of our tabs: their wide artwork, their names, their order,
+     * their rotation speed. Empty when that tab of theirs carries no banner section, and
+     * the page then falls back to the top of its first shelf exactly as before.
+     */
+    data class MbBanner(
+        val hit: MbHit?,
+        val image: String,
+        val name: String,
+        val blur: String?,
+    )
+
+    private val tabBanners = mutableMapOf<Int, Triple<Long, List<MbBanner>, Int>>()
+
+    suspend fun bannersOf(tab: Tab): Pair<List<MbBanner>, Int> = withContext(Dispatchers.IO) {
+        if (tab.srcTab <= 0) return@withContext emptyList<MbBanner>() to 0
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList<MbBanner>() to 0
+        val mob = r.mobile ?: return@withContext emptyList<MbBanner>() to 0
+        val now = System.currentTimeMillis()
+        tabBanners[tab.srcTab]?.let { (at, list, every) ->
+            if (now - at < TAB_TTL && list.isNotEmpty()) return@withContext list to every
+        }
+        runCatching {
+            MovieBoxAdult.ensure()
+            val (banners, every) = MovieBoxMobile.tabBanners(mob, tab.srcTab)
+            val made = banners.mapNotNull { b ->
+                val sub = b.subject
+                val hit = if (sub == null) null else {
+                    val arr = org.json.JSONArray().put(sub)
+                    hitsFrom(arr).firstOrNull()
+                }
+                // A banner with no title behind it can only be an advertisement for
+                // something we cannot open, so it is not drawn at all.
+                if (hit == null) null else MbBanner(hit, b.image, b.name.ifBlank { hit.title }, b.blur)
+            }
+            if (made.isNotEmpty()) tabBanners[tab.srcTab] = Triple(now, made, every)
+            made to every
+        }.getOrElse { emptyList<MbBanner>() to 0 }
+    }
 
     private suspend fun tabShelvesCached(mob: MovieBoxMobile.Cfg, tabId: Int): List<MovieBoxMobile.TabShelf> {
         val now = System.currentTimeMillis()
@@ -1399,7 +1497,19 @@ object MovieBoxClient {
      * or four music rows in the first three pages of a music query, so a few pages are
      * read rather than one; the walk stops early the moment a page comes back short.
      */
-    suspend fun musicSearch(query: String, pages: Int = 5): List<MbHit> = withContext(Dispatchers.IO) {
+    /**
+     * A music search that is really a music search (owner, 2026-09-16).
+     *
+     * It used to ask an unnarrowed search and then keep only the rows that happened to be
+     * songs — five pages of films to find three tracks, and for most queries nothing at
+     * all. Their search takes a tab NAME (measured: `tabId: "Music"` answers twenty
+     * subjectType-6 rows for "arijit singh", and pages on properly: three pages, sixty
+     * songs, no repeats), so that is what this asks for now.
+     *
+     * The section filter stays as a belt: a row that is not a song does not enter a music
+     * screen even if their tab ever answers with one.
+     */
+    suspend fun musicSearch(query: String, pages: Int = 3): List<MbHit> = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext emptyList()
         val mob = r.mobile ?: return@withContext emptyList()
         val st = sectionType(r, "music", 6)
@@ -1409,12 +1519,18 @@ object MovieBoxClient {
             val out = mutableListOf<MbHit>()
             val seen = mutableSetOf<String>()
             for (page in 1..pages.coerceAtLeast(1)) {
-                val items = MovieBoxMobile.searchItems(mob, query, MovieBoxMobile.PER_PAGE_MAX, page)
+                val items = MovieBoxMobile.searchItems(
+                    mob, query, MovieBoxMobile.PER_PAGE_MAX, page, "Music",
+                )
                 if (items.length() == 0) break
+                var fresh = 0
                 for (h in hitsFrom(items)) {
-                    if (h.subjectType == st && seen.add(h.subjectId)) out.add(h)
+                    if (h.subjectType == st && seen.add(h.subjectId)) { out.add(h); fresh++ }
                 }
-                if (items.length() < MovieBoxMobile.PER_PAGE_MAX) break
+                // Their `pager.hasMore` is not to be trusted here (measured: it says false
+                // while page two still brings twenty new songs), so paging stops when a page
+                // brings nothing new instead.
+                if (fresh == 0) break
             }
             out
         }.getOrElse { emptyList() }

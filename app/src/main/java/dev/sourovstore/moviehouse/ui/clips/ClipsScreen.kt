@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +41,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.DownloadRequest
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -49,7 +53,11 @@ import dev.sourovstore.moviehouse.data.SubtitleCache
 import dev.sourovstore.moviehouse.data.SubtitleTrack
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconDownload
+import dev.sourovstore.moviehouse.ui.common.IconHeart
+import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
+import dev.sourovstore.moviehouse.ui.common.rememberResumed
 import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.player.AudioLabels
@@ -89,18 +97,45 @@ fun ClipsScreen(
     topInset: Dp,
     bottomInset: Dp,
     onOpen: (Card) -> Unit,
-    /** True while the feed is playing untouched, so the shell can clear the bottom bar. */
+    /**
+     * Whether the shell must clear its bottom bar.
+     *
+     * THIS IS NOW ALWAYS TRUE WHILE CLIPS IS ON SCREEN (owner, 2026-09-16)
+     * *"আমি চাই শর্টসে ওই অপশনটা কখনোই আসবেই না কারন সেটার কারনে কেউ যখন Episode,Quality
+     * ইত্যাদিগুলো পরিবর্তন করার জন্য ক্লিক করতেছি তখন ভাই নিচের ওই বারটা এসে ঢেকে দিচ্ছে"* —
+     * it used to come back on a pause and on every sheet, which is exactly when the sheet it
+     * covered was open. A clip owns the whole screen; the way out is the arrow top-left.
+     */
     onImmersive: (Boolean) -> Unit = {},
+    /** Out of Clips, the way the original does it: an arrow in the top-left corner. */
+    onBack: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var subjects by remember { mutableStateOf<List<Card>>(emptyList()) }
-    var feed by remember { mutableStateOf<List<ClipItem>>(emptyList()) }
-    var page by remember { mutableIntStateOf(0) }
-    var more by remember { mutableStateOf(true) }
-    var nextSubject by remember { mutableIntStateOf(0) }
+    /*
+     * WHERE THE FEED LIVES (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"কোনো কারনে ভিডিও থেকে বের হয়ে যাওয়া হয় তখন অনেক ক্ষেত্রে … সেই আগের সেই যায়গায় ফিরিয়ে
+     * দেওয়া হয় না"* — and Clips was one of those places. Opening a title from a clip unmounts
+     * this screen, and `remember` does not survive that (only `rememberSaveable` does, and a
+     * feed of parsed clips is not a Bundle). So the whole feed — the titles, the clips, how
+     * far in the viewer was — is held in [ClipsMemory], and coming back resumes on the same
+     * clip instead of loading a fresh feed from the top.
+     */
+    var subjects by remember { mutableStateOf(ClipsMemory.subjects) }
+    var feed by remember { mutableStateOf(ClipsMemory.feed) }
+    var page by remember { mutableIntStateOf(ClipsMemory.page) }
+    var more by remember { mutableStateOf(ClipsMemory.more) }
+    var nextSubject by remember { mutableIntStateOf(ClipsMemory.nextSubject) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    /** Each title's own episode list, as their endpoint gave it, for the picker and the next episode. */
+    val episodes = ClipsMemory.episodes
+    /** Clips whose next episode has already been queued, so it is queued once and not per loop. */
+    val advanced = ClipsMemory.advanced
+    /** How many people reacted to a clip, by our own gateway, and which reaction is this phone's. */
+    val reactions = remember { mutableStateMapOf<String, Int>() }
+    var myReaction by remember { mutableStateOf<String?>(null) }
 
     // The viewer's picks, per feed item where it matters and once for the session where
     // it does not: quality and speed hold across clips (the way the original does it),
@@ -155,10 +190,22 @@ fun ClipsScreen(
         loading = false
     }
 
-    /** Fill the feed from the next subject that has playable shorts. */
+    /*
+     * ONE CLIP PER TITLE, NOT TEN (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"যেকোনো টাইটেলের ক্ষেত্রেই সেটার ১০ টা পর্যন্ত Episode দেখানোর পরেই অন্য টাইটেলের ভিডিও আসে এটা
+     * কোনো সিস্টেম হলো … তাহলে টাইটেলকেই জোড় করে Episode দেখানোর কোনো দরকার আছে বলেন"*
+     *
+     * He is right, and the old behaviour was mine: the feed appended a title's whole first
+     * page — up to ten episodes — before moving on, so ten swipes were spent on one story
+     * whether or not the viewer liked it. Now each title enters the feed once, with its
+     * first episode. Whoever likes it gets the next episode inserted right behind the one
+     * they watched through ([advanceFrom]) and can jump anywhere from the episode sheet;
+     * whoever does not, meets a different title on the next swipe.
+     */
     suspend fun fillFeed() {
         var guard = 0
-        while (feed.size < 40 && guard < 6) {
+        while (feed.size < 24 && guard < 8) {
             guard++
             if (nextSubject >= subjects.size) {
                 loadSubjects()
@@ -169,7 +216,9 @@ fun ClipsScreen(
             val id = card.mbId ?: continue
             val clips = runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
             if (clips.isEmpty()) continue
-            feed = feed + clips.map { ClipItem(card, it) }
+            // Their own page order is the story order; the first is where a stranger starts.
+            episodes[id] = clips
+            feed = feed + ClipItem(card, clips.first())
         }
     }
 
@@ -191,10 +240,22 @@ fun ClipsScreen(
         return
     }
 
-    val pager = rememberPagerState(pageCount = { feed.size })
+    val pager = rememberPagerState(
+        initialPage = ClipsMemory.at.coerceIn(0, (feed.size - 1).coerceAtLeast(0)),
+        pageCount = { feed.size },
+    )
     LaunchedEffect(pager.currentPage, feed.size) {
         if (pager.currentPage >= feed.size - 4) fillFeed()
     }
+    // Everything worth resuming, written back as it changes.
+    LaunchedEffect(feed, subjects, page, nextSubject, more) {
+        ClipsMemory.subjects = subjects
+        ClipsMemory.feed = feed
+        ClipsMemory.page = page
+        ClipsMemory.nextSubject = nextSubject
+        ClipsMemory.more = more
+    }
+    LaunchedEffect(pager.currentPage) { ClipsMemory.at = pager.currentPage }
 
     // What is on this page, and which file of it the picks select.
     val current = feed.getOrNull(pager.currentPage)
@@ -241,11 +302,10 @@ fun ClipsScreen(
         }
     }
     LaunchedEffect(speed, chosenUrl) { player.setPlaybackSpeed(speed) }
-    LaunchedEffect(paused) {
-        player.playWhenReady = !paused
-        onImmersive(!paused && sheet == ClipSheet.NONE)
-    }
-    LaunchedEffect(sheet) { onImmersive(!paused && sheet == ClipSheet.NONE) }
+    LaunchedEffect(paused) { player.playWhenReady = !paused }
+    // Asked for once, and again after any tab change puts this screen back: the shell keeps
+    // its bar hidden the whole time Clips is on screen.
+    LaunchedEffect(Unit) { onImmersive(true) }
     LaunchedEffect(sheet, pager.currentPage) {
         if (sheet != ClipSheet.SUBS) return@LaunchedEffect
         val c = current?.clip ?: return@LaunchedEffect
@@ -259,11 +319,22 @@ fun ClipsScreen(
     // The progress line: read while playing, written by a drag.
     var progress by remember { mutableFloatStateOf(0f) }
     var scrubbing by remember { mutableStateOf(false) }
-    LaunchedEffect(chosenUrl) {
+    // How far in and how long: *"এখানে কেনো যেনো শর্টসটা কত সময়ের ইত্যাদি ওইগুলো দেখাচ্ছে না"*
+    // (owner, 2026-09-16). Read from the player itself, so it is the real clock of the file
+    // that is playing rather than the length the feed claims.
+    var posMs by remember { mutableLongStateOf(0L) }
+    var durMs by remember { mutableLongStateOf(0L) }
+    val resumed = rememberResumed()
+    PauseWhenAway(player)
+    LaunchedEffect(chosenUrl, resumed) {
+        if (!resumed) return@LaunchedEffect
         while (true) {
+            val d = player.duration
+            val at = player.currentPosition
+            if (d > 0) durMs = d
             if (!scrubbing) {
-                val d = player.duration
-                progress = if (d > 0) player.currentPosition.toFloat() / d else 0f
+                posMs = at
+                progress = if (d > 0) at.toFloat() / d else 0f
             }
             delay(250)
         }
@@ -278,6 +349,39 @@ fun ClipsScreen(
         val seconds = if (item.clip.seconds > 0) item.clip.seconds else 13
         delay((seconds * 600L).coerceIn(4000L, 45000L))
         ClipTaste.watched(item.card.mbGenres)
+        /*
+         * Watched through, so this story earned the next swipe: the following episode of the
+         * same title is put right behind this one, once. Nobody is made to watch episode two
+         * of something they swiped past in three seconds.
+         */
+        if (advanced.add(item.clip.miniId)) {
+            val at = pager.currentPage
+            val list = episodes[item.clip.subjectId]
+                ?: runCatching { MovieBoxClient.clipsOf(item.clip.subjectId) }.getOrNull()
+                    .orEmpty().also { if (it.isNotEmpty()) episodes[item.clip.subjectId] = it }
+            val next = list.filter { it.se == item.clip.se && it.ep > item.clip.ep }.minByOrNull { it.ep }
+                ?: list.filter { it.se > item.clip.se }.minByOrNull { it.se * 10000 + it.ep }
+            if (next != null && feed.none { it.clip.miniId == next.miniId }) {
+                val out = feed.toMutableList()
+                out.add((at + 1).coerceAtMost(out.size), ClipItem(item.card, next))
+                feed = out
+            }
+        }
+    }
+
+    /*
+     * The reactions for what is coming: asked for the next stretch of the feed in one call,
+     * never one call per swipe. Ours, from our own gateway — the origin has no such API.
+     */
+    LaunchedEffect(pager.currentPage, feed.size) {
+        val window = feed.drop(pager.currentPage).take(20).map { it.clip.miniId }
+            .filter { it !in reactions }
+        if (window.isEmpty()) return@LaunchedEffect
+        val got = runCatching { Api.clipReactions(window) }.getOrNull().orEmpty()
+        for (id in window) reactions[id] = got[id]?.get("like") ?: 0
+    }
+    LaunchedEffect(pager.currentPage) {
+        myReaction = current?.clip?.miniId?.let { Settings.clipReaction(it) }
     }
 
     VerticalPager(state = pager, modifier = Modifier.fillMaxSize().background(Color.Black)) { index ->
@@ -337,6 +441,50 @@ fun ClipsScreen(
                     Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = bottomInset + 96.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    /*
+                     * The reaction, at the top of the rail where a thumb reaches it.
+                     *
+                     * *"এখানে যদি Reaction দেওয়ার সিস্টেম থাকতো তাহলে ষোলোকলা পূর্ণ হতো ভাই"* —
+                     * so this is a real one: the count is every MovieHouse viewer's, kept by our
+                     * own gateway, and the number moves the moment it is tapped rather than
+                     * after a round trip. Tapping again takes it back.
+                     */
+                    val mine = myReaction == "like"
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    ) {
+                        Box(
+                            Modifier.size(40.dp)
+                                .background(Color(0x59000000), CircleShape)
+                                .clickable {
+                                    val id = item.clip.miniId
+                                    val on = !mine
+                                    myReaction = if (on) "like" else null
+                                    Settings.setClipReaction(id, if (on) "like" else null)
+                                    reactions[id] = ((reactions[id] ?: 0) + if (on) 1 else -1)
+                                        .coerceAtLeast(0)
+                                    scope.launch {
+                                        val counts = Api.clipReact(id, "like", on)
+                                        counts["like"]?.let { reactions[id] = it }
+                                    }
+                                },
+                            Alignment.Center,
+                        ) {
+                            IconHeart(
+                                size = 21.dp,
+                                tint = if (mine) MhRed else Color.White,
+                                filled = mine,
+                            )
+                        }
+                        val n = reactions[item.clip.miniId] ?: 0
+                        Text(
+                            if (n > 0) countLabel(n) else "Like",
+                            color = Color.White, fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                     val best = item.clip.variants.firstOrNull()
                     if (item.clip.variants.size > 1 || best != null) {
                         RailButton(railQualityLabel(item.clip, qualityPick)) { sheet = ClipSheet.QUALITY }
@@ -393,29 +541,62 @@ fun ClipsScreen(
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
-            Column(
+            Row(
                 Modifier.align(Alignment.BottomStart)
-                    .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 40.dp)
+                    .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 40.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                Text(
-                    MovieBoxCards.plainTitle(item.card.title),
-                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (item.clip.ep > 0) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        "Episode " + item.clip.ep,
-                        color = Color(0xFFBDBDBD), fontSize = 11.sp, maxLines = 1,
+                /*
+                 * THE TITLE'S OWN POSTER, BESIDE ITS NAME (owner, 2026-09-16)
+                 * *"Clips এ কেনো যেনো সেই টাইটেলের Poster টা দেখাচ্ছে না যেটা দেখালে আরো ভালো
+                 * লাগতো"* — the feed knew the poster all along and drew only the name. It is a
+                 * door as well as a picture: tapping it opens the title, like the name does.
+                 */
+                val art = item.card.poster ?: item.clip.cover
+                if (art != null) {
+                    AsyncImage(
+                        model = MbImg.thumb(art),
+                        contentDescription = MovieBoxCards.plainTitle(item.card.title),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(38.dp).aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFF1A1A1A))
+                            .clickable { onOpen(item.card) },
                     )
+                    Spacer(Modifier.width(10.dp))
                 }
-                Spacer(Modifier.height(9.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
-                        .clickable { onOpen(item.card) }
-                        .padding(horizontal = 18.dp, vertical = 6.dp)
-                ) {
-                    Text("Watch all", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Column {
+                    Text(
+                        MovieBoxCards.plainTitle(item.card.title),
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { onOpen(item.card) },
+                    )
+                    // Episode, season when the story has more than one, and the clock.
+                    val where = buildList {
+                        if (item.clip.se > 1) add("S" + item.clip.se)
+                        if (item.clip.ep > 0) add("Episode " + item.clip.ep)
+                        if (index == pager.currentPage && durMs > 0) {
+                            add(clock(posMs) + " / " + clock(durMs))
+                        } else if (item.clip.seconds > 0) {
+                            add(clock(item.clip.seconds * 1000L))
+                        }
+                    }
+                    if (where.isNotEmpty()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            where.joinToString("  \u00B7  "),
+                            color = Color(0xFFBDBDBD), fontSize = 11.sp, maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
+                            .clickable { onOpen(item.card) }
+                            .padding(horizontal = 18.dp, vertical = 6.dp)
+                    ) {
+                        Text("Watch all", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -441,6 +622,22 @@ fun ClipsScreen(
             }
             Spacer(Modifier.height(topInset))
         }
+    }
+
+    /*
+     * THE WAY OUT (owner, 2026-09-16)
+     * *"Back করার জন্যে … উপরে বামদিকে কোর্নারে একটা অপশন রাখেন যেনো সেটাতে ক্লিক করলে যেনো আগের
+     * যায়গায় ফিরত যায়"* — with the bottom bar gone for good, this arrow is the exit, and it sits
+     * where the original keeps it. Drawn over the pager so it is on every clip.
+     */
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(Alignment.TopStart)
+                .padding(start = 6.dp, top = topInset + 6.dp)
+                .size(40.dp)
+                .clickable { onBack() },
+            Alignment.Center,
+        ) { IconBack(size = 24.dp, tint = Color.White) }
     }
 
     // The sheets, over everything.
@@ -552,7 +749,26 @@ private fun subName(t: SubtitleTrack): String =
     t.label.ifBlank { t.language.ifBlank { "Subtitles" } }
 
 /** One page of the feed: the short it belongs to, and the file that plays. */
-private class ClipItem(val card: Card, val clip: MovieBoxMobile.Clip)
+internal class ClipItem(val card: Card, val clip: MovieBoxMobile.Clip)
+
+/**
+ * The feed, across an open-and-come-back.
+ *
+ * Screen-level and deliberately not a ViewModel: this app has no DI graph, and what must
+ * survive is exactly one feed. Dropped with the process, which is the right lifetime for a
+ * shuffled feed — a new session deserves a new shuffle.
+ */
+internal object ClipsMemory {
+    var subjects: List<Card> = emptyList()
+    var feed: List<ClipItem> = emptyList()
+    var page: Int = 0
+    var nextSubject: Int = 0
+    var more: Boolean = true
+    /** Which clip the viewer was on. */
+    var at: Int = 0
+    val episodes = mutableStateMapOf<String, List<MovieBoxMobile.Clip>>()
+    val advanced = mutableSetOf<String>()
+}
 
 /** The viewer's rung if this clip has it, else the best the clip is published in. */
 private fun pickVariant(clip: MovieBoxMobile.Clip, pick: String?): MovieBoxMobile.ClipVariant? {
@@ -567,6 +783,22 @@ private fun pickUrl(clip: MovieBoxMobile.Clip, pick: String?): String =
 private fun railQualityLabel(clip: MovieBoxMobile.Clip, pick: String?): String {
     val v = pickVariant(clip, pick)
     return if (v != null && v.resolution.isNotBlank()) v.resolution + "P" else "Auto"
+}
+
+/** m:ss, and h:mm:ss only when a clip really is that long. */
+private fun clock(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val sec = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/** 1.2K rather than 1234, the way a count is read at a glance. */
+private fun countLabel(n: Int): String = when {
+    n >= 1_000_000 -> String.format("%.1fM", n / 1_000_000.0)
+    n >= 1_000 -> String.format("%.1fK", n / 1_000.0)
+    else -> n.toString()
 }
 
 private fun speedName(s: Float): String =
@@ -676,20 +908,59 @@ private fun EpisodePicker(
             if (got.size < 10) break
             p++
         }
-        eps = all.distinctBy { it.ep }.sortedBy { it.ep }
+        eps = all.distinctBy { it.se to it.ep }.sortedWith(compareBy({ it.se }, { it.ep }))
         loaded = true
     }
     if (!loaded) {
         CircularProgressIndicator(color = MhRed, modifier = Modifier.padding(12.dp))
         return
     }
+    /*
+     * SEASONS, WHEN A SHORT HAS THEM (owner, 2026-09-16)
+     * *"আর ভাই এখানে যদি কয়েকটা Season ও থাকে সেক্ষেত্রে কি হবে?"*
+     *
+     * Measured the same day: of twenty shorts checked live, every one numbered its episodes
+     * inside a single season, so nothing was visibly broken — but "nothing I checked has
+     * two" is not "there cannot be two". Each clip states its own season, so they are read
+     * from the clips themselves: one season and the list is a plain list of episodes, more
+     * than one and a chip row appears above it and the list follows the chosen season.
+     */
+    val seasons = eps.map { it.se }.distinct().sorted()
+    var season by remember(item.clip.subjectId) { mutableIntStateOf(item.clip.se) }
+    LaunchedEffect(seasons) { if (season !in seasons) season = seasons.firstOrNull() ?: 1 }
+    if (seasons.size > 1) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        ) {
+            items(seasons.size) { i ->
+                val se = seasons[i]
+                val on = se == season
+                Text(
+                    "Season " + se,
+                    color = if (on) Color.Black else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                        .background(if (on) Color.White else Color(0x33FFFFFF))
+                        .clickable { season = se }
+                        .padding(horizontal = 13.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+    val shown = if (seasons.size > 1) eps.filter { it.se == season } else eps
     LazyColumn(Modifier.heightIn(max = 320.dp)) {
-        items(eps.size) { i ->
-            val c = eps[i]
-            SheetLine("Episode " + c.ep, selected = c.ep == item.clip.ep) {
+        items(shown.size) { i ->
+            val c = shown[i]
+            SheetLine(
+                "Episode " + c.ep,
+                selected = c.ep == item.clip.ep && c.se == item.clip.se,
+            ) {
                 onClose()
                 val inFeed = feed.indexOfFirst {
-                    it.clip.subjectId == item.clip.subjectId && it.clip.ep == c.ep
+                    it.clip.subjectId == item.clip.subjectId &&
+                        it.clip.se == c.se && it.clip.ep == c.ep
                 }
                 if (inFeed >= 0) {
                     onJump(inFeed)

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconBell
@@ -56,7 +57,7 @@ fun NotificationsScreen(newReleases: List<Card>, topInset: Dp, bottomInset: Dp, 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AsyncImage(
-                        model = c.backdrop ?: c.poster,
+                        model = MbImg.thumb(c.backdrop ?: c.poster),
                         contentDescription = c.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.width(112.dp).aspectRatio(16f / 9f)

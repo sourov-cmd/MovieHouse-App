@@ -80,6 +80,33 @@ fun IconThumbUp(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier 
         drawPath(p, tint, style = Stroke(width = t))
     }
 
+/**
+ * A heart, drawn rather than typed.
+ *
+ * The reaction rail needs a heart and this app draws its own icons: no emoji anywhere in
+ * the interface is the owner's own rule (guarded by NoEmojiInUiTest), and a font emoji also
+ * looks different on every phone. Two arcs and two curves, filled when it is yours.
+ */
+@Composable
+fun IconHeart(
+    size: Dp = 22.dp,
+    tint: Color = Color.White,
+    filled: Boolean = false,
+    modifier: Modifier = Modifier,
+) = Canvas(modifier.size(size)) {
+    val w = this.size.width
+    val t = w * 0.09f
+    val p = Path().apply {
+        moveTo(w * 0.50f, w * 0.86f)
+        cubicTo(w * 0.06f, w * 0.58f, w * 0.10f, w * 0.20f, w * 0.30f, w * 0.18f)
+        cubicTo(w * 0.42f, w * 0.17f, w * 0.48f, w * 0.26f, w * 0.50f, w * 0.32f)
+        cubicTo(w * 0.52f, w * 0.26f, w * 0.58f, w * 0.17f, w * 0.70f, w * 0.18f)
+        cubicTo(w * 0.90f, w * 0.20f, w * 0.94f, w * 0.58f, w * 0.50f, w * 0.86f)
+        close()
+    }
+    if (filled) drawPath(p, tint) else drawPath(p, tint, style = Stroke(width = t))
+}
+
 @Composable
 fun IconShare(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
     Canvas(modifier.size(size)) {

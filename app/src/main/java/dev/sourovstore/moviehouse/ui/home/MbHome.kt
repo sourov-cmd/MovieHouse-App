@@ -27,10 +27,16 @@ import dev.sourovstore.moviehouse.data.MbIdentity
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
+import dev.sourovstore.moviehouse.ui.common.blurPainter
 import dev.sourovstore.moviehouse.ui.common.IconBell
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
+import dev.sourovstore.moviehouse.ui.common.rememberResumed
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -81,7 +87,15 @@ private fun allowed(cards: List<Card>): List<Card> =
  */
 internal object MbHomeMemory {
     var tab: String? = null
-    var openRailId: String? = null
+    /**
+     * The shelf page that was open, kept whole rather than by id.
+     *
+     * A shelf with sub-tabs hands its page a copy of itself carrying the sub-tab's own
+     * category id (see MbRail), and that copy is not in the tab's shelf list — looking it
+     * up by id after coming back from a title found nothing and dropped the viewer onto the
+     * tab instead of back onto the page he was reading.
+     */
+    var openRail: MovieBoxClient.Rail? = null
 }
 
 @Composable
@@ -124,6 +138,23 @@ fun MbHome(
         runCatching { MovieBoxClient.shelfRails(t) }
             .onSuccess { if (it.isNotEmpty()) liveShelves[t.id] = it }
     }
+    /*
+     * THEIR BILLBOARD FOR THIS TAB (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * Their tab pages carry wide artwork made for the top of the page, one picture per
+     * title, with their own rotation interval. Until now this app cropped a portrait poster
+     * into that slot instead — which is his *"পোস্টার ভালোমতো বুঝা যায় না ... কেটে যায়"*.
+     * Read once per tab, kept for as long as the screen lives.
+     */
+    val heroes = remember {
+        mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
+    }
+    LaunchedEffect(tabId, openTab?.srcTab) {
+        val t = openTab ?: return@LaunchedEffect
+        if (t.srcTab <= 0 || heroes.containsKey(t.id)) return@LaunchedEffect
+        runCatching { MovieBoxClient.bannersOf(t) }
+            .onSuccess { got -> if (got.first.isNotEmpty()) heroes[t.id] = got }
+    }
     val ours = layout.rails.filter { it.tab == tabId && (!it.adult || Settings.adultOnHome()) }
     val theirs = (liveShelves[tabId] ?: emptyList())
         .filter { !it.adult || Settings.adultOnHome() }
@@ -132,16 +163,8 @@ fun MbHome(
     // one that is still true today.
     val alsoTheirs = theirs.map { MovieBoxCards.norm(it.title) }.toSet()
     val shelves = theirs + ours.filter { MovieBoxCards.norm(it.title) !in alsoTheirs }
-    var openRail by remember {
-        mutableStateOf(layout.rails.firstOrNull { it.id == MbHomeMemory.openRailId })
-    }
-    // A live shelf can be the one that was open when the viewer left the screen.
-    LaunchedEffect(shelves) {
-        if (openRail == null && MbHomeMemory.openRailId != null) {
-            openRail = shelves.firstOrNull { it.id == MbHomeMemory.openRailId }
-        }
-    }
-    LaunchedEffect(openRail) { MbHomeMemory.openRailId = openRail?.id }
+    var openRail by remember { mutableStateOf(MbHomeMemory.openRail) }
+    LaunchedEffect(openRail) { MbHomeMemory.openRail = openRail }
 
     // Back from a shelf's own page returns to the shelves, not out of the app.
     BackHandler(enabled = openRail != null) { openRail = null }
@@ -161,11 +184,18 @@ fun MbHome(
                 // The face of the page is the top of this tab's first shelf, so it is this
                 // library's own choice of what is big today and it changes when theirs does.
                 item(key = "hero:$tabId") {
-                    shelves.firstOrNull()?.let { first -> MbHero(first, topInset, onOpen) }
-                        ?: Spacer(Modifier.height(topInset + 92.dp))
+                    val banners = heroes[tabId]
+                    when {
+                        banners != null && banners.first.isNotEmpty() ->
+                            MbBannerHero(banners.first, banners.second, topInset, onOpen)
+                        shelves.isNotEmpty() -> MbHero(shelves.first(), topInset, onOpen)
+                        else -> Spacer(Modifier.height(topInset + 92.dp))
+                    }
                 }
                 items(shelves) { r ->
-                    MbRail(r, onOpen) { openRail = r }
+                    // A shelf with sub-tabs hands back the sub-tab that is open, so its own
+                    // page shows what the row is showing rather than the shelf's first one.
+                    MbRail(r, onOpen) { opened -> openRail = opened }
                 }
                 item { Spacer(Modifier.height(bottomInset + 96.dp)) }
             }
@@ -185,8 +215,26 @@ fun MbHome(
                 else (listState.firstVisibleItemScrollOffset / 480f).coerceIn(0f, 1f)
             }
         }
+        /*
+         * THE DARKENING BELONGS TO THE BAR, NOT TO THE PICTURE (owner, 2026-09-16)
+         * ---------------------------------------------------------------------
+         * *"এখন উল্টা পোস্টারের উপর ডার্কি ভাইব বসিয়েছেন এতে করে উল্টো প্রভাব পরতেছে ফলে পোস্টার
+         * ভালোমতো বুঝা যায় না এবংকি ওই সার্চ+ক্যাটাগরি+নোটিফিকেশনে ডার্কি ভাইবটা না দেওয়ায় কিছু
+         * কিছু পোস্টারের কারনে এইগুলো বুঝাই যায় না"* — exactly right, and the fix is to move it:
+         * the artwork is now drawn clean, and this whole strip (search box, bell, tabs) sits
+         * on its own dark band so it stays readable over a bright picture. The band fades
+         * into solid black as the billboard scrolls away, which is what it already did.
+         */
         Column(
-            Modifier.fillMaxWidth().background(Color.Black.copy(alpha = fade))
+            Modifier.fillMaxWidth().background(
+                Brush.verticalGradient(
+                    // Solid enough to read against a white poster, and it ends before the
+                    // artwork does, so the picture keeps its own light.
+                    0f to Color.Black.copy(alpha = (0.78f + 0.22f * fade)),
+                    0.72f to Color.Black.copy(alpha = (0.55f + 0.45f * fade)),
+                    1f to Color.Black.copy(alpha = (0.10f + 0.90f * fade)),
+                )
+            )
         ) {
             MbTopBar(topInset, openRail?.title, onSearch, onNotifications)
             if (openRail == null) MbTabStrip(tabs, tabId) { tabId = it }
@@ -213,7 +261,9 @@ private fun MbTopBar(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000))))
+            // No gradient of its own any more: the strip above draws one band behind the
+            // bar AND the tabs together, so the two no longer fade out separately and
+            // leave the tab names sitting unprotected on a bright picture.
             .padding(top = topInset + 6.dp, start = 14.dp, end = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -256,11 +306,7 @@ private fun MbTabStrip(
     selected: String,
     onPick: (String) -> Unit,
 ) {
-    Box(
-        Modifier.fillMaxWidth().background(
-            Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000)))
-        )
-    ) {
+    Box(Modifier.fillMaxWidth()) {
         LazyRow(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -283,6 +329,115 @@ private fun MbTabStrip(
                         Modifier.height(2.dp).width(if (on) 18.dp else 0.dp)
                             .clip(RoundedCornerShape(1.dp))
                             .background(if (on) MhRed else Color.Transparent)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * THE BILLBOARD, MADE OF THEIR OWN WIDE ARTWORK.
+ * =============================================================================
+ * The owner, 2026-09-16, on two things at once: the picture up here was cropped and hard to
+ * make out, and the darkening sat on the picture instead of on the search box and the tabs.
+ *
+ * Both had the same cause — the slot was being filled with a *portrait poster* cropped to a
+ * wide shape and then dimmed so white text would show on it. Their own tab page publishes
+ * wide artwork for this exact slot (16:9, one picture per title, with the title's own
+ * subject attached and their own rotation interval), so that is what fills it now:
+ *
+ *  - the picture is drawn whole, at the shape they published it in — nothing is cut off;
+ *  - no scrim on the picture at all. The darkening moved onto the bar (see MbHome), and the
+ *    only shading left here is the short fade into the page at the very bottom, which is
+ *    what carries the name and the Play button;
+ *  - it rotates at THEIR interval (4 seconds on every tab measured), not at ours;
+ *  - it is asked for at 1080 px wide as webp, so the billboard costs about 700 KB for a
+ *    whole tab instead of about 2.5 MB (measured 2026-09-16), and their blurred preview
+ *    stands in until it arrives.
+ */
+@Composable
+private fun MbBannerHero(
+    banners: List<MovieBoxClient.MbBanner>,
+    intervalSec: Int,
+    topInset: Dp,
+    onOpen: (Card) -> Unit,
+) {
+    val pool = remember(banners) {
+        banners.filter { b -> b.hit != null }
+            .filter { b ->
+                val c = MovieBoxCards.card(b.hit!!)
+                !Settings.hidden(c.adult, c.mature, c.unrated)
+            }
+            .take(10)
+    }
+    if (pool.isEmpty()) {
+        Spacer(Modifier.height(topInset + 92.dp))
+        return
+    }
+    var at by remember(pool.size) { mutableIntStateOf(0) }
+    val every = (if (intervalSec in 2..30) intervalSec else 7) * 1000L
+    // Rotating pictures nobody can see is work nobody asked for: the carousel stops while the
+    // app is in the background and carries on from the same face when it comes back.
+    val resumed = rememberResumed()
+    LaunchedEffect(pool.size, every, resumed) {
+        if (pool.size > 1 && resumed) {
+            while (true) {
+                delay(every)
+                at = (at + 1) % pool.size
+            }
+        }
+    }
+    val show = pool[at.coerceIn(0, pool.lastIndex)]
+    val card = remember(show) { MovieBoxCards.card(show.hit!!) }
+    Box(Modifier.fillMaxWidth().clickable { onOpen(card) }) {
+        Column {
+            // Their artwork is 16:9, so the frame is 16:9: a wide picture put in a taller
+            // box is a cropped picture, which is the complaint this replaces.
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                AsyncImage(
+                    model = MbImg.wide(show.image),
+                    contentDescription = show.name,
+                    contentScale = ContentScale.Crop,
+                    placeholder = blurPainter(show.blur),
+                    modifier = Modifier.matchParentSize(),
+                )
+                // Only the bottom edge is shaded, and only far enough to hold the name.
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.verticalGradient(0.62f to Color.Transparent, 1f to MhBlack)
+                    )
+                )
+                Column(
+                    Modifier.align(Alignment.BottomStart)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                ) {
+                    Text(
+                        MovieBoxCards.plainTitle(show.name),
+                        color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
+                            .clickable { onOpen(card) }
+                            .padding(horizontal = 22.dp, vertical = 7.dp)
+                    ) {
+                        Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            // Where in the rotation we are, in their own dress: a short row of dashes.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                pool.forEachIndexed { i, _ ->
+                    Box(
+                        Modifier.padding(horizontal = 2.dp)
+                            .height(2.dp).width(if (i == at) 14.dp else 6.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(if (i == at) Color.White else Color(0x55FFFFFF))
                     )
                 }
             }
@@ -318,8 +473,9 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
     }
     val pool = cards.take(8)
     var at by remember(rail.id, pool.size) { mutableIntStateOf(0) }
-    LaunchedEffect(rail.id, pool.size) {
-        if (pool.size > 1) {
+    val resumed = rememberResumed()
+    LaunchedEffect(rail.id, pool.size, resumed) {
+        if (pool.size > 1 && resumed) {
             while (true) {
                 delay(7000)
                 at = (at + 1) % pool.size
@@ -331,9 +487,13 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         Modifier.fillMaxWidth().height(topInset + 300.dp)
             .clickable { onOpen(show) }
     ) {
+        // The fallback billboard (a tab of theirs with no banner section): the poster is
+        // shown whole against a blurred copy of itself, and the dimming is light — the
+        // strip above carries its own band now, so this no longer has to darken artwork
+        // to keep white text readable.
         WideArtwork(
             show.backdrop, show.posterHi ?: show.poster, show.title,
-            modifier = Modifier.matchParentSize(), scrim = 0.30f,
+            modifier = Modifier.matchParentSize(), scrim = 0.16f, blur = show.blur,
         )
         Box(
             Modifier.matchParentSize().background(
@@ -372,10 +532,25 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
  */
 @Composable
 private fun MbRail(
-    rail: MovieBoxClient.Rail,
+    shelf: MovieBoxClient.Rail,
     onOpen: (Card) -> Unit,
-    onSeeAll: () -> Unit,
+    onSeeAll: (MovieBoxClient.Rail) -> Unit,
 ) {
+    /*
+     * THEIR SHELVES WITH SUB-TABS (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * Five of their sections are a row with chips over it — Trending Movies with TOP Movies,
+     * Cinema, Bollywood, South Indian, Hollywood, New Bengali, New Punjabi, New Release —
+     * and this app used to draw none of them at all (their rows sit one level down in the
+     * answer; see MovieBoxMobile.tabShelvesOf). Each chip is its own category with its own
+     * pageable id, so picking one changes the row and the page behind it.
+     */
+    var group by remember(shelf.id) { mutableIntStateOf(0) }
+    val groups = shelf.groups
+    val rail = remember(shelf.id, group) {
+        val g = groups.getOrNull(group) ?: return@remember shelf
+        shelf.copy(id = shelf.id + "#" + group, cat = g.cat)
+    }
     var cards by remember(rail.id) {
         mutableStateOf(MbMemory.cardsOf(rail.id).ifEmpty { MbMemory.homeCards(rail.id) })
     }
@@ -429,7 +604,7 @@ private fun MbRail(
     if (cards.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { onSeeAll() }
+            Modifier.fillMaxWidth().clickable { onSeeAll(rail) }
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -440,6 +615,28 @@ private fun MbRail(
             )
             Spacer(Modifier.width(6.dp))
             Text("›", color = Color(0xFFB4B4B4), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        if (groups.size > 1) {
+            LazyRow(contentPadding = PaddingValues(start = 14.dp, end = 14.dp)) {
+                items(groups.size) { i ->
+                    val on = i == group
+                    Box(
+                        Modifier.padding(end = 8.dp, bottom = 8.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (on) Color(0x2EE50914) else Color(0xFF1C1C1C))
+                            .clickable { if (!on) group = i }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            groups[i].title,
+                            color = if (on) MhRed else Color(0xFFC4C4C4),
+                            fontSize = 12.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
         LazyRow(state = state, contentPadding = PaddingValues(horizontal = 12.dp)) {
             // No item key on purpose. A key must be unique or Compose throws, and two

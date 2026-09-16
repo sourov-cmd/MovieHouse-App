@@ -15,8 +15,13 @@ import coil3.request.crossfade
  * Coil was running on its defaults, which means the poster cache had no limit we had
  * chosen: it grows with how much of the catalogue someone browses, and the viewer only
  * ever sees the total in App info. A streaming app should not be the reason a phone runs
- * out of room, so memory is held to 24 MB and the disk cache to 64 MB. Posters are small and re-fetching one costs a few kilobytes, while a full cache
- * costs the viewer storage they cannot see us using.
+ * out of room, so both caches are given a ceiling.
+ *
+ * The ceilings came down on 2026-09-16 (memory 24 → 20 MB, disk 64 → 40 MB) because the
+ * pictures themselves came down: a poster is now fetched at the width it is drawn at, so
+ * one costs about 20 KB instead of about 144 KB (see MbImg). Forty megabytes therefore
+ * holds roughly seven times as many posters as sixty-four did — the owner's App info
+ * screenshot showed 71.48 MB of cache, and the same browsing now fits in a fraction of it.
  */
 class MovieHouseApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -24,13 +29,13 @@ class MovieHouseApp : Application(), SingletonImageLoader.Factory {
             .crossfade(true)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizeBytes(24L * 1024 * 1024)
+                    .maxSizeBytes(20L * 1024 * 1024)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(64L * 1024 * 1024)
+                    .maxSizeBytes(40L * 1024 * 1024)
                     .build()
             }
             .build()

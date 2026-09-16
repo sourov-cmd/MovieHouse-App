@@ -71,10 +71,27 @@ fun SearchScreen(
     onOpen: (Card) -> Unit,
     onScrolling: (Boolean) -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Card>>(emptyList()) }
+    /*
+     * WHAT THIS SCREEN REMEMBERS, AND WHY IT IS NOT IN `remember` (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"কোনোকিছু সার্চ করার পর যেকোনো টাইটেলে ঢুকার পর বের হয়ে গেলে মানে Back করলে ঠিক আগের যায়গায়
+     * ফিরত আসেই না"* — search something, open it, come back, and the page is empty again with
+     * the keyboard up. Everything the screen had — the words typed, the results, the page it
+     * had reached — lived in `remember`, and opening a title unmounts this screen. So it all
+     * lives in [SearchMemory] now: process-wide, dropped when the viewer clears the box.
+     */
+    var query by remember { mutableStateOf(SearchMemory.query) }
+    /** Their own search tab, by their own spelling ("All", "Movie", "TV", "Music"…). */
+    var tab by remember { mutableStateOf(SearchMemory.tab) }
+    var results by remember { mutableStateOf(SearchMemory.results) }
+    var page by remember { mutableIntStateOf(SearchMemory.page) }
+    var more by remember { mutableStateOf(SearchMemory.more) }
     var corrected by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var paging by remember { mutableStateOf(false) }
+    /** Their suggestion words for what is typed so far, and whether they are on screen. */
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var suggestOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     var recents by remember { mutableStateOf(Settings.recentSearches()) }
     var top by remember { mutableStateOf<TopSearches?>(null) }
@@ -88,7 +105,9 @@ fun SearchScreen(
      */
     var originTop by remember { mutableStateOf<List<Card>>(emptyList()) }
 
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // The keyboard is only asked for on a page that is not already showing results, so
+    // coming back from a title does not throw the keyboard over what you were reading.
+    LaunchedEffect(Unit) { if (results.isEmpty()) runCatching { focus.requestFocus() } }
     LaunchedEffect(Unit) { runCatching { Api.searches() }.onSuccess { top = it } }
     LaunchedEffect(Unit) {
         if (Sources.legacy) return@LaunchedEffect
@@ -100,23 +119,58 @@ fun SearchScreen(
         }
     }
 
+    /** What the origin may show a viewer here, under this account's own switches. */
+    fun adultAllowed(): Boolean =
+        !Settings.familyMode && Settings.adultConsent && Settings.adultAgeConfirmed
+
+    /** One page of their search, as cards — editions kept apart (owner's rule, 2026-09-14). */
+    suspend fun originPage(q: String, which: String, at: Int, have: Set<String>): List<Card> {
+        val hits = runCatching { MovieBoxClient.catalogueSearch(q, 20, which, at) }.getOrNull()
+            ?: return emptyList()
+        return MovieBoxCards.cards(
+            hits, have = have, collapseEditions = false, adultAllowed = adultAllowed(),
+        )
+    }
+
+    /*
+     * THEIR SUGGESTIONS, WHILE THE FINGER IS STILL TYPING (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * They answer twenty suggestion words from four letters. Asked 180 ms after the last
+     * keystroke so a fast typist makes one request, not eight.
+     */
     LaunchedEffect(query) {
         val q = query.trim()
-        if (q.isEmpty()) { results = emptyList(); loading = false; return@LaunchedEffect }
+        if (q.length < 2) { suggestions = emptyList(); return@LaunchedEffect }
+        delay(180)
+        val got = runCatching { MovieBoxClient.searchSuggest(q, 8) }.getOrNull().orEmpty()
+        if (query.trim() == q) suggestions = got
+    }
+
+    // The first page, on every change of the words or of the tab.
+    LaunchedEffect(query, tab) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            results = emptyList(); loading = false; page = 1; more = true
+            SearchMemory.put("", tab, emptyList(), 1, true)
+            return@LaunchedEffect
+        }
         loading = true
         delay(140)
         /*
          * Both libraries at once, the current one first among equals.
          *
-         * The origin catalogue is what 1.2.1 actually plays, so its hits lead: when both
+         * The origin catalogue is what the app actually plays, so its hits lead: when both
          * libraries carry a work, the origin card wins (it is the one with the editions,
          * the subtitles and the audio menu behind it). TMDB stays for what the origin has
          * never heard of — the legacy titles the owner asked never to lose — appended by
-         * the same relevance the list is sorted by. The two are asked in parallel (they
-         * used to queue, so origin hits waited a whole TMDB round trip) and each side's
-         * failure is silent by design: whatever the other found is on screen and must
-         * stay there. The origin is asked from the handset because MovieBox answers
+         * the same relevance the list is sorted by. The two are asked in parallel and each
+         * side's failure is silent by design: whatever the other found is on screen and
+         * must stay there. The origin is asked from the handset because MovieBox answers
          * Cloudflare's IPs with 429 on the JWT mint — the route playback already takes.
+         *
+         * One library (owner, 2026-09-16 12:16): while `Sources.legacy` is off the TMDB
+         * half is skipped entirely, which is what stops a TMDB row from standing in for a
+         * title the origin does not carry.
          */
         var tmdb: List<Card> = emptyList()
         var origin: List<Card> = emptyList()
@@ -127,43 +181,74 @@ fun SearchScreen(
             results = merged.sortedWith(
                 compareBy({ c -> relevance(c.title, q) }, { c -> if (c.isMovieBox) 0 else 1 })
             )
+            page = 1
+            SearchMemory.put(q, tab, results, 1, more)
         }
-        /*
-         * One library (owner, 2026-09-16 12:16). `Sources.legacy` is the switch, so the
-         * whole TMDB half of this screen is still here, still compiled, and comes back the
-         * moment the recipe says so — but while it is off, a search asks the origin only.
-         * That is what stops a TMDB row from standing in for a title the origin does not
-         * carry, which is how one title's video ended up under another title's name.
-         */
         val fromTmdb = launch {
-            if (!Sources.legacy) return@launch
+            // TMDB knows nothing of their tabs, so it is only asked for an unnarrowed search.
+            if (!Sources.legacy || tab != "All") return@launch
             runCatching { Api.search(q) }.onSuccess {
                 if (query.trim() == q) { tmdb = it.results; corrected = it.corrected; show() }
             }
         }
         val fromOrigin = launch {
-            runCatching { MovieBoxClient.catalogueSearch(q) }.onSuccess { hits ->
-                if (query.trim() != q) return@onSuccess
-                // Card mapping and the adult flags live in MovieBoxCards, so a title
-                // cannot be adult in one screen and clean in another. Editions stay
-                // separate in search — a typed "[Hindi]" must find its edition (owner's
-                // rule, 2026-09-14). Adult titles appear only when the viewer's own 18+
-                // switch is on, the same gate the adult tab uses.
-                origin = MovieBoxCards.cards(
-                    hits, have = emptySet(),
-                    collapseEditions = false,
-                    adultAllowed = !Settings.familyMode &&
-                        Settings.adultConsent && Settings.adultAgeConfirmed,
-                )
-                show()
-            }
+            val made = originPage(q, tab, 1, emptySet())
+            if (query.trim() != q) return@launch
+            origin = made
+            more = made.isNotEmpty()
+            show()
         }
         fromTmdb.join(); fromOrigin.join()
-        if (query.trim() == q) loading = false
+        if (query.trim() == q) {
+            loading = false
+            SearchMemory.put(q, tab, results, page, more)
+        }
     }
 
-    val listState = rememberLazyListState()
+    /**
+     * The next page of their search.
+     *
+     * Their `pager.hasMore` cannot be followed here: measured 2026-09-16, a search for
+     * "love" reports `hasMore: false` on page one and then answers pages two, three and
+     * four with ten, eight and ten titles that were not in page one. So the list grows
+     * until a page brings nothing new, and duplicates are dropped on the way in.
+     */
+    suspend fun loadMore() {
+        val q = query.trim()
+        if (paging || !more || q.isEmpty() || results.isEmpty()) return
+        paging = true
+        val next = page + 1
+        val have = results.map { c -> MovieBoxCards.norm(c.title) + "|" + (c.mbId ?: c.id) }.toSet()
+        val got = originPage(q, tab, next, emptySet())
+            .filter { c -> (MovieBoxCards.norm(c.title) + "|" + (c.mbId ?: c.id)) !in have }
+        if (query.trim() == q) {
+            results = results + got
+            page = next
+            more = got.isNotEmpty()
+            SearchMemory.put(q, tab, results, page, more)
+        }
+        paging = false
+    }
+
+    // Where the list stood when a title was opened, so Back lands on the same row.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = SearchMemory.scrollIndex,
+        initialFirstVisibleItemScrollOffset = SearchMemory.scrollOffset,
+    )
     LaunchedEffect(listState.isScrollInProgress) { onScrolling(listState.isScrollInProgress) }
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        SearchMemory.scrollIndex = listState.firstVisibleItemIndex
+        SearchMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+    // One page ahead of the finger: their search pages twenty at a time, so the next page
+    // is fetched while four rows are still unread rather than when the list ends.
+    LaunchedEffect(listState, results.size, tab) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (results.isNotEmpty() && last >= results.size - 4) loadMore()
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(MhBlack)) {
         Spacer(Modifier.height(topInset + 6.dp))
@@ -184,7 +269,7 @@ fun SearchScreen(
                     }
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { query = it; suggestOpen = true },
                         singleLine = true,
                         textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                         cursorBrush = SolidColor(MhRed),
@@ -205,26 +290,36 @@ fun SearchScreen(
             )
         }
 
-        // The original splits its results by kind across tabs; here that is a chip row in
-        // our own dress. "All" is the default and the chips only appear once there is a
-        // result list to split.
-        var kind by remember { mutableStateOf("all") }
-        LaunchedEffect(query.isBlank()) { if (query.isBlank()) kind = "all" }
+        /*
+         * THE CHIPS NOW NARROW THE SEARCH, NOT THE PAGE (owner, 2026-09-16)
+         * ---------------------------------------------------------------------
+         * They used to filter the twenty rows already on screen, which is why "Series" could
+         * show four titles and "Music" could show none: the search itself had never been
+         * asked for series or for songs. Each chip is one of the origin's own search tabs
+         * (measured names, [MovieBoxMobile.SEARCH_TABS]) and picking one runs the search
+         * again inside that tab — twenty songs for a music search, and pages of them.
+         *
+         * The labels are ours; the words on the wire are theirs, and the origin is never
+         * named on screen (owner's rule, guarded by NoSourceNameInUiTest).
+         */
         val idle = if (!Sources.legacy && originTop.isNotEmpty()) originTop else trending
-        val found = if (query.isBlank()) idle else results
-        val showing = when (kind) {
-            "movie" -> found.filter { it.type == "movie" }
-            "tv" -> found.filter { it.type == "tv" }
-            else -> found
-        }
-        if (query.isNotBlank() && results.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp),
+        val showing = if (query.isBlank()) idle else results
+        if (query.isNotBlank()) {
+            LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             ) {
-                KindChip("All", kind == "all") { kind = "all" }
-                KindChip("Movies", kind == "movie") { kind = "movie" }
-                KindChip("Series", kind == "tv") { kind = "tv" }
+                items(SEARCH_CHIPS) { (label, which) ->
+                    KindChip(label, tab == which) {
+                        if (tab != which) {
+                            tab = which
+                            suggestOpen = false
+                            SearchMemory.scrollIndex = 0
+                            SearchMemory.scrollOffset = 0
+                        }
+                    }
+                }
             }
         }
         val liveTop = top
@@ -282,6 +377,43 @@ fun SearchScreen(
             )
         }
 
+        /*
+         * Their suggestion words, while typing.
+         *
+         * Shown above the results instead of replacing them, so a viewer who has what they
+         * wanted on screen is not made to look at a list of words. Tapping one searches it.
+         */
+        val hints = if (suggestOpen && query.isNotBlank()) {
+            suggestions.filter { it.trim().lowercase() != query.trim().lowercase() }.take(6)
+        } else emptyList()
+        if (hints.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                for (word in hints) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                query = word
+                                suggestOpen = false
+                                Settings.rememberSearch(word)
+                                recents = Settings.recentSearches()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconSearch(15.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            highlight(word, query.trim()),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
         if (loading && results.isEmpty() && query.isNotBlank()) {
             Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) {
                 CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
@@ -309,6 +441,7 @@ fun SearchScreen(
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(showing) { c ->
                 ResultRow(c, query.trim()) {
+                    suggestOpen = false
                     // Remembered when a search actually leads somewhere, never on the way
                     // there: half-typed words would otherwise fill the list.
                     if (query.isNotBlank()) {
@@ -318,10 +451,61 @@ fun SearchScreen(
                     onOpen(c)
                 }
             }
+            if (paging) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
             item { Spacer(Modifier.height(bottomInset + 96.dp)) }
         }
     }
 }
+
+/**
+ * What this screen keeps across an open-and-come-back, and the chip labels.
+ *
+ * A screen-level object rather than a ViewModel on purpose: this app has no DI graph and one
+ * search page, and the memory must survive the screen being unmounted while a title plays.
+ */
+internal object SearchMemory {
+    var query: String = ""
+        private set
+    var tab: String = "All"
+        private set
+    var results: List<Card> = emptyList()
+        private set
+    var page: Int = 1
+        private set
+    var more: Boolean = true
+        private set
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+
+    fun put(query: String, tab: String, results: List<Card>, page: Int, more: Boolean) {
+        // A fresh search starts at the top; the same search coming back keeps its place.
+        if (query != this.query || tab != this.tab) { scrollIndex = 0; scrollOffset = 0 }
+        this.query = query
+        this.tab = tab
+        this.results = results
+        this.page = page
+        this.more = more
+    }
+}
+
+/** Our labels for their search tabs, in the order a viewer is likeliest to want them. */
+private val SEARCH_CHIPS = listOf(
+    "All" to "All",
+    "Movies" to "Movie",
+    "Series" to "TV",
+    "Shorts" to "ShortTV",
+    "Music" to "Music",
+    "Sports" to "Sports",
+    "Learning" to "Education",
+)
 
 @Composable
 private fun ResultRow(c: Card, query: String, onOpen: () -> Unit) {

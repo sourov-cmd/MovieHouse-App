@@ -100,6 +100,7 @@ object Settings {
     private const val K_COACH = "coach_done"
     private const val K_HISTORY = "keep_history"
     private const val K_RECENTQ = "recent_searches_v1"
+    private const val K_CLIPREACT = "clip_reactions"
 
     private fun put(k: String, v: Boolean) { if (::sp.isInitialized) sp.edit().putBoolean(k, v).apply() }
     private fun put(k: String, v: String) { if (::sp.isInitialized) sp.edit().putString(k, v).apply() }
@@ -377,6 +378,29 @@ object Settings {
 
     fun clearRecentSearches() {
         if (::sp.isInitialized) sp.edit().remove(K_RECENTQ).apply()
+    }
+
+    /**
+     * Which clips this phone has reacted to, and with which reaction.
+     *
+     * The counts are the gateway's; which one is *yours* is nobody else's business, so it
+     * stays here. Two hundred entries, oldest dropped — a feed is endless and this must not
+     * grow without a ceiling.
+     */
+    private const val CLIP_REACT_MAX = 200
+
+    private fun clipReactList(): List<String> =
+        if (!::sp.isInitialized) emptyList()
+        else (sp.getString(K_CLIPREACT, "") ?: "").split("\n").filter { it.isNotBlank() }
+
+    fun clipReaction(miniId: String): String? =
+        clipReactList().firstOrNull { it.startsWith("$miniId\t") }?.substringAfter("\t")
+
+    fun setClipReaction(miniId: String, kind: String?) {
+        if (!::sp.isInitialized) return
+        val kept = clipReactList().filter { !it.startsWith("$miniId\t") }
+        val out = if (kind == null) kept else listOf("$miniId\t$kind") + kept
+        sp.edit().putString(K_CLIPREACT, out.take(CLIP_REACT_MAX).joinToString("\n")).apply()
     }
 
     fun blocked(adult: Boolean) = familyMode && adult

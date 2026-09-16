@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -22,7 +23,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.Settings
@@ -137,10 +142,20 @@ fun PosterCard(
             .background(MhCard)
             .clickable(enabled = !blocked) { onOpen(card) }
     ) {
+        /*
+         * Two changes here, both from the owner's 2026-09-16 report that posters take too
+         * long to appear and that the page feels unfinished on a slow connection.
+         *
+         *  1. The poster is asked for at the size a card actually draws (MbImg): measured
+         *     4,435,586 bytes for thirty of them before, 615,584 after.
+         *  2. Their own blurred preview of this poster fills the card at once, so a shelf
+         *     is coloured immediately instead of being a row of grey boxes.
+         */
         AsyncImage(
-            model = card.poster,
+            model = MbImg.poster(card.poster),
             contentDescription = card.title,
             contentScale = ContentScale.Crop,
+            placeholder = blurPainter(card.blur),
             modifier = if (blocked) Modifier.matchParentSize().blur(18.dp) else Modifier.matchParentSize()
         )
         // The language ribbon their own posters wear ("Hindi", "Bengali"), top-left, in
@@ -238,36 +253,54 @@ fun WideArtwork(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     scrim: Float = 0.35f,
+    /** The origin's blurred preview of this artwork, drawn while it downloads. */
+    blur: String? = null,
+    /** How this frame is filled when the artwork really is a wide one. */
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     val wide = backdrop?.takeIf { it.isNotBlank() }
     val tall = poster?.takeIf { it.isNotBlank() }
     Box(modifier.background(MhCard)) {
         if (wide != null) {
             AsyncImage(
-                model = wide,
+                model = MbImg.wide(wide),
                 contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
+                placeholder = blurPainter(blur),
                 modifier = Modifier.fillMaxSize(),
             )
             return@Box
         }
         if (tall == null) return@Box
         AsyncImage(
-            model = tall,
+            model = MbImg.poster(tall),
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholder = blurPainter(blur),
             // blur() does nothing below API 31, which is why the scrim carries the effect
             // on its own there rather than leaving a hard cropped edge behind the poster.
             modifier = Modifier.fillMaxSize().blur(22.dp),
         )
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
         AsyncImage(
-            model = tall,
+            model = MbImg.posterBig(tall),
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
     }
+}
+
+/**
+ * The origin's own BlurHash as something Coil can draw while it fetches.
+ *
+ * Null for a card that carries no hash — Coil then behaves exactly as it did before, so
+ * nothing regresses for our own TMDB cards or for the legacy sources.
+ */
+@Composable
+fun blurPainter(hash: String?): Painter? {
+    val bmp = remember(hash) { BlurHash.bitmap(hash) } ?: return null
+    return remember(bmp) { BitmapPainter(bmp.asImageBitmap()) }
 }
 
 /** Which way a [TriangleGlyph] points. */

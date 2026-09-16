@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -133,7 +134,7 @@ fun TrailerSurface(youtubeUrl: String, modifier: Modifier = Modifier, poster: St
             Box(Modifier.matchParentSize().background(Color.Black)) {
                 if (poster != null) {
                     AsyncImage(
-                        model = poster,
+                        model = MbImg.wide(poster),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize().alpha(0.55f)

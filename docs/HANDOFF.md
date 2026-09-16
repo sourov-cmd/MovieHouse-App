@@ -1202,3 +1202,34 @@ Music (subjectType 6) আসলে ইউটিউব রিপ (`resourceLink: 
 `shorts/mini-list/v2` মোবাইল BFF-তেই কাজ করে (TV BFF বাধ্যতামূলক নয়) — Clips ওটাই ব্যবহার করছে।
 আর সোর্সের পেজিং র‌্যাগেড: Reality TV পেজ ১-এ ১টা, পেজ ২-এ ১৩টা, পেজ ৩-এ ০ — তাই পেজ ১-এর
 সারি গুনে কোনো ক্যাটাগরিকে "খালি" বলা যাবে না, খালি পেজ আসা পর্যন্ত চাইতে হবে।
+
+---
+
+## ২৩. ১.২.৪ (২৬) — মালিকের ২০২৬-০৯-১৬ রাতের আপগ্রেড লিস্ট
+
+### ২৩.১ কোন অভিযোগ, কী মাপা হলো, কী বদলালো
+| মালিকের কথা | নিজের মাপ (২০২৬-০৯-১৬) | ফিক্স |
+|---|---|---|
+| ক্যাটাগরির নামে ক্লিক করলে হোমের ওই কয়েকটাই আসে (south indian) | ranking এন্ডপয়েন্ট পেজ দেয় ১৫/১৩/৭/০ — South Indian-এ মোট **৩৫** টাইটেল, Bollywood ৩৩, Hot Short TV ৫২। আমাদের `hasMore = rows >= perPage` পেজ ১-এর পরেই শেলফ বন্ধ করে দিত | `hasMore = list.length() > 0`, খালি পেজ (একবার রিট্রাই) পেলেই থামা |
+| ওই গ্রিডে For You/Hottest/Latest/Rating চাই | ranking এন্ডপয়েন্ট `sort/genre/year/classify` **সম্পূর্ণ উপেক্ষা** করে (Latest/Hottest/Rating-এ হুবহু একই সারি) | `MbShelfOrder` — শেলফের নিজের টাইটেলের উপর লোকাল সাজানো (Hottest ইচ্ছে করেই দেওয়া হয়নি, ওটা মিথ্যে হতো) |
+| পোস্টারের উপর ডার্কি ভাইব উল্টো ক্ষতি করছে, সার্চ/ক্যাটাগরি/নোটিফিকেশন বোঝা যায় না | — | scrim পোস্টার থেকে সরে টপ-বার+ট্যাব-স্ট্রিপের পেছনে একটাই gradient ব্যান্ড; ব্যানার আর্টওয়ার্কে scrim নেই |
+| পোস্টার কেটে যায় | BANNER সেকশন প্রতি ট্যাবে আছে (Home ১২, Movies ৮, Series ১২), ছবি ১২৮০×৭২০–৩৮৪০×২১৬০, `interval: "4"` | হিরো = ওদের নিজের ১৬:৯ ব্যানার, ওদের ৪ সেকেন্ড, নিজের aspect-এ |
+| পোস্টার লোড হতেই এত সময়, স্লো নেটে পারেই না | ওদের দুটি ইমেজ হোস্টই শুধু `?x-oss-process=image/resize,w_…/format,webp/quality,q_…` মানে; Indian ট্যাবের ৩০ পোস্টার **4,435,586 B → 615,584 B (৭.২×)**, warm wall **1560 ms → 320 ms**; প্রতিটা cover-এ ৫×৫ **BlurHash** (`cover.thumbnail`) আছে | `data/MbImg.kt` (হোস্ট-অ্যালাউলিস্ট), `ui/common/BlurHash.kt` ডিকোডার → প্লেসহোল্ডার, Coil ক্যাশ 24/64 → 20/40 MB |
+| সার্চে টাইপের সাথে সাজেস্ট করে না; Music সার্চ কাজই করে না | `subject-api/search-suggest?keyword=` আছে (৪ অক্ষরে ২০ শব্দ), **সিগনেচার RAW keyword-এর উপর** (encoded হলে স্পেসেই 407); সার্চ ট্যাব **স্ট্রিং**: `tabId:"Music"` = ২০ গান, `tabId:4` = ০ | type-ahead, ওদের ট্যাবের চিপ (All/Movies/Series/Shorts/Music/Sports/Learning), `musicSearch` এখন `"Music"` ট্যাবে |
+| সার্চ/টাইটেল থেকে ফিরলে আগের যায়গায় আসে না | কারণ কোডে: সব `remember`-এ ছিল, স্ক্রিন unmount-এ হারায় | `SearchMemory`, `ClipsMemory`, `DetailMemory` (১২টা পেজের LRU) — Detail-এ ডেটা থাকায় saved scroll offset এবার সত্যিই বসে |
+| Clips-এ পোস্টার নেই, নিচের বার সব ঢেকে দেয়, সময় দেখায় না, রিঅ্যাকশন নেই, জোর করে ১০ এপিসোড | shorts শুধু ShortTV (subjectType 7)-এ; ২০টা মুভি/সিরিজ/এনিমি/স্পোর্টস/মিউজিকে ০; ShortTV-র ১০০ টাইটেলে ভাষা **en ৯৬, fr ৪** (দেশি শর্টস ওদের নেই) | পোস্টার + ঘড়ি + হার্ট রিঅ্যাকশন (আমাদের নিজের গেটওয়ে), বার কখনোই আসে না + উপরে-বাঁয়ে ব্যাক অ্যারো, টাইটেলপ্রতি ১টা ক্লিপ (দেখে শেষ করলে পরের এপিসোড ঠিক পেছনে), সিজন থাকলে সিজন চিপ |
+| চার্জ দ্রুত শেষ হচ্ছে? | কোডে লাইফসাইকেল **কিছুই** ছিল না: Home চাপলেও প্লেব্যাক, ১ সেকেন্ডের লুপ আর প্রতি সেকেন্ডে prefs-লেখা চলতেই থাকত; `Settings.streamQuality="Auto"` মানে `setMaxVideoSize(MAX,MAX)` — ১০৮০p ফোনকেও 4K | `ui/common/Lifecycle.kt`: `PauseWhenAway` (বাইরে গেলে pause, ফিরে এলে ছিল-যেমন) + `rememberResumed` দিয়ে সব টিক-লুপ গেট; Auto = স্ক্রিনের নিজের রেজোলিউশন (ফ্লোর ৭২০) |
+
+### ২৩.২ নতুন যা যোগ হলো (কোথায় আছে)
+- `data/MbImg.kt` — OSS resize/webp হেল্পার, শুধু `aoneroom.com` হোস্টে, rung 180…1440।
+- `ui/common/BlurHash.kt` — খাঁটি Kotlin ডিকোডার, LruCache(96)।
+- `ui/common/Lifecycle.kt` — `rememberResumed`, `PauseWhenAway`।
+- `ui/home/MbShelfOrder.kt` — curated গ্রিডের লোকাল সাজানো।
+- গেটওয়েতে **আমাদের নিজের** দুটি রুট: `GET /v1/clips/reactions?ids=` (৪০ পর্যন্ত, এক রাউন্ডট্রিপ) ও
+  `POST /v1/clips/react` (`{miniId, kind, delta:±1}`), D1 টেবিল `clip_reactions(mini_id, kind, n, updated_at)`
+  **প্রথম ব্যবহারেই তৈরি** হয় (মাইগ্রেশন স্টেপ লাগে না), kind allowlist, `MAX(0, n+delta)` তাই কাউন্ট ঋণাত্মক হয় না।
+- রেসিপিতে `paths.searchSuggest` (v4, UA ≥ 1.2.1) — সাজেশন এন্ডপয়েন্ট APK-তে হার্ডকোড নয়।
+
+### ২৩.৩ টেস্ট
+- ইউনিট **৪১৬/৪১৬** (নতুন `MbSearchTabsTest` — ট্যাব শব্দ, RAW-keyword সিগনেচার)।
+- গেটওয়ে **৫৯/৫৯** (নতুন `gateway/clips.test.mjs` — kind allowlist, ঋণাত্মক নয়, GET/POST, ব্যাচ সীমা, lazy টেবিল)।

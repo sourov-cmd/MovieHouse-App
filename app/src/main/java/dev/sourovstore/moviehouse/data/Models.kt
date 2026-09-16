@@ -65,6 +65,12 @@ data class Card(
      * for a jukebox). Never invented, never rounded up from a guess.
      */
     val durationSeconds: Int = 0,
+    /**
+     * The origin's own 5x5 BlurHash of this poster (`cover.thumbnail`), when it published
+     * one. Drawn instantly while the poster downloads — see ui.common.BlurHash. Null for
+     * our own TMDB cards, which simply have no such field, and null draws nothing.
+     */
+    val blur: String? = null,
 )
 
 /** True when this card exists only in MovieBox's library, so TMDB routes do not apply. */

@@ -470,24 +470,35 @@ object MovieBoxMobile {
      * card-building code needs no second implementation. `data.results[]` groups the
      * hits by topic, and every group's `subjects[]` is what we want.
      */
-    suspend fun searchItems(cfg: Cfg, keyword: String, perPage: Int = 20, page: Int = 1): JSONArray =
+    /**
+     * THEIR SEARCH TABS ARE WORDS, NOT NUMBERS (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"বিশেষ করে Music এরটাতো সার্চ অনুযায়ী কাজই করে না"* — a music search found almost
+     * nothing, and a search could not be narrowed to films or series at all.
+     *
+     * The reason, measured on 2026-09-16: `tabId` on this endpoint takes THEIR OWN TAB
+     * NAMES as strings, and a number is silently answered with nothing. `tabId: 4`
+     * (their music channel's numeric id, which is what we were sending) returns 0 rows;
+     * `tabId: "Music"` returns twenty songs — every one of them subjectType 6. Verified
+     * for "arijit singh": All 21 mixed rows, Movie 20 films, TV 20 series, ShortTV 2
+     * shorts, Music 20 songs, Sports 20, Education 2. `subjectType` really is ignored,
+     * as the older note here said, so this is the field that does the work.
+     *
+     * The names are their own spelling and belong in [SEARCH_TABS].
+     */
+    val SEARCH_TABS = listOf("All", "Movie", "TV", "ShortTV", "Music", "Sports", "Education")
+
+    suspend fun searchItems(
+        cfg: Cfg, keyword: String, perPage: Int = 20, page: Int = 1, tab: String = "All",
+    ): JSONArray =
         withContext(Dispatchers.IO) {
             val out = JSONArray()
             if (!cfg.usable || keyword.isBlank() || !ensureToken(cfg)) return@withContext out
-            /*
-             * `subjectType` and `tabId` stay "All" on purpose, and a caller that wants one
-             * kind must filter what comes back.
-             *
-             * Measured 2026-09-16: this endpoint IGNORES `subjectType` — the same query
-             * answers the identical twenty-one rows with "All", with 6 and with "6" — and
-             * `tabId: 4` (their music channel) answers nothing at all. Sending either and
-             * believing it would mean showing films on a music search and calling it
-             * filtered. Their own list endpoint behaves the same way with `categoryId`,
-             * so this is their house style, not a one-off.
-             */
             val body = JSONObject()
                 .put("keyword", keyword).put("page", page.coerceAtLeast(1)).put("perPage", perPage)
-                .put("subjectType", "All").put("tabId", "All").toString()
+                .put("subjectType", "All")
+                .put("tabId", tab.ifBlank { "All" })
+                .toString()
             val r = rotate(cfg, cfg.path("search", "/wefeed-mobile-bff/subject-api/search/v2"), "POST", body)
                 ?: return@withContext out
             val groups = r.second.optJSONObject("data")?.optJSONArray("results")
@@ -496,6 +507,39 @@ object MovieBoxMobile {
                 for (k in 0 until subs.length()) subs.optJSONObject(k)?.let { out.put(it) }
             }
             out
+        }
+
+    /**
+     * WHAT TO TYPE NEXT — their own suggestion list (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"এখান টাইপের সাথে সাথে যেগুলো মিলে সেই অনুযায়ী সাজেস্ট করে না প্রায় পুরোটা টাইটেলই লেখা লাগে"*
+     * — and he is right: nothing in this app had ever asked them for suggestions.
+     *
+     * They publish them: `subject-api/search-suggest?keyword=` answers `data.items[].word`,
+     * twenty of them from four letters ("toxi" → "toxic movie hindi", "toxic [hindi]",
+     * "toxic full movie" …), measured 2026-09-16.
+     *
+     * One trap, and it is why this is worth a note: the signature must be computed over the
+     * **raw** keyword, while the request itself carries it percent-encoded. Signing the
+     * encoded form is refused with 407 "Signature invalid" the moment a keyword contains a
+     * space — which is most of them. Verified both ways on the live API. OkHttp encodes the
+     * query for us, so the canonical string is built from the raw text on purpose.
+     */
+    suspend fun searchSuggest(cfg: Cfg, keyword: String, limit: Int = 10): List<String> =
+        withContext(Dispatchers.IO) {
+            val kw = keyword.trim()
+            if (!cfg.usable || kw.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+            val base = cfg.path("searchSuggest", "/wefeed-mobile-bff/subject-api/search-suggest")
+            val r = rotate(cfg, "$base?keyword=$kw", "GET", null) ?: return@withContext emptyList()
+            val items = r.second.optJSONObject("data")?.optJSONArray("items")
+                ?: return@withContext emptyList()
+            val out = LinkedHashSet<String>()
+            for (i in 0 until items.length()) {
+                val w = items.optJSONObject(i)?.optString("word")?.trim().orEmpty()
+                if (w.isNotEmpty()) out.add(w)
+                if (out.size >= limit) break
+            }
+            out.toList()
         }
 
     /**
@@ -672,7 +716,16 @@ object MovieBoxMobile {
         val subjects: JSONArray,
         val cat: String = "",
         val types: List<Int> = emptyList(),
+        /**
+         * The sub-tabs of a shelf that has them — their own "Trending Movies" with
+         * TOP Movies / Cinema / Bollywood / South Indian / Hollywood / New Bengali /
+         * New Punjabi / New Release along the top. See [tabShelvesOf].
+         */
+        val groups: List<TabGroup> = emptyList(),
     )
+
+    /** One sub-tab of a shelf: their name for it, its own pageable id, its first rows. */
+    class TabGroup(val title: String, val cat: String, val subjects: JSONArray)
 
     /** Pure: the paging id out of one of their deeplinks, or "" when it is not a category. */
     fun shelfCatOf(deeplink: String?): String {
@@ -738,6 +791,39 @@ object MovieBoxMobile {
                 out.add(TabShelf(title, direct, shelfCat(o, direct), typesOf(direct)))
                 continue
             }
+            /*
+             * THEIR SHELVES WITH SUB-TABS (owner, 2026-09-16)
+             * -----------------------------------------------------------------
+             * Five of their live sections are `RANKING_LIST_MULTI_TAB` — Trending Movies,
+             * Trending TV Series on Home, the same two on the Movies and Series tabs, and
+             * WWE Must Watch Matches on Fight Zone — and our app drew **none** of them,
+             * because they carry no `subjects` and no `customData`. Their rows live one
+             * level down, in `rankingListData.items[]`, and each of those items is a
+             * sub-tab: its own name, its own `categoryId` (which is exactly the id their
+             * ranking endpoint pages, verified 2026-09-16) and its own sixteen rows.
+             *
+             * So the section becomes one shelf with its sub-tabs kept, which is how they
+             * draw it too: chips above the row, the first one open.
+             */
+            val ranked = o.optJSONObject("rankingListData")?.optJSONArray("items")
+            if (ranked != null && ranked.length() > 0) {
+                val groups = mutableListOf<TabGroup>()
+                for (k in 0 until ranked.length()) {
+                    val g = ranked.optJSONObject(k) ?: continue
+                    val rows = g.optJSONArray("subjects") ?: continue
+                    if (rows.length() == 0) continue
+                    val name = g.optString("title").trim()
+                    if (name.isBlank()) continue
+                    groups.add(TabGroup(name, g.optString("categoryId").trim(), rows))
+                }
+                if (groups.isNotEmpty()) {
+                    val head = groups.first()
+                    out.add(
+                        TabShelf(title, head.subjects, head.cat, typesOf(head.subjects), groups)
+                    )
+                    continue
+                }
+            }
             val curated = o.optJSONObject("customData")?.optJSONArray("items") ?: continue
             val subjects = JSONArray()
             var link = ""
@@ -761,6 +847,76 @@ object MovieBoxMobile {
         val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
         tabShelvesOf(r.second)
     }
+
+    /**
+     * THEIR OWN BILLBOARD FOR A TAB (owner, 2026-09-16)
+     * -------------------------------------------------------------------------
+     * *"এখানে কি কিছু করা সম্ভব যেনো পোস্টার পার্ফেক্টভাবে বসে একানে কারন এখন পোস্টার ভালেমতো বুঝাই
+     * যাই না মানে কেটে যায়"* — the top of the page was a portrait poster stretched into a wide
+     * frame, so it was cropped and dimmed.
+     *
+     * Their own tab pages carry a `BANNER` section made exactly for that slot: wide artwork
+     * (1280×720 up to 3840×2160), one per title, with its own rotation interval and its own
+     * subject attached — and our app was not reading it. Seven such sections exist across
+     * the tabs (measured 2026-09-16: Home 12 banners, Movies 8, Series 12).
+     *
+     * Nothing here is composed: the picture, the name and the rotation speed are theirs.
+     */
+    class TabBanner(
+        val image: String,
+        /** Their own clean display name for it ("Neagley", not "Neagley [Hindi]"). */
+        val name: String,
+        /** The blurred preview of this very picture, drawn while it downloads. */
+        val blur: String?,
+        /** The full catalogue row behind it, so a tap opens the real title. */
+        val subject: JSONObject?,
+        val width: Int,
+        val height: Int,
+    )
+
+    /** Pure: their tab answer in, its billboard out, in their order. */
+    fun tabBannersOf(json: JSONObject?): Pair<List<TabBanner>, Int> {
+        val items = json?.optJSONObject("data")?.optJSONArray("items")
+            ?: return emptyList<TabBanner>() to 0
+        val out = mutableListOf<TabBanner>()
+        var interval = 0
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val b = o.optJSONObject("banner") ?: continue
+            val arr = b.optJSONArray("banners") ?: continue
+            // Their own rotation speed, in seconds, as a string ("4").
+            if (interval <= 0) interval = b.optString("interval").toIntOrNull() ?: 0
+            for (k in 0 until arr.length()) {
+                val it0 = arr.optJSONObject(k) ?: continue
+                val img = it0.optJSONObject("image") ?: continue
+                val url = img.optString("url")
+                if (url.isBlank()) continue
+                val sub = it0.optJSONObject("subject")
+                val name = it0.optString("content").ifBlank { sub?.optString("title").orEmpty() }
+                out.add(
+                    TabBanner(
+                        image = url,
+                        name = name,
+                        blur = img.optString("thumbnail").takeIf { t -> t.length > 6 },
+                        subject = sub,
+                        width = img.optInt("width", 0),
+                        height = img.optInt("height", 0),
+                    )
+                )
+            }
+        }
+        return out to interval
+    }
+
+    /** Their billboard for one tab, with their own rotation interval in seconds. */
+    suspend fun tabBanners(cfg: Cfg, tabId: Int): Pair<List<TabBanner>, Int> =
+        withContext(Dispatchers.IO) {
+            if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList<TabBanner>() to 0
+            val path = cfg.path("tabOperating", "/wefeed-mobile-bff/tab-operating") + "?tabId=" + tabId
+            val r = rotate(cfg, path, "GET", null)
+                ?: return@withContext emptyList<TabBanner>() to 0
+            tabBannersOf(r.second)
+        }
 
     /**
      * Pure: their search page's own opening lists, by kind.
@@ -790,10 +946,28 @@ object MovieBoxMobile {
         searchRankOf(r.second)
     }
 
-    /** Pure: their ranking-list answer in, a page out. `hasMore` is a full page's worth. */
+    /**
+     * Pure: their ranking-list answer in, a page out.
+     *
+     * WHY `hasMore` IS NOT "A FULL PAGE'S WORTH" ANY MORE
+     * -------------------------------------------------------------------------
+     * The owner's report, 2026-09-16: *"south indian ইত্যাদি এরকমগুলো ... সেগুলোর আন্ডারে মাত্র
+     * ওই কয়েকটাই আছে নাকি"* — opening one of their curated shelves showed only the handful
+     * the home page already showed.
+     *
+     * This line was the whole bug. Their ranking endpoint does not fill its pages: asked
+     * for twenty at a time, South Indian answers **15, then 13, then 7, then 0** — 35 real
+     * titles (Bollywood 33 in 7/11/15/0, Hot Short TV 52 in 18/20/14/0, all measured
+     * 2026-09-16). Reading "fewer than asked for" as "the end of the list" closed the shelf
+     * after its first page, so 20 of its 35 titles were unreachable. Most of the shelves on
+     * a tab are this kind (143 of the live sections), which is why he saw it everywhere.
+     *
+     * So a page ends the list only by coming back **empty**. That is their own signal, and
+     * it is the only one they give here: this answer carries no `pager` at all.
+     */
     fun rankingPageOf(json: JSONObject?, perPage: Int): Page {
         val list = json?.optJSONObject("data")?.optJSONArray("subjectList") ?: JSONArray()
-        return Page(list, list.length() >= perPage)
+        return Page(list, list.length() > 0)
     }
 
     /**

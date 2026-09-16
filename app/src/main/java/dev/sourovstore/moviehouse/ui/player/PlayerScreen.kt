@@ -124,6 +124,8 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    // Whether this screen is the one in front: the tick loops below hang on it.
+    val resumed = rememberResumed()
     val view = LocalView.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val handoff = remember(type, id, season, episode) { Handoff.matches(type, id, season, episode) }
@@ -221,7 +223,7 @@ fun PlayerScreen(
     var speedHeld by remember { mutableStateOf(false) }
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
     var qualities by remember(type, id, season, episode) { mutableStateOf<List<QualityOption>>(emptyList()) }
-    var qualityCap by remember { mutableIntStateOf(settingsHeightCap()) }
+    var qualityCap by remember { mutableIntStateOf(settingsHeightCap(screenPictureHeight(context))) }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
     var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
@@ -854,6 +856,18 @@ fun PlayerScreen(
         if (note != null) subNote = note
     }
 
+    /*
+     * Left the app with a film running? It pauses, and picks up where it was on return.
+     *
+     * Nothing did this before 1.2.4: pressing Home kept the decoder and the network going
+     * against a screen that was off, which is the most expensive thing this app can possibly
+     * do to a battery and is not what the viewer asked for. Written as its own tool so the
+     * inline player and Clips behave the same way — see PauseWhenAway.
+     */
+    PauseWhenAway(player) {
+        Settings.saveProgress(type, id, season, episode, player.currentPosition, duration, mbId)
+    }
+
     // The picture quality cap, from Settings until the viewer says otherwise.
     LaunchedEffect(qualityCap, qualities) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -884,7 +898,19 @@ fun PlayerScreen(
     // press-and-hold gesture, which returns to this speed instead of snapping to 1x.
     LaunchedEffect(speed, chosen?.url) { if (!speedHeld) player.setPlaybackSpeed(speed) }
 
-    LaunchedEffect(Unit) {
+    /*
+     * The clock, and the resume point, once a second — but only while somebody is looking.
+     *
+     * Gated on the lifecycle (owner asked about battery, 2026-09-16): pressing Home used to
+     * leave this loop reading the player and writing SharedPreferences every second for as
+     * long as the app stayed in memory. The position is written once on the way out instead,
+     * so nothing is lost, and the loop starts again on the way back in.
+     */
+    LaunchedEffect(resumed) {
+        if (!resumed) {
+            Settings.saveProgress(type, id, season, episode, position, duration, mbId)
+            return@LaunchedEffect
+        }
         while (true) {
             position = player.currentPosition
             if (player.duration > 0) duration = player.duration
@@ -902,8 +928,12 @@ fun PlayerScreen(
     // while the viewer is trying to watch, and playback moves to the next server at the
     // very same second of the film. The seek target carries the position across, so
     // nothing restarts from the beginning.
-    LaunchedEffect(chosen?.url) {
+    LaunchedEffect(chosen?.url, resumed) {
         if (offline != null) return@LaunchedEffect
+        // Nothing to fail over to while the app is away, and playback there is paused by
+        // PauseWhenAway, so a "stall" while away is not a stall. The watchdog restarts with
+        // a clean count the moment the viewer is back.
+        if (!resumed) return@LaunchedEffect
         var stalledFor = 0
         // How long to let this exact source buffer before failing over. 1080p and below keep
         // the original 9 s; a 4K source is given 25 s and a 4K REMUX 30 s, because a heavier
@@ -1620,12 +1650,35 @@ fun qualityLabel(list: List<QualityOption>, cap: Int): String = when {
 }
 
 /** The ceiling the viewer set in Settings, honoured until they choose otherwise. */
-fun settingsHeightCap(): Int = when (Settings.streamQuality) {
+/**
+ * The picture cap in pixels of height, 0 meaning "no cap at all".
+ *
+ * AUTO IS NOW THE PHONE'S OWN SCREEN (owner asked about battery, 2026-09-16)
+ * -----------------------------------------------------------------------------
+ * *"অ্যাপটা ব্যাবহার করলে খুব দ্রুতই ফোনের চার্জ খেয়ে ফেলতেছে নাকি এটা আমার ভুল ধারণা?"*
+ *
+ * It was not a wrong impression, and this was one honest cause: on "Auto" this returned 0,
+ * which asked the track selector for the largest picture the file has. A 1080p handset was
+ * being handed 4K where a title had it — four times the bytes over the radio, four times
+ * the decode, and not one extra pixel a viewer can see, because the panel cannot draw them.
+ *
+ * So Auto now means "as good as this screen can actually show": the smaller side of the
+ * display in pixels (a 1080×2400 phone shows a landscape film 1080 tall), with a 720 floor
+ * so a small or oddly-reported screen never drops a film below what it could play before.
+ * Low/Medium/High stay exactly as they were — a viewer's explicit choice is never widened.
+ */
+fun settingsHeightCap(screenHeightPx: Int = 0): Int = when (Settings.streamQuality) {
     "Low" -> 480
     "Medium" -> 720
     "High" -> 1080
-    else -> 0
+    else -> if (screenHeightPx > 0) screenHeightPx.coerceAtLeast(720) else 0
 }
+
+/** The smaller side of this phone's display in pixels: what a landscape film is drawn into. */
+fun screenPictureHeight(context: Context): Int = runCatching {
+    val m = context.resources.displayMetrics
+    minOf(m.widthPixels, m.heightPixels)
+}.getOrDefault(0)
 
 private fun systemBrightness(context: Context): Float {
     return try {

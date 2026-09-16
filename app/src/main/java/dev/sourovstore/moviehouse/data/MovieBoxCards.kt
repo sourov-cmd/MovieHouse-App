@@ -119,6 +119,7 @@ object MovieBoxCards {
             comingSoon = !hit.hasResource,
             corner = hit.corner,
             durationSeconds = hit.durationSeconds,
+            blur = hit.blur,
         )
     }
 

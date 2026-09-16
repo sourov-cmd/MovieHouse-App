@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -122,7 +123,7 @@ fun WelcomeScreen(
                                 .background(MhCard)
                         ) {
                             AsyncImage(
-                                model = card.posterHi ?: card.poster,
+                                model = MbImg.posterBig(card.posterHi ?: card.poster),
                                 contentDescription = card.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.matchParentSize()
@@ -223,7 +224,7 @@ private fun PosterWall(pool: List<Card>) {
             ) {
                 items.take(9).forEach { c ->
                     AsyncImage(
-                        model = c.poster,
+                        model = MbImg.poster(c.poster),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
