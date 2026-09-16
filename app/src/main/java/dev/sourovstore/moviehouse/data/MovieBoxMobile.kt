@@ -601,6 +601,28 @@ object MovieBoxMobile {
         val url: String,
         val cover: String?,
         val seconds: Int,
+        /**
+         * Every file this clip is published in, best first. Measured 2026-09-16 (the
+         * owner's own examples): Delivery King EP1 carries 1080/720/480/360, Where is
+         * Home 1080/720/480 — `video.addressList`, which this parser used to drop,
+         * leaving the feed stuck on the single default file with no quality choice.
+         */
+        val variants: List<ClipVariant> = emptyList(),
+        /** Their own share page for this exact episode, when the feed names one. */
+        val link: String? = null,
+        /** The default file's picture, so the surface can hold its true shape. */
+        val width: Int = 0,
+        val height: Int = 0,
+    )
+
+    /** One file of one clip: the address and what its picture measures. */
+    class ClipVariant(
+        val url: String,
+        val width: Int,
+        val height: Int,
+        /** Their own name for the rung: "1080", "720", "480", "360". */
+        val resolution: String,
+        val bytes: Long,
     )
 
     /**
@@ -636,10 +658,34 @@ object MovieBoxMobile {
                     url = url,
                     cover = video.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() },
                     seconds = address.optInt("duration", 0),
+                    variants = clipVariants(video.optJSONArray("addressList")),
+                    link = o.optString("link").takeIf { it.isNotBlank() },
+                    width = address.optInt("width", 0),
+                    height = address.optInt("height", 0),
                 )
             )
         }
         out
+    }
+
+    /** Pure: the addressList rows as variants, best picture first. Testable off-network. */
+    fun clipVariants(arr: JSONArray?): List<ClipVariant> {
+        val out = mutableListOf<ClipVariant>()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val a = arr!!.optJSONObject(i) ?: continue
+            val u = a.optString("url")
+            if (u.isBlank()) continue
+            out.add(
+                ClipVariant(
+                    url = u,
+                    width = a.optInt("width", 0),
+                    height = a.optInt("height", 0),
+                    resolution = a.optString("resolution"),
+                    bytes = a.optString("size").toLongOrNull() ?: a.optLong("size", 0L),
+                )
+            )
+        }
+        return out.sortedByDescending { it.resolution.toIntOrNull() ?: it.height }
     }
 
     /**

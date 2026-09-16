@@ -1031,6 +1031,19 @@ object MovieBoxClient {
             runCatching { MovieBoxMobile.shorts(mob, subjectId, page) }.getOrElse { emptyList() }
         }
 
+    /**
+     * The language editions of one subject, for the Clips audio menu. MovieBox keeps a
+     * dubbed short as its own subject (measured 2026-09-16: Where is Home [Kannada] lists
+     * `Original Audio` + `Bengali dub` with the Bengali edition's own id), so switching
+     * audio in the feed means asking this and loading the sibling's same episode.
+     */
+    suspend fun dubsOf(subjectId: String): List<MovieBoxMobile.Dub> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        if (!r.enabled) return@withContext emptyList()
+        runCatching { MovieBoxMobile.dubs(mob, subjectId) }.getOrElse { emptyList() }
+    }
+
     /** One page of the music section, or empty when it is off. */
     suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext MbPage(emptyList(), false)

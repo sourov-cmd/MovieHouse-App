@@ -400,6 +400,10 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
+                                // A playing clip owns the whole screen — the bar came back
+                                // the moment it is paused or a sheet opens, so the viewer
+                                // is never stuck. Same mechanism the scroll already uses.
+                                onImmersive = { scrolling = it },
                             )
                             Tab.MUSIC -> MusicScreen(
                                 topInset = topInset,
