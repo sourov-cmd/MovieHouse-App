@@ -902,6 +902,23 @@ object MovieBoxMobile {
         dubsFrom(data)
     }
 
+    /** One subject read, two facts: its editions and its own stated length in minutes. */
+    class Editions(val dubs: List<Dub>, val runtimeMinutes: Int?)
+
+    /**
+     * Like [dubs], but the same answer's `durationSeconds` is kept instead of dropped —
+     * the resolve gate needs it, and asking twice for one subject would be a wasted call.
+     * Null runtime when they state none (0), which is every series and some dubbed
+     * editions: Toxic [Hindi] says 0 where plain Toxic says 11520 s (measured 2026-09-16).
+     */
+    suspend fun editions(cfg: Cfg, subjectId: String): Editions = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext Editions(emptyList(), null)
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        val secs = data?.optInt("durationSeconds", 0) ?: 0
+        Editions(dubsFrom(data), if (secs > 0) (secs + 30) / 60 else null)
+    }
+
     /**
      * Which resource each episode is served from, noted as it is resolved.
      *

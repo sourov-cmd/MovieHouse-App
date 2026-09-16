@@ -393,28 +393,43 @@ object MovieBoxClient {
         // original audio first, so nothing about what the viewer gets changes.
         val out2 = coroutineScope {
             val primary = targets.first().first
-            val dubCall = async {
-                runCatching { MovieBoxMobile.dubs(cfg, primary) }.getOrElse { emptyList() }
-            }
-            val firstCall = async {
-                MovieBoxMobile.sources(cfg, primary, se, ep, targets.first().second, 1, expectMin)
-            }
-            val dubs = dubCall.await()
+            // One subject read, awaited BEFORE any play-info goes out: it carries the
+            // editions AND the length the decoy gate needs. This used to run beside the
+            // first play-info, which meant a dubbed edition that states no length of its
+            // own (Toxic [Hindi]: durationSeconds 0 where plain Toxic says 11520 s,
+            // measured 2026-09-16) resolved with NO length gate at all — the exact door
+            // a wrong-length decoy walks through, and "one title's video playing inside
+            // another title is the biggest sin".
+            val ed = runCatching { MovieBoxMobile.editions(cfg, primary) }
+                .getOrElse { MovieBoxMobile.Editions(emptyList(), null) }
+            val dubs = ed.dubs
             for (d in dubs) {
                 if (targets.none { it.first == d.subjectId }) targets.add(d.subjectId to d.name)
             }
             // The label MovieBox itself gives the edition beats one guessed from a title.
             dubs.firstOrNull { it.subjectId == primary }?.let { targets[0] = primary to it.name }
-            val rest = targets.drop(1).take((cfg.maxVariants - 1).coerceAtLeast(0))
-            val restCalls = rest.map { (sid, label) ->
+            // The gate's expected length: our own catalogue's first, else this subject's
+            // own, else the original edition's — the plain film the dub was cut from is
+            // the one that reliably states it. Series stay ungated here as before: their
+            // length belongs to an episode, not the show.
+            val expect = when {
+                expectMin != null -> expectMin
+                isSeries -> null
+                ed.runtimeMinutes != null -> ed.runtimeMinutes
+                else -> dubs.firstOrNull { it.original && it.subjectId != primary }
+                    ?.let { sib ->
+                        runCatching { MovieBoxMobile.editions(cfg, sib.subjectId) }
+                            .getOrNull()?.runtimeMinutes
+                    }
+            }
+            val calls = targets.take(cfg.maxVariants).map { (sid, label) ->
                 async {
-                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1, expectMin) }
+                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, 1, expect) }
                         .getOrElse { emptyList() }
                 }
             }
             val all = mutableListOf<PlaySource>()
-            all.addAll(firstCall.await())
-            restCalls.forEach { all.addAll(it.await()) }
+            calls.forEach { all.addAll(it.await()) }
             all
         }
         var n = startIndex

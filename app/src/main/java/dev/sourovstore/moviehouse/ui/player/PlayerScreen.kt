@@ -284,6 +284,18 @@ fun PlayerScreen(
                     .setBackBuffer(30_000, true)
                     .build()
             )
+            .setBandwidthMeter(
+                // Why films used to OPEN blurry on Auto: with no history, Media3's default
+                // bandwidth guess is a slow connection, so an adaptive stream's first
+                // seconds came from its lowest rung and only climbed afterwards (the
+                // owner's 2026-09-16 report). Assume a connection that carries 1080p
+                // instead; a genuinely slow network still adapts down within the first
+                // measured seconds, which costs one short rebuffer at worst — the trade
+                // every major player makes. Non-adaptive mp4 sources never consult this.
+                androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
+                    .setInitialBitrateEstimate(6_000_000L)
+                    .build()
+            )
             .build()
             .apply { playWhenReady = true }
     }
