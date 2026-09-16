@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.DownloadRequest
@@ -43,6 +45,8 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.SubtitleCache
+import dev.sourovstore.moviehouse.data.SubtitleTrack
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.IconDownload
@@ -106,6 +110,12 @@ fun ClipsScreen(
     var paused by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(ClipSheet.NONE) }
     val dubsCache = remember { mutableStateMapOf<String, List<MovieBoxMobile.Dub>>() }
+    // Captions, per episode of a subject, asked only when the sheet is opened. The chosen
+    // track belongs to the clip on screen; a swipe starts the next clip without captions.
+    val capsCache = remember { mutableStateMapOf<String, List<SubtitleTrack>>() }
+    var subChoice by remember { mutableStateOf<SubtitleTrack?>(null) }
+    var subUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cueText by remember { mutableStateOf("") }
 
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
@@ -114,6 +124,17 @@ fun ClipsScreen(
         }
     }
     DisposableEffect(Unit) { onDispose { player.release(); onImmersive(false) } }
+    DisposableEffect(player) {
+        // The picture is drawn on a plain SurfaceView, which renders no text, so the
+        // player's cues are read out and drawn by hand — same approach as the big player.
+        val l = object : Player.Listener {
+            override fun onCues(cueGroup: CueGroup) {
+                cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
+            }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
 
     /** Their next page of shorts, ordered for this viewer, adult titles routed away. */
     suspend fun loadSubjects() {
@@ -182,13 +203,25 @@ fun ClipsScreen(
     // The player follows the page and the picked file. Position survives a quality
     // switch on the same clip; a new clip starts at the top.
     var lastMini by remember { mutableStateOf("") }
-    LaunchedEffect(chosenUrl) {
+    LaunchedEffect(chosenUrl, subUri) {
         val item = current ?: return@LaunchedEffect
         val url = chosenUrl ?: return@LaunchedEffect
         val keep = if (item.clip.miniId == lastMini) player.currentPosition else 0L
         lastMini = item.clip.miniId
         runCatching {
-            player.setMediaItem(MediaItem.fromUri(url))
+            val mi = MediaItem.Builder().setUri(url).apply {
+                val u = subUri
+                if (u != null) setSubtitleConfigurations(
+                    listOf(
+                        MediaItem.SubtitleConfiguration.Builder(u)
+                            .setMimeType(MimeTypes.TEXT_VTT)
+                            .setLanguage(subChoice?.language?.takeIf { it.isNotBlank() })
+                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                            .build()
+                    )
+                )
+            }.build()
+            player.setMediaItem(mi)
             player.prepare()
             if (keep > 0) player.seekTo(keep)
             player.playWhenReady = true
@@ -198,6 +231,9 @@ fun ClipsScreen(
     LaunchedEffect(pager.currentPage) {
         paused = false
         sheet = ClipSheet.NONE
+        subChoice = null
+        subUri = null
+        cueText = ""
         // The editions of this subject, asked once. The menu appears only when they exist.
         val id = current?.clip?.subjectId
         if (id != null && id !in dubsCache) {
@@ -210,6 +246,15 @@ fun ClipsScreen(
         onImmersive(!paused && sheet == ClipSheet.NONE)
     }
     LaunchedEffect(sheet) { onImmersive(!paused && sheet == ClipSheet.NONE) }
+    LaunchedEffect(sheet, pager.currentPage) {
+        if (sheet != ClipSheet.SUBS) return@LaunchedEffect
+        val c = current?.clip ?: return@LaunchedEffect
+        val key = c.subjectId + ":" + c.se + ":" + c.ep
+        if (key !in capsCache) {
+            capsCache[key] = runCatching { MovieBoxClient.clipCaptions(c.subjectId, c.se, c.ep) }
+                .getOrNull().orEmpty()
+        }
+    }
 
     // The progress line: read while playing, written by a drag.
     var progress by remember { mutableFloatStateOf(0f) }
@@ -300,6 +345,7 @@ fun ClipsScreen(
                         RailButton("Audio") { sheet = ClipSheet.AUDIO }
                     }
                     RailButton(if (speed == 1f) "Speed" else speedName(speed)) { sheet = ClipSheet.SPEED }
+                    RailButton(subChoice?.let { subName(it) } ?: "Subs") { sheet = ClipSheet.SUBS }
                     if (item.clip.link != null) {
                         RailIcon({ IconShare(size = 20.dp) }) {
                             val send = Intent(Intent.ACTION_SEND).apply {
@@ -335,6 +381,18 @@ fun ClipsScreen(
                 }
             }
 
+            if (index == pager.currentPage && cueText.isNotEmpty()) {
+                Text(
+                    cueText,
+                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 24.dp, end = 24.dp, bottom = bottomInset + 148.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x99000000))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
             Column(
                 Modifier.align(Alignment.BottomStart)
                     .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 40.dp)
@@ -438,6 +496,31 @@ fun ClipsScreen(
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
+                    ClipSheet.SUBS -> {
+                        SheetHeading("Subtitles")
+                        val key = item.clip.subjectId + ":" + item.clip.se + ":" + item.clip.ep
+                        val caps = capsCache[key]
+                        when {
+                            caps == null ->
+                                Text("Looking\u2026", color = MhTextSecondary, fontSize = 12.sp)
+                            caps.isEmpty() ->
+                                Text("This clip has no subtitles.", color = MhTextSecondary, fontSize = 12.sp)
+                            else -> {
+                                SheetLine("Off", selected = subChoice == null) {
+                                    subChoice = null; subUri = null; cueText = ""; sheet = ClipSheet.NONE
+                                }
+                                caps.forEach { t ->
+                                    SheetLine(subName(t), selected = subChoice == t) {
+                                        sheet = ClipSheet.NONE
+                                        scope.launch {
+                                            val u = runCatching { SubtitleCache.ensure(ctx, t) }.getOrNull()
+                                            if (u != null) { subChoice = t; subUri = u }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     ClipSheet.SPEED -> {
                         SheetHeading("Speed")
                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
@@ -462,7 +545,11 @@ fun ClipsScreen(
 
 // ------------------------------------------------------------------ helpers
 
-private enum class ClipSheet { NONE, QUALITY, AUDIO, SPEED, EPISODES }
+private enum class ClipSheet { NONE, QUALITY, AUDIO, SPEED, SUBS, EPISODES }
+
+/** What a caption track is called on the sheet and on the rail. */
+private fun subName(t: SubtitleTrack): String =
+    t.label.ifBlank { t.language.ifBlank { "Subtitles" } }
 
 /** One page of the feed: the short it belongs to, and the file that plays. */
 private class ClipItem(val card: Card, val clip: MovieBoxMobile.Clip)

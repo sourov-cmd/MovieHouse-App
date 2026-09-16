@@ -628,6 +628,21 @@ object MovieBoxClient {
             .getOrElse { emptyList() }
     }
 
+    /**
+     * The origin library's captions for one short. Clips never pass through [captionsFor]
+     * because no PlaySource is resolved for them — the feed carries its own URLs — so the
+     * resource id is asked from the listing directly. Empty on any failure: a clip
+     * without captions simply shows none, exactly as before.
+     */
+    suspend fun clipCaptions(subjectId: String, se: Int, ep: Int): List<SubtitleTrack> =
+        withContext(Dispatchers.IO) {
+            val cfg = recipe()?.takeIf { it.enabled }?.mobile ?: return@withContext emptyList()
+            val rid = runCatching { MovieBoxMobile.findResource(cfg, subjectId, se, ep) }.getOrNull()
+                ?: return@withContext emptyList()
+            runCatching { MovieBoxMobile.captions(cfg, subjectId, rid, se, ep, attempts = 2) }
+                .getOrElse { emptyList() }
+        }
+
     /** Which subject and episode a source of ours came from, read back out of its id. */
     internal data class OriginKey(val subjectId: String, val se: Int, val ep: Int)
 

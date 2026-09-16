@@ -937,6 +937,37 @@ object MovieBoxMobile {
         resourceIds[resourceKey(subjectId, se, ep)]
 
     /**
+     * The resource this episode is served from, asked from the origin listing directly.
+     *
+     * Clips play straight from the shorts feed's own URLs, so [sources] — which is where
+     * the resource id is normally noted on the way past — never runs for them. Measured
+     * 2026-09-16 on Delivery King EP1: the resource listing names the id, and
+     * `get-ext-captions` with it answers a real caption for the short. Remembered on
+     * success so the caption ask that follows is free.
+     */
+    suspend fun findResource(cfg: Cfg, subjectId: String, se: Int, ep: Int): String? =
+        withContext(Dispatchers.IO) {
+            resourceId(subjectId, se, ep)?.let { return@withContext it }
+            if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext null
+            var p = cfg.path("resource", "/wefeed-mobile-bff/subject-api/resource") + "?subjectId=$subjectId"
+            if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
+            p += "&page=1&perPage=20"
+            val list = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")
+            for (i in 0 until (list?.length() ?: 0)) {
+                val f = list!!.optJSONObject(i) ?: continue
+                val rid = f.optString("resourceId")
+                if (rid.isBlank()) continue
+                // The listing is asked for one episode but answers with whatever it
+                // holds; an entry naming a different episode is not this episode's.
+                val rse = f.optInt("se"); val rep = f.optInt("ep")
+                if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+                rememberResource(subjectId, se, ep, rid)
+                return@withContext rid
+            }
+            null
+        }
+
+    /**
      * The captions the origin library really publishes for one episode or film.
      *
      * `data/PlayCache.kt` carried the opposite claim for two releases — *"their four
