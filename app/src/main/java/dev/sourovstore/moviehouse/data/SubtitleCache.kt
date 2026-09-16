@@ -50,6 +50,23 @@ object SubtitleCache {
     private fun key(sub: SubtitleTrack) = if (sub.src.isNotBlank()) sub.src else sub.url
 
     /**
+     * The caption folder never grew smaller — every film watched left its .vtt files
+     * behind for good (part of the owner's storage-footprint report, 2026-09-16). Kept to
+     * 16 MB now, oldest files leaving first; the files being cached is a convenience, not
+     * a promise, and a caption that was trimmed away is simply fetched again.
+     */
+    private const val MAX_DIR_BYTES = 16L * 1024 * 1024
+    private fun trim(dir: File) {
+        val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() }
+        for (f in files) {
+            if (total <= MAX_DIR_BYTES) break
+            total -= f.length()
+            f.delete()
+        }
+    }
+
+    /**
      * The local file for this caption, downloading it if this is the first time.
      *
      * Returns null when the caption genuinely cannot be had, and remembers that, so a
@@ -77,6 +94,7 @@ object SubtitleCache {
             val vtt = toVtt(text) ?: continue
             runCatching {
                 file.writeText(vtt)
+                trim(dir)
                 val uri = Uri.fromFile(file)
                 ready[k] = uri
                 return@withContext uri

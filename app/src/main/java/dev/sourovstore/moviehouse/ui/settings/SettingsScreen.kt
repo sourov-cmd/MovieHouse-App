@@ -131,6 +131,37 @@ fun SettingsScreen(
         item { Section("Data") }
         item { Toggle("Wi-Fi only streaming", "Block playback on mobile data.", Settings.wifiOnlyStreaming) { Settings.updateWifiOnlyStreaming(it) } }
         item { Toggle("Data saver", "Lower the bitrate on mobile data.", Settings.dataSaver) { Settings.updateDataSaver(it) } }
+        item {
+            // What builds up quietly — poster images and fetched captions — cleared on
+            // request. Downloads are the viewer's own films and are deliberately NOT
+            // touched here; they have their own screen with their own delete.
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var cleared by remember { mutableStateOf(false) }
+            Column(
+                Modifier.fillMaxWidth()
+                    .clickable(enabled = !cleared) {
+                        runCatching {
+                            val loader = coil3.SingletonImageLoader.get(ctx)
+                            loader.memoryCache?.clear()
+                            loader.diskCache?.clear()
+                        }
+                        runCatching {
+                            java.io.File(ctx.cacheDir, "subs").deleteRecursively()
+                        }
+                        cleared = true
+                    }
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+            ) {
+                Text(
+                    if (cleared) "Cache cleared" else "Clear cache",
+                    color = if (cleared) MhGreen else Color.White, fontSize = 15.sp,
+                )
+                Text(
+                    "Free the space used by images and subtitles. Downloads are not touched.",
+                    color = MhTextSecondary, fontSize = 12.sp,
+                )
+            }
+        }
 
         item { Section("Notifications") }
         item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.updateNotifyNewEpisodes(it) } }

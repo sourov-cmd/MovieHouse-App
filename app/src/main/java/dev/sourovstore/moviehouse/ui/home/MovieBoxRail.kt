@@ -231,7 +231,21 @@ fun MovieBoxGrid(
  * reason [HomeMemory] exists: leaving the page must not cost the reader his place.
  */
 internal object MbMemory {
-    private val cards = mutableMapOf<String, List<Card>>()
+    /**
+     * Access-ordered and capped: only the twelve most recently opened grids keep their
+     * accumulated pages. Before this, every grid ever scrolled kept every card for the
+     * life of the process — part of the owner's memory-footprint report (2026-09-16). A
+     * grid whose memory was let go reloads from page one, which is what it did on first
+     * open anyway.
+     */
+    private const val KEEP_GRIDS = 12
+    private val cards = object : LinkedHashMap<String, List<Card>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Card>>): Boolean {
+            val out = size > KEEP_GRIDS
+            if (out) { pages.remove(eldest.key); hasMore.remove(eldest.key) }
+            return out
+        }
+    }
     private val pages = mutableMapOf<String, Int>()
     private val hasMore = mutableMapOf<String, Boolean>()
     /** The first page of each home shelf, so the home page refills instantly on return. */
