@@ -836,7 +836,7 @@ const MB_RECIPE = {
     { id: "mb-t-kids", title: "Kids", subjectType: 2, genre: "Kids", mapType: "tv", mapGenre: 10762, home: false },
     { id: "mb-t-mystery", title: "Mystery", subjectType: 2, genre: "Mystery", mapType: "tv", mapGenre: 9648, home: false },
     { id: "mb-t-news", title: "News", subjectType: 2, genre: "News", mapType: "tv", mapGenre: 10763, home: false },
-    { id: "mb-t-reality", title: "Reality", subjectType: 2, genre: "Reality TV", mapType: "tv", mapGenre: 10764, home: false },
+    { id: "mb-t-reality", title: "Reality", subjectType: 2, genre: "Reality-TV", mapType: "tv", mapGenre: 10764, home: false },
     { id: "mb-t-sci-fi-and-fantasy", title: "Sci-fi and fantasy", subjectType: 2, genre: "Sci-Fi", mapType: "tv", mapGenre: 10765, home: false },
     { id: "mb-t-soap", title: "Soap", subjectType: 2, genre: "Soap", mapType: "tv", mapGenre: 10766, home: false },
     { id: "mb-t-talk", title: "Talk", subjectType: 2, genre: "Talk Show", mapType: "tv", mapGenre: 10767, home: false },
@@ -1047,7 +1047,7 @@ const MB_RAILS_V4 = [
   { id: "h-turk", title: "Turkish Drama", subjectType: 2, country: "Turkey", tab: "home", home: true, extra: true },
   { id: "h-indian-drama", title: "Indian Drama", subjectType: 2, country: "India", tab: "home", home: true, extra: true },
   { id: "h-western-tv", title: "Western TV", subjectType: 2, country: "United States", tab: "home", home: true, extra: true },
-  { id: "h-reality", title: "Reality TV", subjectType: 2, genre: "Reality TV", tab: "home", home: true, extra: true },
+  { id: "h-reality", title: "Reality TV", subjectType: 2, genre: "Reality-TV", tab: "home", home: true, extra: true },
   { id: "h-kids", title: "Kids", subjectType: 2, genre: "Kids", tab: "home", home: true, extra: true },
   { id: "m-all", title: "All Movies", subjectType: 1, sort: "ForYou", tab: "movie", home: false, extra: true },
   { id: "m-new", title: "New Release", subjectType: 1, sort: "Latest", tab: "movie", home: false, extra: true },
@@ -1097,7 +1097,7 @@ const MB_RAILS_V4 = [
   { id: "t-g-thriller", title: "Thriller", subjectType: 2, genre: "Thriller", tab: "tv", home: false, extra: true },  // genre 92%: same
   { id: "t-g-war", title: "War", subjectType: 2, genre: "War", tab: "tv", home: false, extra: true },
   { id: "t-g-western", title: "Western", subjectType: 2, genre: "Western", tab: "tv", home: false, extra: true },  // subjectType 98%: two rows of theirs carry the other type
-  { id: "t-g-reality-tv", title: "Reality TV", subjectType: 2, genre: "Reality TV", tab: "tv", home: false, extra: true },
+  { id: "t-g-reality-tv", title: "Reality TV", subjectType: 2, genre: "Reality-TV", tab: "tv", home: false, extra: true },
   { id: "t-g-soap", title: "Soap", subjectType: 2, genre: "Soap", tab: "tv", home: false, extra: true },
   { id: "t-g-talk-show", title: "Talk Show", subjectType: 2, genre: "Talk Show", tab: "tv", home: false, extra: true },
   { id: "t-g-news", title: "News", subjectType: 2, genre: "News", tab: "tv", home: false, extra: true },
