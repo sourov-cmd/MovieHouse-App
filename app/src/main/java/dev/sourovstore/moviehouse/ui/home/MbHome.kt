@@ -240,7 +240,7 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull()
             ?: return@LaunchedEffect
-        val made = allowed(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail)))
+        val made = allowed(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail), collapseEditions = true))
         if (made.isNotEmpty()) {
             cards = made
             MbMemory.rememberHome(rail.id, made)
@@ -329,7 +329,7 @@ private fun MbRail(
         val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            val add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail)))
+            val add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
             cards = cards + add
             page = next
             more = got.hasMore

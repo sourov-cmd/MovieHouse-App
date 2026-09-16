@@ -105,7 +105,15 @@ fun SearchScreen(
                     // Card mapping and the adult flags live in MovieBoxCards, so a
                     // title cannot be adult in one screen and clean in another.
                     val have = results.map { MovieBoxCards.norm(it.title) }.toSet()
-                    val extra = MovieBoxCards.cards(hits, have = have)
+                    // Editions stay separate in search — a typed "[Hindi]" must find its
+                    // edition (owner's rule, 2026-09-14). Adult titles appear only when
+                    // the viewer's own 18+ switch is on, the same gate the adult tab uses.
+                    val extra = MovieBoxCards.cards(
+                        hits, have = have,
+                        collapseEditions = false,
+                        adultAllowed = !Settings.familyMode &&
+                            Settings.adultConsent && Settings.adultAgeConfirmed,
+                    )
                     if (extra.isNotEmpty()) {
                         results = (results + extra).sortedBy { c -> relevance(c.title, q) }
                     }

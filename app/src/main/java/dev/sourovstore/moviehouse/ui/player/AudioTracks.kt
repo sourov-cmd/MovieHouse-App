@@ -88,6 +88,10 @@ object AudioLabels {
         return base.uppercase(Locale.ROOT)
     }
 
+    /** True when this is a language name the app knows by name — not a code, not a guess. */
+    fun nameKnown(name: String?): Boolean =
+        !name.isNullOrBlank() && name.trim().lowercase(Locale.ROOT) in CODES
+
     /** "Bangla" → bn. Returns null for Original, so nothing gets forced. */
     fun code(name: String?): String? {
         val raw = name?.trim()?.lowercase(Locale.ROOT).orEmpty()

@@ -1011,13 +1011,20 @@ object MovieBoxMobile {
         for (i in 0 until (list?.length() ?: 0)) {
             val f = list!!.optJSONObject(i) ?: continue
             val url = f.optString("resourceLink")
-            if (url.isBlank() || isDecoy(url, cfg)) continue
             // The listing is asked for one episode but answers with whatever it holds, so
             // an entry that names a different episode is not this episode's video.
             if (se > 0 || ep > 0) {
                 val rse = f.optInt("se"); val rep = f.optInt("ep")
                 if ((rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
             }
+            // Captions are keyed on the resource, and since ~2026-09 play-info streams no
+            // longer carry a resourceId at all — this listing is the only place left that
+            // names the resource this episode is served from. Without this line
+            // captionsFor() answers empty for every title (measured 2026-09-16: with it,
+            // get-ext-captions returns 10 tracks incl. বাংলা on Money Heist, per episode).
+            f.optString("resourceId").takeIf { it.isNotBlank() && resourceId(subjectId, se, ep) == null }
+                ?.let { rememberResource(subjectId, se, ep, it) }
+            if (url.isBlank() || isDecoy(url, cfg)) continue
             if (out.any { fileIdentity(it.url) == fileIdentity(url) }) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
             if (size in 1 until cfg.minBytes) continue          // never a film or an episode

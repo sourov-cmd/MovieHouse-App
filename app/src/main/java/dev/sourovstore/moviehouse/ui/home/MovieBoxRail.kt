@@ -70,7 +70,7 @@ private fun visible(cards: List<Card>): List<Card> =
 suspend fun mbFill(rail: MovieBoxClient.Rail, page: Int, have: Set<String>): Pair<List<Card>, Boolean> {
     val got = runCatching { MovieBoxClient.cataloguePage(rail, page) }.getOrNull()
         ?: return emptyList<Card>() to false
-    return visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail))) to got.hasMore
+    return visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true)) to got.hasMore
 }
 
 /**
@@ -102,7 +102,7 @@ fun MovieBoxHomeRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
         // published to every phone and drew NOTHING, because cards() defaults to films and
         // series and silently dropped every row. A shelf with no cards is not drawn, so
         // the shelves simply never appeared and nothing anywhere said why.
-        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail)))
+        val made = visible(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail), collapseEditions = true))
         if (made.isNotEmpty()) { cards = made; MbMemory.rememberHome(rail.id, made) }
     }
     // A shelf that has nothing in it is not drawn at all, rather than left as an empty
@@ -166,7 +166,7 @@ fun MovieBoxGrid(
         val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail)))
+            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
             page = next
             more = got.hasMore
         } else {

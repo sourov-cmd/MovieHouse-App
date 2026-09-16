@@ -118,8 +118,14 @@ class MovieBoxParityTest {
     }
 
     @Test
-    fun `their kid flag is honoured, and a certificate is a rating and not pornography`() {
-        assertTrue(MovieBoxCards.isAdult(hit(kid = true)))
+    fun `their kid flag means mature, and a certificate is a rating - neither is pornography`() {
+        // Changed on 2026-09-16 on a measurement: restrictKid=1 sits on mainstream titles
+        // (Vinaya Vidheya Rama [Hindi], Action/Drama) and was stamping 18+ badges on
+        // ordinary dubbed films — the owner's report #10. It sets `mature` now, like the
+        // certificates below; the 18+ decision rests on the published index and MovieBox's
+        // own adult genres and shelves.
+        assertFalse(MovieBoxCards.isAdult(hit(kid = true)))
+        assertTrue(MovieBoxCards.card(hit(kid = true)).mature)
         // Changed on 2026-09-12 on the owner's report: "TV-MA" and "R" mean an adult
         // audience. Treating them as 18+ put ordinary series into the 18+ category and
         // stamped an 18+ badge on them. They set `mature`, which is Family Mode's business.
