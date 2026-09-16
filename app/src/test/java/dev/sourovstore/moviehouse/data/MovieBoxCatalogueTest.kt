@@ -27,8 +27,12 @@ class MovieBoxCatalogueTest {
         restrictKid: Boolean = false,
         rating: String? = null,
         year: String? = "2024",
+        // Distinct per title+year by default: one answer never lists two different works
+        // under one subjectId, and cards() folds a repeated id on purpose (measured
+        // 2026-09-16, one id twice in their Latest feed). "123" stays for the id tests.
+        subjectId: String = "123-" + title.hashCode() + "-" + (year ?: ""),
     ) = MovieBoxClient.MbHit(
-        subjectId = "123", detailPath = "/detail/a", title = title, year = year,
+        subjectId = subjectId, detailPath = "/detail/a", title = title, year = year,
         poster = "https://p/a.jpg", type = "movie", rating = 7.0, overview = null,
         genres = genres, country = "India", restrictKid = restrictKid, contentRating = rating,
     )
@@ -156,8 +160,16 @@ class MovieBoxCatalogueTest {
     }
 
     @Test
-    fun theirKidRestrictionCountsButACertificateIsNotPornography() {
-        assertTrue(MovieBoxCards.isAdult(hit(restrictKid = true)))
+    fun theirKidRestrictionIsMatureNotPornographyAndNeitherIsACertificate() {
+        // restrictKid stopped deciding `adult` on 2026-09-16, on a measurement: MovieBox
+        // sets restrictKid=1 on plainly mainstream titles — Vinaya Vidheya Rama [Hindi]
+        // (Action/Drama) carries it while the same film's plain edition carries 0 — so it
+        // was stamping 18+ badges on ordinary dubbed films (the owner's report #10).
+        // It still gates Family Mode through `mature`. The 18+ decision rests on the
+        // gateway's published index and MovieBox's own adult genres/shelves.
+        assertFalse(MovieBoxCards.isAdult(hit(restrictKid = true)))
+        assertTrue(MovieBoxCards.card(hit(restrictKid = true)).mature)
+        assertFalse(MovieBoxCards.card(hit(restrictKid = true)).adult)
         // The owner reported this on 2026-09-12: ordinary series carrying TV-MA or R were
         // being stamped 18+ and pushed into the 18+ category. An adults-only certificate
         // means an adult audience, which is Family Mode's business, not the 18+ category's.
@@ -179,7 +191,7 @@ class MovieBoxCatalogueTest {
 
     @Test
     fun cardCarriesMovieBoxIdentityAndNegativePlaceholder() {
-        val c = MovieBoxCards.card(hit())
+        val c = MovieBoxCards.card(hit(subjectId = "123"))
         assertEquals(MovieBoxCards.idFor("123"), c.id)
         assertTrue(c.id < 0)
         assertTrue(c.isMovieBox)

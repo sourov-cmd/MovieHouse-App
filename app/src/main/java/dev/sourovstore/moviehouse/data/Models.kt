@@ -31,6 +31,12 @@ data class Card(
      */
     val source: String? = null,
     val mbId: String? = null,
+    /**
+     * Their own poster ribbon text ("Hindi", "Bengali") — the language mark MovieBox
+     * paints on a dubbed edition's poster. Carried verbatim, never composed: a blank
+     * arrives as null and draws nothing.
+     */
+    val corner: String? = null,
     val mbPath: String? = null,
     /**
      * True when nobody we trust has published an age rating for this title. Only MovieBox

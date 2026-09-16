@@ -73,7 +73,12 @@ fun BottomBar(
                 if (music) {
                     Item("Music", selected == Tab.MUSIC, { onSelect(Tab.MUSIC) }) { t -> IconMusic(21.dp, t, filled = selected == Tab.MUSIC) }
                 }
-                Item("Search", selected == Tab.SEARCH, { onSelect(Tab.SEARCH) }) { t -> IconSearch(21.dp, t) }
+                /*
+                 * Search left the bar on 2026-09-16, on the owner's instruction: the way in
+                 * is the search box at the top of home, the way the original does it, and
+                 * two entries to one screen were one too many. Tab.SEARCH itself stays — the
+                 * screen is unchanged, only the doorway moved.
+                 */
                 Item("Downloads", selected == Tab.DOWNLOADS, { onSelect(Tab.DOWNLOADS) }) { t -> IconDownloads(21.dp, t) }
                 Item("My Space", selected == Tab.PROFILE, { onSelect(Tab.PROFILE) }) { t -> IconProfile(21.dp, t, filled = selected == Tab.PROFILE) }
             }

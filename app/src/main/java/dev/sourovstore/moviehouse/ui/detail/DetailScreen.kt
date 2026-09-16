@@ -305,7 +305,7 @@ fun DetailScreen(
             )
         }.getOrNull().orEmpty()
         if (hits.isNotEmpty()) {
-            mbMore = MovieBoxCards.cards(hits, emptySet(), false)
+            mbMore = MovieBoxCards.cards(hits, emptySet(), false, collapseEditions = true)
                 .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
         }
     }

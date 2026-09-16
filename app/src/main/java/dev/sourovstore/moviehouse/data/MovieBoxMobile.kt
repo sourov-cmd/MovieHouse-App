@@ -601,6 +601,28 @@ object MovieBoxMobile {
         val url: String,
         val cover: String?,
         val seconds: Int,
+        /**
+         * Every file this clip is published in, best first. Measured 2026-09-16 (the
+         * owner's own examples): Delivery King EP1 carries 1080/720/480/360, Where is
+         * Home 1080/720/480 — `video.addressList`, which this parser used to drop,
+         * leaving the feed stuck on the single default file with no quality choice.
+         */
+        val variants: List<ClipVariant> = emptyList(),
+        /** Their own share page for this exact episode, when the feed names one. */
+        val link: String? = null,
+        /** The default file's picture, so the surface can hold its true shape. */
+        val width: Int = 0,
+        val height: Int = 0,
+    )
+
+    /** One file of one clip: the address and what its picture measures. */
+    class ClipVariant(
+        val url: String,
+        val width: Int,
+        val height: Int,
+        /** Their own name for the rung: "1080", "720", "480", "360". */
+        val resolution: String,
+        val bytes: Long,
     )
 
     /**
@@ -611,6 +633,80 @@ object MovieBoxMobile {
      * The feed screen therefore walks the shorts catalogue (subjectType 7) and asks this
      * for each subject in turn.
      */
+    /** One named shelf of one of their own tab pages, with the rows it carries. */
+    class TabShelf(val title: String, val subjects: JSONArray)
+
+    /**
+     * Pure and therefore testable: their tab page in, its named shelves out.
+     *
+     * Their `/tab-operating` answer is a list of sections in two shapes that carry rows —
+     * `SUBJECTS_MOVIE` holds them in `subjects`, `CUSTOM` (their hand-curated collections,
+     * which is all of FightZone's) nests one full `subject` inside each `customData.items`
+     * entry. Banners, community posts and rank widgets carry no shelf and are passed over.
+     * Titles arrive with stray spaces on some sections ("Fight Stars: Cena Action Night ")
+     * and are trimmed, because a recipe rail finds its shelf by this exact name.
+     */
+    fun tabShelvesOf(json: JSONObject?): List<TabShelf> {
+        val items = json?.optJSONObject("data")?.optJSONArray("items") ?: return emptyList()
+        val out = mutableListOf<TabShelf>()
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val title = o.optString("title").trim()
+            if (title.isBlank()) continue
+            val direct = o.optJSONArray("subjects")
+            if (direct != null && direct.length() > 0) {
+                out.add(TabShelf(title, direct))
+                continue
+            }
+            val curated = o.optJSONObject("customData")?.optJSONArray("items") ?: continue
+            val subjects = JSONArray()
+            for (k in 0 until curated.length()) {
+                curated.optJSONObject(k)?.optJSONObject("subject")?.let { subjects.put(it) }
+            }
+            if (subjects.length() > 0) out.add(TabShelf(title, subjects))
+        }
+        return out
+    }
+
+    /** The named shelves of one of their tab pages. Empty on any failure. */
+    suspend fun tabShelves(cfg: Cfg, tabId: Int): List<TabShelf> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+        val path = cfg.path("tabOperating", "/wefeed-mobile-bff/tab-operating") + "?tabId=" + tabId
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyList()
+        tabShelvesOf(r.second)
+    }
+
+    /** Pure: their ranking-list answer in, a page out. `hasMore` is a full page's worth. */
+    fun rankingPageOf(json: JSONObject?, perPage: Int): Page {
+        val list = json?.optJSONObject("data")?.optJSONArray("subjectList") ?: JSONArray()
+        return Page(list, list.length() >= perPage)
+    }
+
+    /**
+     * One page of one of their curated categories — what stands behind a tab shelf's
+     * "More". Their tab page names each category in a deeplink (`category=<id>`), and this
+     * endpoint pages it out; it lives on their web host, unsigned and tokenless (measured
+     * 2026-09-16), so it is addressed by the full URL the recipe carries. The three shelves
+     * whose deeplinks carry only `categoryType` have no such endpoint — a rail for one of
+     * those must carry no category at all rather than a guessed one, because their list API
+     * silently ignores fields it does not know and would answer with the general catalogue.
+     */
+    suspend fun ranking(cfg: Cfg, category: String, page: Int, perPage: Int = 20): Page =
+        withContext(Dispatchers.IO) {
+            val base = cfg.path("ranking", "")
+            if (base.isBlank() || category.isBlank()) return@withContext Page(JSONArray(), false)
+            val url = base + "?id=" + category + "&page=" + page.coerceAtLeast(1) +
+                "&perPage=" + perPage.coerceIn(1, PER_PAGE_MAX)
+            val answer = runCatching {
+                client.newCall(Request.Builder().url(url).build()).execute()
+                    .use { r -> Answer(r.code, r.body?.string()) }
+            }.getOrElse { Answer(-1, null) }
+            if (answer.code != 200) return@withContext Page(JSONArray(), false)
+            val j = runCatching { JSONObject(answer.body.orEmpty()) }.getOrNull()
+            if (j?.optInt("code", -1) != 0) return@withContext Page(JSONArray(), false)
+            rankingPageOf(j, perPage)
+        }
+
     suspend fun shorts(
         cfg: Cfg, subjectId: String, page: Int = 1, perPage: Int = 10,
     ): List<Clip> = withContext(Dispatchers.IO) {
@@ -636,10 +732,34 @@ object MovieBoxMobile {
                     url = url,
                     cover = video.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() },
                     seconds = address.optInt("duration", 0),
+                    variants = clipVariants(video.optJSONArray("addressList")),
+                    link = o.optString("link").takeIf { it.isNotBlank() },
+                    width = address.optInt("width", 0),
+                    height = address.optInt("height", 0),
                 )
             )
         }
         out
+    }
+
+    /** Pure: the addressList rows as variants, best picture first. Testable off-network. */
+    fun clipVariants(arr: JSONArray?): List<ClipVariant> {
+        val out = mutableListOf<ClipVariant>()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val a = arr!!.optJSONObject(i) ?: continue
+            val u = a.optString("url")
+            if (u.isBlank()) continue
+            out.add(
+                ClipVariant(
+                    url = u,
+                    width = a.optInt("width", 0),
+                    height = a.optInt("height", 0),
+                    resolution = a.optString("resolution"),
+                    bytes = a.optString("size").toLongOrNull() ?: a.optLong("size", 0L),
+                )
+            )
+        }
+        return out.sortedByDescending { it.resolution.toIntOrNull() ?: it.height }
     }
 
     /**
@@ -782,6 +902,23 @@ object MovieBoxMobile {
         dubsFrom(data)
     }
 
+    /** One subject read, two facts: its editions and its own stated length in minutes. */
+    class Editions(val dubs: List<Dub>, val runtimeMinutes: Int?)
+
+    /**
+     * Like [dubs], but the same answer's `durationSeconds` is kept instead of dropped —
+     * the resolve gate needs it, and asking twice for one subject would be a wasted call.
+     * Null runtime when they state none (0), which is every series and some dubbed
+     * editions: Toxic [Hindi] says 0 where plain Toxic says 11520 s (measured 2026-09-16).
+     */
+    suspend fun editions(cfg: Cfg, subjectId: String): Editions = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext Editions(emptyList(), null)
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        val secs = data?.optInt("durationSeconds", 0) ?: 0
+        Editions(dubsFrom(data), if (secs > 0) (secs + 30) / 60 else null)
+    }
+
     /**
      * Which resource each episode is served from, noted as it is resolved.
      *
@@ -798,6 +935,37 @@ object MovieBoxMobile {
 
     fun resourceId(subjectId: String, se: Int, ep: Int): String? =
         resourceIds[resourceKey(subjectId, se, ep)]
+
+    /**
+     * The resource this episode is served from, asked from the origin listing directly.
+     *
+     * Clips play straight from the shorts feed's own URLs, so [sources] — which is where
+     * the resource id is normally noted on the way past — never runs for them. Measured
+     * 2026-09-16 on Delivery King EP1: the resource listing names the id, and
+     * `get-ext-captions` with it answers a real caption for the short. Remembered on
+     * success so the caption ask that follows is free.
+     */
+    suspend fun findResource(cfg: Cfg, subjectId: String, se: Int, ep: Int): String? =
+        withContext(Dispatchers.IO) {
+            resourceId(subjectId, se, ep)?.let { return@withContext it }
+            if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext null
+            var p = cfg.path("resource", "/wefeed-mobile-bff/subject-api/resource") + "?subjectId=$subjectId"
+            if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
+            p += "&page=1&perPage=20"
+            val list = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")
+            for (i in 0 until (list?.length() ?: 0)) {
+                val f = list!!.optJSONObject(i) ?: continue
+                val rid = f.optString("resourceId")
+                if (rid.isBlank()) continue
+                // The listing is asked for one episode but answers with whatever it
+                // holds; an entry naming a different episode is not this episode's.
+                val rse = f.optInt("se"); val rep = f.optInt("ep")
+                if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+                rememberResource(subjectId, se, ep, rid)
+                return@withContext rid
+            }
+            null
+        }
 
     /**
      * The captions the origin library really publishes for one episode or film.
@@ -902,6 +1070,53 @@ object MovieBoxMobile {
         }
         return out
     }
+
+    /** One chip row of their own filter page: which field, its shown title, its values. */
+    data class FilterRow(val type: String, val title: String, val vals: List<String>)
+
+    /**
+     * Pure so it can be tested off-network: their `filter-items` answer, as chip rows for
+     * one channel. Only rows whose field [listBody] really sends are kept — a chip whose
+     * value the list endpoint would silently ignore (the known danger with this API) must
+     * never be offered.
+     */
+    internal fun filterRowsOf(root: JSONObject?, subjectType: Int): List<FilterRow> {
+        val known = setOf("genre", "country", "year", "classify", "sort")
+        val types = root?.optJSONObject("data")?.optJSONArray("typeList") ?: return emptyList()
+        for (i in 0 until types.length()) {
+            val t = types.optJSONObject(i) ?: continue
+            if (t.optInt("subjectType", -1) != subjectType) continue
+            val items = t.optJSONArray("items") ?: return emptyList()
+            val out = mutableListOf<FilterRow>()
+            for (k in 0 until items.length()) {
+                val row = items.optJSONObject(k) ?: continue
+                val type = row.optString("filterType")
+                if (type !in known) continue
+                val va = row.optJSONArray("filterVals")
+                val vals = mutableListOf<String>()
+                for (v in 0 until (va?.length() ?: 0)) {
+                    va!!.optString(v).takeIf { it.isNotBlank() }?.let(vals::add)
+                }
+                if (vals.size > 1) out.add(FilterRow(type, row.optString("title").ifBlank { type }, vals))
+            }
+            return out
+        }
+        return emptyList()
+    }
+
+    /**
+     * Their filter page's own chips for one tab, live. Measured 2026-09-16:
+     * `filter-items?tabId=2` answers the Movie channel (genre/country/year/classify/sort,
+     * with the exact values), `tabId=5` the Series channel; the values change what `list`
+     * returns (Action vs Romance verified row-distinct the same day).
+     */
+    suspend fun filterItems(cfg: Cfg, tabId: Int, subjectType: Int): List<FilterRow> =
+        withContext(Dispatchers.IO) {
+            if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyList()
+            val p = cfg.path("filterItems", "/wefeed-mobile-bff/subject-api/filter-items") + "?tabId=$tabId"
+            val r = rotate(cfg, p, "GET", null) ?: return@withContext emptyList()
+            filterRowsOf(r.second, subjectType)
+        }
 
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
     suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
@@ -1011,13 +1226,20 @@ object MovieBoxMobile {
         for (i in 0 until (list?.length() ?: 0)) {
             val f = list!!.optJSONObject(i) ?: continue
             val url = f.optString("resourceLink")
-            if (url.isBlank() || isDecoy(url, cfg)) continue
             // The listing is asked for one episode but answers with whatever it holds, so
             // an entry that names a different episode is not this episode's video.
             if (se > 0 || ep > 0) {
                 val rse = f.optInt("se"); val rep = f.optInt("ep")
                 if ((rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
             }
+            // Captions are keyed on the resource, and since ~2026-09 play-info streams no
+            // longer carry a resourceId at all — this listing is the only place left that
+            // names the resource this episode is served from. Without this line
+            // captionsFor() answers empty for every title (measured 2026-09-16: with it,
+            // get-ext-captions returns 10 tracks incl. বাংলা on Money Heist, per episode).
+            f.optString("resourceId").takeIf { it.isNotBlank() && resourceId(subjectId, se, ep) == null }
+                ?.let { rememberResource(subjectId, se, ep, it) }
+            if (url.isBlank() || isDecoy(url, cfg)) continue
             if (out.any { fileIdentity(it.url) == fileIdentity(url) }) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
             if (size in 1 until cfg.minBytes) continue          // never a film or an episode

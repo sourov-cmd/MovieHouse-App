@@ -143,6 +143,23 @@ fun PosterCard(
             contentScale = ContentScale.Crop,
             modifier = if (blocked) Modifier.matchParentSize().blur(18.dp) else Modifier.matchParentSize()
         )
+        // The language ribbon their own posters wear ("Hindi", "Bengali"), top-left, in
+        // the brand red — the owner asked for the marks the original paints on a dubbed
+        // edition. Text comes verbatim from the catalogue row; nothing is composed here.
+        if (!blocked && !card.corner.isNullOrBlank()) {
+            Text(
+                card.corner,
+                color = Color.White,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(topStart = 4.dp, bottomEnd = 6.dp))
+                    .background(MhRed)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            )
+        }
         if (blocked) {
             Box(
                 Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.62f)),

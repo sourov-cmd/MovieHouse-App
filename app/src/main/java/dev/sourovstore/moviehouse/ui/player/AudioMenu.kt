@@ -19,9 +19,11 @@ import dev.sourovstore.moviehouse.data.StreamShape
  *  - the rest are languages measured in another server's manifest — switching moves the
  *    film to that server at the same second.
  *
- * A language is listed only when a manifest stated it. Nothing is inferred from a title, a
- * file name or a provider's label, because those are wrong often enough to be useless: the
- * source labelled "Epsilon - Portuguese" was measured carrying an audio track tagged `und`.
+ * A language is listed when a manifest stated it, or when it is one of the origin's own
+ * dubbed editions — the catalogue's record of what the file IS, the same list MovieBox's
+ * own Audio menu shows (measured 2026-09-16). Nothing is ever inferred from a title, a
+ * file name or a third-party provider's label, because those are wrong often enough to be
+ * useless: the source labelled "Epsilon - Portuguese" was measured carrying a track `und`.
  */
 data class AudioMenuRow(
     val label: String,
@@ -67,6 +69,37 @@ fun buildAudioMenu(
         )
     }
 
+    // MovieBox's own dubbed editions, by the catalogue's own word.
+    // ---------------------------------------------------------------------------------
+    // The rule below — never trust a label — was written against third-party sheet
+    // labels, which were measured wrong ("Epsilon - Portuguese" carrying `und`). The
+    // origin's `dubs` field is a different thing: it is the catalogue's own record of
+    // which language edition a subject IS, and it is exactly what MovieBox's own Audio
+    // menu shows (measured 2026-09-16 on Vinaya Vidheya Rama [Hindi]: dubs = Hindi dub +
+    // Telugu dub — their player lists precisely those two). That label travels here as
+    // the origin source's `label` ("<Language> dub" / "Original Audio"), so an origin
+    // edition is offered by its own name even before its manifest has been measured.
+    // Third-party sources still never get a row from a label alone.
+    for (src in sources) {
+        if (!src.origin || src.url.isBlank() || src.url == currentUrl) continue
+        val name = editionLanguage(src.label) ?: continue
+        val key = name.lowercase()
+        if (key in covered) continue
+        covered.add(key)
+        val height = shapes[src.url]?.heights?.firstOrNull() ?: src.height
+        rows.add(
+            AudioMenuRow(
+                label = name,
+                langCode = AudioLabels.code(name),
+                inStream = false,
+                sourceUrl = src.url,
+                provider = src.provider.ifBlank { "another server" } +
+                    (if (height != null) " · ${height}p" else ""),
+            )
+        )
+        if (rows.size >= MAX_ROWS) return rows
+    }
+
     for (src in sources) {
         if (src.url.isBlank() || src.url == currentUrl) continue
         val shape = shapes[src.url] ?: continue
@@ -100,6 +133,20 @@ fun buildAudioMenu(
  */
 fun audioMenuWorthShowing(rows: List<AudioMenuRow>): Boolean = rows.size > 1
 
+/**
+ * The language an origin edition's own label names, or null when it does not plainly
+ * name one. "Telugu dub" → Telugu, "Original Audio" → Original, a bare known language
+ * name passes as itself; anything else — server numbers, guesses, blank — is nothing.
+ */
+internal fun editionLanguage(label: String?): String? {
+    val raw = label?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    if (raw.equals("Original", true) || raw.equals("Original Audio", true)) return "Original"
+    val base = raw.removeSuffix(" dub").removeSuffix(" Dub").trim()
+    if (!AudioLabels.nameKnown(base)) return null
+    return AudioLabels.display(AudioLabels.code(base))
+}
+
 /** The pill's text: the language that is really playing, never the one that was asked for. */
 fun audioMenuPill(rows: List<AudioMenuRow>, audios: List<AudioOption>): String {
     val on = audios.firstOrNull { it.selected }
@@ -117,6 +164,11 @@ fun audioMenuPill(rows: List<AudioMenuRow>, audios: List<AudioOption>): String {
 fun audioSwitchNote(wanted: String?, audios: List<AudioOption>): String? {
     if (wanted.isNullOrBlank()) return null
     if (audios.isEmpty()) return null
+    // A file whose tracks state no language at all (`und`, blank) cannot contradict the
+    // ask. MovieBox's own dubbed editions are usually exactly that — one track, untagged
+    // (measured 2026-09-16) — and telling a viewer who just picked Telugu that the Telugu
+    // edition "does not carry Telugu" would be the lie, not the label.
+    if (audios.none { !AudioLabels.display(it.language).equals("Original", true) }) return null
     if (audios.any { AudioLabels.matches(it.language, wanted) }) return null
     val playing = audios.firstOrNull { it.selected }?.label?.substringBefore(" · ")
     return if (playing.isNullOrBlank()) {

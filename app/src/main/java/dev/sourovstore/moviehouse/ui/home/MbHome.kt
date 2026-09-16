@@ -28,7 +28,6 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBell
-import dev.sourovstore.moviehouse.ui.common.IconProfile
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
@@ -143,27 +142,48 @@ fun MbHome(
         // The bar and the strip sit above the page, so switching tabs never scrolls away
         // from them and the search, notifications and account entries stay where they are
         // on every tab.
-        Column(Modifier.fillMaxWidth()) {
-            MbTopBar(topInset, openRail?.title, onSearch, onNotifications, onProfile)
+        //
+        // Over the billboard they are translucent — the picture shows through, the way the
+        // original draws it — and they settle into solid black as the billboard scrolls
+        // away, in step with the finger rather than in one jump. A shelf's own grid page
+        // has no billboard, so there the bar is simply solid.
+        val fade by remember {
+            derivedStateOf {
+                if (openRail != null) 1f
+                else if (listState.firstVisibleItemIndex > 0) 1f
+                else (listState.firstVisibleItemScrollOffset / 480f).coerceIn(0f, 1f)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().background(Color.Black.copy(alpha = fade))
+        ) {
+            MbTopBar(topInset, openRail?.title, onSearch, onNotifications)
             if (openRail == null) MbTabStrip(tabs, tabId) { tabId = it }
         }
     }
 }
 
 /** The tab strip: the library's own tabs, in the recipe's order, with ours selected. */
-/** Our own bar: the logo, and the way to search, to notifications and to the account. */
+/**
+ * Our own bar: the logo, the search box, the bell.
+ *
+ * Rearranged 2026-09-16 on the owner's instruction, to the original's own plan: search is
+ * a wide box up here (its doorway — the bar's Search entry is gone), notifications sit
+ * beside it, and the account square left this bar because My Space below is the account's
+ * one home — two doors to the same room confused more than they helped. On a shelf's own
+ * grid page the box gives way to that shelf's name.
+ */
 @Composable
 private fun MbTopBar(
     topInset: Dp,
     heading: String?,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
-    onProfile: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x00000000))))
-            .padding(top = topInset + 6.dp, start = 14.dp, end = 10.dp, bottom = 4.dp),
+            .padding(top = topInset + 6.dp, start = 14.dp, end = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MhLogo(22.dp)
@@ -173,15 +193,29 @@ private fun MbTopBar(
                 heading, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
             )
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
+        } else {
+            Spacer(Modifier.width(12.dp))
+            Row(
+                Modifier.weight(1f).height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(Color(0x33FFFFFF))
+                    .clickable { onSearch() }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconSearch(16.dp, Color(0xFFCFCFCF))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Search movies, series, shorts",
+                    color = Color(0xFFCFCFCF), fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
         Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
-        Box(
-            Modifier.padding(start = 4.dp).size(25.dp).clip(RoundedCornerShape(4.dp))
-                .background(MhRed).clickable { onProfile() },
-            contentAlignment = Alignment.Center,
-        ) { IconProfile(16.dp, Color.White, filled = true) }
     }
 }
 
@@ -240,7 +274,7 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull()
             ?: return@LaunchedEffect
-        val made = allowed(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail)))
+        val made = allowed(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail), collapseEditions = true))
         if (made.isNotEmpty()) {
             cards = made
             MbMemory.rememberHome(rail.id, made)
@@ -329,7 +363,7 @@ private fun MbRail(
         val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            val add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail)))
+            val add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
             cards = cards + add
             page = next
             more = got.hasMore

@@ -39,12 +39,20 @@ object MovieBoxCards {
         if (MovieBoxAdult.marked(hit.subjectId)) return true
         if (MovieBoxAdult.cleared(hit.subjectId)) return false
         if (fromAdultRail) return true
-        if (hit.restrictKid) return true
-        // A certificate is deliberately NOT read here. "TV-MA", "R" and "A" mean an adult
+        // `restrictKid` is deliberately NOT read here any more. Measured 2026-09-16: it
+        // sits on plainly mainstream titles — Vinaya Vidheya Rama [Hindi] (Action/Drama)
+        // carries restrictKid=1 while its own plain edition carries 0 — which is the same
+        // shape of mistake as the TV-MA one below, and it was stamping 18+ badges on
+        // ordinary dubbed films (the owner's report #10). It still decides [Card.mature],
+        // which is what Family Mode hides. What replaces it: the gateway's published
+        // index is built from MovieBox's own Midnight shelves and adult genre listings,
+        // where the pornography actually lives, and a miss there is fixed in minutes by
+        // editing the published list — no app release.
+        //
+        // A certificate is also NOT read here. "TV-MA", "R" and "A" mean an adult
         // audience, not pornography, and up to 1.1.8 they were treated as the same thing:
-        // ordinary series carrying TV-MA were pushed into the 18+ category and stamped with
-        // an 18+ badge, which the owner reported on 2026-09-12 (Operation Safed Sagar).
-        // The certificate still decides [Card.mature], which is what Family Mode hides.
+        // ordinary series carrying TV-MA were pushed into the 18+ category and stamped
+        // with an 18+ badge, which the owner reported on 2026-09-12 (Operation Safed Sagar).
         return hit.genres.any { it.trim().lowercase() in ADULT_GENRES }
     }
 
@@ -100,7 +108,7 @@ object MovieBoxCards {
             // Their own certificate when they publish one. Null stays null: an invented
             // rating badge is worse than no badge.
             cert = hit.contentRating?.takeIf { it.isNotBlank() },
-            mature = adult || Settings.isAdultCert(hit.contentRating),
+            mature = adult || hit.restrictKid || Settings.isAdultCert(hit.contentRating),
             adult = adult,
             unrated = isUnrated(hit, fromAdultRail),
             source = "moviebox",
@@ -109,6 +117,7 @@ object MovieBoxCards {
             mbGenres = hit.genres,
             mbCountry = hit.country,
             comingSoon = !hit.hasResource,
+            corner = hit.corner,
         )
     }
 
@@ -151,13 +160,45 @@ object MovieBoxCards {
          * highlight sat between two features.
          */
         kinds: Set<MbIdentity.Kind> = FEATURES,
+        /**
+         * One work, one card — the way MovieBox's own shelves do it.
+         *
+         * Measured 2026-09-16 on their live Latest feed: one page run carried Prince of
+         * Mollywood six times — plain, [Hindi], [Tamil], [Malayalam], [Kannada], [Telugu] —
+         * identical posters, and the card's truncated title makes them indistinguishable
+         * on screen. MovieBox's own app shows that work once and puts the languages in the
+         * player's Audio menu (its `dubs` field), so a browsing shelf folds editions here
+         * and the Audio menu offers the switch. Search keeps this off: the owner's
+         * rule of 2026-09-14 is that a typed language tag must find its edition. Off by
+         * default so every existing caller keeps its measured behaviour; the browsing
+         * shelves opt in where they call this.
+         */
+        collapseEditions: Boolean = false,
+        /**
+         * Search with the viewer's 18+ switch on may show adult titles; a browsing shelf
+         * never mixes them in — they live in the adult tab (see below).
+         */
+        adultAllowed: Boolean = false,
     ): List<Card> {
         val seen = mutableSetOf<String>()
+        val seenIds = mutableSetOf<String>()
+        val slot = mutableMapOf<String, Int>()
         val out = mutableListOf<Card>()
         for (h in hits) {
             if (h.kind !in kinds) continue
             val key = norm(plainTitle(h.title))
             if (key.isEmpty()) continue
+            // Adult titles are routed, not shown here. MovieBox's raw feeds do carry them
+            // between ordinary rows (measured 2026-09-16: a hentai series with
+            // restrictKid=1 sat in the general Latest feed, Nurse Abi in ForYou), but
+            // their app does not surface them on ordinary shelves and neither does this
+            // one: an adult title's place is the adult tab, which asks for its rows with
+            // [fromAdultRail]. Nothing is dropped from the catalogue — it is reachable
+            // there, and in search once the viewer's own 18+ switch says so.
+            if (isAdult(h, fromAdultRail) && !fromAdultRail && !adultAllowed) continue
+            // The same subject twice in one answer is the feed repeating itself, never
+            // two things to watch (measured 2026-09-16, one id twice in Latest movies).
+            if (!seenIds.add(h.subjectId)) continue
             // A language edition is its own title, not a duplicate of ours.
             // ---------------------------------------------------------------------
             // This one line used to read `if (key in have) continue`, and because
@@ -177,12 +218,34 @@ object MovieBoxCards {
             // show we already list is the same show, so "Game of Thrones S8" in English
             // still hides behind our own Game of Thrones rather than sitting beside it as
             // a second card with the same poster.
-            if (languageTag(h.title) == null && key in have) continue
-            if (!seen.add(editionKey(h.title) + "|" + (h.year ?: ""))) continue
-            out.add(card(h, idFor(h.subjectId), fromAdultRail))
+            if (collapseEditions) {
+                // One slot per work-and-season. The first edition the feed ranked takes
+                // the slot; the plain original replaces a tagged one when it turns up
+                // later, because the plain card is the one whose title reads like the
+                // work (the owner's rule #6, and what MovieBox's own shelf shows).
+                if (key in have) continue
+                val work = key + "|" + seasonOf(h.title)
+                val at = slot[work]
+                if (at != null) {
+                    if (languageTag(h.title) == null && languageTag(out[at].title) != null) {
+                        out[at] = card(h, idFor(h.subjectId), fromAdultRail)
+                    }
+                    continue
+                }
+                slot[work] = out.size
+                out.add(card(h, idFor(h.subjectId), fromAdultRail))
+            } else {
+                if (languageTag(h.title) == null && key in have) continue
+                if (!seen.add(editionKey(h.title) + "|" + (h.year ?: ""))) continue
+                out.add(card(h, idFor(h.subjectId), fromAdultRail))
+            }
         }
         return out
     }
+
+    /** The season a pack names, for the slot key: "Wednesday S2" → "2", plain → "". */
+    private fun seasonOf(title: String): String =
+        Regex("\\bS(\\d+)\\b", RegexOption.IGNORE_CASE).find(title)?.groupValues?.get(1).orEmpty()
 
     /**
      * The language or format the extra library tags an edition with — "[Hindi]",

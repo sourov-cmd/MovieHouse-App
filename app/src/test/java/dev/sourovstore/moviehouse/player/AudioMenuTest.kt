@@ -9,6 +9,7 @@ import dev.sourovstore.moviehouse.ui.player.AudioOption
 import dev.sourovstore.moviehouse.ui.player.audioMenuWorthShowing
 import dev.sourovstore.moviehouse.ui.player.audioSwitchNote
 import dev.sourovstore.moviehouse.ui.player.buildAudioMenu
+import dev.sourovstore.moviehouse.ui.player.editionLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -116,6 +117,86 @@ class AudioMenuTest {
                     mapOf(b.url to shape("ta")), a.url,
                 )
             )
+        )
+    }
+
+    @Test
+    fun `an origin edition is offered by the catalogue's own name, unmeasured`() {
+        // The owner's example, measured 2026-09-16: Vinaya Vidheya Rama [Hindi] carries
+        // dubs = Hindi dub + Telugu dub, and MovieBox's own Audio menu lists exactly
+        // those. The Telugu edition's manifest has not been probed yet — the catalogue's
+        // word is enough for an origin source, and the row still moves the film there.
+        val hindi = src("https://a/1.mpd", "Server 1").copy(label = "Hindi dub", origin = true)
+        val telugu = src("https://b/2.mpd", "Server 2").copy(label = "Telugu dub", origin = true, height = 720)
+        val rows = buildAudioMenu(
+            audios = listOf(track("hin", "Hindi", 0, selected = true)),
+            sources = listOf(hindi, telugu),
+            shapes = emptyMap(),
+            currentUrl = hindi.url,
+        )
+        assertEquals(2, rows.size)
+        assertEquals("Telugu", rows[1].label)
+        assertEquals("te", rows[1].langCode)
+        assertFalse(rows[1].inStream)
+        assertEquals(telugu.url, rows[1].sourceUrl)
+        assertTrue(rows[1].provider.contains("720p"))
+        assertTrue(audioMenuWorthShowing(rows))
+    }
+
+    @Test
+    fun `a third-party label is still never believed, and neither is a non-language`() {
+        // "Epsilon - Portuguese" was measured carrying `und` — that rule stands for
+        // everything that is not the origin catalogue speaking about its own editions.
+        val a = src("https://a/1.mpd", "Server 1")
+        val thirdParty = src("https://b/2.mpd", "Epsilon").copy(label = "Portuguese")
+        val originNoise = src("https://c/3.mpd", "Server 3").copy(label = "Latest", origin = true)
+        val rows = buildAudioMenu(
+            audios = listOf(track("eng", "English", 0, selected = true)),
+            sources = listOf(a, thirdParty, originNoise),
+            shapes = emptyMap(),
+            currentUrl = a.url,
+        )
+        assertEquals(1, rows.size)
+        assertTrue(rows[0].inStream)
+    }
+
+    @Test
+    fun `a dub edition whose language this file already has is not repeated`() {
+        val a = src("https://a/1.mpd", "Server 1")
+        val dub = src("https://b/2.mpd", "Server 2").copy(label = "Hindi dub", origin = true)
+        val rows = buildAudioMenu(
+            audios = listOf(track("hin", "Hindi", 0, selected = true)),
+            sources = listOf(a, dub),
+            shapes = emptyMap(),
+            currentUrl = a.url,
+        )
+        assertEquals(1, rows.size)
+        assertTrue(rows[0].inStream)
+    }
+
+    @Test
+    fun `what the edition label plainly names is read, the rest is refused`() {
+        assertEquals("Telugu", editionLanguage("Telugu dub"))
+        assertEquals("Bengali", editionLanguage("Bengali dub"))
+        assertEquals("Hindi", editionLanguage("Hindi"))
+        assertEquals("Original", editionLanguage("Original Audio"))
+        assertEquals("Original", editionLanguage("original"))
+        assertNull(editionLanguage("Latest"))
+        assertNull(editionLanguage("Server 2"))
+        assertNull(editionLanguage(""))
+        assertNull(editionLanguage(null))
+    }
+
+    @Test
+    fun `a dub switch to an untagged file is not called a broken promise`() {
+        // MovieBox's dubbed editions usually carry one untagged track (measured
+        // 2026-09-16). Untagged cannot contradict the ask — stay quiet.
+        assertNull(audioSwitchNote("te", listOf(track("und", "Original", 0, selected = true))))
+        assertNull(audioSwitchNote("te", listOf(track("", "Original", 0, selected = true))))
+        // A file that plainly states another language still gets named.
+        assertEquals(
+            "This server plays English, not Telugu.",
+            audioSwitchNote("te", listOf(track("eng", "English", 0, selected = true))),
         )
     }
 

@@ -110,6 +110,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         readIntent(intent)
         Settings.init(applicationContext)
+        // The saved recipe, so the first frame of home is already the right home — no
+        // flash of the old page while the network answers, and offline keeps the shape.
+        MovieBoxClient.init(applicationContext)
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
         Account.init(applicationContext)
@@ -400,6 +403,10 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
+                                // A playing clip owns the whole screen — the bar came back
+                                // the moment it is paused or a sheet opens, so the viewer
+                                // is never stuck. Same mechanism the scroll already uses.
+                                onImmersive = { scrolling = it },
                             )
                             Tab.MUSIC -> MusicScreen(
                                 topInset = topInset,
