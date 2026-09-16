@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.TopSearches
 import dev.sourovstore.moviehouse.data.MovieBoxCards
@@ -50,6 +51,7 @@ import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val FieldGrey = Color(0xFF2A2A2A)
 
@@ -84,41 +86,53 @@ fun SearchScreen(
         if (q.isEmpty()) { results = emptyList(); loading = false; return@LaunchedEffect }
         loading = true
         delay(140)
-        runCatching { Api.search(q) }
-            .onSuccess {
-                if (query.trim() == q) {
-                    results = it.results.sortedBy { c -> relevance(c.title, q) }
-                    corrected = it.corrected; loading = false
-                }
-            }
-            .onFailure { loading = false }
-
-        // MovieBox carries titles TMDB has never heard of, and the gateway cannot ask for
-        // them: MovieBox answers Cloudflare's IPs with 429 on the JWT mint. So the handset
-        // asks directly — the same route playback already takes — and anything TMDB missed
-        // is appended below the TMDB matches. Failure is silent by design: the TMDB
-        // results are already on screen and must stay there.
-        if (query.trim() == q) {
-            runCatching { MovieBoxClient.catalogueSearch(q) }
-                .onSuccess { hits ->
-                    if (query.trim() != q || hits.isEmpty()) return@onSuccess
-                    // Card mapping and the adult flags live in MovieBoxCards, so a
-                    // title cannot be adult in one screen and clean in another.
-                    val have = results.map { MovieBoxCards.norm(it.title) }.toSet()
-                    // Editions stay separate in search — a typed "[Hindi]" must find its
-                    // edition (owner's rule, 2026-09-14). Adult titles appear only when
-                    // the viewer's own 18+ switch is on, the same gate the adult tab uses.
-                    val extra = MovieBoxCards.cards(
-                        hits, have = have,
-                        collapseEditions = false,
-                        adultAllowed = !Settings.familyMode &&
-                            Settings.adultConsent && Settings.adultAgeConfirmed,
-                    )
-                    if (extra.isNotEmpty()) {
-                        results = (results + extra).sortedBy { c -> relevance(c.title, q) }
-                    }
-                }
+        /*
+         * Both libraries at once, the current one first among equals.
+         *
+         * The origin catalogue is what 1.2.1 actually plays, so its hits lead: when both
+         * libraries carry a work, the origin card wins (it is the one with the editions,
+         * the subtitles and the audio menu behind it). TMDB stays for what the origin has
+         * never heard of — the legacy titles the owner asked never to lose — appended by
+         * the same relevance the list is sorted by. The two are asked in parallel (they
+         * used to queue, so origin hits waited a whole TMDB round trip) and each side's
+         * failure is silent by design: whatever the other found is on screen and must
+         * stay there. The origin is asked from the handset because MovieBox answers
+         * Cloudflare's IPs with 429 on the JWT mint — the route playback already takes.
+         */
+        var tmdb: List<Card> = emptyList()
+        var origin: List<Card> = emptyList()
+        fun show() {
+            if (query.trim() != q) return
+            val have = origin.map { c -> MovieBoxCards.norm(c.title) }.toSet()
+            val merged = origin + tmdb.filter { c -> MovieBoxCards.norm(c.title) !in have }
+            results = merged.sortedWith(
+                compareBy({ c -> relevance(c.title, q) }, { c -> if (c.isMovieBox) 0 else 1 })
+            )
         }
+        val fromTmdb = launch {
+            runCatching { Api.search(q) }.onSuccess {
+                if (query.trim() == q) { tmdb = it.results; corrected = it.corrected; show() }
+            }
+        }
+        val fromOrigin = launch {
+            runCatching { MovieBoxClient.catalogueSearch(q) }.onSuccess { hits ->
+                if (query.trim() != q) return@onSuccess
+                // Card mapping and the adult flags live in MovieBoxCards, so a title
+                // cannot be adult in one screen and clean in another. Editions stay
+                // separate in search — a typed "[Hindi]" must find its edition (owner's
+                // rule, 2026-09-14). Adult titles appear only when the viewer's own 18+
+                // switch is on, the same gate the adult tab uses.
+                origin = MovieBoxCards.cards(
+                    hits, have = emptySet(),
+                    collapseEditions = false,
+                    adultAllowed = !Settings.familyMode &&
+                        Settings.adultConsent && Settings.adultAgeConfirmed,
+                )
+                show()
+            }
+        }
+        fromTmdb.join(); fromOrigin.join()
+        if (query.trim() == q) loading = false
     }
 
     val listState = rememberLazyListState()
@@ -164,7 +178,27 @@ fun SearchScreen(
             )
         }
 
-        val showing = if (query.isBlank()) trending else results
+        // The original splits its results by kind across tabs; here that is a chip row in
+        // our own dress. "All" is the default and the chips only appear once there is a
+        // result list to split.
+        var kind by remember { mutableStateOf("all") }
+        LaunchedEffect(query.isBlank()) { if (query.isBlank()) kind = "all" }
+        val found = if (query.isBlank()) trending else results
+        val showing = when (kind) {
+            "movie" -> found.filter { it.type == "movie" }
+            "tv" -> found.filter { it.type == "tv" }
+            else -> found
+        }
+        if (query.isNotBlank() && results.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KindChip("All", kind == "all") { kind = "all" }
+                KindChip("Movies", kind == "movie") { kind = "movie" }
+                KindChip("Series", kind == "tv") { kind = "tv" }
+            }
+        }
         val liveTop = top
         // "Everyone is searching" is a claim about our own viewers, so it is only made when
         // there are really enough of their searches behind it. Until then this says
@@ -314,6 +348,22 @@ private fun highlight(title: String, query: String): AnnotatedString {
 }
 
 /** One tappable word. Chips read as something you press; a list of titles does not. */
+@Composable
+private fun KindChip(label: String, on: Boolean, onPick: () -> Unit) {
+    Text(
+        label,
+        color = if (on) Color.Black else Color.White,
+        fontSize = 12.sp,
+        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (on) Color.White else FieldGrey)
+            .clickable { onPick() }
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    )
+}
+
 @Composable
 private fun TermChip(term: String, onPick: () -> Unit) {
     Text(
