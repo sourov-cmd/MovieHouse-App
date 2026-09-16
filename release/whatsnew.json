@@ -7,6 +7,45 @@
  },
  "releases": [
   {
+   "versionCode": 24,
+   "versionName": "1.2.2",
+   "date": "2026-09-16",
+   "highlights": [
+    {
+     "title": "A calmer top of the screen",
+     "body": "The bar starts clear over the day's big title and settles into black as you scroll, with a search box and notifications right at the top of every tab."
+    },
+    {
+     "title": "Opens on the new home, every time",
+     "body": "The app now keeps its own copy of the home layout, so it starts straight on the new pages — even offline."
+    },
+    {
+     "title": "FightZone and Midnight",
+     "body": "Wrestling gets a tab of its own, and the 18+ section becomes Midnight with its named collections — UllU, Vivamax, and more — each one paging as deep as it goes."
+    },
+    {
+     "title": "Search that knows the whole library",
+     "body": "Results arrive from everywhere at once, split into All, Movies and Series, and titles that only ever lived in one corner of the catalogue now turn up too."
+    },
+    {
+     "title": "Filters on every category",
+     "body": "Open any category and refine it by genre, country, year, language and sort — the same choices the library itself offers."
+    },
+    {
+     "title": "Better first seconds of playback",
+     "body": "Films open at their real quality instead of easing up from blurry, audio menus name their languages properly, and subtitles reach many more titles — including Clips."
+    },
+    {
+     "title": "One title, one poster",
+     "body": "A film no longer appears once per language on the shelves, and each poster carries a small mark for its audio language."
+    },
+    {
+     "title": "Lighter on the phone",
+     "body": "Caches now clean up after themselves, and a Clear cache switch in Settings frees space whenever you want — downloads stay untouched."
+    }
+   ]
+  },
+  {
    "versionCode": 23,
    "versionName": "1.2.1",
    "date": "2026-09-15",
