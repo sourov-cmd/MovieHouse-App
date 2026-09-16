@@ -99,10 +99,33 @@ object Downloads {
                 // register the fresh token, carry on from the byte it reached. Only when that
                 // finds nothing does the shelf show it as stopped.
                 scope.launch {
+                    val id = download.request.id
+                    /*
+                     * A download that has used up its four automatic revivals is not
+                     * resolved again, and it is also told to STOP.
+                     *
+                     * Both halves matter for battery (the owner's report of 2026-09-16:
+                     * power spent while the app was not in use). Without the first, every
+                     * service restart began the resolve walk again from zero; without the
+                     * second, the engine itself keeps a failed download in its queue, so
+                     * the system goes on waking the service for work that cannot succeed.
+                     * A stop reason takes it out of that queue while leaving the file and
+                     * every byte already fetched exactly where they are -- the shelf's
+                     * Resume button clears it (see [resumeWithFreshUrl]).
+                     */
+                    if (DownloadRefresher.givenUp(ctx, id)) {
+                        runCatching {
+                            DownloadService.sendSetStopReason(
+                                ctx, MhDownloadService::class.java, id, STOP_REASON_GAVE_UP, false,
+                            )
+                        }
+                        revision += 1
+                        return@launch
+                    }
                     val revived = runCatching {
                         DownloadRefresher.refresh(ctx, download, auto = true)
                     }.getOrDefault(false)
-                    if (revived) failed.remove(download.request.id)
+                    if (revived) failed.remove(id)
                     revision += 1
                 }
             }
@@ -254,6 +277,15 @@ object Downloads {
     }
 
     const val STOP_REASON_PAUSED = 1
+
+    /**
+     * Set on a download the app has stopped trying to revive by itself.
+     *
+     * Distinct from [STOP_REASON_PAUSED] so the shelf can tell the difference between
+     * "you paused this" and "this needs a tap": both are stopped, only one was the
+     * viewer's own doing.
+     */
+    const val STOP_REASON_GAVE_UP = 2
 
     // ---------- reading the shelf ----------
 
