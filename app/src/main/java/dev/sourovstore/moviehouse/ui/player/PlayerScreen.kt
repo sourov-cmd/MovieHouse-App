@@ -38,6 +38,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -69,6 +70,12 @@ import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MbAccent
+import dev.sourovstore.moviehouse.ui.theme.MbBarFill
+import dev.sourovstore.moviehouse.ui.theme.MbChipOff
+import dev.sourovstore.moviehouse.ui.theme.MbHairline
+import dev.sourovstore.moviehouse.ui.theme.MbSelected
+import dev.sourovstore.moviehouse.ui.theme.MbSheetSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -1226,7 +1233,7 @@ fun PlayerScreen(
                 Modifier.align(Alignment.Center).padding(horizontal = 40.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (!failed) CircularProgressIndicator(color = MhRed, strokeWidth = 3.dp)
+                if (!failed) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
                 if (status.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(status, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
@@ -1266,7 +1273,22 @@ fun PlayerScreen(
             visible = controls && !locked && coachStep < 0 && !Pip.active,
             enter = fadeIn(), exit = fadeOut(),
         ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))) {
+            /*
+             * Their chrome does not dim the whole picture: it lays a gradient at the top
+             * and another at the foot, and the middle of the frame is left alone. Ours used
+             * to drop a flat 42% black over everything, which is a large part of why the
+             * owner said the full screen looked nothing like theirs.
+             */
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.58f),
+                        0.22f to Color.Transparent,
+                        0.70f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.72f),
+                    )
+                )
+            ) {
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1336,19 +1358,25 @@ fun PlayerScreen(
                 }
 
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Slider(
-                        value = if (duration > 0) position.toFloat() / duration else 0f,
-                        onValueChange = { f -> if (duration > 0) player.seekTo((f * duration).toLong()) },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MhRed, activeTrackColor = MhRed,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.30f)
-                        ),
-                        interactionSource = remember { MutableInteractionSource() }
-                    )
+                    // Their bar, the same one the small picture has: a hairline, the played
+                    // part in cyan, one dot, and the clock reading `09:08/49:54` beside it.
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(fmt(position), color = Color.White, fontSize = 11.sp)
-                        Spacer(Modifier.width(10.dp))
-                        Text("-" + fmt((duration - position).coerceAtLeast(0)), color = MhTextSecondary, fontSize = 11.sp)
+                        ScrubBar(
+                            position = position,
+                            duration = duration,
+                            onSeek = { player.seekTo(it) },
+                            modifier = Modifier.weight(1f),
+                            thickness = 3.dp,
+                            dot = 11.dp,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            fmt(position) + "/" + fmt(duration.coerceAtLeast(0)),
+                            color = Color.White, fontSize = 11.5.sp, maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.weight(1f))
                         // Named in words, like the server, so nobody has to guess an icon.
                         // Always the same word for the same thing. The seasons live inside
@@ -1554,7 +1582,7 @@ fun PlayerScreen(
                                         maxLines = 1,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (on) MhRed else Color.White.copy(alpha = 0.10f))
+                                            .background(if (on) MbAccent else Color.White.copy(alpha = 0.10f))
                                             .clickable { seasonNow = sn.number }
                                             .padding(horizontal = 12.dp, vertical = 7.dp)
                                     )
@@ -1790,52 +1818,77 @@ private fun IconButtonBox(onClick: () -> Unit, content: @Composable () -> Unit) 
     ) { content() }
 }
 
+/** Their pill: fully rounded, on the lifted grey their own Share / Download pills use. */
 @Composable
 internal fun Pill(label: String, onClick: () -> Unit) {
     Text(
         label,
         color = Color.White,
-        fontSize = 11.sp,
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
-        modifier = Modifier.padding(start = 6.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color.White.copy(alpha = 0.15f))
+        modifier = Modifier.padding(start = 7.dp)
+            .clip(RoundedCornerShape(50))
+            .background(MbChipOff.copy(alpha = 0.92f))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 13.dp, vertical = 7.dp)
     )
 }
 
+/**
+ * A sheet, drawn the way their "Select language" and "4 seasons" sheets are drawn (his
+ * screenshots, 2026-09-18): a lifted surface, the name on the left, a close cross on the
+ * right, a hairline under it, and full-width rows below. Sideways it rises from the right
+ * instead of the bottom, because that is the edge a landscape hand reaches.
+ */
 @Composable
 internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { onClose() }) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { onClose() }) {
         // A phone held sideways gives the panel about 360 dp of height, and a full speed or
         // audio list is taller than that. Without this the last row and the line explaining
         // the sheet were simply cut off with no way to reach them, so the panel scrolls.
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
-                .background(Color(0xF2101010))
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp)
+                .background(MbSheetSurface)
                 .verticalScroll(rememberScrollState())
-                .padding(18.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             content = content
         )
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 16.dp).size(28.dp)
+                .clip(CircleShape).clickable { onClose() },
+            contentAlignment = Alignment.Center,
+        ) { IconClose(17.dp) }
     }
 }
 
 @Composable
 internal fun SheetTitle(t: String) {
-    Text(t, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Text(t, color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(11.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MbHairline))
+    }
 }
 
+/** One row of a sheet: full width, their grey, and a teal gradient when it is the one on. */
 @Composable
 internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (on) MhRed else Color.White,
-        fontSize = 13.sp,
-        maxLines = 1,
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 9.dp)
-    )
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp))
+            .then(if (on) Modifier.background(MbSelected) else Modifier.background(MbChipOff))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            label,
+            color = if (on) MbAccent else Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 2,
+        )
+    }
 }
 
 /** One page of the coach: the gesture that is demonstrated, and what to call it. */
@@ -1922,7 +1975,7 @@ internal fun CoachOverlayContent(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 26.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(MhRed.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
+                        .background(MbAccent.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
                         .padding(horizontal = 14.dp, vertical = 5.dp)
                 )
             }
@@ -1939,7 +1992,7 @@ internal fun CoachOverlayContent(
                 repeat(total) { i ->
                     Box(
                         Modifier.padding(end = 5.dp).size(if (i == step) 7.dp else 6.dp)
-                            .clip(CircleShape).background(if (i == step) MhRed else Color(0xFF4A4A4A))
+                            .clip(CircleShape).background(if (i == step) MbAccent else Color(0xFF4A4A4A))
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -2055,7 +2108,7 @@ fun ScrubPreview(targetMs: Long, deltaMs: Long, durationMs: Long) {
             Spacer(Modifier.height(6.dp))
             Text(
                 (if (deltaMs >= 0) "+" else "-") + fmt(kotlin.math.abs(deltaMs)),
-                color = if (deltaMs >= 0) MhRed else Color.White.copy(alpha = 0.85f),
+                color = if (deltaMs >= 0) MbAccent else Color.White.copy(alpha = 0.85f),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -2067,7 +2120,7 @@ fun ScrubPreview(targetMs: Long, deltaMs: Long, durationMs: Long) {
                 ) {
                     Box(
                         Modifier.fillMaxWidth((targetMs.toFloat() / durationMs).coerceIn(0f, 1f))
-                            .fillMaxHeight().background(MhRed)
+                            .fillMaxHeight().background(MbBarFill)
                     )
                 }
             }
@@ -2104,7 +2157,7 @@ fun GaugeReadout(label: String, value: Float) {
         }
         Spacer(Modifier.height(7.dp))
         Box(Modifier.width(140.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
-            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(MhRed))
+            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(MbBarFill))
         }
     }
 }

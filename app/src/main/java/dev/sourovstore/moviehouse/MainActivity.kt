@@ -76,6 +76,10 @@ import dev.sourovstore.moviehouse.ui.nav.Tab
 import dev.sourovstore.moviehouse.ui.nav.gatedStack
 import dev.sourovstore.moviehouse.ui.nav.navKey
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
+import dev.sourovstore.moviehouse.ui.player.MiniWindow
+import dev.sourovstore.moviehouse.ui.player.PipStage
+import dev.sourovstore.moviehouse.ui.player.Pip
+import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
@@ -99,6 +103,38 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
+    }
+
+    /*
+     * HOME, WHILE SOMETHING IS PLAYING (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *"সরাসরি পর্দা থেকে Home বাটন দিয়ে বের হলেতো অ্যাপের বাইরেই PIP চালু হয় কিন্তু এখন
+     * আমাদের তা হয় না"*. The platform tells an activity that the viewer is leaving it, and
+     * that is the one moment PiP may be asked for. Only when something is really playing,
+     * and only when the viewer's own Settings switch says so.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
+        val pip = dev.sourovstore.moviehouse.ui.player.Pip
+        if (Settings.pip && host.live && host.playing && !host.handedOver && pip.supported(this)) {
+            pip.enter(this, host.aspect)
+        }
+    }
+
+    /**
+     * Left the app without the floating window: nobody is watching, so nothing plays. The
+     * position is kept, so coming back continues where it stopped.
+     */
+    override fun onStart() {
+        super.onStart()
+        dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
+        if (!dev.sourovstore.moviehouse.ui.player.Pip.active && host.live) host.pauseForBackground()
     }
 
     private fun readIntent(intent: android.content.Intent?) {
@@ -208,12 +244,28 @@ class MainActivity : ComponentActivity() {
                 // পর্দা কম্পোজিশন থেকে সরে গেলেও তার স্ক্রল-পজিশন এখানে জমা থাকে,
                 // তাই হোম থেকে কোনো ভিডিও খুলে ফিরে এলে ইউজার যেখানে ছিল সেখানেই থাকে।
                 val screenState = rememberSaveableStateHolder()
+                /** Which watch page the floating window belongs to, so a tap reopens it. */
+                var miniFrom by remember { mutableStateOf<Screen.Detail?>(null) }
                 fun push(s: Screen) { stack.add(s) }
                 fun replace(s: Screen) {
                     stack.forEach { screenState.removeState(navKey(it)) }
                     stack.clear(); stack.add(s)
                 }
+                /**
+                 * BACK FROM THE WATCH PAGE (owner, 2026-09-18)
+                 * -------------------------------------------------------------
+                 * *"তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP Screen
+                 * আসে … App এর ভিতরেই PIP Screen টা আসে"*. So Back does not stop the film:
+                 * it shrinks it into the floating window inside the app ([MiniWindow]),
+                 * which keeps playing, can be dragged anywhere, reopens the page at the
+                 * same second on a tap, and stops only on its own close cross.
+                 */
                 fun pop() {
+                    val leaving = stack.lastOrNull()
+                    if (leaving is Screen.Detail && PlaybackHost.live && !PlaybackHost.handedOver) {
+                        miniFrom = leaving
+                        PlaybackHost.mini = true
+                    }
                     if (stack.size > 1) {
                         // যে পাতাটা ছেড়ে আসা হলো তার জমানো অবস্থাও ছেড়ে দেওয়া হয়,
                         // নইলে অনেক পাতা ঘুরলে জমাটা বাড়তেই থাকবে।
@@ -235,6 +287,7 @@ class MainActivity : ComponentActivity() {
                 var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
                 var seasonList by remember { mutableStateOf<List<SeasonRef>>(emptyList()) }
                 var nextUp by remember { mutableStateOf<Card?>(null) }
+                /** Which watch page the floating window belongs to, so a tap reopens it. */
                 val scope = rememberCoroutineScope()
 
                 // Resolving starts on the tap itself, so the servers are being measured
@@ -349,6 +402,21 @@ class MainActivity : ComponentActivity() {
                         // চুপচাপ কিছু করে না, তাই সেখানে কালো পর্দাটাই আড়াল করে।
                         .then(if (mustSetPassword) Modifier.blur(18.dp) else Modifier)
                 ) {
+                /*
+                 * THE SYSTEM'S FLOATING WINDOW HOLDS THE PICTURE, NOTHING ELSE.
+                 * -------------------------------------------------------------
+                 * The owner's screenshot of 1.2.5 in PiP is a black rectangle with our
+                 * Download pill across it: the whole page was being shrunk into a window
+                 * two inches wide. While the window is up, this draws the picture alone —
+                 * the player itself is not touched, only which surface it draws on, so
+                 * nothing reloads on the way in or on the way out.
+                 */
+                // Not while the full screen player is the one playing: it has its own
+                // picture and its own PiP, and drawing this one over it would show a
+                // paused surface in the window instead of the film.
+                if (Pip.active && PlaybackHost.live && !PlaybackHost.handedOver) {
+                    PipStage()
+                } else {
                 val cur = stack.last()
                 screenState.SaveableStateProvider(navKey(cur)) {
                 when (cur) {
@@ -579,6 +647,17 @@ class MainActivity : ComponentActivity() {
                             onBack = { pop() }
                         )
                     }
+                }
+                }
+
+                // The floating window inside the app, over whatever page the viewer is on.
+                if (PlaybackHost.mini && PlaybackHost.live) {
+                    MiniWindow(
+                        onOpen = {
+                            val back = miniFrom
+                            if (back != null && stack.lastOrNull() != back) push(back)
+                        },
+                    )
                 }
                 }
                 }

@@ -1,0 +1,473 @@
+package dev.sourovstore.moviehouse.ui.player
+
+import android.content.Context
+import android.view.SurfaceView
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import dev.sourovstore.moviehouse.data.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * One playback, owned by the app rather than by a page.
+ * =============================================================================
+ * THE OWNER, 2026-09-18: *"আমাদের ছোটো স্ক্রিনের ক্ষেত্রে স্ক্রোল করলে ভিডিও স্ক্রিনসহ স্ক্রোল
+ * হয়ে উপরে চলে যাচ্ছে আর পরে … আবার লোডিং নিয়েই ভিডিও চালু হচ্ছে"*, *"যেখান থেকেই যেখানেই
+ * যেভাবেই যাক না কেনো … যেখান পর্যন্ত ভিডিওটি চলা ছিলো সেখান থেকেই চলবে"*, and *"ছোটো পর্দার
+ * ওইখান থেকে Back করলেই … App এর ভিতরেই PIP Screen টা আসে"*.
+ *
+ * All three are the same fault: until 1.2.5 the watch page's player was a *composable's*
+ * player. It was created inside the page, so scrolling the page (it sat in the scrolling
+ * list), leaving the page, or being shrunk into the floating window each threw the player
+ * away and the next frame had to find a server and start the file again.
+ *
+ * This object holds the ExoPlayer, the measured server list, which server is running and
+ * where the viewer has got to, for as long as the app is alive. Pages no longer own
+ * playback; they only *show* it:
+ *
+ *   - [InlineStage]  — inside the watch page, pinned above the scrolling content
+ *   - [MiniWindow]   — the floating window inside the app, after Back
+ *   - [PipStage]     — the system's floating window, after Home
+ *
+ * Moving between the three is a change of which surface the same running player draws on,
+ * which is why nothing reloads and the position cannot be lost. Only [close] (the viewer
+ * dismissing the floating window) or opening a different episode ends a playback.
+ */
+@OptIn(UnstableApi::class)
+object PlaybackHost {
+
+    /** Exactly what is being watched, and everything needed to resolve it again. */
+    data class Target(
+        val type: String,
+        val id: Int,
+        val season: Int?,
+        val episode: Int?,
+        val mbId: String? = null,
+        val titleHint: String = "",
+        val poster: String? = null,
+        val runtimeMin: Int? = null,
+        /**
+         * Which subject of theirs this is. An audio edition is a *different* subject in
+         * their catalogue, so this is part of the identity of a playback: changing the
+         * audio really does have to fetch another file, and without this in the key the
+         * page would set the same target again and nothing would happen — which is the
+         * owner's *"Audio পরিবর্তন করছি তখন সিলেক্ট হচ্ছে ঠিকই কিন্তু Audio পরিবর্তন হচ্ছে না"*.
+         */
+        val subjectId: String? = null,
+    ) {
+        fun sameStream(o: Target?): Boolean =
+            o != null && o.type == type && o.id == id && o.season == season &&
+                o.episode == episode && o.subjectId == subjectId
+    }
+
+    var target by mutableStateOf<Target?>(null)
+        private set
+    var sources by mutableStateOf<List<PlaySource>>(emptyList())
+        private set
+    var chosen by mutableStateOf<PlaySource?>(null)
+        private set
+    var status by mutableStateOf("")
+        private set
+    var ready by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var playing by mutableStateOf(true)
+        private set
+    var position by mutableLongStateOf(0L)
+        private set
+    var duration by mutableLongStateOf(0L)
+        private set
+    /** The picture's own shape, so the floating windows are never the wrong size. */
+    var aspect by mutableStateOf(16f / 9f)
+        private set
+    /** True while the floating window inside the app is showing (see [MiniWindow]). */
+    var mini by mutableStateOf(false)
+    /** Paused by the full screen player, which plays the same title on its own surface. */
+    var handedOver by mutableStateOf(false)
+        private set
+
+    private var exo: ExoPlayer? = null
+    private var attached: SurfaceView? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var resolveJob: Job? = null
+    private var watchdog: Job? = null
+    private var ticker: Job? = null
+    private var attempt = 0
+    private var containerAttempt = 0
+    private var seekTarget = -1L
+    private var wasPlaying = false
+
+    /** The one player. Built on the application context, so no page can leak into it. */
+    fun player(context: Context): ExoPlayer = exo ?: ExoPlayer.Builder(context.applicationContext)
+        .setRenderersFactory(
+            // Same rule as the full player: let Media3 walk to another decoder instead of
+            // sitting in STATE_BUFFERING for ever on an HEVC/E-AC3 file this chip cannot
+            // handle in hardware.
+            DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
+        )
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(20_000, 60_000, 1_500, 4_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        )
+        .setBandwidthMeter(
+            // Why a film used to OPEN blurry: with no history Media3 guesses a slow line,
+            // so an adaptive stream started on its lowest rung. Assume a line that carries
+            // 1080p; a genuinely slow one still adapts down within seconds.
+            androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context.applicationContext)
+                .setInitialBitrateEstimate(6_000_000L)
+                .build()
+        )
+        .build()
+        .apply {
+            playWhenReady = true
+            addListener(listener)
+            exo = this
+            startTicker()
+        }
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            ready = state == Player.STATE_READY
+            if (state == Player.STATE_READY) {
+                duration = (exo?.duration ?: 0L).coerceAtLeast(0)
+                status = ""
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+
+        override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+            if (size.width > 0 && size.height > 0) {
+                aspect = size.width.toFloat() / size.height.toFloat()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val playable = sources.filter { it.ok != false }
+            val at = playable.indexOfFirst { it.url == chosen?.url }
+            val ladder = containerLadder(chosen?.type, chosen?.mime)
+            when {
+                isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size -> {
+                    containerAttempt += 1; startChosen()
+                }
+                attempt == 0 -> { attempt = 1; startChosen() }
+                at >= 0 && at + 1 < playable.size -> {
+                    chosen = playable[at + 1]; attempt = 0; containerAttempt = 0; startChosen()
+                }
+                else -> { failed = true; status = "" }
+            }
+        }
+    }
+
+    /**
+     * Show this title, here. The same stream already running is left completely alone —
+     * that is what makes moving between the page, the floating window and the full screen
+     * free — and anything else becomes a new playback.
+     */
+    fun open(context: Context, want: Target, resumeFrom: Long = -1L) {
+        val p = player(context)
+        if (want.sameStream(target)) {
+            // Back on a full page: the floating window steps aside, the film does not stop.
+            mini = false
+            handedOver = false
+            if (resumeFrom > 3000 && kotlin.math.abs(p.currentPosition - resumeFrom) > 2500) {
+                p.seekTo(resumeFrom)
+            }
+            if (!p.isPlaying) p.play()
+            return
+        }
+        saveProgress()
+        resolveJob?.cancel()
+        watchdog?.cancel()
+        target = want
+        sources = emptyList()
+        chosen = null
+        ready = false
+        failed = false
+        handedOver = false
+        mini = false
+        attempt = 0
+        containerAttempt = 0
+        position = 0L
+        duration = 0L
+        status = "Finding the best server"
+        seekTarget = resumeFrom
+        p.stop()
+        p.clearMediaItems()
+        resolveJob = scope.launch { resolve(context, want) }
+        startWatchdog()
+    }
+
+    /** The full screen player is taking over: stop making sound, keep everything else. */
+    fun handOver() {
+        handedOver = true
+        exo?.pause()
+        saveProgress()
+    }
+
+    /** Back from the full screen player: carry its position onto this surface. */
+    fun resumeAfterFullscreen(positionMs: Long) {
+        handedOver = false
+        val p = exo ?: return
+        if (positionMs > 3000 && kotlin.math.abs(p.currentPosition - positionMs) > 2500) {
+            p.seekTo(positionMs)
+        }
+        p.play()
+    }
+
+    fun playPause() {
+        val p = exo ?: return
+        if (p.isPlaying) p.pause() else p.play()
+    }
+
+    fun seekTo(ms: Long) { exo?.seekTo(ms.coerceAtLeast(0)) }
+
+    /**
+     * The app went away without the floating window: stop, remember that it was playing,
+     * and continue on the way back. Nobody is watching a video they cannot see, and the
+     * battery report of 2026-08-24 is why this is not left running.
+     */
+    fun pauseForBackground() {
+        wasPlaying = exo?.isPlaying == true
+        exo?.pause()
+        saveProgress()
+    }
+
+    fun resumeFromBackground() {
+        if (!wasPlaying || handedOver) return
+        wasPlaying = false
+        exo?.play()
+    }
+
+    /** The fine part of a volume drag, the same way the full screen player does it. */
+    fun setVolume(gain: Float) { exo?.volume = gain.coerceIn(0f, 1f) }
+
+    fun nudge(deltaMs: Long) {
+        val p = exo ?: return
+        p.seekTo((p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0)))
+    }
+
+    /** The viewer dismissing playback: this is the only thing that ends it. */
+    fun close() {
+        saveProgress()
+        resolveJob?.cancel(); watchdog?.cancel()
+        mini = false
+        handedOver = false
+        target = null
+        sources = emptyList(); chosen = null
+        ready = false; failed = false; status = ""
+        position = 0L; duration = 0L
+        attached = null
+        exo?.let { it.stop(); it.clearVideoSurface(); it.clearMediaItems() }
+    }
+
+    /** True when there is something to show in a floating window. */
+    val live: Boolean get() = target != null && chosen != null && !failed
+
+    // ------------------------------------------------------------------ surfaces
+
+    fun attach(view: SurfaceView) {
+        val p = exo ?: return
+        attached = view
+        p.setVideoSurfaceView(view)
+        p.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+    }
+
+    fun detach(view: SurfaceView) {
+        if (attached === view) {
+            attached = null
+            runCatching { exo?.clearVideoSurface() }
+        }
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    private fun startTicker() {
+        ticker?.cancel()
+        ticker = scope.launch {
+            while (true) {
+                val p = exo
+                if (p != null) {
+                    position = p.currentPosition
+                    if (p.duration > 0) duration = p.duration
+                }
+                delay(500)
+            }
+        }
+    }
+
+    private fun saveProgress() {
+        val t = target ?: return
+        val p = exo ?: return
+        runCatching {
+            Settings.saveProgress(t.type, t.id, t.season, t.episode, p.currentPosition, p.duration, t.mbId)
+        }
+    }
+
+    /** Point the player at [chosen], keeping the position it already had. */
+    private fun startChosen() {
+        val p = exo ?: return
+        val s = chosen ?: return
+        val http = httpFactory(s.headers)
+        val ladder = containerLadder(s.type, s.mime)
+        val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
+        val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
+        val keep = p.currentPosition
+        p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
+        p.prepare()
+        val t = target
+        val resume = when {
+            seekTarget >= 0 -> seekTarget
+            keep > 3000 -> keep
+            t != null -> Settings.loadProgress(t.type, t.id, t.season, t.episode, t.mbId)
+            else -> 0L
+        }
+        if (resume > 3000) p.seekTo(resume)
+        seekTarget = -1L
+        status = ""
+        if (!handedOver) p.play()
+    }
+
+    private fun use(pick: PlaySource?) {
+        if (pick == null) return
+        val was = chosen?.url
+        chosen = pick
+        failed = false
+        status = ""
+        if (was != pick.url || !ready) { attempt = 0; containerAttempt = 0; startChosen() }
+    }
+
+    /**
+     * Find servers for [want] — the same three-way race the watch page always ran, moved
+     * here so it survives the page: the gateway's quick answer, its measured sheet, and
+     * the origin library asked on the handset (the gateway's own datacentre is blocked by
+     * it, measured 2026-09-03).
+     */
+    private suspend fun resolve(context: Context, want: Target) {
+        val warm = PlayCache.get(want.type, want.id, want.season, want.episode)?.sources.orEmpty()
+        if (warm.isNotEmpty()) {
+            sources = warm
+            bestOf(warm)?.let { use(it) }
+        }
+        val mbEntry = MbRegistry.get(want.id)
+        val mbOnly = mbEntry != null
+        val mbJob = scope.async(Dispatchers.IO) {
+            runCatching {
+                val mb = mbEntry
+                if (mb != null) MovieBoxClient.resolve(
+                    want.type, mb.title, mb.year, want.season, want.episode, startIndex = 1,
+                    knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
+                    expectMin = want.runtimeMin,
+                ) else if (want.titleHint.isNotBlank()) {
+                    var facts = TitleFacts.get(want.type, want.id)
+                    if (facts == null && want.id > 0) {
+                        runCatching { Api.title(want.type, want.id) }.getOrNull()?.let { d ->
+                            TitleFacts.put(want.type, want.id, d.year, d.runtime, d.originalTitle)
+                            facts = TitleFacts.get(want.type, want.id)
+                        }
+                    }
+                    MovieBoxClient.resolve(
+                        want.type, want.titleHint, facts?.year, want.season, want.episode,
+                        startIndex = 900,
+                        expectMin = want.runtimeMin ?: facts?.runtimeMin,
+                        originalTitle = facts?.originalTitle,
+                    )
+                } else emptyList()
+            }.getOrNull().orEmpty()
+        }
+        if (chosen == null && !mbOnly) {
+            runCatching { Api.play(want.type, want.id, want.season, want.episode) }
+                .onSuccess {
+                    if (it.sources.isNotEmpty()) {
+                        sources = it.sources
+                        if (it.sources.any { s -> s.ok == true }) use(bestOf(it.sources))
+                    }
+                }
+        }
+        if (!mbOnly) runCatching { Api.play(want.type, want.id, want.season, want.episode, full = true) }
+            .onSuccess { full ->
+                if (full.sources.isNotEmpty()) {
+                    PlayCache.put(want.type, want.id, want.season, want.episode, full)
+                    sources = full.sources
+                    val best = bestOf(full.sources)
+                    if (best != null && (chosen == null || !ready)) use(best)
+                }
+            }
+        val found = runCatching { mbJob.await() }.getOrNull().orEmpty()
+        if (found.isNotEmpty()) {
+            val merged = (found + sources).distinctBy { it.url }
+            val ordered = runCatching {
+                SourceRace.order(merged, want = SourceRace.wantedEdition(want.titleHint))
+            }.getOrNull() ?: merged
+            PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = ordered))
+            sources = ordered
+            val pick = bestOf(ordered)
+                ?: ordered.firstOrNull { it.ok != false }
+                ?: ordered.firstOrNull { it.usable }
+            if (pick != null && (chosen == null || !ready)) use(pick) else if (chosen != null) {
+                failed = false; status = ""
+            }
+        }
+        if (chosen == null) {
+            failed = true
+            // What to say when a season was never published: the library's own answer,
+            // never "could not reach" for something it simply does not hold.
+            val have = MbAvailability.seasonSummary(MbRegistry.get(want.id)?.subjectId ?: want.mbId)
+            status = when {
+                have.isNotEmpty() && want.type == "tv" ->
+                    "This season is not in the library yet. The ones it has: Season " + have + "."
+                mbOnly -> "Could not reach MovieHouse"
+                else -> "No server has this yet"
+            }
+        }
+    }
+
+    /**
+     * Fail over on a silent stall, not only on a thrown error: a file whose audio this
+     * device cannot decode never raises an error, it simply never becomes ready.
+     */
+    private fun startWatchdog() {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            var stalledFor = 0
+            while (true) {
+                delay(1000)
+                val p = exo ?: continue
+                val stuck = !ready && p.playWhenReady && !failed && chosen != null && !handedOver
+                stalledFor = if (stuck) stalledFor + 1 else 0
+                val grace = chosen?.stallGraceSec ?: 9
+                if (stalledFor < grace) continue
+                stalledFor = 0
+                val playable = sources.filter { it.ok != false }
+                val at = playable.indexOfFirst { it.url == chosen?.url }
+                if (at >= 0 && at + 1 < playable.size) {
+                    seekTarget = p.currentPosition
+                    chosen = playable[at + 1]
+                    attempt = 0; containerAttempt = 0
+                    startChosen()
+                }
+            }
+        }
+    }
+}

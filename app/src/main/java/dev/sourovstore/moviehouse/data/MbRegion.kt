@@ -39,6 +39,75 @@ object MbRegion {
     )
 
     /**
+     * WHO ELSE'S SHORTS A VIEWER HERE CAN FOLLOW (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *"আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে এগুলো দেশ অনুযায়ী কাজ করার
+     * কথা না বলেন।"*
+     *
+     * The country filter alone cannot carry the feed, and that is a fact about their
+     * library rather than an opinion. Measured 2026-09-18, subjectType 7, one country per
+     * call, every page read to the end:
+     *
+     *     Bangladesh    7 rows   (2 `bn`, 4 "English", 1 blank)
+     *     India       140 rows   (103 `hi`, 13 `ta`, 8 `ml`, 7 `kn`, 6 `te`, 3 `en`)
+     *     Pakistan     33 rows
+     *     Nepal         0 rows        Sri Lanka   0 rows
+     *     no country  180 rows   (United States, China, France — `en` and `fr` only)
+     *
+     * Seven shorts is a minute of swiping, so after the viewer's own country the feed
+     * continues with the nearest libraries that do hold shorts — their own language first
+     * inside those — and only then with the global section. Nothing is hidden: the same
+     * shorts as before are still reachable, further down.
+     */
+    private val NEIGHBOURS = mapOf(
+        "Bangladesh" to listOf("India", "Pakistan"),
+        "India" to listOf("Bangladesh", "Pakistan"),
+        "Pakistan" to listOf("India"),
+        "Nepal" to listOf("India"),
+        "Sri Lanka" to listOf("India"),
+    )
+
+    /** The nearby catalogues to read after this viewer's own, in order. */
+    fun neighbours(country: String): List<String> = NEIGHBOURS[country].orEmpty()
+
+    /**
+     * Their `language` field spells itself two ways — a code (`bn`, `hi`) on some rows and
+     * an English name ("English") on others, both measured on the same day — so it is
+     * normalised to a lower-case code before anything compares it.
+     */
+    private val LANG_NAMES = mapOf(
+        "english" to "en", "bengali" to "bn", "bangla" to "bn", "hindi" to "hi",
+        "urdu" to "ur", "tamil" to "ta", "telugu" to "te", "malayalam" to "ml",
+        "kannada" to "kn", "marathi" to "mr", "punjabi" to "pa", "arabic" to "ar",
+        "korean" to "ko", "japanese" to "ja", "chinese" to "zh", "french" to "fr",
+        "spanish" to "es", "indonesian" to "id", "thai" to "th", "nepali" to "ne",
+        "sinhala" to "si", "filipino" to "fil", "russian" to "ru", "turkish" to "tr",
+    )
+
+    /** One of their `language` values as a code, or "" when they published nothing. */
+    fun language(raw: String?): String {
+        val t = raw?.trim()?.lowercase().orEmpty()
+        if (t.isEmpty()) return ""
+        LANG_NAMES[t]?.let { return it }
+        return if (t.length in 2..3 && t.all { it in 'a'..'z' }) t else ""
+    }
+
+    /** The viewer's own language as a code, from the phone's locale. "" when unknown. */
+    fun languageCode(locale: Locale = Locale.getDefault()): String =
+        language(locale.language)
+
+    /**
+     * The same rows, with the ones in the viewer's language in front and everything else
+     * behind in the order the library gave it. A stable partition: nothing is dropped and
+     * no row changes place inside its group.
+     */
+    fun <T> speakersFirst(rows: List<T>, mine: String, lang: (T) -> String?): List<T> {
+        if (mine.isBlank() || rows.size < 2) return rows
+        val (ours, rest) = rows.partition { language(lang(it)) == mine }
+        return ours + rest
+    }
+
+    /**
      * The device's country as the catalogue names it, or "" when the phone does not say.
      *
      * Read from the locale rather than from an IP lookup on purpose: it needs no network,

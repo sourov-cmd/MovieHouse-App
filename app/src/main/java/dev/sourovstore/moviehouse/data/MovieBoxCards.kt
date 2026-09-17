@@ -116,6 +116,7 @@ object MovieBoxCards {
             mbPath = hit.detailPath,
             mbGenres = hit.genres,
             mbCountry = hit.country,
+            mbLang = hit.language,
             comingSoon = !hit.hasResource,
             corner = hit.corner,
             durationSeconds = hit.durationSeconds,

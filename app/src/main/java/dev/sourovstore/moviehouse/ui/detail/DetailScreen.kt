@@ -28,7 +28,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
-import dev.sourovstore.moviehouse.ui.player.InlinePlayer
+import dev.sourovstore.moviehouse.ui.player.InlineStage
+import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
@@ -99,7 +100,16 @@ fun DetailScreen(
      * warm-up below, which is why Play felt instant), and that resolve is now simply used.
      * `false` only for a title with nothing to play, where a player would be a lie.
      */
-    var inline by remember(type, id) { mutableStateOf(true) }
+    /**
+     * WHY THERE IS NO `inline` FLAG ANY MORE (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *"ছোটো পর্দায় (X) করে ভিডিও বন্ধ হয়ে পোস্টার দেখানোর সিস্টেমটাও আমাদের লাগবে না আর ওই
+     * সিস্টেমটা [reference] এও নাই"*. The page plays; there is no second state in which it
+     * shows a poster with a play badge on it. The only page that still draws artwork
+     * instead of a player is a title the library has no file for at all (Coming Soon).
+     */
+    /** Which of their sheets is open: the audio edition, or the season. */
+    var sheet by remember(type, id) { mutableStateOf<WatchSheet?>(null) }
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
     /** Everything the old page shouted — description, cast, crew, trailers — behind `Info ›`. */
     var infoOpen by remember(type, id) { mutableStateOf(false) }
@@ -397,36 +407,98 @@ fun DetailScreen(
         )
     }
 
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
-        LazyColumn(Modifier.fillMaxSize()) {
-            item {
-                if (inline) {
-                    // Netflix starts a title inside the page rather than seizing the
-                    // whole screen. Fitted, never cropped, with expand to go full.
-                    val back = Handoff.matchesTitle(d.type, d.id)
-                    val hs = if (back) Handoff.seasonEpisode() else (null to null)
-                    val sn = if (isTv) (hs.first ?: season) else null
-                    val ep = if (isTv) (hs.second ?: 1) else null
-                    Box(Modifier.padding(top = topInset + 44.dp)) {
-                        InlinePlayer(
-                            type = d.type,
-                            id = d.id,
-                            season = sn,
-                            episode = ep,
-                            mbId = mbCard?.mbId,
-                            titleHint = d.title,
-                            episodeRuntimeMin =
-                                if (isTv) episodes?.episodes?.firstOrNull { it.number == ep }?.runtime else d.runtime,
-                            onExpand = { onFullscreen(d, sn, ep) },
-                            onClose = { inline = false }
-                        )
-                    }
-                } else {
-                    // Tapping the artwork starts the title — so on a page with nothing to
-                    // start, tapping it does nothing at all.
-                    Hero(d, playable = !comingSoon) { inline = true }
+    /*
+     * WHAT IS PLAYING, AND WHERE IT LIVES (owner, 2026-09-18)
+     * =========================================================================
+     * *"ছোটো স্ক্রিনের ক্ষেত্রে স্ক্রোল করলে ভিডিও স্ক্রিনসহ স্ক্রোল হয়ে উপরে চলে যাচ্ছে … আবার
+     * লোডিং নিয়েই ভিডিও চালু হচ্ছে"* and *"যখনই আমি কোনো Episode পরিবর্তন করছি তখন বড় পর্দায়
+     * চালু হয়ে যাচ্ছে"*.
+     *
+     * Both were the same two mistakes. The player was an item *inside* the scrolling list,
+     * so scrolling took the picture off the top of the screen and threw the player away
+     * with it; and an episode chip navigated to the full screen player, because that was
+     * the only thing in the app that could change episode. Now:
+     *
+     *   - the picture is pinned above the list, which scrolls under it. It cannot leave.
+     *   - the running playback belongs to [PlaybackHost], not to this page, so scrolling,
+     *     leaving the page, the floating window and the full screen all show the same
+     *     player. Nothing reloads and the position cannot be lost.
+     *   - an episode chip changes what the pinned player is playing, in the page.
+     */
+    val playContext = androidx.compose.ui.platform.LocalContext.current
+    /** Their subject for this page, which changes when the audio edition changes. */
+    var subjectKey by remember(type, id) {
+        mutableStateOf(mbCard?.mbId ?: MbRegistry.get(id)?.subjectId)
+    }
+    /**
+     * Where the film had got to when the viewer changed the audio, so the other language
+     * starts at the same second instead of at the beginning. A different edition is a
+     * different file, so this is the only way the second can survive the change.
+     */
+    var editionResume by remember(type, id) { mutableLongStateOf(-1L) }
+    val epNow = if (isTv) (epChip ?: 1) else null
+    val snNow = if (isTv) season else null
+    val episodeRuntime =
+        if (isTv) episodes?.episodes?.firstOrNull { it.number == epNow }?.runtime else d.runtime
+
+    // Coming back from the full screen player: it wrote down where it got to and which
+    // episode it ended on, so the page follows it rather than the other way round.
+    LaunchedEffect(Unit) {
+        if (!Handoff.matchesTitle(d.type, d.id)) return@LaunchedEffect
+        val (hsSeason, hsEpisode) = Handoff.seasonEpisode()
+        if (isTv) {
+            hsSeason?.let { if (it != season) season = it }
+            hsEpisode?.let { if (it != epChip) epChip = it }
+        }
+        if (PlaybackHost.target?.id == d.id) PlaybackHost.resumeAfterFullscreen(Handoff.positionMs)
+    }
+
+    LaunchedEffect(d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime) {
+        if (comingSoon) return@LaunchedEffect
+        val resume = when {
+            editionResume > 0 -> editionResume
+            Handoff.matches(d.type, d.id, snNow, epNow) -> Handoff.positionMs
+            else -> -1L
+        }
+        editionResume = -1L
+        PlaybackHost.open(
+            playContext,
+            PlaybackHost.Target(
+                type = d.type,
+                id = d.id,
+                season = snNow,
+                episode = epNow,
+                mbId = mbCard?.mbId,
+                titleHint = d.title,
+                poster = d.poster,
+                runtimeMin = episodeRuntime,
+                subjectId = subjectKey,
+            ),
+            resumeFrom = resume,
+        )
+    }
+
+    Box(Modifier.fillMaxSize().background(WatchSurface)) {
+        Column(Modifier.fillMaxSize()) {
+            // The picture, pinned. Everything else scrolls under it.
+            if (comingSoon) {
+                Box(Modifier.padding(top = topInset)) { Hero(d, playable = false) { } }
+            } else {
+                Box(Modifier.background(Color.Black).padding(top = topInset)) {
+                    InlineStage(
+                        onExpand = {
+                            PlaybackHost.handOver()
+                            Handoff.put(
+                                d.type, d.id, snNow, epNow, it,
+                                PlaybackHost.sources, PlaybackHost.chosen?.url,
+                            )
+                            onFullscreen(d, snNow, epNow)
+                        },
+                        onBack = onBack,
+                    )
                 }
             }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(12.dp))
@@ -484,49 +556,24 @@ fun DetailScreen(
                     ResourcesBlock(
                         editions = editions.map { it.name },
                         edition = editionAt,
-                        onEdition = { i ->
-                            val pick = editions.getOrNull(i) ?: return@ResourcesBlock
-                            editionAt = i
-                            /*
-                             * Picking an audio edition is picking a different subject in
-                             * their catalogue — that is how they publish dubs, one subject
-                             * each (measured 2026-09-16). Registering it against this page's
-                             * id is what makes every surface use it: the player prefers
-                             * MbRegistry over anything it was handed. The warm resolve for
-                             * the old edition is dropped so nothing of it can be reused.
-                             */
-                            MbRegistry.put(
-                                d.id, pick.subjectId,
-                                mbCard?.mbPath ?: MbRegistry.get(d.id)?.detailPath.orEmpty(),
-                                d.title, d.year,
-                            )
-                            PlayCache.clear()
-                            Handoff.clear()
-                            inline = false
-                            inline = true
-                        },
                         seasons = d.seasons.map { it.number },
                         season = season,
-                        onSeason = { season = it; epChip = null },
                         episodes = if (isTv) {
                             episodes?.episodes?.size
                                 ?: d.seasons.firstOrNull { it.number == season }?.episodes ?: 0
                         } else 0,
-                        episode = epChip,
-                        onEpisode = { n ->
-                            epChip = n
-                            if (n != null) onPlay(d, season, n)
-                        },
+                        episode = epNow,
+                        // An episode chip changes what the pinned player is playing. It does
+                        // not open the full screen: *"যখনই আমি কোনো Episode পরিবর্তন করছি তখন
+                        // বড় পর্দায় চালু হয়ে যাচ্ছে এটা কোনো কথা হলো"* (owner, 2026-09-18).
+                        onEpisode = { n -> epChip = n },
                         fileLabel = if (isTv) null else {
                             editions.getOrNull(editionAt)?.let { e ->
                                 if (editions.size > 1) d.title + " · " + e.name else d.title
                             } ?: d.title
                         },
-                        // The library publishes no uploader for a title — only per platform,
-                        // which is not this title's — so the line is left off rather than
-                        // filled with a name that belongs to something else.
-                        uploader = null,
                         loading = editionsLoading,
+                        onSheet = { sheet = it },
                     )
                     Spacer(Modifier.height(4.dp))
                 }
@@ -559,50 +606,82 @@ fun DetailScreen(
                     TrailersAndAbout(d) { trailer = it }
                 }
             }
-            // The "All" chip: the season's episodes, in a list, under the chips.
-            if (isTv && !comingSoon && epChip == null) {
-                val eps = episodes?.episodes
-                if (eps == null) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) {
-                            CircularProgressIndicator(
-                                color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                } else {
-                    items(eps) { e ->
-                        EpisodeRow(
-                            e = e,
-                            onPlay = { onPlay(d, season, e.number) },
-                            onDownload = {
-                                downloadFor = DownloadTarget(season, e.number, e.name, e.runtime)
-                            },
-                        )
-                    }
-                }
-            }
+            /*
+             * NO LIST OF EPISODES UNDER THE CHIPS (owner, 2026-09-18)
+             * -----------------------------------------------------------------
+             * *"এখানে Episode গুলো লাইন এক লাইনে দেখিয়েছেনই তাহলে বেকার আবার গিয়ে আগেরমতো
+             * নিচে ওইগুলো আবার নেওয়ার কোনো দরকার আছে বলেন"* — and he is right: the chips and
+             * the list were the same season written twice, and the reference app draws only
+             * the chips (his screenshots of their page go straight from the chip row to the
+             * next section). Downloading one exact episode still works: pick its chip and
+             * the Download pill is for that episode.
+             */
             item {
                 Spacer(Modifier.height(20.dp))
                 ForYouRow(more) { onOpen(it) }
             }
             item { Spacer(Modifier.height(bottomInset + 40.dp)) }
         }
-        Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
+        }
+        // On a Coming Soon page there is no player to put a back arrow over.
+        if (comingSoon) {
+            Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
+        }
 
         // Always in reach, the way the reference app has it.
         if (!comingSoon) {
             Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 18.dp),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp),
             ) {
                 DownloadPill {
                     downloadFor = if (isTv) {
-                        val want = epChip ?: 1
+                        val want = epNow ?: 1
                         val e = episodes?.episodes?.firstOrNull { it.number == want }
                         DownloadTarget(season, want, e?.name, e?.runtime)
                     } else DownloadTarget(null, null, null, null)
                 }
             }
+        }
+
+        // Their sheets: the audio edition, and the season. Over the page, from the bottom.
+        when (sheet) {
+            WatchSheet.AUDIO -> PickSheet(
+                title = "Select language",
+                options = editions.map { it.name },
+                selected = editionAt,
+                onPick = { i ->
+                    val pick = editions.getOrNull(i)
+                    if (pick != null && pick.subjectId != subjectKey) {
+                        editionAt = i
+                        // The same second in the other language, not the beginning.
+                        editionResume = PlaybackHost.position
+                        MbRegistry.put(
+                            d.id, pick.subjectId,
+                            mbCard?.mbPath ?: MbRegistry.get(d.id)?.detailPath.orEmpty(),
+                            d.title, d.year,
+                        )
+                        PlayCache.clear()
+                        Handoff.clear()
+                        subjectKey = pick.subjectId
+                    }
+                    sheet = null
+                },
+                onClose = { sheet = null },
+            )
+            WatchSheet.SEASON -> {
+                val list = d.seasons.map { it.number }
+                PickSheet(
+                    title = if (list.size == 1) "1 season" else "${list.size} seasons",
+                    options = list.map { "Season " + it.toString().padStart(2, '0') },
+                    selected = list.indexOf(season).coerceAtLeast(0),
+                    onPick = { i ->
+                        list.getOrNull(i)?.let { season = it; epChip = 1 }
+                        sheet = null
+                    },
+                    onClose = { sheet = null },
+                )
+            }
+            null -> {}
         }
 
         trailer?.let { url ->
@@ -675,35 +754,46 @@ private fun Hero(d: TitleDetail, playable: Boolean = true, onPlayHere: () -> Uni
 
 private fun TitleDetail.posterOrNull() = poster
 
+/**
+ * One line of facts, in the reference app's order and spelling:
+ * `(star) 7.7 | 2024 | United States | Biography | 4 seasons`.
+ *
+ * It replaces a two-line arrangement of badges (a boxed HD, a boxed certificate, the
+ * genres on a line of their own) that the owner's screenshots show their page does not
+ * have. Every piece is drawn only when the library really published it.
+ */
 @Composable
 private fun MetaRow(d: TitleDetail) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (d.score != null) {
-            ScoreBadge(d.score, d.votes)
-            Spacer(Modifier.width(9.dp))
-        }
-        d.year?.let {
-            Text(it, color = MhTextSecondary, fontSize = 13.sp)
-            Spacer(Modifier.width(9.dp))
-        }
-        if (d.certification != null || d.adult || d.mature) {
-            AgeBadge(d.certification, d.adult, d.mature)
-            Spacer(Modifier.width(9.dp))
-        }
+    val bits = buildList {
+        d.year?.let { add(it) }
+        d.countries.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
+        d.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
         val length = if (d.type == "tv") {
-            d.numberOfSeasons?.let { n -> if (n == 1) "1 Season" else "$n Seasons" }
+            (d.numberOfSeasons ?: d.seasons.size.takeIf { it > 0 })
+                ?.let { n -> if (n == 1) "1 season" else "$n seasons" }
         } else d.runtime?.let { r -> "${r / 60}h ${r % 60}m" }
-        length?.let {
-            Text(it, color = MhTextSecondary, fontSize = 13.sp)
-            Spacer(Modifier.width(9.dp))
-        }
-        Box(Modifier.border(1.dp, Color(0xFF6D6D6D)).padding(horizontal = 4.dp)) {
-            Text("HD", color = MhTextSecondary, fontSize = 10.sp)
-        }
+        length?.let { add(it) }
     }
-    if (d.genres.isNotEmpty()) {
-        Spacer(Modifier.height(6.dp))
-        Text(d.genres.joinToString(" • "), color = MhTextSecondary, fontSize = 12.sp)
+    val score = d.score?.takeIf { it > 0.0 }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (score != null) {
+            // A drawn star, never the character: Android's emoji font claims U+2605.
+            IconStar(12.dp)
+            Spacer(Modifier.width(3.dp))
+            Text(
+                String.format("%.1f", score),
+                color = Color(0xFFF5C518), fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            if (bits.isNotEmpty()) {
+                Text("  |  ", color = Color(0xFF4A4A4A), fontSize = 12.sp)
+            }
+        }
+        Text(
+            bits.joinToString("  |  "),
+            color = MhTextSecondary, fontSize = 12.5.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

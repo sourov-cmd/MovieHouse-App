@@ -7,6 +7,57 @@
  },
  "releases": [
   {
+   "versionCode": 28,
+   "versionName": "1.2.6",
+   "date": "2026-09-18",
+   "highlights": [
+    {
+     "title": "A watch page that starts watching",
+     "body": "Tap a poster and the film begins right there, with the name, the facts and the episodes under it — no page in between."
+    },
+    {
+     "title": "The picture stays where it belongs",
+     "body": "Scroll the page and the film stays pinned at the top, still playing, with no reload."
+    },
+    {
+     "title": "Small screen, full control",
+     "body": "Brightness, volume, scrubbing and double-tap skip all work on the small picture, exactly as they do on the full screen."
+    },
+    {
+     "title": "One film, one position",
+     "body": "Move between the small picture, the full screen and the floating window and the film carries on from the same second, every time."
+    },
+    {
+     "title": "Back keeps playing",
+     "body": "Leaving the page shrinks the film into a floating window inside the app, and pressing Home floats it over your phone."
+    },
+    {
+     "title": "Language and season, their own way",
+     "body": "Pick an audio language or a season from a sheet that rises from the bottom, and the film continues in the new language from the same second."
+    },
+    {
+     "title": "Hundreds more episodes play",
+     "body": "Titles and episodes that used to stop with an error now open, including short serials and the ones that only had a second copy."
+    },
+    {
+     "title": "Shorts in your own language",
+     "body": "Clips opens with shorts from your own country first, then the languages nearest you, then the rest of the world."
+    },
+    {
+     "title": "Best quality from the first second",
+     "body": "Films open at the best picture your connection carries, and the quality button shows the size you are actually watching."
+    },
+    {
+     "title": "Audio that tells the truth",
+     "body": "The language shown is the language playing, a title in your language opens in it, and only tracks that really exist are offered."
+    },
+    {
+     "title": "Downloads you can recognise",
+     "body": "Every download keeps its own artwork, so your list looks right even with no connection."
+    }
+   ]
+  },
+  {
    "versionCode": 27,
    "versionName": "1.2.5",
    "date": "2026-09-18",

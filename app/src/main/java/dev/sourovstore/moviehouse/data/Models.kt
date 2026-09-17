@@ -57,6 +57,12 @@ data class Card(
     val comingSoon: Boolean = false,
     val mbCountry: String? = null,
     /**
+     * The language code the origin publishes for this row (see MbRegion.language), when it
+     * publishes one. Used to put shorts a viewer can actually follow first; never drawn as
+     * a badge, because their poster ribbon ([corner]) is the mark they publish for that.
+     */
+    val mbLang: String? = null,
+    /**
      * How long the origin says this row runs, in seconds. 0 when they publish nothing.
      *
      * Carried for the music section, where a running time is part of what a row IS — a

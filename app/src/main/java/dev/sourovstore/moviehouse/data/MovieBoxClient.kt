@@ -862,6 +862,7 @@ object MovieBoxClient {
                     genres = o.optString("genre").split(",")
                         .map { g -> g.trim() }.filter { g -> g.isNotEmpty() },
                     country = o.optString("countryName").ifBlank { null },
+                    language = MbRegion.language(o.optString("language")).ifBlank { null },
                     restrictKid = o.optInt("restrictKid", 0) == 1,
                     contentRating = o.optString("contentRating").ifBlank { null },
                     hasResource = o.optBoolean("hasResource", true),
@@ -917,6 +918,12 @@ object MovieBoxClient {
         /** MovieBox does publish these on a search hit, so the page need not go bare. */
         val genres: List<String> = emptyList(),
         val country: String? = null,
+        /**
+         * The language they publish for this row, normalised to a code by
+         * [MbRegion.language] — their own field spells it both ways. "" / null when they
+         * publish nothing, and a blank is never guessed at from the title.
+         */
+        val language: String? = null,
         /**
          * MovieBox's own audience flags, carried through untouched. `restrictKid` and
          * `contentRating` are what an adult classification is allowed to rest on — a
@@ -1452,19 +1459,38 @@ object MovieBoxClient {
         return o.optInt("subjectType", fallback)
     }
 
-    /** One page of the shorts catalogue, or empty when the section is off. */
     /**
-     * The shorts feed: this viewer's country first, then the rest of the world.
+     * THE SHORTS FEED: THIS VIEWER'S OWN FIRST, THEN THE NEAREST, THEN THE WORLD
+     * =========================================================================
+     * The owner, twice — 2026-09-17 and again on 2026-09-18 after the test build:
+     * *"আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে এগুলো দেশ অনুযায়ী কাজ করার
+     * কথা না বলেন।"*
      *
-     * See [MbRegion] for the measurement. The local pages come first because that is the
-     * difference the owner reported — a Bangladeshi phone was being shown a feed with no
-     * Bengali in it — and the global pages still follow, so the feed never runs dry and
-     * nothing that used to be reachable stops being reachable. Titles already handed out
-     * this session are filtered, so the change of source cannot repeat a short.
+     * The country filter was already being sent, and it works; what still put foreign
+     * shorts in front of him was the order the *screen* asked in — the library's own
+     * featured shelves (not country-filtered, measured 96% foreign) were prepended before
+     * the local pages. That is now gone from the front, and this walk is the whole order:
+     *
+     *   stage 0  the viewer's own country, page after page until it runs out
+     *   stage 1  the nearest countries that do hold shorts ([MbRegion.neighbours]),
+     *            the viewer's own language first inside each page
+     *   stage 2  the global section, exactly as before, so the feed never runs dry
+     *
+     * A page number from the screen is just "give me the next page": the stage, the country
+     * and that country's own page are kept here, because the screen cannot know that
+     * Bangladesh holds seven shorts and India a hundred and forty. Titles already handed
+     * out this session are filtered, so a change of stage cannot repeat a short.
      */
     private val clipsSeen = LinkedHashSet<String>()
-    @Volatile private var clipsLocalDone = false
-    @Volatile private var clipsLocalPages = 0
+
+    /** Where the shorts walk has got to. Reset whenever the screen asks for page 1. */
+    private class ClipsWalk {
+        var stage = 0
+        var neighbour = 0
+        var page = 1
+    }
+
+    @Volatile private var clipsWalk = ClipsWalk()
 
     suspend fun clipsShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext MbPage(emptyList(), false)
@@ -1473,27 +1499,57 @@ object MovieBoxClient {
         if (!r.enabled || st <= 0) return@withContext MbPage(emptyList(), false)
         runCatching {
             MovieBoxAdult.ensure()
-            if (page <= 1) { clipsSeen.clear(); clipsLocalDone = false; clipsLocalPages = 0 }
-            val here = MbRegion.countryName()
-            suspend fun ask(country: String, p: Int) = MovieBoxMobile.catalogue(
+            if (page <= 1) { clipsSeen.clear(); clipsWalk = ClipsWalk() }
+            clipsNextPage(mob, st)
+        }.getOrElse { MbPage(emptyList(), false) }
+    }
+
+    /** One page of the walk above; walks past an empty country instead of stopping. */
+    private suspend fun clipsNextPage(mob: MovieBoxMobile.Cfg, st: Int): MbPage {
+        val w = clipsWalk
+        val here = MbRegion.countryName()
+        val near = MbRegion.neighbours(here)
+        val mine = MbRegion.languageCode()
+
+        suspend fun ask(country: String, p: Int): Pair<List<MbHit>, Boolean> {
+            val got = MovieBoxMobile.catalogue(
                 mob, st, "", p, MovieBoxMobile.PER_PAGE_MAX, country = country,
             )
-            fun fresh(page: MovieBoxMobile.Page): List<MbHit> =
-                hitsFrom(page.items).filter { it.subjectId.isBlank() || clipsSeen.add(it.subjectId) }
+            val fresh = hitsFrom(got.items)
+                .filter { it.subjectId.isBlank() || clipsSeen.add(it.subjectId) }
+            return fresh to got.hasMore
+        }
 
-            if (!clipsLocalDone && here.isNotBlank()) {
-                val local = ask(here, page)
-                val hits = fresh(local)
-                if (hits.isNotEmpty()) {
-                    clipsLocalPages = page
-                    // The global pages come after these, so there is always more.
-                    return@runCatching MbPage(hits, true)
+        // At most a handful of hops: an empty country is skipped, not returned as "no more".
+        var guard = 0
+        while (guard++ < 2 + near.size * 2) {
+            when {
+                w.stage == 0 -> {
+                    if (here.isBlank()) { w.stage = 1; w.page = 1; continue }
+                    val (hits, more) = ask(here, w.page)
+                    if (hits.isEmpty()) { w.stage = 1; w.page = 1; continue }
+                    w.page++
+                    if (!more) { w.stage = 1; w.page = 1 }
+                    // The nearer and the global pages still follow, so there is always more.
+                    return MbPage(hits, true)
                 }
-                clipsLocalDone = true
+                w.stage == 1 -> {
+                    if (w.neighbour >= near.size) { w.stage = 2; w.page = 1; continue }
+                    val (hits, more) = ask(near[w.neighbour], w.page)
+                    if (hits.isEmpty()) { w.neighbour++; w.page = 1; continue }
+                    w.page++
+                    if (!more) { w.neighbour++; w.page = 1 }
+                    return MbPage(MbRegion.speakersFirst(hits, mine) { it.language }, true)
+                }
+                else -> {
+                    val (hits, more) = ask("", w.page)
+                    w.page++
+                    if (hits.isEmpty() && !more) return MbPage(emptyList(), false)
+                    return MbPage(MbRegion.speakersFirst(hits, mine) { it.language }, more)
+                }
             }
-            val global = ask("", (page - clipsLocalPages).coerceAtLeast(1))
-            MbPage(fresh(global), global.hasMore)
-        }.getOrElse { MbPage(emptyList(), false) }
+        }
+        return MbPage(emptyList(), false)
     }
 
     /**

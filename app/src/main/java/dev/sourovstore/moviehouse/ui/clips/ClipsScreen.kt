@@ -44,6 +44,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MbImg
+import dev.sourovstore.moviehouse.data.MbRegion
 import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -174,20 +175,30 @@ fun ClipsScreen(
     }
 
     /**
-     * The shelves the library is featuring itself, once, before the general section.
+     * The shelves the library is featuring itself — kept, but behind the local feed.
      *
-     * This is what makes the feed desi rather than only foreign — see
-     * MovieBoxClient.clipsFeatured for the measurement and for the mistake it corrects.
+     * These shelves are not country-filtered (measured: their short-drama shelves are
+     * Indian, their plain section 96% foreign), so prepending them was exactly what the
+     * owner saw on 2026-09-18: *"আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে"*.
+     * The feed now starts with MovieBoxClient.clipsShelf, which walks this viewer's own
+     * country first, and these shelves are appended only when that walk has nothing left —
+     * so nothing that used to be reachable became unreachable, it just comes later, and
+     * inside it the viewer's own language and country come first.
      */
     suspend fun loadFeatured() {
         if (featuredDone) return
         featuredDone = true
         val hits = runCatching { MovieBoxClient.clipsFeatured() }.getOrNull().orEmpty()
         if (hits.isEmpty()) return
+        val here = MbRegion.countryName()
+        val mine = MbRegion.languageCode()
+        val ordered = MbRegion.speakersFirst(
+            hits.sortedBy { if (!here.isBlank() && it.country == here) 0 else 1 }, mine,
+        ) { it.language }
         val made = MovieBoxCards.cards(
-            hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
+            ordered, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
         ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
-        subjects = ClipTaste.order(made) + subjects
+        subjects = subjects + clipsTaste(made)
     }
 
     /** Their next page of shorts, ordered for this viewer, adult titles routed away. */
@@ -202,7 +213,7 @@ fun ClipsScreen(
             val made = MovieBoxCards.cards(
                 got.hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
             ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
-            subjects = subjects + ClipTaste.order(made)
+            subjects = subjects + clipsTaste(made)
             page = next
             more = got.hasMore
         }
@@ -228,6 +239,9 @@ fun ClipsScreen(
             guard++
             if (nextSubject >= subjects.size) {
                 loadSubjects()
+                // Only when their country-filtered pages are exhausted do the library's
+                // own featured shelves join the feed — see loadFeatured.
+                if (nextSubject >= subjects.size) loadFeatured()
                 if (nextSubject >= subjects.size) return
             }
             val card = subjects[nextSubject]
@@ -243,7 +257,6 @@ fun ClipsScreen(
 
     LaunchedEffect(Settings.familyMode) {
         if (feed.isEmpty()) {
-            loadFeatured()
             if (subjects.isEmpty()) loadSubjects()
             fillFeed()
         }
@@ -997,4 +1010,19 @@ private fun EpisodePicker(
             }
         }
     }
+}
+
+/**
+ * Their taste ordering, applied inside a language group rather than across the feed.
+ *
+ * ClipTaste shuffles so the feed is never the same twice; on its own that shuffle threw
+ * away the country-and-language order the client had just built, which is the order the
+ * owner asked for. So the viewer's own language keeps its block at the front, and the
+ * shuffle happens inside each block.
+ */
+private fun clipsTaste(cards: List<Card>): List<Card> {
+    val mine = MbRegion.languageCode()
+    if (mine.isBlank()) return ClipTaste.order(cards)
+    val (ours, rest) = cards.partition { MbRegion.language(it.mbLang) == mine }
+    return ClipTaste.order(ours) + ClipTaste.order(rest)
 }
