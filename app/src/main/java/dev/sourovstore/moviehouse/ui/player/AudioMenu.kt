@@ -100,7 +100,17 @@ fun buildAudioMenu(
         if (rows.size >= MAX_ROWS) return rows
     }
 
+    // WHY ONLY ORIGIN, FROM 1.2.5 (owner's report, 2026-09-17)
+    // ---------------------------------------------------------------------------------
+    // *"এখানে যেগুলো Audio [reference app] এও নাই বেকার সেগুলোও দেখাচ্ছে পরে সিলেক্ট করলে সেই
+    // অনুযায়ী চলে না"*. The extra rows came from the re-publishers' manifests: a
+    // third-party copy states `LANGUAGE="hi"` in its master playlist, gets a row, and
+    // then plays whatever single track it really has — a choice the viewer makes and
+    // does not get. The library's own editions are the only ones whose audio we have
+    // ever been able to verify, and they are exactly what the reference app offers, so
+    // they are the only ones offered here now.
     for (src in sources) {
+        if (!src.origin) continue
         if (src.url.isBlank() || src.url == currentUrl) continue
         val shape = shapes[src.url] ?: continue
         for (lang in shape.statedLanguages) {
@@ -147,10 +157,38 @@ internal fun editionLanguage(label: String?): String? {
     return AudioLabels.display(AudioLabels.code(base))
 }
 
-/** The pill's text: the language that is really playing, never the one that was asked for. */
-fun audioMenuPill(rows: List<AudioMenuRow>, audios: List<AudioOption>): String {
+/**
+ * The pill's text: the language that is really playing, never the one that was asked for.
+ *
+ * WHEN THE LIBRARY'S OWN TAG IS WRONG (owner's report, 2026-09-17)
+ * ---------------------------------------------------------------------------------
+ * *"ভিডিওর টাইটেল আমাদের Alinagarer Golokdhadha [Bengali] কিন্তু আমাদের এখানে Audio দেখাচ্ছে
+ * English কিন্তু Video চলতেছে অবশ্য বাংলাতেই"*.
+ *
+ * Measured the same day, and the app was reading the file correctly: that title's DASH
+ * manifest (subject 1754889353643393240) declares video at 1080/720/480 and exactly ONE
+ * audio AdaptationSet, tagged `lang="eng"` — for a Bengali film. The tag is the library's
+ * mistake, but "Audio · English" over Bengali speech is ours to fix.
+ *
+ * So when the running file carries a single audio track and the copy we are playing is a
+ * language edition that names itself ([editionName], e.g. the `[Bengali]` edition), the
+ * edition's name wins: one track in the Bengali edition IS the Bengali audio, whatever
+ * the manifest tag says. A file with two or more tracks is never overridden — there the
+ * tags are what tell them apart.
+ */
+fun audioMenuPill(
+    rows: List<AudioMenuRow>, audios: List<AudioOption>, editionName: String? = null,
+): String {
+    val edition = editionName?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("Original", true) && !it.equals("Original Audio", true)
+    }
+    // `edition` already arrives as a display name (see editionLanguage), so it is used as
+    // it is: handing a name back to AudioLabels.display, which expects a code, shouted it
+    // back as "BENGALI".
+    if (edition != null && audios.size <= 1) return "Audio · " + edition
     val on = audios.firstOrNull { it.selected }
     if (on != null) return "Audio · " + on.label.substringBefore(" · ")
+    if (edition != null) return "Audio · " + edition
     return "Audio"
 }
 

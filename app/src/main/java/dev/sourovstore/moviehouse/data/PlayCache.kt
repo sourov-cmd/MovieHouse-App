@@ -81,7 +81,11 @@ object MbRegistry {
     private val map = HashMap<Int, Entry>()
 
     fun put(id: Int, subjectId: String, detailPath: String, title: String, year: String?) {
-        if (subjectId.isBlank() || detailPath.isBlank()) return
+        // A blank path used to drop the whole entry. The path only matters to the web
+        // fallback; the subject is what everything that can actually play needs, and the
+        // watch page's audio picker hands over an edition's subject with no path of its
+        // own (their `dubs` list carries subject ids and names, nothing else).
+        if (subjectId.isBlank()) return
         map[id] = Entry(subjectId, detailPath, title, year)
         Settings.rememberMbIdentity(id, subjectId, detailPath, title, year)
     }
@@ -103,6 +107,53 @@ object MbRegistry {
      * So the identity is written next to the position it belongs with, and read back here.
      */
     fun get(id: Int): Entry? = map[id] ?: Settings.mbIdentity(id)?.also { map[id] = it }
+
+    /**
+     * Their subject for a title we only know by name, if some screen in this session
+     * already opened it. Used by the TV-door retry, which must ask for one exact
+     * subject and has no search path of its own; a null here simply means that retry
+     * does not happen.
+     */
+    fun subjectOf(title: String): String? {
+        if (title.isBlank()) return null
+        val want = title.trim().lowercase()
+        return map.values.firstOrNull { it.title.trim().lowercase() == want }?.subjectId
+    }
+}
+
+/**
+ * What the library has for a title, when what it has is not what was asked for.
+ *
+ * Written by the resolver at the moment an episode comes back with nothing, read by the
+ * screen that has to tell the viewer something true. Today it carries one fact — the
+ * seasons that do exist — because that is the one the owner ran into: our catalogue
+ * offers Bigg Boss [Hindi] from season 1 while the library holds 14 to 20, so "season 1
+ * episode 1" can never play and an error about reaching MovieHouse is the wrong thing to
+ * say. In memory only: it describes this minute's answer from a library we do not own.
+ */
+object MbAvailability {
+    private val seasons = HashMap<String, List<Int>>()
+
+    fun remember(subjectId: String, have: List<Int>) {
+        if (subjectId.isBlank() || have.isEmpty()) return
+        seasons[subjectId] = have
+    }
+
+    fun seasonsOf(subjectId: String?): List<Int> =
+        if (subjectId.isNullOrBlank()) emptyList() else seasons[subjectId].orEmpty()
+
+    /** "Season 14-20" style summary, ready for a screen. Empty when nothing is known. */
+    fun seasonSummary(subjectId: String?): String {
+        val have = seasonsOf(subjectId)
+        if (have.isEmpty()) return ""
+        val runs = mutableListOf<Pair<Int, Int>>()
+        for (n in have.sorted()) {
+            val last = runs.lastOrNull()
+            if (last != null && n == last.second + 1) runs[runs.size - 1] = last.first to n
+            else runs.add(n to n)
+        }
+        return runs.joinToString(", ") { (a, b) -> if (a == b) "$a" else "$a-$b" }
+    }
 }
 
 /**

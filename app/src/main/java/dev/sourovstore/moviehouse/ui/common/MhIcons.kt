@@ -543,3 +543,30 @@ fun IconMusic(size: Dp = 24.dp, tint: Color = Color.White, filled: Boolean = fal
             drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.60f, w * 0.62f), style = Stroke(t))
         }
     }
+
+/**
+ * The floating-window icon: a screen with a smaller screen dropping into its corner.
+ * Drawn rather than shipped, like every other icon here, so it scales and tints with the
+ * rest of the player chrome.
+ */
+@Composable
+fun IconPipOut(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = w * 0.09f)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.06f, h * 0.12f),
+            size = Size(w * 0.88f, h * 0.76f),
+            cornerRadius = CornerRadius(w * 0.1f, w * 0.1f),
+            style = stroke,
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.46f, h * 0.44f),
+            size = Size(w * 0.44f, h * 0.38f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+        )
+    }
+}

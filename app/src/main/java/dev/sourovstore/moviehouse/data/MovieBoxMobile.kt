@@ -226,6 +226,92 @@ object MovieBoxMobile {
     fun fileIdentity(url: String): String = url.substringBefore('?')
 
     /**
+     * The third family: `play-info`'s own `resources[]`, which nothing in this app read
+     * until 1.2.5.
+     *
+     * Measured against origin on 2026-09-17 while working through every title the owner
+     * reported as "MovieBox plays it, we do not". `play-info/v2` answers with TWO arrays,
+     * and for a large share of titles the first one is empty and the second one holds the
+     * whole film or episode:
+     *
+     *     Fatherhood se1 ep1     streams: 0   resources: 1   1080p h264  1117 s
+     *                            -> https://bcdnt.hakunaymatata.com/resource/<md5>.mp4
+     *                            Range probe: HTTP 206, video/mp4, 337,455,929 bytes
+     *     Tohfa se1 ep2          streams: 0   resources: 1   1080p       1608 s
+     *     Love In Paris se1 ep1  streams: 0   resources: 3   1080/720/480  93 s
+     *
+     * Of the 84 distinct (title, season, episode) failures on real 1.2.4 devices, 30 are
+     * exactly this: a playable file sitting in an array the resolver never opened. The
+     * entries are `linkType: "OutsideUrl"` plain progressive MP4 — no cookie, no manifest
+     * — so they need no signing beyond the `sign`/`t` already in the query.
+     *
+     * Everything the other two families are gated on is gated on here too: MovieBox's own
+     * episode numbers must match the request, the declared duration must not contradict
+     * our catalogue's ([MbIdentity.durationOk]), the measured decoy list is applied, and a
+     * file already found by another family is not offered twice. One caveat learned from
+     * the same measurement: several entries repeat ONE url under different `resolution`
+     * labels (Aadhi Gharwali ep4 offers the identical file as both "1080p" and "360p"), so
+     * the labels are not trusted for anything except ordering, and the player reports the
+     * height it actually decodes.
+     */
+    fun playFiles(
+        play: JSONObject?, cfg: Cfg, subjectId: String, se: Int, ep: Int, label: String,
+        expectMin: Int? = null, skipUrls: Set<String> = emptySet(),
+    ): List<PlaySource> {
+        val arr = play?.optJSONArray("resources") ?: return emptyList()
+        val out = mutableListOf<PlaySource>()
+        val seen = skipUrls.toMutableSet()
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            val url = r.optString("url").ifBlank { r.optString("resourceLink") }
+            if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) continue
+            // Series entries carry their own numbers; a film's are 0. An entry for
+            // another episode is another episode's video, never this one's.
+            val rse = r.optInt("se")
+            val rep = r.optInt("ep")
+            if (se > 0 || ep > 0) { if ((rse != 0 || rep != 0) && (rse != se || rep != ep)) continue }
+            val dur = r.optInt("duration")
+            if (!MbIdentity.durationOk(expectMin, dur)) continue
+            val height = r.optString("resolution").filter { it.isDigit() }.toIntOrNull()
+            if (!seen.add(fileIdentity(url))) {
+                // The same copy under a second label. Keep the better of the two labels
+                // rather than whichever came first: Aadhi Gharwali ep4 lists one file as
+                // "360p" and then as "1080p", in that order, and offering it as 360p would
+                // understate what the viewer is being given.
+                val at = out.indexOfFirst { fileIdentity(it.url) == fileIdentity(url) }
+                if (at >= 0 && (height ?: 0) > (out[at].height ?: 0)) {
+                    out[at] = out[at].copy(height = height, quality = height?.let { "${it}p" } ?: "Auto")
+                }
+                continue
+            }
+            out.add(
+                PlaySource(
+                    id = "moviebox-mb:$subjectId:$se:$ep:play:" + fileIdentity(url).takeLast(24),
+                    provider = "",                                    // numbered by the caller
+                    label = label,
+                    quality = height?.let { "${it}p" } ?: "Auto",
+                    type = "mp4",
+                    url = url,
+                    headers = mapOf("User-Agent" to cfg.userAgent),
+                    mime = "video/mp4",
+                    codec = r.optString("codec").ifBlank { "h264" },
+                    height = height,
+                    why = label,
+                    // No byte count is published here. The download sheet asks the file
+                    // itself with a Range request rather than showing a guess.
+                    bytes = 0L,
+                    seconds = dur,
+                    edgeBlind = true,
+                    origin = true,
+                    uhd = (height ?: 0) >= 2000,
+                )
+            )
+        }
+        // Best label first, so the viewer's default is MovieBox's best copy.
+        return out.sortedByDescending { it.height ?: 0 }
+    }
+
+    /**
      * The signed files MovieBox keeps for a subject, read out of `subject-api/get`.
      *
      * This is MovieBox's *second* way of handing a title over, and it is the reason some
@@ -336,10 +422,26 @@ object MovieBoxMobile {
         .retryOnConnectionFailure(true)
         .build()
 
-    @Volatile private var token: String? = null
-    @Volatile private var tokenAt = 0L
-    @Volatile private var goodHost: String? = null
+    /**
+     * One visitor token and one warm host PER CONFIG, not per app.
+     *
+     * There are two MovieBox front doors, and they mint their own tokens: the phone API
+     * (`api*.aoneroom.com/wefeed-mobile-bff`) and the TV API
+     * (`tv.aoneroom.com/wefeed-tv-bff`, the `tv` block of the same recipe). A single
+     * shared token meant the second door's call went out with the first door's
+     * Authorization and was refused, then re-minted, then refused again. Keyed by the
+     * config's first host, which is what distinguishes them.
+     */
+    private val tokens = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private val goodHosts = java.util.concurrent.ConcurrentHashMap<String, String>()
     private const val TOKEN_TTL = 6 * 60 * 60 * 1000L
+
+    private fun cfgKey(cfg: Cfg): String = cfg.hosts.firstOrNull().orEmpty()
+
+    private fun tokenOf(cfg: Cfg): String? {
+        val t = tokens[cfgKey(cfg)] ?: return null
+        return if (System.currentTimeMillis() - t.second < TOKEN_TTL) t.first else null
+    }
 
     private fun clientInfoHeader(cfg: Cfg): String {
         val j = JSONObject(cfg.clientInfo.toString())
@@ -421,7 +523,7 @@ object MovieBoxMobile {
         val ts = System.currentTimeMillis()
         val sig = signature(cfg.signKey, canonical(method, ts, body, pathWithQuery), cfg.sigVersion, ts)
         val b = Request.Builder().url(host + pathWithQuery)
-        for ((name, value) in headersFor(cfg, ts, sig, token)) b.header(name, value)
+        for ((name, value) in headersFor(cfg, ts, sig, tokenOf(cfg))) b.header(name, value)
         // Bytes, not String: String.toRequestBody would append "; charset=utf-8".
         if (method == "POST") {
             b.post((body ?: "{}").toByteArray().toRequestBody(CONTENT_TYPE.toMediaType()))
@@ -436,13 +538,13 @@ object MovieBoxMobile {
 
     /** Tries the host that worked last, then the rest of the pool. */
     private fun rotate(cfg: Cfg, pathWithQuery: String, method: String, body: String?): Pair<String, JSONObject>? {
-        val order = (listOfNotNull(goodHost) + cfg.hosts).distinct()
+        val order = (listOfNotNull(goodHosts[cfgKey(cfg)]) + cfg.hosts).distinct()
         for (host in order) {
             val a = call(cfg, host, pathWithQuery, method, body)
             if (a.code == 200 && a.body != null) {
                 val j = runCatching { JSONObject(a.body) }.getOrNull() ?: continue
                 if (j.optInt("code", 0) == 0) {
-                    goodHost = host
+                    goodHosts[cfgKey(cfg)] = host
                     return host to j
                 }
             }
@@ -453,13 +555,12 @@ object MovieBoxMobile {
 
     private fun ensureToken(cfg: Cfg): Boolean {
         val now = System.currentTimeMillis()
-        token?.let { if (now - tokenAt < TOKEN_TTL) return true }
-        token = null
+        if (tokenOf(cfg) != null) return true
+        tokens.remove(cfgKey(cfg))
         val r = rotate(cfg, cfg.path("login", "/wefeed-mobile-bff/user-api/visitor-login"), "POST", "{}") ?: return false
         val t = r.second.optJSONObject("data")?.optString("token").orEmpty()
         if (t.isBlank()) return false
-        token = t
-        tokenAt = now
+        tokens[cfgKey(cfg)] = t to now
         return true
     }
 
@@ -1454,7 +1555,9 @@ object MovieBoxMobile {
 
         var p = cfg.path("playInfo", "/wefeed-mobile-bff/subject-api/play-info/v2") + "?subjectId=$subjectId"
         if (se > 0 || ep > 0) p += "&se=$se&ep=$ep"
-        val detailPath = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        // The TV door names the same endpoint `subject`, not `detail`.
+        val detailPath = cfg.path("detail", cfg.path("subject", "/wefeed-mobile-bff/subject-api/get")) +
+            "?subjectId=$subjectId"
         val pair = coroutineScope {
             val playCall = async { rotate(cfg, p, "GET", null)?.second?.optJSONObject("data") }
             val fileCall = async { rotate(cfg, detailPath, "GET", null)?.second?.optJSONObject("data") }
@@ -1507,7 +1610,19 @@ object MovieBoxMobile {
             out.add(f.copy(provider = "Server ${n++}"))
         }
 
-        var rp = cfg.path("resource", "/wefeed-mobile-bff/subject-api/resource") + "?subjectId=$subjectId"
+        // play-info's own progressive files. For 30 of the 84 titles that failed on real
+        // devices this is the only family that has anything — see [playFiles].
+        for (f in playFiles(
+            play, cfg, subjectId, se, ep, label, expectMin,
+            skipUrls = out.map { fileIdentity(it.url) }.toSet(),
+        )) {
+            out.add(f.copy(provider = "Server ${n++}"))
+        }
+
+        // The listing endpoint only exists on the phone door.
+        val resourcePath = cfg.path("resource")
+        if (resourcePath.isBlank()) return@withContext out
+        var rp = resourcePath + "?subjectId=$subjectId"
         if (se > 0 || ep > 0) rp += "&se=$se&ep=$ep"
         rp += "&page=1&perPage=20"
         val list = rotate(cfg, rp, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")

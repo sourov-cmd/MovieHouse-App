@@ -195,7 +195,22 @@ fun InlinePlayer(
         }
         if (chosen == null) {
             failed = true
-            status = if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
+            /*
+             * WHAT TO SAY WHEN A SEASON WAS NEVER PUBLISHED (owner, 2026-09-17)
+             * -------------------------------------------------------------------------
+             * Bigg Boss [Hindi] is the case: the library holds seasons 14 to 20 and our
+             * catalogue starts at 1, so season 1 episode 1 cannot play — and "could not
+             * reach" is not what happened. The resolver records the seasons that do exist
+             * (MbAvailability), and the viewer is told which they are instead of being told
+             * something untrue. Playing season 14 in season 1's place is never an option.
+             */
+            val have = MbAvailability.seasonSummary(MbRegistry.get(id)?.subjectId ?: mbId)
+            status = when {
+                have.isNotEmpty() && type == "tv" ->
+                    "This season is not in the library yet. The ones it has: Season " + have + "."
+                mbOnly -> "Could not reach MovieHouse"
+                else -> "No server has this yet"
+            }
         }
     }
 
@@ -315,30 +330,39 @@ fun InlinePlayer(
         }
 
         if (controls) {
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.28f))) {
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Round { Handoff.clear(); onClose() } // close
-                    Round(expand = true) {
-                        Handoff.put(type, id, season, episode, player.currentPosition, sources, chosen?.url)
-                        onExpand(player.currentPosition)
-                    }
+            /*
+             * THE SMALL PLAYER'S CONTROLS, IN THE REFERENCE APP'S ORDER (owner, 2026-09-17)
+             * -------------------------------------------------------------------------
+             * *"এককথায় Video Player এর ডিজাইনটা [reference] এর মতোই Premium করে দিয়েন"*.
+             *
+             * Theirs is one thin line along the bottom of the picture: play or pause on the
+             * left, a hairline progress bar with a dot riding on it, the time written
+             * `00:48/1:01:37`, then the floating window and full screen on the right. The
+             * whole picture is never dimmed and there is no disc in the middle of an actor's
+             * face. This is that line. Everything it operates was already here — only the
+             * arrangement changed, so failover, scrubbing and the handover to the full
+             * screen player behave exactly as they did.
+             */
+            Box(Modifier.matchParentSize()) {
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    Round { Handoff.clear(); onClose() }
                 }
-                Box(
-                    Modifier.align(Alignment.Center).size(46.dp).clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable { if (playing) player.pause() else player.play() },
-                    contentAlignment = Alignment.Center
-                ) { if (playing) IconPause(20.dp) else IconPlay(20.dp, Color.White) }
 
                 Row(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f))
+                            )
+                        )
+                        .padding(start = 6.dp, end = 6.dp, top = 20.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(fmtShort(position), color = Color.White, fontSize = 10.sp)
-                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.clickable { if (playing) player.pause() else player.play() }
+                            .padding(6.dp)
+                    ) { if (playing) IconPause(18.dp) else IconPlay(18.dp, Color.White) }
+                    Spacer(Modifier.width(4.dp))
                     // Draggable, because scrubbing is the one control this small player
                     // genuinely needs.
                     Box(
@@ -360,17 +384,46 @@ fun InlinePlayer(
                             },
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f)))
-                        val f = if (duration > 0) position.toFloat() / duration else 0f
-                        Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(MhRed))
+                        val f = (if (duration > 0) position.toFloat() / duration else 0f)
+                            .coerceIn(0f, 1f)
+                        Box(
+                            Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = 0.32f))
+                        )
+                        Box(
+                            Modifier.fillMaxWidth(f).height(2.5.dp).clip(RoundedCornerShape(2.dp))
+                                .background(Color.White)
+                        )
+                        // The dot that rides the line: it is what makes the bar read as a
+                        // position rather than as something loading.
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val x = (maxWidth - 9.dp) * f
+                            Box(
+                                Modifier.padding(start = x).size(9.dp).clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(9.dp))
                     Text(
-                        if (muted) "Unmute" else "Mute",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        modifier = Modifier.clickable { muted = !muted; player.volume = if (muted) 0f else 1f }
+                        fmtShort(position) + "/" + fmtShort(duration.coerceAtLeast(0)),
+                        color = Color.White, fontSize = 10.sp, maxLines = 1,
                     )
+                    Spacer(Modifier.width(4.dp))
+                    if (Settings.pip && Pip.supported(context)) {
+                        Box(
+                            Modifier.clickable { Pip.enter(context, 16f / 9f) }.padding(5.dp)
+                        ) { IconPipOut(16.dp) }
+                    }
+                    Box(
+                        Modifier.clickable {
+                            Handoff.put(
+                                type, id, season, episode, player.currentPosition, sources,
+                                chosen?.url,
+                            )
+                            onExpand(player.currentPosition)
+                        }.padding(5.dp)
+                    ) { IconExpand(16.dp) }
                 }
             }
         }

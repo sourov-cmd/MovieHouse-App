@@ -92,6 +92,15 @@ class MainActivity : ComponentActivity() {
      * The download notification asks for the shelf. Read here for a cold start and in
      * [onNewIntent] for the far commoner case: the app is already open behind the shade.
      */
+    /**
+     * The platform telling us the app is now the floating window, or is not any more.
+     * The player reads [Pip.active] and takes its controls away while it is — see Pip.
+     */
+    override fun onPictureInPictureModeChanged(inPip: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, config)
+        dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
+    }
+
     private fun readIntent(intent: android.content.Intent?) {
         if (intent == null) return
         if (DownloadNav.wantsShelf(intent.action, intent.getStringExtra(DownloadNav.EXTRA_OPEN))) {

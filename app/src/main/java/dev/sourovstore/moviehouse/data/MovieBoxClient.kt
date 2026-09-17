@@ -88,6 +88,20 @@ object MovieBoxClient {
          */
         val mobile: MovieBoxMobile.Cfg?
             get() = json.optJSONObject("mobile")?.let { MovieBoxMobile.Cfg(it) }?.takeIf { it.usable }
+
+        /**
+         * MovieBox's TV front door, the same recipe's `tv` block.
+         *
+         * A second, independent answer for the same title: same sign key, different
+         * host, different paths (`/wefeed-tv-bff/subject/play-info/v2`). It has been in
+         * the recipe since 1.1.x and nothing in the app used it. Measured 2026-09-17
+         * from two networks the phone door would not answer at all, it returned the full
+         * `resources[]` family for the titles the owner reported as dead. It is asked
+         * only when the phone door came back with nothing, so a working resolve costs
+         * exactly what it cost before.
+         */
+        val tv: MovieBoxMobile.Cfg?
+            get() = json.optJSONObject("tv")?.let { MovieBoxMobile.Cfg(it) }?.takeIf { it.usable }
     }
 
     @Volatile private var cached: Recipe? = null
@@ -364,7 +378,67 @@ object MovieBoxClient {
             }.getOrElse { emptyList() }
             if (viaApp.isNotEmpty()) return@withContext viaApp
         }
+        // The TV front door, asked only because the phone door came back with nothing.
+        // Same library, same ids, a different service — and for a long list of titles
+        // the owner reported as dead it is the one that has the file (see Recipe.tv).
+        val tv = r.tv
+        if (tv != null) {
+            val sid = knownSubjectId?.takeIf { it.isNotBlank() } ?: MbRegistry.subjectOf(title)
+            if (!sid.isNullOrBlank()) {
+                val viaTv = runCatching {
+                    resolveViaTvApi(tv, type, title, season, episode, startIndex, sid, expectMin)
+                }.getOrElse { emptyList() }
+                if (viaTv.isNotEmpty()) return@withContext viaTv
+            }
+        }
         resolveViaWeb(r, type, title, year, season, episode, startIndex, knownSubjectId, knownDetailPath)
+    }
+
+    /**
+     * The same subject, asked of MovieBox's TV service.
+     *
+     * No searching and no edition walk: this runs only when the phone door already
+     * failed, and it asks for precisely the subject we know. Everything the phone path
+     * gates on is still gated on inside [MovieBoxMobile.sources] — episode numbers,
+     * declared length, the decoy list — because it is the same function with a different
+     * config.
+     */
+    private suspend fun resolveViaTvApi(
+        cfg: MovieBoxMobile.Cfg, type: String, title: String, season: Int?, episode: Int?,
+        startIndex: Int, subjectId: String, expectMin: Int?,
+    ): List<PlaySource> {
+        val started = System.currentTimeMillis()
+        val isSeries = type == "tv"
+        val se = if (isSeries) (season ?: seasonFromTitle(title) ?: 1) else 0
+        val ep = if (isSeries) (episode ?: 1) else 0
+        val label = langTag(title) ?: "Original"
+        val found = runCatching {
+            MovieBoxMobile.sources(cfg, subjectId, se, ep, label, startIndex, expectMin)
+        }.getOrElse { emptyList() }
+        if (found.isEmpty() && isSeries) noteSeasons(cfg, subjectId, se)
+        diag(
+            if (found.isEmpty()) "play" else "ok", "tv", subjectId, title, season, episode,
+            found.size, started, if (found.isEmpty()) "no streams (tv)" else "",
+        )
+        var n = startIndex
+        return found.map { it.copy(provider = "Server ${n++}") }
+    }
+
+    /**
+     * When an episode of a series has nothing anywhere, find out whether the SEASON
+     * exists at all and remember the answer for the screen to show.
+     *
+     * Bigg Boss [Hindi] is the case this was written for (measured 2026-09-17): the
+     * library holds seasons 14 to 20 and nothing earlier, while our catalogue starts at
+     * season 1, so "season 1 episode 1" is not a failure to reach anything — it is a
+     * season that was never published. Saying which seasons exist is honest and useful;
+     * quietly playing season 14 in season 1's place would be the one thing this app must
+     * never do.
+     */
+    private suspend fun noteSeasons(cfg: MovieBoxMobile.Cfg, subjectId: String, wanted: Int) {
+        val have = runCatching { MovieBoxMobile.seasons(cfg, subjectId) }.getOrElse { emptyMap() }
+        if (have.isEmpty() || have.containsKey(wanted)) return
+        MbAvailability.remember(subjectId, have.keys.sorted())
     }
 
     /**
@@ -1379,6 +1453,19 @@ object MovieBoxClient {
     }
 
     /** One page of the shorts catalogue, or empty when the section is off. */
+    /**
+     * The shorts feed: this viewer's country first, then the rest of the world.
+     *
+     * See [MbRegion] for the measurement. The local pages come first because that is the
+     * difference the owner reported — a Bangladeshi phone was being shown a feed with no
+     * Bengali in it — and the global pages still follow, so the feed never runs dry and
+     * nothing that used to be reachable stops being reachable. Titles already handed out
+     * this session are filtered, so the change of source cannot repeat a short.
+     */
+    private val clipsSeen = LinkedHashSet<String>()
+    @Volatile private var clipsLocalDone = false
+    @Volatile private var clipsLocalPages = 0
+
     suspend fun clipsShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext MbPage(emptyList(), false)
         val mob = r.mobile ?: return@withContext MbPage(emptyList(), false)
@@ -1386,8 +1473,26 @@ object MovieBoxClient {
         if (!r.enabled || st <= 0) return@withContext MbPage(emptyList(), false)
         runCatching {
             MovieBoxAdult.ensure()
-            val p = MovieBoxMobile.catalogue(mob, st, "", page, MovieBoxMobile.PER_PAGE_MAX)
-            MbPage(hitsFrom(p.items), p.hasMore)
+            if (page <= 1) { clipsSeen.clear(); clipsLocalDone = false; clipsLocalPages = 0 }
+            val here = MbRegion.countryName()
+            suspend fun ask(country: String, p: Int) = MovieBoxMobile.catalogue(
+                mob, st, "", p, MovieBoxMobile.PER_PAGE_MAX, country = country,
+            )
+            fun fresh(page: MovieBoxMobile.Page): List<MbHit> =
+                hitsFrom(page.items).filter { it.subjectId.isBlank() || clipsSeen.add(it.subjectId) }
+
+            if (!clipsLocalDone && here.isNotBlank()) {
+                val local = ask(here, page)
+                val hits = fresh(local)
+                if (hits.isNotEmpty()) {
+                    clipsLocalPages = page
+                    // The global pages come after these, so there is always more.
+                    return@runCatching MbPage(hits, true)
+                }
+                clipsLocalDone = true
+            }
+            val global = ask("", (page - clipsLocalPages).coerceAtLeast(1))
+            MbPage(fresh(global), global.hasMore)
         }.getOrElse { MbPage(emptyList(), false) }
     }
 
@@ -1444,6 +1549,19 @@ object MovieBoxClient {
             }
             seen.values.toList()
         }.getOrElse { emptyList() }
+    }
+
+    /**
+     * The language editions of one subject, for the watch page's audio picker.
+     *
+     * Their own `dubs` list and nothing else — the same list the reference app's Audio
+     * dropdown shows. Empty when a title has only one edition, which is most of them,
+     * and then the page draws no picker at all rather than a list of one.
+     */
+    suspend fun editionsOf(subjectId: String): List<MovieBoxMobile.Dub> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        runCatching { MovieBoxMobile.dubs(mob, subjectId) }.getOrElse { emptyList() }
     }
 
     /** The playable shorts of one subject, in their order. Empty on any failure. */

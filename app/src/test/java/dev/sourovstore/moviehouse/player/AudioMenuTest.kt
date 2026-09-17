@@ -27,8 +27,8 @@ import org.junit.Test
  */
 class AudioMenuTest {
 
-    private fun src(url: String, provider: String) =
-        PlaySource(id = url, provider = provider, type = "dash", url = url)
+    private fun src(url: String, provider: String, origin: Boolean = true) =
+        PlaySource(id = url, provider = provider, type = "dash", url = url, origin = origin)
 
     private fun shape(vararg langs: String, height: Int = 1080) = StreamShape(
         kind = StreamKind.DASH,
@@ -70,6 +70,28 @@ class AudioMenuTest {
         assertEquals("hi", rows[1].langCode)
         assertEquals(b.url, rows[1].sourceUrl)
         assertTrue(rows[1].provider.startsWith("Server 4"))
+    }
+
+    /**
+     * FROM 1.2.5: only the library's own copies may add a language row.
+     *
+     * The owner's report of 2026-09-17 was that the audio list offered languages the
+     * reference app does not have and that picking them changed nothing — those rows came
+     * from re-publishers' manifests, which state a language and then play a single track
+     * of whatever they really hold. A row nobody can be given is not an option.
+     */
+    @Test
+    fun `a third-party server's stated language is not offered at all`() {
+        val a = src("https://a/1.mpd", "Server 1")
+        val b = src("https://b/2.mpd", "Server 4", origin = false)
+        val rows = buildAudioMenu(
+            audios = listOf(track("eng", "English", 0, selected = true)),
+            sources = listOf(a, b),
+            shapes = mapOf(b.url to shape("hin")),
+            currentUrl = a.url,
+        )
+        assertEquals(1, rows.size)
+        assertTrue(rows[0].inStream)
     }
 
     @Test

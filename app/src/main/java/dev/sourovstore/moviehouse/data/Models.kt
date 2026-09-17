@@ -288,6 +288,14 @@ data class PlaySource(
     /** File size in bytes when the gateway knew it (FebBox). 0 when unknown. */
     val bytes: Long = 0,
     /**
+     * How long origin says THIS file runs, in seconds. 0 when unpublished.
+     *
+     * Kept because origin sometimes holds a one-minute preview where an episode belongs
+     * (Aadhi Gharwali se1 ep4: 60 s against ~29-minute siblings, measured 2026-09-17) and
+     * the honest thing is to be able to say so rather than to present it as the episode.
+     */
+    val seconds: Int = 0,
+    /**
      * This source came from the origin library rather than from one of the sites that
      * re-publish it.
      *

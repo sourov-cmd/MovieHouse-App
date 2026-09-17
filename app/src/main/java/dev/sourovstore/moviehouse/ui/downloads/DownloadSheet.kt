@@ -25,6 +25,7 @@ import dev.sourovstore.moviehouse.data.PlayCache
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.download.AudioChoice
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
@@ -292,6 +293,9 @@ fun DownloadSheet(
                             )
                             val id = DownloadStarter.idFor(meta, quality?.height ?: 0, audio?.lang.orEmpty())
                             started = true
+                            // The artwork is taken now, while there is a network, and kept
+                            // beside the video — see PosterStore.
+                            PosterStore.keep(context, id, poster)
                             // Stamped with its owner before the first byte arrives, so the
                             // shelf can be this account's shelf and nobody else's.
                             DownloadShelf.claim(context, id)

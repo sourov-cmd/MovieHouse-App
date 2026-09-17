@@ -33,6 +33,7 @@ import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.Handoff
+import dev.sourovstore.moviehouse.download.DownloadNav
 import dev.sourovstore.moviehouse.ui.downloads.DownloadSheet
 import dev.sourovstore.moviehouse.ui.theme.*
 
@@ -87,8 +88,30 @@ fun DetailScreen(
     var inList by remember(type, id) { mutableStateOf(false) }
     // Coming back from the full screen player, the small player picks the film up where
     // it was left, with the same server and no loading.
-    var inline by remember(type, id) { mutableStateOf(Handoff.matchesTitle(type, id)) }
+    /*
+     * THE PAGE OPENS PLAYING (owner, 2026-09-17)
+     * -------------------------------------------------------------------------
+     * *"আমাদের এখানে ভিডিও চালু করতে গেলে একটা Details Page আসে কিন্তু [reference app] এ তেমন
+     * না ... সিস্টেমটা পরিবর্তন করা দরকার"*.
+     *
+     * So the small player starts with the page instead of waiting for a second tap. This
+     * costs no extra resolve: the page has always started resolving on load (the PlayCache
+     * warm-up below, which is why Play felt instant), and that resolve is now simply used.
+     * `false` only for a title with nothing to play, where a player would be a lie.
+     */
+    var inline by remember(type, id) { mutableStateOf(true) }
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
+    /** Everything the old page shouted — description, cast, crew, trailers — behind `Info ›`. */
+    var infoOpen by remember(type, id) { mutableStateOf(false) }
+    /**
+     * Which episode chip is picked. `null` is the "All" chip, which opens the list of
+     * episodes underneath exactly as the reference app does.
+     */
+    var epChip by remember(type, id) { mutableStateOf<Int?>(null) }
+    /** The library's language editions of this title, for the Resources audio picker. */
+    var editions by remember(type, id) { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
+    var editionAt by remember(type, id) { mutableStateOf(0) }
+    var editionsLoading by remember(type, id) { mutableStateOf(false) }
 
     /*
      * NOT RELEASED YET: NO PLAY, NO DOWNLOAD, NO EPISODE LIST (owner, 2026-09-16)
@@ -315,8 +338,20 @@ fun DetailScreen(
     }
 
     val isTv = d.type == "tv"
-    val tabs = if (isTv && !comingSoon) listOf("EPISODES", "TRAILERS & MORE", "MORE LIKE THIS")
-    else listOf("TRAILERS & MORE", "MORE LIKE THIS")
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    /*
+     * Their language editions, for the Resources audio picker. Asked once per title, and
+     * only for a title we have a subject for — there is nothing to ask about otherwise.
+     */
+    LaunchedEffect(d.id, mbCard?.mbId) {
+        val sid = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId ?: return@LaunchedEffect
+        if (sid.isBlank() || editions.isNotEmpty()) return@LaunchedEffect
+        editionsLoading = true
+        val got = runCatching { MovieBoxClient.editionsOf(sid) }.getOrNull().orEmpty()
+        editions = if (got.size > 1) got else emptyList()
+        editionAt = got.indexOfFirst { it.subjectId == sid }.coerceAtLeast(0)
+        editionsLoading = false
+    }
     // recommendations is TMDB's behaviour-based list; similar is genre/keyword and
     // regularly surfaces titles with nothing in common (measured 2026-09-04: Fight
     // Club's `similar` opened with four unrelated dramas). recommendations goes first
@@ -394,10 +429,16 @@ fun DetailScreen(
             }
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(12.dp))
+                    WatchTitleRow(d.title, infoOpen) { infoOpen = !infoOpen }
+                    Spacer(Modifier.height(7.dp))
                     MetaRow(d)
-                    Spacer(Modifier.height(14.dp))
-                    if (comingSoon && mbCard != null) {
+                    Spacer(Modifier.height(13.dp))
+                }
+            }
+            if (comingSoon && mbCard != null) {
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
                         ComingSoonPanel(
                             subjectId = mbCard.mbId.orEmpty(),
                             title = d.title,
@@ -406,82 +447,163 @@ fun DetailScreen(
                             // release date and must not be shown as one.
                             releaseDate = d.releaseDate,
                         )
-                    } else {
-                        BigButton("Play", Color.White, Color.Black) { onPlay(d, if (isTv) season else null, if (isTv) 1 else null) }
-                        Spacer(Modifier.height(8.dp))
-                        BigButton("Download", ButtonGrey, Color.White, download = true) {
-                            // A series' own Download button takes the first episode of the season
-                            // being read; every other episode has its own button in the list.
-                            downloadFor = if (isTv) {
-                                val first = episodes?.episodes?.firstOrNull()
-                                DownloadTarget(season, first?.number ?: 1, first?.name, first?.runtime)
-                            } else DownloadTarget(null, null, null, null)
-                        }
+                        Spacer(Modifier.height(14.dp))
                     }
-                    Spacer(Modifier.height(14.dp))
-                    d.tagline?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, color = MhTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    d.overview?.let { Text(it, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp) }
-                    Spacer(Modifier.height(12.dp))
-                    if (d.cast.isNotEmpty()) {
-                        CreditLine("Cast", d.cast.take(4).joinToString(", ") { it.name } + if (d.cast.size > 4) ", more" else "")
-                    }
-                    d.crew.take(3).forEach { g -> CreditLine(g.job, g.names.joinToString(", ")) }
-                    if (d.watchOn.isNotEmpty()) CreditLine("Also on", d.watchOn.take(3).joinToString(", "))
-                    Spacer(Modifier.height(18.dp))
-                    ActionRow(inList) { inList = !inList }
-                    Spacer(Modifier.height(6.dp))
                 }
-                if (d.cast.isNotEmpty()) CastRail(d.cast)
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(6.dp))
+            } else {
+                item {
+                    WatchActionRow(
+                        inList = inList,
+                        onList = { inList = !inList },
+                        onShare = {
+                            val text = d.title + (d.year?.let { " ($it)" } ?: "")
+                            runCatching {
+                                shareContext.startActivity(
+                                    android.content.Intent.createChooser(
+                                        android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                            setType("text/plain")
+                                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                        },
+                                        null,
+                                    )
+                                )
+                            }
+                        },
+                        onDownload = {
+                            downloadFor = if (isTv) {
+                                val want = epChip ?: 1
+                                val e = episodes?.episodes?.firstOrNull { it.number == want }
+                                DownloadTarget(season, want, e?.name, e?.runtime)
+                            } else DownloadTarget(null, null, null, null)
+                        },
+                        onViewDownloads = { DownloadNav.openShelf = true },
+                    )
+                }
+                item {
+                    Spacer(Modifier.height(18.dp))
+                    ResourcesBlock(
+                        editions = editions.map { it.name },
+                        edition = editionAt,
+                        onEdition = { i ->
+                            val pick = editions.getOrNull(i) ?: return@ResourcesBlock
+                            editionAt = i
+                            /*
+                             * Picking an audio edition is picking a different subject in
+                             * their catalogue — that is how they publish dubs, one subject
+                             * each (measured 2026-09-16). Registering it against this page's
+                             * id is what makes every surface use it: the player prefers
+                             * MbRegistry over anything it was handed. The warm resolve for
+                             * the old edition is dropped so nothing of it can be reused.
+                             */
+                            MbRegistry.put(
+                                d.id, pick.subjectId,
+                                mbCard?.mbPath ?: MbRegistry.get(d.id)?.detailPath.orEmpty(),
+                                d.title, d.year,
+                            )
+                            PlayCache.clear()
+                            Handoff.clear()
+                            inline = false
+                            inline = true
+                        },
+                        seasons = d.seasons.map { it.number },
+                        season = season,
+                        onSeason = { season = it; epChip = null },
+                        episodes = if (isTv) {
+                            episodes?.episodes?.size
+                                ?: d.seasons.firstOrNull { it.number == season }?.episodes ?: 0
+                        } else 0,
+                        episode = epChip,
+                        onEpisode = { n ->
+                            epChip = n
+                            if (n != null) onPlay(d, season, n)
+                        },
+                        fileLabel = if (isTv) null else {
+                            editions.getOrNull(editionAt)?.let { e ->
+                                if (editions.size > 1) d.title + " · " + e.name else d.title
+                            } ?: d.title
+                        },
+                        // The library publishes no uploader for a title — only per platform,
+                        // which is not this title's — so the line is left off rather than
+                        // filled with a name that belongs to something else.
+                        uploader = null,
+                        loading = editionsLoading,
+                    )
+                    Spacer(Modifier.height(4.dp))
                 }
             }
-            item { TabBar(tabs, tab) { tab = it } }
-
-            val active = tabs[tab.coerceIn(0, tabs.lastIndex)]
-            when (active) {
-                "EPISODES" -> {
-                    item { SeasonPicker(d, season) { season = it } }
-                    val eps = episodes?.episodes
-                    if (eps == null) {
-                        item { Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) { CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)) } }
-                    } else {
-                        items(eps) { e ->
-                            EpisodeRow(
-                                e = e,
-                                onPlay = { onPlay(d, season, e.number) },
-                                onDownload = {
-                                    downloadFor = DownloadTarget(season, e.number, e.name, e.runtime)
-                                },
+            /*
+             * `Info ›` — everything the Netflix-shaped page used to put between the viewer
+             * and the video: the description, the people, the trailers.
+             */
+            if (infoOpen) {
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Spacer(Modifier.height(12.dp))
+                        d.tagline?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, color = MhTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        d.overview?.let { Text(it, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp) }
+                        Spacer(Modifier.height(12.dp))
+                        if (d.cast.isNotEmpty()) {
+                            CreditLine(
+                                "Cast",
+                                d.cast.take(4).joinToString(", ") { it.name } +
+                                    if (d.cast.size > 4) ", more" else "",
+                            )
+                        }
+                        d.crew.take(3).forEach { g -> CreditLine(g.job, g.names.joinToString(", ")) }
+                        if (d.watchOn.isNotEmpty()) CreditLine("Also on", d.watchOn.take(3).joinToString(", "))
+                    }
+                    if (d.cast.isNotEmpty()) CastRail(d.cast)
+                    TrailersAndAbout(d) { trailer = it }
+                }
+            }
+            // The "All" chip: the season's episodes, in a list, under the chips.
+            if (isTv && !comingSoon && epChip == null) {
+                val eps = episodes?.episodes
+                if (eps == null) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) {
+                            CircularProgressIndicator(
+                                color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp),
                             )
                         }
                     }
-                }
-                "TRAILERS & MORE" -> item { TrailersAndAbout(d) { trailer = it } }
-                "MORE LIKE THIS" -> {
-                    items(more.chunked(3)) { row ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
-                            row.forEach { c ->
-                                AsyncImage(
-                                    model = MbImg.poster(c.poster),
-                                    contentDescription = c.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
-                                        .aspectRatio(2f / 3f).clip(RoundedCornerShape(3.dp))
-                                        .background(MhCard).clickable { onOpen(c) }
-                                )
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f).padding(horizontal = 2.dp)) }
-                        }
+                } else {
+                    items(eps) { e ->
+                        EpisodeRow(
+                            e = e,
+                            onPlay = { onPlay(d, season, e.number) },
+                            onDownload = {
+                                downloadFor = DownloadTarget(season, e.number, e.name, e.runtime)
+                            },
+                        )
                     }
                 }
+            }
+            item {
+                Spacer(Modifier.height(20.dp))
+                ForYouRow(more) { onOpen(it) }
             }
             item { Spacer(Modifier.height(bottomInset + 40.dp)) }
         }
         Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
+
+        // Always in reach, the way the reference app has it.
+        if (!comingSoon) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 18.dp),
+            ) {
+                DownloadPill {
+                    downloadFor = if (isTv) {
+                        val want = epChip ?: 1
+                        val e = episodes?.episodes?.firstOrNull { it.number == want }
+                        DownloadTarget(season, want, e?.name, e?.runtime)
+                    } else DownloadTarget(null, null, null, null)
+                }
+            }
+        }
 
         trailer?.let { url ->
             TrailerPlayer(youtubeUrl = url, onClose = { trailer = null })

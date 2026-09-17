@@ -29,6 +29,7 @@ import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.ShelfRow
 import dev.sourovstore.moviehouse.download.SyncRules
 import dev.sourovstore.moviehouse.download.TransferRate
@@ -150,6 +151,7 @@ fun DownloadsScreen(
                         onResume = { Downloads.resumeWithFreshUrl(context, items[i].request.id) },
                         onDelete = {
                             val meta = DownloadMeta.fromBytes(items[i].request.data)
+                            PosterStore.forget(context, items[i].request.id)
                             Downloads.remove(context, items[i].request.id)
                             // The shelf on the account's other phones should not keep offering
                             // something this phone no longer has.
@@ -251,6 +253,7 @@ internal fun DownloadRow(
     onUseMobileData: (() -> Unit)? = null,
 ) {
     val meta = remember(download.request.id) { DownloadMeta.fromBytes(download.request.data) }
+    val context = LocalContext.current
     val done = download.state == Download.STATE_COMPLETED
     val percent = download.percentDownloaded.let { if (it.isNaN() || it < 0f) 0f else it }
     val onDisk = sizeText(download.bytesDownloaded)
@@ -268,9 +271,14 @@ internal fun DownloadRow(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val poster = meta?.poster
-            if (!poster.isNullOrBlank()) {
+            // The kept file first: offline it is the only copy that exists, and online it
+            // is still the right one to draw (no request, no shared cache to be evicted).
+            val keptPoster = remember(download.request.id) {
+                PosterStore.stored(context, download.request.id)
+            }
+            if (keptPoster != null || !poster.isNullOrBlank()) {
                 AsyncImage(
-                    model = MbImg.thumb(poster),
+                    model = keptPoster ?: MbImg.thumb(poster),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))

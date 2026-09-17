@@ -88,7 +88,14 @@ fun SettingsScreen(
         item { Toggle("Autoplay previews", "Preview artwork and clips while browsing.", Settings.autoplayPreviews) { Settings.updateAutoplayPreviews(it) } }
         item { Toggle("Background play", "Keep the audio going when you leave the app.", Settings.background) { Settings.updateBackground(it) } }
         item { Toggle("Picture in picture", "Shrink the player into a floating window.", Settings.pip) { Settings.updatePip(it) } }
-        item { Choice("Streaming quality", Settings.streamQuality, listOf("Auto", "Data saver", "High", "Highest available")) { Settings.updateStreamQuality(it) } }
+        item {
+            Choice(
+                "Streaming quality", Settings.streamQuality,
+                // "Match my screen" is the battery/data saver that used to be what Auto
+                // silently did to everyone. Auto now means the best the line can carry.
+                listOf("Auto", "Data saver", "Match my screen", "High", "Highest available"),
+            ) { Settings.updateStreamQuality(it) }
+        }
         item {
             Choice(
                 "Preferred audio", Settings.preferredAudio,

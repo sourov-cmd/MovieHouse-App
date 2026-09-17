@@ -224,6 +224,17 @@ fun PlayerScreen(
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
     var qualities by remember(type, id, season, episode) { mutableStateOf<List<QualityOption>>(emptyList()) }
     var qualityCap by remember { mutableIntStateOf(settingsHeightCap(screenPictureHeight(context))) }
+    /** The picture height Media3 reports for the running stream. 0 until the first frame. */
+    var playingHeight by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    /**
+     * The language this row names, if it names one: MovieBox files each dub as its own
+     * title and puts the language in the name ("... [Bengali]"). Used to open on that
+     * edition's copy and to label the audio pill honestly. Null for an untagged title.
+     */
+    val titleEdition = remember(titleHint) {
+        Regex("\\[([^\\]]+)\\]").find(titleHint)?.groupValues?.get(1)?.trim()
+            ?.let { editionLanguage(it) }
+    }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
     var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
@@ -362,7 +373,7 @@ fun PlayerScreen(
             // on 2026-08-22, 79 that the edge recorded as dead served real video from an
             // ordinary network. Starting on the first usable one and letting failover walk
             // the rest is always better than refusing to start.
-            chosen = bestOf(sources) ?: sources.firstOrNull { it.usable }
+            chosen = bestOfEdition(sources, titleEdition) ?: sources.firstOrNull { it.usable }
             status = ""
         }
         // The extra library is now asked for EVERY title and EVERY episode, at the same
@@ -453,7 +464,7 @@ fun PlayerScreen(
                     // so the first survivor is started even when the gateway proved none of
                     // them: from Cloudflare's datacentre most of these answer 429 or refuse
                     // the connection outright, and from a handset they play.
-                    val pick = bestOf(ordered)
+                    val pick = bestOfEdition(ordered, titleEdition)
                         ?: ordered.firstOrNull { s -> s.ok != false }
                         ?: ordered.firstOrNull { s -> s.usable }
                     if (pick != null) { chosen = pick; status = "" }
@@ -465,7 +476,7 @@ fun PlayerScreen(
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
                     sources = full.sources
-                    val best = bestOf(full.sources)
+                    val best = bestOfEdition(full.sources, titleEdition)
                         ?: full.sources.firstOrNull { it.ok != false }
                         ?: full.sources.firstOrNull { it.usable }
                     // Upgrade to the genuinely best server only while nothing has started
@@ -496,7 +507,7 @@ fun PlayerScreen(
             val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
-            val pick = bestOf(ordered)
+            val pick = bestOfEdition(ordered, titleEdition)
                 ?: ordered.firstOrNull { s -> s.ok != false }
                 ?: ordered.firstOrNull { s -> s.usable }
             // A film already running is never yanked out from under the viewer; the
@@ -512,7 +523,22 @@ fun PlayerScreen(
         // does play never flashes an error first.
         if (chosen == null) {
             failed = true
-            status = if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
+            /*
+             * WHAT TO SAY WHEN A SEASON WAS NEVER PUBLISHED (owner, 2026-09-17)
+             * -------------------------------------------------------------------------
+             * Bigg Boss [Hindi] is the case: the library holds seasons 14 to 20 and our
+             * catalogue starts at 1, so season 1 episode 1 cannot play — and "could not
+             * reach" is not what happened. The resolver records the seasons that do exist
+             * (MbAvailability), and the viewer is told which they are instead of being told
+             * something untrue. Playing season 14 in season 1's place is never an option.
+             */
+            val have = MbAvailability.seasonSummary(MbRegistry.get(id)?.subjectId ?: mbId)
+            status = when {
+                have.isNotEmpty() && type == "tv" ->
+                    "This season is not in the library yet. The ones it has: Season " + have + "."
+                mbOnly -> "Could not reach MovieHouse"
+                else -> "No server has this yet"
+            }
         }
         // A MovieBox-only title has a negative placeholder id, which no subtitle route
         // knows. When the gateway's search matched it to a TMDB entry (see MbTmdb) the
@@ -671,6 +697,8 @@ fun PlayerScreen(
             override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
                 if (size.width > 0 && size.height > 0) {
                     videoAspect = size.width * size.pixelWidthHeightRatio / size.height
+                    // The one number that cannot be argued with: what is being decoded.
+                    playingHeight = size.height
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {
@@ -1213,7 +1241,7 @@ fun PlayerScreen(
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
                             .clickable {
                                 failed = false; pass = 0; attempt = 0; mirrorIndex = -1; containerAttempt = 0
-                                chosen = bestOf(sources)
+                                chosen = bestOfEdition(sources, titleEdition)
                                 status = "Finding the best server"
                             }
                             .padding(horizontal = 22.dp, vertical = 8.dp)
@@ -1232,7 +1260,12 @@ fun PlayerScreen(
             }
         }
 
-        AnimatedVisibility(visible = controls && !locked && coachStep < 0, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(
+            // In the floating window the platform draws no chrome and there is no room for
+            // ours either: PiP shows the picture and nothing else.
+            visible = controls && !locked && coachStep < 0 && !Pip.active,
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))) {
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1261,6 +1294,14 @@ fun PlayerScreen(
                         flashSide = 0
                         flashSeq += 1
                     }) { IconFit(19.dp) }
+                    // The floating window, which the Settings switch has promised since
+                    // 1.1.x and nothing implemented until now — see Pip.
+                    if (Settings.pip && Pip.supported(context)) {
+                        IconButtonBox({
+                            controls = false
+                            Pip.enter(context, videoAspect)
+                        }) { IconPipOut(18.dp) }
+                    }
                     IconButtonBox({ locked = true; controls = false }) { IconLock(18.dp, Color.White) }
                 }
 
@@ -1323,9 +1364,14 @@ fun PlayerScreen(
                         }
                         Pill(speedPillLabel(speed)) { sheet = Sheet.SPEED }
                         if (audioMenuWorthShowing(audioRows)) {
-                            Pill(audioMenuPill(audioRows, audios)) { sheet = Sheet.AUDIO }
+                            Pill(
+                                audioMenuPill(
+                                    audioRows, audios,
+                                    editionLanguage(chosen?.label) ?: titleEdition,
+                                )
+                            ) { sheet = Sheet.AUDIO }
                         }
-                        Pill(qualityLabel(qualities, qualityCap)) { sheet = Sheet.QUALITY }
+                        Pill(qualityLabel(qualities, qualityCap, playingHeight)) { sheet = Sheet.QUALITY }
                         Pill(
                             chosen?.let { c ->
                                 val n = c.provider.ifBlank { "Servers" }
@@ -1377,7 +1423,10 @@ fun PlayerScreen(
                                 color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
                             )
                         } else {
-                            SheetRow("Auto", qualityCap <= 0) { qualityCap = 0; sheet = Sheet.NONE }
+                            SheetRow(
+                                if (playingHeight > 0) "Auto (now ${playingHeight}p)" else "Auto",
+                                qualityCap <= 0,
+                            ) { qualityCap = 0; sheet = Sheet.NONE }
                             qualities.forEach { q ->
                                 SheetRow(q.label, qualityCap == q.height) { qualityCap = q.height; sheet = Sheet.NONE }
                             }
@@ -1626,6 +1675,26 @@ fun bestOf(list: List<PlaySource>): PlaySource? {
         ?: usable.firstOrNull { it.ok == null }
 }
 
+/**
+ * The same choice, but a title that names its language gets that language's copy.
+ *
+ * THE OWNER'S REPORT, 2026-09-17: *"কিছু কিছু ভিডিওতে ভিডিওর টাইটেলে যে Audio এর কথা বলা
+ * হচ্ছে, ভিডিও চালু করলে সেই audio দিয়ে চালু হচ্ছে না, অন্য Audio দিয়ে চালু হচ্ছে"*.
+ *
+ * A resolve collects every language edition of a title at once (that is what fills the
+ * Audio menu), and all of them are the same film, so any of them "works" — which meant
+ * the `[Hindi]` card could open on the Telugu edition's file simply because that one
+ * answered first. When the row names an edition, that edition's copies are tried first
+ * and the others only if nothing of it plays at all; the pill then says what is really
+ * playing, so the viewer is never told something untrue either way.
+ */
+fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
+    val want = editionLanguage(wantLanguage)
+    if (want == null || want.equals("Original", true)) return bestOf(list)
+    val mine = list.filter { editionLanguage(it.label)?.equals(want, true) == true }
+    return bestOf(mine) ?: bestOf(list)
+}
+
 /** What the running stream really offers, read from its own tracks. */
 @androidx.annotation.OptIn(UnstableApi::class)
 fun readQualities(tracks: Tracks): List<QualityOption> {
@@ -1643,8 +1712,20 @@ fun readQualities(tracks: Tracks): List<QualityOption> {
     return out.distinctBy { it.height }.sortedByDescending { it.height }
 }
 
-fun qualityLabel(list: List<QualityOption>, cap: Int): String = when {
+/**
+ * What the button says, and it now says what is actually on the screen.
+ *
+ * THE OWNER'S REPORT, 2026-09-17: *"Quality System টা মনে হয় কাজই করে না আর যদি Video
+ * Quality আলাদা হয় তারপরেও সবসময় শুধু 720p এই দেখায়"*. Both halves had the same cause.
+ * The label used to be the CAP, and on Auto the cap was this phone's screen height — 720
+ * on his CPH1937 — so every title, whatever it carried, was labelled "720p", and it was
+ * also really being limited to 720. The cap no longer comes from the screen (see
+ * [settingsHeightCap]) and the label no longer comes from the cap: with no explicit
+ * choice it reports [playingHeight], the height Media3 says it is decoding right now.
+ */
+fun qualityLabel(list: List<QualityOption>, cap: Int, playingHeight: Int = 0): String = when {
     cap > 0 -> cap.toString() + "p"
+    playingHeight > 0 -> playingHeight.toString() + "p"
     list.isEmpty() -> "Quality"
     else -> "Auto"
 }
@@ -1668,10 +1749,19 @@ fun qualityLabel(list: List<QualityOption>, cap: Int): String = when {
  * Low/Medium/High stay exactly as they were — a viewer's explicit choice is never widened.
  */
 fun settingsHeightCap(screenHeightPx: Int = 0): Int = when (Settings.streamQuality) {
-    "Low" -> 480
+    "Data saver", "Low" -> 480
     "Medium" -> 720
     "High" -> 1080
-    else -> if (screenHeightPx > 0) screenHeightPx.coerceAtLeast(720) else 0
+    // The battery-saving cap the note above describes. It is now a choice the viewer
+    // makes on purpose ("Match my screen"), never the default: the owner's instruction of
+    // 2026-09-17 is that a film opens at the best quality it has until someone says
+    // otherwise. The old behaviour capped everybody's Auto — and ALSO caught the two
+    // settings that mean the opposite ("Data saver" and "Highest available" both fell into
+    // this branch), which is why "Highest available" on a 720p panel still gave 720p.
+    "Match my screen" -> if (screenHeightPx > 0) screenHeightPx.coerceAtLeast(720) else 0
+    // "Auto" and "Highest available": no ceiling. Auto still adapts to the line, it just
+    // is no longer forbidden to reach the top rung.
+    else -> 0
 }
 
 /** The smaller side of this phone's display in pixels: what a landscape film is drawn into. */

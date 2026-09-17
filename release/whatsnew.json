@@ -7,6 +7,49 @@
  },
  "releases": [
   {
+   "versionCode": 27,
+   "versionName": "1.2.5",
+   "date": "2026-09-18",
+   "highlights": [
+    {
+     "title": "A watch page that starts watching",
+     "body": "Tap a poster and the film begins right there, with the name, the facts and the episodes under it — no page in between."
+    },
+    {
+     "title": "Hundreds more episodes play",
+     "body": "Titles and episodes that used to stop with an error now open, including short serials and the ones that only had a second copy."
+    },
+    {
+     "title": "Best quality from the first second",
+     "body": "Films open at the best picture your connection carries, and the quality button shows the size you are actually watching."
+    },
+    {
+     "title": "Audio that tells the truth",
+     "body": "The language shown is the language playing, a title in your language opens in it, and only tracks that really exist are offered."
+    },
+    {
+     "title": "Shorts in your own language",
+     "body": "Clips now opens with shorts from your country first, then the rest of the world."
+    },
+    {
+     "title": "Downloads you can recognise",
+     "body": "Every download keeps its own artwork, so your list looks right even with no connection."
+    },
+    {
+     "title": "Episodes in numbered chips",
+     "body": "Pick a season and tap an episode number — the whole season fits on one line."
+    },
+    {
+     "title": "A floating window",
+     "body": "Shrink a film into a small window and keep watching while you use the phone."
+    },
+    {
+     "title": "Home stays where you left it",
+     "body": "Category strips, poster rows and sorting all hold their place, including after you come back from a title."
+    }
+   ]
+  },
+  {
    "versionCode": 26,
    "versionName": "1.2.4",
    "date": "2026-09-16",

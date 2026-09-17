@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -560,7 +561,28 @@ private fun MbRail(
     /** Attempts, so a page that failed is asked again without waiting for the finger. */
     var tries by remember(rail.id) { mutableIntStateOf(0) }
     var failedAt by remember(rail.id) { mutableIntStateOf(-1) }
-    val state = rememberLazyListState()
+    /*
+     * TWO SCROLL POSITIONS, AND EACH BELONGS TO SOMETHING DIFFERENT (owner, 2026-09-17)
+     * -------------------------------------------------------------------------
+     * *"ধরেন আমি New Relaese অপশনটাতে ক্লিক করলাম ... সেই Swipe করা ওই যায়গাটার ওইখানে না
+     * থেকে আবার সেই প্রথমটার ওইখানেই চলে যায়"*, and *"Top Movies এর ... পোস্টারগুলো কিছুদূর
+     * Swipe করেছি ... তারপর New Bengali তে গেলাম তখন দেখি New Bengali পোস্টারগুলোও Swipe
+     * করাই থাকতেছে"*. Both were state kept at the wrong level:
+     *
+     *  - The CHIP strip's state used to be created inside the `LazyRow` call below, which
+     *    sits under `if (cards.isEmpty()) return`. Tapping a chip empties `cards` for one
+     *    frame (a group this session has not loaded yet), the early return tears the whole
+     *    Column down, and the strip comes back new — at the first chip. It is now held
+     *    here, above the return, so it survives exactly the way this row's state does.
+     *    (That is also why the second tap on the same chip behaved: by then the cards were
+     *    cached, so nothing was torn down.)
+     *  - The POSTER row's state was one object for the whole shelf, shared by every chip,
+     *    so a different chip's row opened at the offset the previous one had been left at.
+     *    It is keyed on `rail.id` now — the id already carries the chip — so each chip's
+     *    row starts where that chip was left, and a new chip starts at the beginning.
+     */
+    val chipsState = rememberLazyListState()
+    val state = remember(rail.id) { LazyListState() }
 
     suspend fun loadNext() {
         if (loading || !more) return
@@ -617,7 +639,7 @@ private fun MbRail(
             Text("›", color = Color(0xFFB4B4B4), fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
         if (groups.size > 1) {
-            LazyRow(contentPadding = PaddingValues(start = 14.dp, end = 14.dp)) {
+            LazyRow(state = chipsState, contentPadding = PaddingValues(start = 14.dp, end = 14.dp)) {
                 items(groups.size) { i ->
                     val on = i == group
                     Box(

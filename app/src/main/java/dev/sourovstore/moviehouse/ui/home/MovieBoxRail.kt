@@ -156,7 +156,7 @@ fun MovieBoxGrid(
      */
     val plain = rail.cat.isBlank() && rail.srcTab == 0 && !rail.adult
     var rows by remember(rail.id) { mutableStateOf<List<MovieBoxMobile.FilterRow>>(emptyList()) }
-    var picks by remember(rail.id) { mutableStateOf(mapOf<String, String>()) }
+    var picks by remember(rail.id) { mutableStateOf(MbMemory.picksOf(rail.id)) }
     LaunchedEffect(rail.id) {
         if (plain) rows = runCatching { MovieBoxClient.filterRows(rail.subjectType) }.getOrNull().orEmpty()
     }
@@ -179,7 +179,7 @@ fun MovieBoxGrid(
      * underneath. `sortOf` is pure and is covered by MbShelfOrderTest.
      */
     val curated = rail.cat.isNotBlank()
-    var order by remember(rail.id) { mutableStateOf(MbShelfOrder.DEFAULT) }
+    var order by remember(rail.id) { mutableStateOf(MbMemory.orderOf(rail.id, MbShelfOrder.DEFAULT)) }
     fun base(type: String) = when (type) {
         "genre" -> rail.genre; "country" -> rail.country; "classify" -> rail.classify
         "sort" -> rail.sort; "year" -> rail.year; else -> ""
@@ -282,7 +282,12 @@ fun MovieBoxGrid(
                                     Modifier.padding(end = 8.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(if (on) Color(0x2EE50914) else MhCard)
-                                        .clickable { if (!on) picks = picks + (row.type to v) }
+                                        .clickable {
+                                            if (!on) {
+                                                picks = picks + (row.type to v)
+                                                MbMemory.rememberPicks(rail.id, picks)
+                                            }
+                                        }
                                         .padding(horizontal = 12.dp, vertical = 5.dp)
                                 ) {
                                     Text(
@@ -311,7 +316,12 @@ fun MovieBoxGrid(
                             Modifier.padding(end = 8.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (on) Color(0x2EE50914) else MhCard)
-                                .clickable { if (!on) order = o }
+                                .clickable {
+                                    if (!on) {
+                                        order = o
+                                        MbMemory.rememberOrder(rail.id, o)
+                                    }
+                                }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
@@ -389,6 +399,26 @@ internal object MbMemory {
 
     fun homeCards(id: String): List<Card> = home[id] ?: emptyList()
     fun rememberHome(id: String, list: List<Card>) { home[id] = list }
+
+    /*
+     * THE CHIPS A PAGE WAS LEFT ON (owner, 2026-09-17)
+     * -------------------------------------------------------------------------
+     * *"ধরেন আমি Trending TV Series ক্লিক করে এর ডিটেইলসে আসলাম তখন সেখান থেকে আমি For You
+     * থেকে Letest অপশনটা ক্লিক করলাম তারপর ... কোনো পোস্টারে ক্লিক করার পর আবার Back করছি
+     * তখন দেখি আবার প্রথমে মানে For You তে চলে এসেছে"*.
+     *
+     * The picked filters and the chosen order lived in `remember`, which a screen loses
+     * the moment it leaves the composition — so coming back from a title rebuilt the page
+     * on its defaults, while its cards (kept here) were the filtered ones. They belong
+     * with the pages they produced, so they are kept here too, per page id.
+     */
+    private val chipPicks = mutableMapOf<String, Map<String, String>>()
+    private val chipOrder = mutableMapOf<String, String>()
+
+    fun picksOf(id: String): Map<String, String> = chipPicks[id] ?: emptyMap()
+    fun rememberPicks(id: String, picks: Map<String, String>) { chipPicks[id] = picks }
+    fun orderOf(id: String, fallback: String): String = chipOrder[id] ?: fallback
+    fun rememberOrder(id: String, order: String) { chipOrder[id] = order }
 
     fun cardsOf(id: String): List<Card> = cards[id] ?: emptyList()
     fun pageOf(id: String): Int = pages[id] ?: 0

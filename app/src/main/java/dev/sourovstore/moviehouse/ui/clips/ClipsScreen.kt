@@ -52,6 +52,7 @@ import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.SubtitleCache
 import dev.sourovstore.moviehouse.data.SubtitleTrack
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconDownload
@@ -543,6 +544,7 @@ fun ClipsScreen(
                             .setData(meta.toBytes())
                             .setCustomCacheKey("clip:" + item.clip.miniId)
                             .build()
+                        PosterStore.keep(ctx, "clip:" + item.clip.miniId, meta.poster)
                         runCatching { Downloads.add(ctx, request) }
                     }
                     RailButton("EP " + item.clip.ep) { sheet = ClipSheet.EPISODES }
