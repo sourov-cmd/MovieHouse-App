@@ -92,6 +92,7 @@ import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
 import dev.sourovstore.moviehouse.ui.common.WidgetOffer
 import dev.sourovstore.moviehouse.widget.MhWidget
 import dev.sourovstore.moviehouse.widget.WidgetNav
+import dev.sourovstore.moviehouse.widget.WidgetTiles
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -185,6 +186,7 @@ class MainActivity : ComponentActivity() {
         // Tapped on the home-screen widget: it says which part of the app it wants, and the
         // UI consumes that once. Nothing else in the intent is trusted.
         MhWidget.destinationFor(open)?.let { WidgetNav.open = it }
+        MhWidget.titleFor(intent.getStringExtra(MhWidget.EXTRA_TITLE))?.let { WidgetNav.title = it }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -339,6 +341,33 @@ class MainActivity : ComponentActivity() {
                         else -> Tab.HOME
                     }
                     WidgetNav.open = null
+                }
+
+                // A poster on the widget was tapped: the title's own page, the same one the
+                // app itself opens. The extra is checked in MhWidget.titleFor, so a launcher
+                // cannot send us anywhere else.
+                LaunchedEffect(WidgetNav.title, stack.last()) {
+                    val want = WidgetNav.title ?: return@LaunchedEffect
+                    if (stack.last() != Screen.Shell) return@LaunchedEffect
+                    WidgetNav.title = null
+                    stack.add(Screen.Detail(want.first, want.second))
+                }
+
+                /*
+                 * WHAT THE WIDGET DRAWS (owner, 2026-09-18)
+                 * -------------------------------------------------------------------------
+                 * The four posters on the home-screen widget are the first four of this
+                 * viewer's own home page, written out whenever home loads. The widget itself
+                 * never touches the network — see WidgetTiles.
+                 */
+                LaunchedEffect(allCards.size) {
+                    if (allCards.isEmpty()) return@LaunchedEffect
+                    WidgetTiles.publish(
+                        this@MainActivity,
+                        allCards.take(12).map { c ->
+                            Triple(c.type, c.id, c.title to (c.poster ?: c.backdrop))
+                        },
+                    )
                 }
                 var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
                 var seasonList by remember { mutableStateOf<List<SeasonRef>>(emptyList()) }

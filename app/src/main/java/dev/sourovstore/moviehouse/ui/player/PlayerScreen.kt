@@ -288,8 +288,22 @@ fun PlayerScreen(
 
     var coachStep by remember { mutableIntStateOf(if (Settings.coachDone) -1 else 0) }
 
-    val player = remember {
-        ExoPlayer.Builder(context)
+    /*
+     * THE RUNNING PLAYER, BORROWED (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *“ছোটো পর্দা থেকে বড় পর্দায় গেলে আবার লোডিং নিয়ে চালু হয় … কিন্তু Moviebox এ এরকম কোনো
+     * ক্ষেত্রেই লোডিং নেয় না”*. When the watch page is already playing this exact episode, the
+     * full screen takes over THAT player instead of opening a second one, so going in and
+     * coming back are a change of surface and cost nothing. A download, a different title or
+     * a failed playback still builds its own player below — see [PlaybackHost.lend].
+     */
+    val borrowed = remember(type, id, season, episode) {
+        if (offlineId.isNullOrBlank()) PlaybackHost.lend(type, id, season, episode) else null
+    }
+    /** True until the first prepare decides whether the borrowed player needs one at all. */
+    var adopting by remember { mutableStateOf(borrowed != null) }
+    val ownPlayer = remember(borrowed) {
+        if (borrowed != null) null else ExoPlayer.Builder(context)
             .setRenderersFactory(
                 // 4K FebBox files are HEVC, often HDR10 or Dolby Vision. When a handset's
                 // hardware decoder refuses that exact profile it used to fail the whole
@@ -326,6 +340,8 @@ fun PlayerScreen(
             .build()
             .apply { playWhenReady = true }
     }
+    /** Whichever of the two is real: the borrowed one, or this screen's own. */
+    val player = borrowed ?: ownPlayer!!
 
     val episodeIndex = episodeList.indexOfFirst { it.number == episode }
     val hasPrev = type == "tv" && episodeIndex > 0
@@ -358,7 +374,9 @@ fun PlayerScreen(
             // যা দেখা হলো তা অ্যাকাউন্টেও উঠুক — মিনিটে একবারের বেশি নয়, তাই এটা
             // দেখা বন্ধ করে না আর ডেটাও খায় না। সাইন-ইন না থাকলে কিছুই যায় না।
             HistorySync.pushLater()
-            player.release()
+            // A borrowed player belongs to the watch page: it is handed back still playing,
+            // which is why coming out of the full screen no longer reloads anything either.
+            if (borrowed != null) PlaybackHost.takeBack() else player.release()
         }
     }
 
@@ -645,6 +663,36 @@ fun PlayerScreen(
         }
         val src = chosen ?: return@LaunchedEffect
         val url = if (mirrorIndex >= 0) src.mirrors.getOrNull(mirrorIndex) ?: return@LaunchedEffect else src.url
+        /*
+         * A BORROWED PLAYER IS ALREADY PLAYING THIS (owner, 2026-09-18)
+         * ---------------------------------------------------------------------
+         * The one thing that must NOT happen on the way in: preparing the very file that is
+         * already open on this very player. That is the loading he sees. So when the watch
+         * page handed its player over and the address matches, this screen adopts what is
+         * running — no source, no prepare, no seek — and only the surface changes.
+         */
+        if (adopting) {
+            adopting = false
+            val running = player.currentMediaItem?.localConfiguration?.uri?.toString()
+            if (running == url && subFiles.isEmpty()) {
+                status = ""
+                preparedAt = System.currentTimeMillis()
+                startedOnce = true
+                seekTarget = -1L
+                // An adopted player is already READY, so it may never send this screen a
+                // state change: everything the listeners would have set is read once, here,
+                // or the screen would sit behind its own spinner over a playing film.
+                buffering = player.playbackState == Player.STATE_BUFFERING
+                duration = player.duration.coerceAtLeast(0L)
+                position = player.currentPosition.coerceAtLeast(0L)
+                playing = player.isPlaying || player.playWhenReady
+                player.videoSize.let { s ->
+                    if (s.width > 0 && s.height > 0) videoAspect = s.width.toFloat() / s.height
+                }
+                player.play()
+                return@LaunchedEffect
+            }
+        }
         status = ""
         val http = httpFactory(src.headers)
         val ladder = containerLadder(src.type, src.mime)

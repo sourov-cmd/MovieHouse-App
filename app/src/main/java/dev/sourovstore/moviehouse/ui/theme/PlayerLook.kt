@@ -25,8 +25,21 @@ import androidx.compose.ui.graphics.Color
  * sheets at `#28292E` from his screenshots, which is the lightness this family matches.
  */
 
-/** The watch page's own surface: one shade above the picture's black, same family as the page. */
-val WatchSurface = Color(0xFF15161A)
+/**
+ * The watch page's own surface.
+ *
+ * THE OWNER, 2026-09-18 (after testing 1.2.9): *“ওই ছোটো পর্দার পেজটার Background এর কালারটা
+ * হয়তোবা পরিবর্তন করেন নাই বর্তমানে এখানে ছোটো পর্দার স্ক্রিনের ফাঁকা থাকলে তার কালারের সাথে মিলে
+ * গিয়ে দেখতে একটু খারাপ লাগতেছে”*.
+ *
+ * He is pointing at a real fault and naming its cause: `#15161A` is so close to the true
+ * black of the letterbox bars that the page and the bars read as one black rectangle, and
+ * where the picture ends cannot be seen. The bars must stay true black — that is what makes a
+ * film's own shape honest — so the PAGE moves instead, up to the lightness of the sheets he
+ * approved in the same message (the Dub and Season panels, `#1C1C20`/`#1E1E22`). Same family
+ * as [MhBg], one clear step above black.
+ */
+val WatchSurface = Color(0xFF1C1D22)
 
 /** An unselected chip or row. */
 val MbChipOff = Color(0xFF23252B)
