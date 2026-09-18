@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -83,7 +84,7 @@ import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
@@ -105,20 +106,45 @@ class MainActivity : ComponentActivity() {
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
     }
 
+    /**
+     * The floating window's own three buttons (⏪10 · ⏯ · ⏩10) come back as a broadcast,
+     * which is the only way the platform lets a window's actions reach the app. Registered
+     * for as long as the activity lives, and it acts on whichever player is frontmost —
+     * the app's own or the full screen one (see Pip.Frontmost).
+     */
+    private val pipButtons = dev.sourovstore.moviehouse.ui.player.Pip.receiver()
+
+    /** Keep the middle button showing what the film is doing while the window is open. */
+    private fun refreshPipActions() {
+        val pip = dev.sourovstore.moviehouse.ui.player.Pip
+        val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
+        if (!pip.active) return
+        pip.update(this, front.aspect, front.playing)
+    }
+
     /*
      * HOME, WHILE SOMETHING IS PLAYING (owner, 2026-09-18)
      * -------------------------------------------------------------------------
-     * *"সরাসরি পর্দা থেকে Home বাটন দিয়ে বের হলেতো অ্যাপের বাইরেই PIP চালু হয় কিন্তু এখন
-     * আমাদের তা হয় না"*. The platform tells an activity that the viewer is leaving it, and
+     * *“সরাসরি পর্দা থেকে Home বাটন দিয়ে বের হলেতো অ্যাপের বাইরেই PIP চালু হয় কিন্তু এখন
+     * আমাদের তা হয় না”*. The platform tells an activity that the viewer is leaving it, and
      * that is the one moment PiP may be asked for. Only when something is really playing,
      * and only when the viewer's own Settings switch says so.
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
         val pip = dev.sourovstore.moviehouse.ui.player.Pip
-        if (Settings.pip && host.live && host.playing && !host.handedOver && pip.supported(this)) {
-            pip.enter(this, host.aspect)
+        /*
+         * FROM THE FULL SCREEN TOO (owner, 2026-09-18)
+         * ---------------------------------------------------------------------
+         * *“আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP
+         * চালু হয় না কেনো?”* — because this used to require `!host.handedOver`, and the
+         * full screen player sets exactly that flag while it runs its own player. Asking
+         * Pip.Frontmost instead covers both routes: the watch page's player and the full
+         * screen one.
+         */
+        val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
+        if (Settings.pip && front.live && front.playing && pip.supported(this)) {
+            pip.enter(this, front.aspect)
         }
     }
 
@@ -129,12 +155,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
+        runCatching {
+            val pip = dev.sourovstore.moviehouse.ui.player.Pip
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(pipButtons, pip.filter(), android.content.Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(pipButtons, pip.filter())
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
         val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
         if (!dev.sourovstore.moviehouse.ui.player.Pip.active && host.live) host.pauseForBackground()
+        runCatching { unregisterReceiver(pipButtons) }
     }
 
     private fun readIntent(intent: android.content.Intent?) {
@@ -254,8 +290,8 @@ class MainActivity : ComponentActivity() {
                 /**
                  * BACK FROM THE WATCH PAGE (owner, 2026-09-18)
                  * -------------------------------------------------------------
-                 * *"তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP Screen
-                 * আসে … App এর ভিতরেই PIP Screen টা আসে"*. So Back does not stop the film:
+                 * *“তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP Screen
+                 * আসে … App এর ভিতরেই PIP Screen টা আসে”*. So Back does not stop the film:
                  * it shrinks it into the floating window inside the app ([MiniWindow]),
                  * which keeps playing, can be dragged anywhere, reopens the page at the
                  * same second on a tap, and stops only on its own close cross.
@@ -350,7 +386,7 @@ class MainActivity : ComponentActivity() {
 
                 // ১) বদলে ফেলা APK, root করা ফোন বা hooking টুল — এখানেই থামা
                 if (guard.hostile) {
-                    Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(MhBg), contentAlignment = Alignment.Center) {
                         Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("MovieHouse can't run here", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
@@ -365,7 +401,7 @@ class MainActivity : ComponentActivity() {
                 // ১.০.৯ পর্যন্ত শর্ত ছিল `mandatory == true`, অর্থাৎ নতুন ভার্সন থাকলেও
                 // সেটা বাধ্যতামূলক ঘোষণা না করলে ইউজার কিছুই দেখত না — মালিক নিজেই
                 // ১.০.৮-এ বসে থেকে ধরেছেন। এখন নিয়মটা বড় প্লাটফর্মের মতো: নতুন ভার্সন
-                // থাকলেই একবার দেখানো হয়, "Later" চাপলে ওই ভার্সনের জন্য আর জ্বালানো
+                // থাকলেই একবার দেখানো হয়, “Later” চাপলে ওই ভার্সনের জন্য আর জ্বালানো
                 // হয় না (ফোনেই মনে থাকে), আর Settings-এ সারিটা থেকে যায় যাতে যেকোনো
                 // সময় নিজে থেকে আপডেট করা যায়।
                 val newVersion = Updater.latest?.versionCode ?: 0
@@ -392,7 +428,7 @@ class MainActivity : ComponentActivity() {
                 // v8: এটা আর পুরো পাতা দখল করে না। ইউজার যেখানে ছিল সেখানেই থাকে,
                 // পেছনের পর্দাটা ঝাপসা হয় আর তার উপরে পপ-আপ ওঠে — মালিকের চাওয়া
                 // ঠিক এটাই। পপ-আপ বাইরে চাপ দিয়ে বা back চেপে বন্ধ করা যায় না,
-                // তাই "পাসওয়ার্ড না বসিয়ে অ্যাপ চালানো যাবে না" নিয়মটা অটুট থাকে।
+                // তাই “পাসওয়ার্ড না বসিয়ে অ্যাপ চালানো যাবে না” নিয়মটা অটুট থাকে।
                 val mustSetPassword = startupDone && Account.needsPassword
 
                 Box(
@@ -414,6 +450,8 @@ class MainActivity : ComponentActivity() {
                 // Not while the full screen player is the one playing: it has its own
                 // picture and its own PiP, and drawing this one over it would show a
                 // paused surface in the window instead of the film.
+                // The window's play/pause button follows the watch page's player too.
+                LaunchedEffect(PlaybackHost.playing, Pip.active) { refreshPipActions() }
                 if (Pip.active && PlaybackHost.live && !PlaybackHost.handedOver) {
                     PipStage()
                 } else {
@@ -450,7 +488,7 @@ class MainActivity : ComponentActivity() {
 
                     Screen.Admin -> AdminScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
-                    Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBlack)) {
+                    Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBg)) {
                         // Whether the gateway offers Clips and Music at all. Asked once, and
                         // false until it answers: a bar entry that leads nowhere is worse
                         // than one that appears a moment late.
@@ -551,7 +589,7 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onWhatsNew = { push(Screen.WhatsNewPage) },
                         onSetPassword = { push(Screen.SetPassword) },
-                        // "Later" is remembered per version; asking for the update from
+                        // “Later” is remembered per version; asking for the update from
                         // Settings simply forgets that answer, and the update page opens.
                         onUpdate = {
                             Settings.updateSkippedUpdate(0)

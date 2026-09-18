@@ -44,7 +44,10 @@ class MbShortDramaPlaysTest {
      */
     @Test
     fun `nothing else became an episode title`() {
-        for (t in listOf(1, 4, 5, 6, 8, 9, 10, 0, 99)) {
+        // 5 left this list on 2026-09-18, measured, not guessed: their “courses” are filed
+        // under 5 and season-info gives them 461 and 310 episodes. See OwnerRound128Test and
+        // the note over MovieBoxClient.typeOf.
+        for (t in listOf(1, 4, 6, 8, 9, 10, 0, 99)) {
             assertEquals("subjectType $t must stay a film", "movie", MovieBoxClient.typeOf(t))
         }
     }

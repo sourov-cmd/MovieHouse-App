@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.ui.common.MhLogo
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
@@ -68,7 +68,7 @@ internal fun WhatsNewCard(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(2.1667f)          // 1560×720, ফোনের পর্দার মাপ
-                    .background(MhBlack),
+                    .background(MhBg),
             )
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -182,7 +182,7 @@ internal fun WhatsNewPage(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MhBlack)
+            .background(MhBg)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = topInset + 18.dp, bottom = bottomInset + 24.dp),

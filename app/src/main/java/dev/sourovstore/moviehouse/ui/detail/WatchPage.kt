@@ -47,7 +47,7 @@ import dev.sourovstore.moviehouse.ui.theme.*
  *     (theirs are "Select language" and "4 seasons" — [PickSheet]), and the season's
  *     episodes as one row of numbered chips. No list underneath, because it was the same
  *     thing written twice.
- *   - the selected chip is their teal, which is the one piece of colour on the page
+ *   - the selected chip is our red, which is the one piece of colour on the page
  */
 
 /*
@@ -146,7 +146,7 @@ private fun PickerChip(label: String, onClick: () -> Unit) {
 
 /**
  * Their sheet: a title, a close cross, and the choices as full-width rows with the chosen one in
- * teal. It rises over the page instead of pushing it down, which is what made the old
+ * red. It rises over the page instead of pushing it down, which is what made the old
  * in-page dropdown feel like a form rather than a player.
  */
 @Composable

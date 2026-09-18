@@ -9,10 +9,10 @@ import dev.sourovstore.moviehouse.data.StreamShape
  * Netflix shows every language a title carries in one list, and so must this. The
  * difference is where the languages live: a Netflix title is one file with many audio
  * tracks, while here a title is often many files with one track each — measured
- * 2026-09-09, one MovieBox edition carries exactly one audio track (`lang="hin"`), and the
+ * 2026-09-09, one MovieBox edition carries exactly one audio track (`lang=“hin”`), and the
  * other languages of the same film are separate editions, one per language. There is also
  * the other kind: a single stream that really does carry two languages side by side
- * (`#EXT-X-MEDIA … LANGUAGE="hi"` and `"en"` in one master playlist, measured the same day).
+ * (`#EXT-X-MEDIA … LANGUAGE=“hi”` and `“en”` in one master playlist, measured the same day).
  *
  * So the menu is built from both, and it never mixes up which is which:
  *  - [inStream] rows are tracks inside the running file — switching is instant.
@@ -23,7 +23,7 @@ import dev.sourovstore.moviehouse.data.StreamShape
  * dubbed editions — the catalogue's record of what the file IS, the same list MovieBox's
  * own Audio menu shows (measured 2026-09-16). Nothing is ever inferred from a title, a
  * file name or a third-party provider's label, because those are wrong often enough to be
- * useless: the source labelled "Epsilon - Portuguese" was measured carrying a track `und`.
+ * useless: the source labelled “Epsilon - Portuguese” was measured carrying a track `und`.
  */
 data class AudioMenuRow(
     val label: String,
@@ -50,16 +50,45 @@ fun buildAudioMenu(
     sources: List<PlaySource>,
     shapes: Map<String, StreamShape>,
     currentUrl: String?,
+    /**
+     * The name of the language edition that is playing, when the library or the row's own
+     * title names one (`Lenin [Hindi]` → Hindi). See the note below.
+     */
+    editionName: String? = null,
 ): List<AudioMenuRow> {
     val rows = ArrayList<AudioMenuRow>()
     val covered = HashSet<String>()
 
+    /*
+     * A ONE-TRACK COPY IS THE EDITION IT IS (owner, 2026-09-18)
+     * ---------------------------------------------------------------------------------
+     * *“Lenin [Hindi] … ছোটো পর্দার পেজে টাইটেল অনুযায়ী সঠিক দেখালেও ভিডিওর Audio কাজ করছে অন্য
+     * ভাষায় … আর Moviebox এ তো Audio English নাই সেই টাইটেলে তাহলে কেনো এমন?”*
+     *
+     * His sheet showed `English` as the running track over a `[Hindi]` row, and the reference
+     * app offers no English at all on that title — because the library's own file carried the
+     * tag `eng` (measured on other titles too: the Bengali `Alinagarer Golokdhadha` file is
+     * tagged `eng` as well). A copy with exactly ONE audio track cannot be “in” any language
+     * other than the edition it is, so the edition's name is what the row says. Two or more
+     * tracks are never renamed: there the tags are the only thing telling them apart.
+     */
+    val single = audios.size == 1
+    val edition = editionName?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("Original", true) && !it.equals("Original Audio", true)
+    }
     for (a in audios) {
-        val name = AudioLabels.display(a.language)
+        val fromTrack = AudioLabels.display(a.language)
+        val name = if (single && edition != null) edition else fromTrack
+        val label = if (single && edition != null) {
+            // Keep whatever else genuinely distinguishes the track (5.1, Dolby), drop only
+            // the language word the file got wrong.
+            val extras = a.label.substringAfter(" · ", "")
+            if (extras.isBlank()) name else name + " · " + extras
+        } else a.label
         covered.add(name.lowercase())
         rows.add(
             AudioMenuRow(
-                label = a.label,
+                label = label,
                 langCode = AudioLabels.code(name),
                 inStream = true,
                 group = a.group,
@@ -72,12 +101,12 @@ fun buildAudioMenu(
     // MovieBox's own dubbed editions, by the catalogue's own word.
     // ---------------------------------------------------------------------------------
     // The rule below — never trust a label — was written against third-party sheet
-    // labels, which were measured wrong ("Epsilon - Portuguese" carrying `und`). The
+    // labels, which were measured wrong (“Epsilon - Portuguese” carrying `und`). The
     // origin's `dubs` field is a different thing: it is the catalogue's own record of
     // which language edition a subject IS, and it is exactly what MovieBox's own Audio
     // menu shows (measured 2026-09-16 on Vinaya Vidheya Rama [Hindi]: dubs = Hindi dub +
     // Telugu dub — their player lists precisely those two). That label travels here as
-    // the origin source's `label` ("<Language> dub" / "Original Audio"), so an origin
+    // the origin source's `label` (“<Language> dub” / “Original Audio”), so an origin
     // edition is offered by its own name even before its manifest has been measured.
     // Third-party sources still never get a row from a label alone.
     for (src in sources) {
@@ -102,9 +131,9 @@ fun buildAudioMenu(
 
     // WHY ONLY ORIGIN, FROM 1.2.5 (owner's report, 2026-09-17)
     // ---------------------------------------------------------------------------------
-    // *"এখানে যেগুলো Audio [reference app] এও নাই বেকার সেগুলোও দেখাচ্ছে পরে সিলেক্ট করলে সেই
-    // অনুযায়ী চলে না"*. The extra rows came from the re-publishers' manifests: a
-    // third-party copy states `LANGUAGE="hi"` in its master playlist, gets a row, and
+    // *“এখানে যেগুলো Audio [reference app] এও নাই বেকার সেগুলোও দেখাচ্ছে পরে সিলেক্ট করলে সেই
+    // অনুযায়ী চলে না”*. The extra rows came from the re-publishers' manifests: a
+    // third-party copy states `LANGUAGE=“hi”` in its master playlist, gets a row, and
     // then plays whatever single track it really has — a choice the viewer makes and
     // does not get. The library's own editions are the only ones whose audio we have
     // ever been able to verify, and they are exactly what the reference app offers, so
@@ -145,7 +174,7 @@ fun audioMenuWorthShowing(rows: List<AudioMenuRow>): Boolean = rows.size > 1
 
 /**
  * The language an origin edition's own label names, or null when it does not plainly
- * name one. "Telugu dub" → Telugu, "Original Audio" → Original, a bare known language
+ * name one. “Telugu dub” → Telugu, “Original Audio” → Original, a bare known language
  * name passes as itself; anything else — server numbers, guesses, blank — is nothing.
  */
 internal fun editionLanguage(label: String?): String? {
@@ -162,13 +191,13 @@ internal fun editionLanguage(label: String?): String? {
  *
  * WHEN THE LIBRARY'S OWN TAG IS WRONG (owner's report, 2026-09-17)
  * ---------------------------------------------------------------------------------
- * *"ভিডিওর টাইটেল আমাদের Alinagarer Golokdhadha [Bengali] কিন্তু আমাদের এখানে Audio দেখাচ্ছে
- * English কিন্তু Video চলতেছে অবশ্য বাংলাতেই"*.
+ * *“ভিডিওর টাইটেল আমাদের Alinagarer Golokdhadha [Bengali] কিন্তু আমাদের এখানে Audio দেখাচ্ছে
+ * English কিন্তু Video চলতেছে অবশ্য বাংলাতেই”*.
  *
  * Measured the same day, and the app was reading the file correctly: that title's DASH
  * manifest (subject 1754889353643393240) declares video at 1080/720/480 and exactly ONE
- * audio AdaptationSet, tagged `lang="eng"` — for a Bengali film. The tag is the library's
- * mistake, but "Audio · English" over Bengali speech is ours to fix.
+ * audio AdaptationSet, tagged `lang=“eng”` — for a Bengali film. The tag is the library's
+ * mistake, but “Audio · English” over Bengali speech is ours to fix.
  *
  * So when the running file carries a single audio track and the copy we are playing is a
  * language edition that names itself ([editionName], e.g. the `[Bengali]` edition), the
@@ -184,7 +213,7 @@ fun audioMenuPill(
     }
     // `edition` already arrives as a display name (see editionLanguage), so it is used as
     // it is: handing a name back to AudioLabels.display, which expects a code, shouted it
-    // back as "BENGALI".
+    // back as “BENGALI”.
     if (edition != null && audios.size <= 1) return "Audio · " + edition
     val on = audios.firstOrNull { it.selected }
     if (on != null) return "Audio · " + on.label.substringBefore(" · ")
@@ -205,7 +234,7 @@ fun audioSwitchNote(wanted: String?, audios: List<AudioOption>): String? {
     // A file whose tracks state no language at all (`und`, blank) cannot contradict the
     // ask. MovieBox's own dubbed editions are usually exactly that — one track, untagged
     // (measured 2026-09-16) — and telling a viewer who just picked Telugu that the Telugu
-    // edition "does not carry Telugu" would be the lie, not the label.
+    // edition “does not carry Telugu” would be the lie, not the label.
     if (audios.none { !AudioLabels.display(it.language).equals("Original", true) }) return null
     if (audios.any { AudioLabels.matches(it.language, wanted) }) return null
     val playing = audios.firstOrNull { it.selected }?.label?.substringBefore(" · ")

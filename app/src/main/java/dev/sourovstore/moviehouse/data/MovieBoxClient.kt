@@ -902,8 +902,30 @@ object MovieBoxClient {
      * so they are episode titles here, which is what makes the whole
      * category playable and downloadable instead of dead.
      */
+    /*
+     * WHAT IS ASKED FOR BY EPISODE, AND WHY A 22-HOUR TITLE NEVER PLAYED
+     * =========================================================================
+     * THE OWNER, 2026-09-18: *“আমাদের কেনো যেনো Education ইত্যাদির প্রায় সব ভিডিওই চললেও যেগুলো
+     * অনেক বেশি ডিউরেশন মানে প্রায় ২২/২৩ ঘন্টার মানে বড় বড় ডিউরেশনের সেগুলো কেনো যেনো চলেই না”*.
+     *
+     * Measured on their own library, 2026-09-18, with their season-info:
+     *
+     *   Class 12 Maths (Complete CBSE Course), subjectType 5, published duration 1,758,896
+     *       -> seasons {1: 461}
+     *   Class 10 Maths (Complete CBSE Course), subjectType 5, published duration 983,153
+     *       -> seasons {1: 310}
+     *
+     * They are not long films at all: they are courses of 461 and 310 parts, and the huge
+     * “duration” is the sum of every part. This app labelled everything that was not a 2 or
+     * a 7 a film, so it asked for ONE file with no season and no episode - the same shape of
+     * bug that stopped their short dramas playing until 1.2.6, and the same fix: a 5 is an
+     * episode title. Its parts then play, and the page can offer all 461 of them.
+     *
+     * Nothing else moves: 1 is a film, 4 is an audiobook, 6 is music, 8/9/10 are single
+     * clips - none of them has episodes to ask for.
+     */
     internal fun typeOf(subjectType: Int): String =
-        if (subjectType == 2 || subjectType == 7) "tv" else "movie"
+        if (subjectType == 2 || subjectType == 7 || subjectType == 5) "tv" else "movie"
 
     /** One catalogue row from MovieBox's own library. */
     data class MbHit(

@@ -45,7 +45,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconSearch
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -131,7 +131,7 @@ internal fun MusicHome(
         return
     }
     val pick = genre
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
         if (pick != null) {
             MusicGenrePage(pick, topInset, bottomInset, onOpen) { genre = null }
         } else {
@@ -176,7 +176,7 @@ internal fun MusicHome(
 @Composable
 private fun MusicBar(topInset: Dp, onSearch: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MhBlack.copy(alpha = 0.92f))
+        Modifier.fillMaxWidth().background(MhBg.copy(alpha = 0.92f))
             .padding(top = topInset + 10.dp, bottom = 12.dp, start = 16.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

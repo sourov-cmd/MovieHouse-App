@@ -31,7 +31,7 @@ import dev.sourovstore.moviehouse.ui.theme.*
  */
 @Composable
 fun NotificationsScreen(newReleases: List<Card>, topInset: Dp, bottomInset: Dp, onBack: () -> Unit, onOpen: (Card) -> Unit) {
-    Column(Modifier.fillMaxSize().background(MhBlack)) {
+    Column(Modifier.fillMaxSize().background(MhBg)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically

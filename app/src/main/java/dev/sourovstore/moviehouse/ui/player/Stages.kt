@@ -38,8 +38,8 @@ import kotlin.math.roundToInt
  * The three surfaces of the one playback in [PlaybackHost].
  * =============================================================================
  * None of them owns a player, so moving between them costs nothing and loses nothing —
- * which is the whole of the owner's *"যেখান থেকেই যেখানেই যেভাবেই যাক না কেনো … যেখান পর্যন্ত
- * ভিডিওটি চলা ছিলো সেখান থেকেই চলবে"* (2026-09-18).
+ * which is the whole of the owner's *“যেখান থেকেই যেখানেই যেভাবেই যাক না কেনো … যেখান পর্যন্ত
+ * ভিডিওটি চলা ছিলো সেখান থেকেই চলবে”* (2026-09-18).
  */
 
 /** The picture itself: one SurfaceView, handed to the running player. */
@@ -56,13 +56,41 @@ fun PlayerSurface(modifier: Modifier = Modifier) {
 }
 
 /**
+ * THE PICTURE AT ITS OWN SHAPE, INSIDE A BOX OF ANY SHAPE
+ * =============================================================================
+ * THE OWNER, 2026-09-18: *“আমাদের কিছু কিছু ভিডিওর ক্ষেত্রে মনে হয় ভিডিওটি ওপর-নিচে স্ট্রেচ
+ * (Stretch) হয়ে লম্বাটে দেখাচ্ছে … কিন্তু Moviebox এ ভিডিওর প্রপোরশন বা রেশিও (Aspect Ratio)
+ * একদম ঠিক আছে। এখানে ভিডিওর উপরে ও নিচে হালকা কালো বর্ডার রয়েছে”*.
+ *
+ * He is exactly right, and this was the cause: the small player, the floating window and the
+ * system's window each put a bare `SurfaceView` at `fillMaxSize()` inside a 16:9 box, and a
+ * SurfaceView draws the frame across whatever it is given. A 2.39:1 film therefore had its
+ * people stretched tall inside a 16:9 slot, and a 4:3 one squashed. Only the full screen
+ * player was right, because it alone sized the picture to the film ([fitByWidth]).
+ *
+ * One rule, used by all three from now on: match the side that runs out first and leave true
+ * black on the other two edges — his “হালকা কালো বর্ডার”, nothing cut off, nothing stretched.
+ */
+@Composable
+fun FittedPicture(videoAspect: Float, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val boxAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 16f / 9f
+        val a = videoAspect.takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
+        PlayerSurface(
+            if (a >= boxAspect) Modifier.fillMaxWidth().aspectRatio(a)
+            else Modifier.fillMaxHeight().aspectRatio(a)
+        )
+    }
+}
+
+/**
  * The player inside the watch page.
  *
  * The reference app's small player is one thin line along the bottom of the picture and
  * nothing else over it: play or pause, a hairline bar with a dot, `09:08/49:54`, then the
  * floating window and full screen. There is no close button, because closing the picture
  * and looking at a poster instead is not a thing their app does — the owner asked for that
- * one to go: *"ছোটো পর্দায় (X) করে ভিডিও বন্ধ হয়ে পোস্টার দেখানোর সিস্টেমটাও আমাদের লাগবে না"*.
+ * one to go: *“ছোটো পর্দায় (X) করে ভিডিও বন্ধ হয়ে পোস্টার দেখানোর সিস্টেমটাও আমাদের লাগবে না”*.
  *
  * Volume, brightness, double-tap skip and sideways scrubbing work here exactly as they do
  * on the full screen (*“Moviebox এর ছোটো স্ক্রিনেরও সবকিছুই করে যায় … কিন্তু আমাদের ক্ষেত্রে
@@ -94,7 +122,9 @@ fun InlineStage(
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(900); gauge = null } }
 
     Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-        PlayerSurface(Modifier.fillMaxSize())
+        // The slot keeps the page's 16:9 shape (that is where the page's own layout is), and
+        // the film is drawn at ITS shape inside it — see FittedPicture.
+        FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize())
 
         val steps = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
         val volume = remember {
@@ -264,8 +294,8 @@ private fun InlineControlBar(
 /**
  * The floating window **inside the app**, after Back from the watch page.
  * =============================================================================
- * THE OWNER, 2026-09-18: *"তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP
- * Screen আসে … App এর ভিতরেই PIP Screen টা আসে"*.
+ * THE OWNER, 2026-09-18: *“তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP
+ * Screen আসে … App এর ভিতরেই PIP Screen টা আসে”*.
  *
  * It is draggable, it keeps playing, tapping it opens the watch page again at the exact
  * second, and the close cross is the only thing that stops the film.
@@ -275,9 +305,17 @@ fun MiniWindow(onOpen: () -> Unit) {
     val density = LocalDensity.current
     var offset by remember { mutableStateOf<IntOffset?>(null) }
     var controls by remember { mutableStateOf(true) }
+    val aspect = PlaybackHost.aspect.takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val w = 196.dp
-        val h = w * 9f / 16f
+        // THE WINDOW IS THE SHAPE OF THE FILM (owner, 2026-09-18)
+        // ---------------------------------------------------------------------------------
+        // *“আমাদের শোর্টসের কোনো PIP নাই এখনো শর্টসের সাইজ অনুযায়ী”* — and his screenshot of
+        // their window on a short is a TALL window, not a letterboxed 16:9 one. So a
+        // landscape film gets a 196 dp-wide window and a portrait one a 232 dp-tall window,
+        // exactly as the system's own window is asked to be shaped (see Pip.enter).
+        val portrait = aspect < 1f
+        val w = if (portrait) (232.dp * aspect) else 196.dp
+        val h = if (portrait) 232.dp else (196.dp * 9f / 16f)
         val maxX = with(density) { (maxWidth - w - 12.dp).toPx() }.coerceAtLeast(0f)
         val maxY = with(density) { (maxHeight - h - 90.dp).toPx() }.coerceAtLeast(0f)
         val start = remember(maxX, maxY) { IntOffset(maxX.roundToInt(), maxY.roundToInt()) }
@@ -299,7 +337,7 @@ fun MiniWindow(onOpen: () -> Unit) {
                 }
                 .clickable { controls = true }
         ) {
-            PlayerSurface(Modifier.fillMaxSize())
+            FittedPicture(aspect, Modifier.fillMaxSize())
             if (!PlaybackHost.ready && !PlaybackHost.failed) {
                 Box(Modifier.matchParentSize(), Alignment.Center) {
                     CircularProgressIndicator(
@@ -308,27 +346,38 @@ fun MiniWindow(onOpen: () -> Unit) {
                 }
             }
             if (controls) {
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.28f))) {
-                    Box(
-                        Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable { PlaybackHost.playPause() },
-                        contentAlignment = Alignment.Center,
+                // ONE FLOATING WINDOW, INSIDE THE APP AND OUTSIDE IT (owner, 2026-09-18)
+                // -----------------------------------------------------------------------
+                // *“আমাদের app এর ভিতরের PIP টা একরকম আর app এর বাইরেরটা আবার আরেক রকম … Moviebox
+                // এরগুলো দেখুন একই রকম … তাদের মনে মনে হয় একটাই PIP”*.
+                //
+                // Their two windows are the same because the outside one is the platform's
+                // window carrying THEIR three actions (his screenshot: ⏪10 · ⏯ · ⏩10 under
+                // the picture, with the platform's own ⤢ and close above it), and the inside one
+                // is their own window drawn to match it. So this window now carries exactly
+                // the three actions Pip.enter hands the platform, in the same places.
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.34f))) {
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (PlaybackHost.playing) IconPause(15.dp) else IconPlay(15.dp, Color.White)
+                        RoundControl(26.dp, { PlaybackHost.nudge(-10_000L) }) {
+                            IconSkip(15.dp, back = true)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        RoundControl(30.dp, { PlaybackHost.playPause() }) {
+                            if (PlaybackHost.playing) IconPause(15.dp) else IconPlay(15.dp, Color.White)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        RoundControl(26.dp, { PlaybackHost.nudge(10_000L) }) {
+                            IconSkip(15.dp, back = false)
+                        }
                     }
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(3.dp).size(24.dp)
-                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                            .clickable { PlaybackHost.close() },
-                        contentAlignment = Alignment.Center,
-                    ) { IconClose(12.dp, Color.White) }
-                    Box(
-                        Modifier.align(Alignment.TopStart).padding(3.dp).size(24.dp)
-                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                            .clickable { PlaybackHost.mini = false; onOpen() },
-                        contentAlignment = Alignment.Center,
-                    ) { IconExpand(12.dp) }
+                    Row(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
+                        RoundControl(24.dp, { PlaybackHost.mini = false; onOpen() }) { IconExpand(12.dp) }
+                        Spacer(Modifier.width(4.dp))
+                        RoundControl(24.dp, { PlaybackHost.close() }) { IconClose(12.dp, Color.White) }
+                    }
                 }
             }
             // A hairline of progress, so the window says how far along the film is.
@@ -339,16 +388,26 @@ fun MiniWindow(onOpen: () -> Unit) {
                 ).coerceIn(0f, 1f)
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp)) {
                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
-                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Color.White))
+                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(MbBarFill))
             }
         }
     }
 }
 
+/** One round control on the floating window, the size the platform's own actions are. */
+@Composable
+private fun RoundControl(size: Dp, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
 /**
  * The system's floating window: **the picture, and nothing else**.
  * =============================================================================
- * THE OWNER, 2026-09-18: *"আমাদের PIP Screen টা কেমন যেনো হয়েছে পার্ফেক্ট হয় নাই একদমই"* —
+ * THE OWNER, 2026-09-18: *“আমাদের PIP Screen টা কেমন যেনো হয়েছে পার্ফেক্ট হয় নাই একদমই”* —
  * and his screenshot shows why: the whole page was being shrunk into the window, so what
  * the window held was a black page with the Download pill across the middle of it. The
  * platform draws no chrome of its own in there, so anything of ours in the window is
@@ -357,7 +416,11 @@ fun MiniWindow(onOpen: () -> Unit) {
 @Composable
 fun PipStage() {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        PlayerSurface(Modifier.fillMaxSize())
+        // The platform sizes its window to the shape we asked for, but a phone maker's own
+        // rounding can still leave the window a pixel or two off the film's ratio, and a
+        // SurfaceView at fillMaxSize would stretch the frame into it. Fitted here too, so
+        // nothing in the app can ever show a stretched picture.
+        FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize())
     }
 }
 
@@ -377,7 +440,7 @@ private fun clock(ms: Long): String {
 /**
  * THEIR PROGRESS BAR, AND THE ONLY ONE IN THE APP
  * -----------------------------------------------------------------------------
- * A hairline, the played part in their cyan, one round dot on it — no Material slider with
+ * A hairline, the played part in our red, one round dot on it — no Material slider with
  * its thick track and its big thumb. Drawn once here and used by the small picture and by
  * the full screen alike, so the same film cannot have two different bars (the owner's
  * point of 2026-09-18 about the two screens not matching).

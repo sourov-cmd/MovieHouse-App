@@ -5,9 +5,9 @@ import java.util.Locale
 /**
  * Where the viewer is, in the exact spelling the library's catalogue filter accepts.
  * =============================================================================
- * THE OWNER'S QUESTION, 2026-09-17: *"আমাদের Clips এ যে শর্টসগুলো চলে সেগুলো অন্য ভাষায়
+ * THE OWNER'S QUESTION, 2026-09-17: *“আমাদের Clips এ যে শর্টসগুলো চলে সেগুলো অন্য ভাষায়
  * চলতেছে কিন্তু [MovieBox] এ আবার বাংলায় চলতেছে কেনো এমন পার্থক্য → আমার মনে হয় ইউজারের দেশ
- * অনুযায়ী মনে হয় ভাষা কাজ করে তাই না?"*
+ * অনুযায়ী মনে হয় ভাষা কাজ করে তাই না?”*
  *
  * He guessed right, and the difference was on our side. Measured against the library on
  * 2026-09-17, one call, one field changed:
@@ -20,7 +20,7 @@ import java.util.Locale
  * feed is chosen by this one filter. Our requests never carried it, so every viewer got
  * the same foreign feed.
  *
- * The country name must be the English one the filter honours ("Bangladesh", not "BD" and
+ * The country name must be the English one the filter honours (“Bangladesh”, not “BD” and
  * not a localised name), which is what [countryName] produces from the phone's own locale.
  * A handful of names the catalogue spells its own way are mapped explicitly; everything
  * else comes from the platform, and an unknown country simply means the feed is the
@@ -41,14 +41,14 @@ object MbRegion {
     /**
      * WHO ELSE'S SHORTS A VIEWER HERE CAN FOLLOW (owner, 2026-09-18)
      * -------------------------------------------------------------------------
-     * *"আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে এগুলো দেশ অনুযায়ী কাজ করার
-     * কথা না বলেন।"*
+     * *“আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে এগুলো দেশ অনুযায়ী কাজ করার
+     * কথা না বলেন।”*
      *
      * The country filter alone cannot carry the feed, and that is a fact about their
      * library rather than an opinion. Measured 2026-09-18, subjectType 7, one country per
      * call, every page read to the end:
      *
-     *     Bangladesh    7 rows   (2 `bn`, 4 "English", 1 blank)
+     *     Bangladesh    7 rows   (2 `bn`, 4 “English”, 1 blank)
      *     India       140 rows   (103 `hi`, 13 `ta`, 8 `ml`, 7 `kn`, 6 `te`, 3 `en`)
      *     Pakistan     33 rows
      *     Nepal         0 rows        Sri Lanka   0 rows
@@ -72,7 +72,7 @@ object MbRegion {
 
     /**
      * Their `language` field spells itself two ways — a code (`bn`, `hi`) on some rows and
-     * an English name ("English") on others, both measured on the same day — so it is
+     * an English name (“English”) on others, both measured on the same day — so it is
      * normalised to a lower-case code before anything compares it.
      */
     private val LANG_NAMES = mapOf(
@@ -84,7 +84,7 @@ object MbRegion {
         "sinhala" to "si", "filipino" to "fil", "russian" to "ru", "turkish" to "tr",
     )
 
-    /** One of their `language` values as a code, or "" when they published nothing. */
+    /** One of their `language` values as a code, or “” when they published nothing. */
     fun language(raw: String?): String {
         val t = raw?.trim()?.lowercase().orEmpty()
         if (t.isEmpty()) return ""
@@ -92,9 +92,30 @@ object MbRegion {
         return if (t.length in 2..3 && t.all { it in 'a'..'z' }) t else ""
     }
 
-    /** The viewer's own language as a code, from the phone's locale. "" when unknown. */
+    /** The viewer's own language as a code, from the phone's locale. “” when unknown. */
     fun languageCode(locale: Locale = Locale.getDefault()): String =
         language(locale.language)
+
+    /**
+     * The catalogue's own spelling of a language code, which is also how it tags an edition
+     * in a title: `bn` → “Bengali”, so a `[Bengali]` dub can be recognised by name. “” when
+     * the code is not one they publish.
+     *
+     * THE OWNER, 2026-09-18: *“এখন আমাদের শর্টস মানে clip গুলো Moviebox এর মতো ইউজারের country
+     * অনুযায়ী না কি অনুযায়ী যেনো সেই ভাষায় শোনায় কিন্তু আমাদেরতো অন্য ভাষায় শোনাচ্ছে সবসময়।”*
+     *
+     * His own screenshot of their feed answers how they do it: `Where is Home [Bengali]`,
+     * EP01/EP70 — a Chinese short drama, played in its BENGALI edition. Their shorts are not
+     * Bengali by country (Bangladesh holds seven short subjects in total, measured
+     * 2026-09-18); they are Bengali because the app opens the Bengali DUB of a foreign short.
+     * That is what this name is for.
+     */
+    fun languageName(code: String): String {
+        val c = code.trim().lowercase()
+        if (c.isEmpty()) return ""
+        return LANG_NAMES.entries.firstOrNull { it.value == c }
+            ?.key?.replaceFirstChar { ch -> ch.uppercase() }.orEmpty()
+    }
 
     /**
      * The same rows, with the ones in the viewer's language in front and everything else
@@ -108,7 +129,7 @@ object MbRegion {
     }
 
     /**
-     * The device's country as the catalogue names it, or "" when the phone does not say.
+     * The device's country as the catalogue names it, or “” when the phone does not say.
      *
      * Read from the locale rather than from an IP lookup on purpose: it needs no network,
      * no permission and no third party, it is what the viewer set themselves, and it is

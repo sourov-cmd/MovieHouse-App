@@ -33,7 +33,7 @@ import dev.sourovstore.moviehouse.download.QualityChoice
 import dev.sourovstore.moviehouse.download.TransferRate
 import dev.sourovstore.moviehouse.download.planBytes
 import dev.sourovstore.moviehouse.download.sizeText
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary

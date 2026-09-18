@@ -20,7 +20,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 
 /**
@@ -91,7 +91,7 @@ private fun MusicGrid(topInset: Dp, bottomInset: Dp, onOpen: (Card) -> Unit) {
 
     LaunchedEffect(Settings.familyMode) { if (cards.isEmpty()) loadNext() }
 
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             item {
                 Column(Modifier.padding(top = topInset + 14.dp, start = 16.dp, bottom = 10.dp)) {

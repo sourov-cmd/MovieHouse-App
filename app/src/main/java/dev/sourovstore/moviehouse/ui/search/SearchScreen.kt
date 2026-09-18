@@ -250,7 +250,7 @@ fun SearchScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MhBlack)) {
+    Column(Modifier.fillMaxSize().background(MhBg)) {
         Spacer(Modifier.height(topInset + 6.dp))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
