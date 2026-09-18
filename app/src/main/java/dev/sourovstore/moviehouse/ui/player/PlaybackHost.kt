@@ -175,6 +175,9 @@ object PlaybackHost {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // While the full screen has borrowed this player ([lend]) that screen owns the
+            // failover: two of them walking the server list on one player would fight.
+            if (lent) return
             val playable = sources.filter { it.ok != false }
             val at = playable.indexOfFirst { it.url == chosen?.url }
             val ladder = containerLadder(chosen?.type, chosen?.mime)
@@ -237,6 +240,59 @@ object PlaybackHost {
         saveProgress()
     }
 
+    /**
+     * True while the full screen player is drawing on this very player — see [lend].
+     *
+     * Deliberately a plain field, not Compose state: [lend] is called while the full screen
+     * player is being composed, and a composition must not write to state something else is
+     * reading in the same pass.
+     */
+    @Volatile
+    var lent: Boolean = false
+        private set
+
+    /**
+     * ONE PLAYER FOR BOTH SCREENS, SO NEITHER DIRECTION LOADS AGAIN
+     * =========================================================================
+     * THE OWNER, 2026-09-18: *“ছোটো পর্দা থেকে বড় পর্দায় গেলে আবার লোডিং নিয়ে চালু হয় আর বড় পর্দা
+     * থেকে ছোটো পর্দায় গেলেও একই সমস্যা কিন্তু Moviebox এ এরকম কোনো ক্ষেত্রেই লোডিং নেয় না”*.
+     *
+     * He is right, and the reason was structural: the full screen was a SECOND ExoPlayer. It
+     * was handed the same address and the same position, so it looked seamless in code and
+     * cost a full open — connect, buffer, first frame — in the hand, twice per round trip.
+     * Their app has no such moment because it has one player and simply moves the picture to
+     * another surface, which is exactly what this does now.
+     *
+     * The full screen player asks for the running player here. It gets it only when the very
+     * same episode is loaded and playable; anything else (a different title, a download, a
+     * failed playback) still builds its own, so nothing that worked stops working.
+     */
+    fun lend(type: String, id: Int, season: Int?, episode: Int?): ExoPlayer? {
+        val p = exo ?: return null
+        val t = target ?: return null
+        if (t.type != type || t.id != id || t.season != season || t.episode != episode) return null
+        if (chosen == null || failed) return null
+        if (p.currentMediaItem == null) return null
+        lent = true
+        return p
+    }
+
+    /**
+     * The full screen player is closing: the same picture comes back to this page's surface.
+     *
+     * Its surface is dropped (a destroyed SurfaceView must not be held), the position is
+     * already this player's own, and playback simply continues — there is nothing to load.
+     */
+    fun takeBack() {
+        lent = false
+        handedOver = false
+        saveProgress()
+        val p = exo ?: return
+        runCatching { p.clearVideoSurface() }
+        attached?.let { runCatching { p.setVideoSurfaceView(it) } }
+        if (!p.isPlaying) p.play()
+    }
+
     /** Back from the full screen player: carry its position onto this surface. */
     fun resumeAfterFullscreen(positionMs: Long) {
         handedOver = false
@@ -273,6 +329,15 @@ object PlaybackHost {
 
     /** The fine part of a volume drag, the same way the full screen player does it. */
     fun setVolume(gain: Float) { exo?.volume = gain.coerceIn(0f, 1f) }
+
+    /**
+     * How fast the film runs. Used by press-and-hold on the small picture, which the full
+     * screen has always had and the small one did not (owner, 2026-09-18: *“ছোটো পর্দায় Tap
+     * করে ধরে রাখলে যে 2X এ চলে … ছোটো পর্দায় নাই”*).
+     */
+    fun setSpeed(speed: Float) {
+        runCatching { exo?.setPlaybackSpeed(speed.coerceIn(0.25f, 4f)) }
+    }
 
     fun nudge(deltaMs: Long) {
         val p = exo ?: return

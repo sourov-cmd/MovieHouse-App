@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  হোম স্ক্রিনের উইজেট। সিস্টেমটা তাদের মতো, দেখতে সম্পূর্ণ আমাদের মতো:
-  আমাদের গাঢ় ছাই ব্যাকগ্রাউন্ড, আমাদের লাল, আমাদের নাম।
+  হোম স্ক্রিনের উইজেট — মালিকের ২০২৬-০৯-১৮ তারিখের মকআপ অনুযায়ী।
+
+  “এখানে যে Widget আছে সেখানে আপনি Moviebox এর মতো রিয়েল অ্যাপের স্ক্রিনশট বসিয়ে দিয়ে
+  প্রফেশনাল ডিজাইনে করতে পারেন না” — তাই এখন উইজেটে দুই সারি: উপরে আমাদের লোগো, সার্চ পিল ও
+  রিফ্রেশ; নিচে চারটি আসল পোস্টার (ফোনে আগে দেখা টাইটেল থেকেই, নাম সহ)। সিস্টেমটা তাদের মতো,
+  রং-নাম-লোগো সম্পূর্ণ আমাদের।
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/mh_widget_root"
@@ -9,7 +13,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/mh_widget_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -18,40 +22,242 @@
         android:orientation="horizontal">
 
         <ImageView
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:contentDescription="@string/app_name"
             android:src="@mipmap/ic_launcher" />
 
-        <TextView
+        <LinearLayout
+            android:id="@+id/mh_widget_search"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="9dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:maxLines="1"
-            android:text="@string/app_name"
-            android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:background="@drawable/mh_widget_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="7dp">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="@string/widget_search"
+                android:src="@drawable/mh_widget_search" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/widget_hint"
+                android:textColor="#FF9A9CA3"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/mh_widget_refresh"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/widget_refresh"
+            android:padding="2dp"
+            android:src="@drawable/mh_widget_refresh" />
     </LinearLayout>
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:maxLines="1"
-        android:text="@string/widget_line"
-        android:textColor="#FFB3B3B3"
-        android:textSize="11sp" />
-
+    <!-- চারটি পোস্টার। ছবি না থাকলে পুরো সারিটাই লুকানো থাকে (MhWidget.build)। -->
     <LinearLayout
+        android:id="@+id/mh_widget_tiles"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/mh_tile_0"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/mh_tile_0_img"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/mh_widget_tile"
+                    android:contentDescription="@string/widget_description"
+                    android:scaleType="centerCrop" />
+
+                <ImageView
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/mh_widget_play_bg"
+                    android:contentDescription="@string/widget_description"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_pip_play" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/mh_tile_0_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/mh_tile_1"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/mh_tile_1_img"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/mh_widget_tile"
+                    android:contentDescription="@string/widget_description"
+                    android:scaleType="centerCrop" />
+
+                <ImageView
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/mh_widget_play_bg"
+                    android:contentDescription="@string/widget_description"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_pip_play" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/mh_tile_1_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/mh_tile_2"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/mh_tile_2_img"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/mh_widget_tile"
+                    android:contentDescription="@string/widget_description"
+                    android:scaleType="centerCrop" />
+
+                <ImageView
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/mh_widget_play_bg"
+                    android:contentDescription="@string/widget_description"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_pip_play" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/mh_tile_2_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/mh_tile_3"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ImageView
+                    android:id="@+id/mh_tile_3_img"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/mh_widget_tile"
+                    android:contentDescription="@string/widget_description"
+                    android:scaleType="centerCrop" />
+
+                <ImageView
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/mh_widget_play_bg"
+                    android:contentDescription="@string/widget_description"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_pip_play" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/mh_tile_3_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- পোস্টার আসার আগে (একেবারে নতুন ইনস্টল) দুইটি পিলই থাকে। -->
+    <LinearLayout
+        android:id="@+id/mh_widget_pills"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:visibility="gone">
 
         <TextView
-            android:id="@+id/mh_widget_search"
+            android:id="@+id/mh_widget_open"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -60,7 +266,7 @@
             android:maxLines="1"
             android:paddingTop="8dp"
             android:paddingBottom="8dp"
-            android:text="@string/widget_search"
+            android:text="@string/app_name"
             android:textColor="#FFFFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />

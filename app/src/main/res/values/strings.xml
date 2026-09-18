@@ -7,4 +7,6 @@
     <string name="widget_line">Films · Series · Shorts</string>
     <string name="widget_search">Search</string>
     <string name="widget_clips">Shorts</string>
+    <string name="widget_hint">Search for a movie, series, shorts</string>
+    <string name="widget_refresh">Refresh</string>
 </resources>

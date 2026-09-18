@@ -10,23 +10,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import dev.sourovstore.moviehouse.ui.theme.MhBg
-import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -84,39 +78,23 @@ fun WidgetOffer(onAdd: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
-/** The widget as it will really look, drawn small inside the invitation. */
+/**
+ * The widget as it will really look.
+ *
+ * THE OWNER, 2026-09-18: *“যদি আপনার স্ক্রিনশট নিতে সমস্যা হয় তাহলে আমার দেওয়া এই ইমেজটা
+ * ব্যাবহার করতে পারেন পার্ফেক্টভাবে”* — so this is his own picture of it, the same one the
+ * launcher's widget list now shows (`res/xml/mh_widget_info.xml`, previewImage), and the
+ * layout it shows is what `mh_widget.xml` really draws: our mark, a search line, four posters
+ * with their names. A drawn-by-hand imitation of a widget is exactly the thing he objected
+ * to; one picture, used in both places, cannot drift from what gets added.
+ */
 @Composable
 private fun WidgetPreview() {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF1E1A1D), MhBg)))
-            .padding(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(MhRed),
-                contentAlignment = Alignment.Center,
-            ) { IconPlay(11.dp, Color.White) }
-            Spacer(Modifier.width(8.dp))
-            Text("MovieHouse", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text("Films  ·  Series  ·  Shorts", color = MhTextSecondary, fontSize = 10.5.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MhRed)
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Search", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MhCard)
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Shorts", color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center) }
-        }
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(
+            dev.sourovstore.moviehouse.R.drawable.mh_widget_preview
+        ),
+        contentDescription = "MovieHouse widget",
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
+    )
 }

@@ -581,6 +581,24 @@ object MovieBoxClient {
         }
     }
 
+    /**
+     * The shorts feed came back empty on a real handset — say so, from the handset.
+     *
+     * THE OWNER, 2026-09-18: *“কোনো শর্টস চলেই না বলতে খালি লোডিং নেয়”*. From a datacentre
+     * their short section answers normally (measured the same evening: seven subjects for
+     * Bangladesh, three of them with real short episodes), so an empty feed on a phone is a
+     * fact only the phone can report. Fire and forget, no account, no token, no IP.
+     */
+    suspend fun noteClips(
+        subjects: Int, kept: Int, familyHid: Int, answered: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        diag(
+            step = "clips", path = "app", subjectId = null, title = "",
+            se = subjects, ep = kept, streams = familyHid, startedAt = System.currentTimeMillis(),
+            detail = if (answered) "answered" else "no answer",
+        )
+    }
+
     private suspend fun resolveViaWeb(
         r: Recipe, type: String, title: String, year: String?, season: Int?, episode: Int?,
         startIndex: Int, knownSubjectId: String?, knownDetailPath: String?,

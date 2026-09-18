@@ -66,6 +66,7 @@ import dev.sourovstore.moviehouse.ui.player.ScrubBar
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -113,6 +114,73 @@ const val CLIP_MAX_SECONDS: Int = 15 * 60
 /** True when this length belongs in the ordinary player rather than in the swipe feed. */
 fun clipTooLong(seconds: Int): Boolean = seconds > CLIP_MAX_SECONDS
 
+/**
+ * WHY A SPINNER MUST NEVER BE THE ANSWER
+ * =============================================================================
+ * THE OWNER, 2026-09-18: *“এবার আবার কোনো শর্টস চলেই না বলতে খালি লোডিং নেয় যা সত্যিই
+ * হাস্যকর”* — and he is right to laugh at it. This screen had exactly one way of saying
+ * anything at all: a red ring, for ever, whenever the feed ended up empty. Every reason it
+ * can end up empty led to the same ring, so the screen told him nothing and told me nothing.
+ *
+ * Measured from here the same evening, against their own library: their short section holds
+ * seven subjects for Bangladesh, of which three carry real short episodes (130 s, 146 s,
+ * 59 s) and four carry a single file 35 to 115 minutes long — and the 15-minute line added in
+ * 1.2.8 throws those four away, correctly. So a page of their catalogue CAN be all-long, and
+ * when it is, the old loop spent its whole budget on it and left the feed empty with no word
+ * about why.
+ *
+ * From now on the screen says which of the four things happened, offers Retry, and the same
+ * line is posted to our gateway ([MovieBoxClient.noteClips]) so the next report is evidence
+ * rather than a guess.
+ */
+enum class ClipsTrouble { NONE, OFFLINE, FAMILY_MODE, NO_SHORTS }
+
+/**
+ * Pure, so it is tested rather than believed: which of the four states the feed is in.
+ *
+ * @param answered whether the origin's shorts section answered at all
+ * @param subjects how many titles the walk produced (after Family Mode filtered)
+ * @param filteredByFamily how many titles Family Mode removed
+ * @param kept how many clips ended up in the feed
+ */
+fun clipsTrouble(
+    answered: Boolean,
+    subjects: Int,
+    filteredByFamily: Int,
+    kept: Int,
+): ClipsTrouble = when {
+    kept > 0 -> ClipsTrouble.NONE
+    !answered -> ClipsTrouble.OFFLINE
+    subjects == 0 && filteredByFamily > 0 -> ClipsTrouble.FAMILY_MODE
+    else -> ClipsTrouble.NO_SHORTS
+}
+
+/**
+ * The rung below the one that will not start, or null when there is nothing lower.
+ *
+ * A short is published in up to four files (measured 2026-09-18 on their own feed:
+ * 360/480/720/1080 for one Bangladeshi episode), and the feed opens the best of them. When
+ * that file will not begin at all — a phone on a thin line, a decoder that refuses this
+ * profile — waiting is the one thing that must not happen: the viewer sees a black page and
+ * calls it loading, which is exactly the owner's report of 2026-09-18. So the feed steps
+ * down a rung, and only when there is no rung left does it leave the clip behind.
+ */
+fun nextClipRung(rungs: List<String>, playing: String?): String? {
+    val ladder = rungs.mapNotNull { r -> r.trim().toIntOrNull()?.let { it to r } }
+        .sortedByDescending { it.first }
+    if (ladder.isEmpty()) return null
+    val cur = playing?.trim()?.toIntOrNull() ?: ladder.first().first
+    return ladder.firstOrNull { it.first < cur }?.second
+}
+
+/** What the viewer reads when the feed has nothing. No guessing, no blame, and a way on. */
+fun clipsTroubleLine(trouble: ClipsTrouble): String = when (trouble) {
+    ClipsTrouble.NONE -> ""
+    ClipsTrouble.OFFLINE -> "Shorts could not be reached. Check the connection and try again."
+    ClipsTrouble.FAMILY_MODE -> "Family Mode is on, and it hides every short we could show here."
+    ClipsTrouble.NO_SHORTS -> "No short episodes came back this time. Try again."
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun ClipsScreen(
@@ -151,6 +219,17 @@ fun ClipsScreen(
     var nextSubject by remember { mutableIntStateOf(ClipsMemory.nextSubject) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    /*
+     * WHAT THE SCREEN KNOWS WHEN IT HAS NOTHING (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * Three counters and a flag, so an empty feed can name its reason instead of spinning:
+     * whether their section answered at all, how many titles the walk produced, and how
+     * many Family Mode took away. See [clipsTrouble].
+     */
+    var answered by remember { mutableStateOf(false) }
+    var familyHid by remember { mutableIntStateOf(0) }
+    var working by remember { mutableStateOf(true) }
+    var retries by remember { mutableIntStateOf(0) }
     var featuredDone by remember { mutableStateOf(ClipsMemory.featuredDone) }
     /** Each title's own episode list, as their endpoint gave it, for the picker and the next episode. */
     val episodes = ClipsMemory.episodes
@@ -166,6 +245,8 @@ fun ClipsScreen(
     var qualityPick by remember { mutableStateOf<String?>(null) }  // "720" or null = best
     var speed by remember { mutableFloatStateOf(1f) }
     var paused by remember { mutableStateOf(false) }
+    // Whether the file is still filling its buffer, so the page can say so.
+    var buffering by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(ClipSheet.NONE) }
     val dubsCache = remember { mutableStateMapOf<String, List<MovieBoxMobile.Dub>>() }
     // Captions, per episode of a subject, asked only when the sheet is opened. The chosen
@@ -186,6 +267,10 @@ fun ClipsScreen(
         // The picture is drawn on a plain SurfaceView, which renders no text, so the
         // player's cues are read out and drawn by hand — same approach as the big player.
         val l = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+            }
+
             override fun onCues(cueGroup: CueGroup) {
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
@@ -218,8 +303,10 @@ fun ClipsScreen(
         val made = MovieBoxCards.cards(
             ordered, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
             preferLanguage = MbRegion.languageName(mine),
-        ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
-        subjects = subjects + clipsTaste(made)
+        )
+        val shown = made.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        familyHid += made.size - shown.size
+        subjects = subjects + clipsTaste(shown)
     }
 
     /** Their next page of shorts, ordered for this viewer, adult titles routed away. */
@@ -231,13 +318,16 @@ fun ClipsScreen(
         if (got == null) {
             failed = feed.isEmpty()
         } else {
+            answered = true
             val made = MovieBoxCards.cards(
                 got.hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
                 // Their dub of a foreign short is the one a viewer here can follow — see
                 // MbRegion.languageName and MovieBoxCards.cards(preferLanguage).
                 preferLanguage = MbRegion.languageName(MbRegion.languageCode()),
-            ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
-            subjects = subjects + clipsTaste(made)
+            )
+            val shown = made.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+            familyHid += made.size - shown.size
+            subjects = subjects + clipsTaste(shown)
             page = next
             more = got.hasMore
         }
@@ -257,10 +347,26 @@ fun ClipsScreen(
      * they watched through ([advanceFrom]) and can jump anywhere from the episode sheet;
      * whoever does not, meets a different title on the next swipe.
      */
+    /*
+     * SIX AT A TIME, AND A BUDGET THAT DOES NOT RUN OUT ON THE LONG ONES
+     * -------------------------------------------------------------------------
+     * THE OWNER, 2026-09-18: *“কোনো শর্টস চলেই না বলতে খালি লোডিং নেয়”*.
+     *
+     * The old loop asked their server for one title's episodes, waited, asked for the next,
+     * and gave itself eight of those waits in total. Measured against their own catalogue on
+     * 2026-09-18: four of Bangladesh's seven short subjects carry a single 35-to-115-minute
+     * file, which the 15-minute line correctly refuses — so four of the eight waits could be
+     * spent on titles that can never enter the feed, and a page of their catalogue that is
+     * all-long emptied the budget and left the ring spinning.
+     *
+     * Now six titles are asked at once and the budget counts ROUNDS of six, so a first
+     * playable short arrives in about one round trip instead of up to eight, and an all-long
+     * page costs one round rather than the whole budget.
+     */
     suspend fun fillFeed() {
-        var guard = 0
-        while (feed.size < 24 && guard < 8) {
-            guard++
+        var rounds = 0
+        while (feed.size < 24 && rounds < 6) {
+            rounds++
             if (nextSubject >= subjects.size) {
                 loadSubjects()
                 // Only when their country-filtered pages are exhausted do the library's
@@ -268,10 +374,24 @@ fun ClipsScreen(
                 if (nextSubject >= subjects.size) loadFeatured()
                 if (nextSubject >= subjects.size) return
             }
-            val card = subjects[nextSubject]
-            nextSubject++
+            val batch = mutableListOf<Card>()
+            while (nextSubject < subjects.size && batch.size < 6) {
+                batch.add(subjects[nextSubject])
+                nextSubject++
+            }
+            val asked = kotlinx.coroutines.coroutineScope {
+                batch.map { card ->
+                    async {
+                        val id = card.mbId
+                        val got: List<MovieBoxMobile.Clip> =
+                            if (id == null) emptyList()
+                            else runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
+                        card to got
+                    }
+                }.map { it.await() }
+            }
+            for ((card, clips) in asked) {
             val id = card.mbId ?: continue
-            val clips = runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
             if (clips.isEmpty()) continue
             /*
              * A CLIP IS A SHORT THING (owner, 2026-09-18)
@@ -286,22 +406,61 @@ fun ClipsScreen(
             episodes[id] = clips
             val opener = clips.firstOrNull { !clipTooLong(it.seconds) } ?: continue
             feed = feed + ClipItem(card, opener)
+            }
         }
     }
 
-    LaunchedEffect(Settings.familyMode) {
+    LaunchedEffect(Settings.familyMode, retries) {
         if (feed.isEmpty()) {
+            working = true
             if (subjects.isEmpty()) loadSubjects()
             fillFeed()
+            working = false
+            // The one line that turns the next report into evidence: what this handset
+            // really got back, kept for a week by our own gateway.
+            if (feed.isEmpty()) {
+                MovieBoxClient.noteClips(
+                    subjects = subjects.size, kept = feed.size, familyHid = familyHid,
+                    answered = answered,
+                )
+            }
         }
     }
 
     if (feed.isEmpty()) {
         Box(Modifier.fillMaxSize().background(MhBlack), Alignment.Center) {
-            if (failed) {
-                Text("Clips are not available right now.", color = Color.White, fontSize = 13.sp)
-            } else {
+            if (working) {
                 CircularProgressIndicator(color = MhRed)
+            } else {
+                // NEVER A RING WITH NO END (owner, 2026-09-18): the reason, then a way on.
+                Column(
+                    Modifier.padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        if (failed) "Shorts could not be reached. Check the connection and try again."
+                        else clipsTroubleLine(
+                            clipsTrouble(answered, subjects.size, familyHid, feed.size)
+                        ),
+                        color = Color.White, fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(20.dp)).background(MhRed)
+                            .clickable {
+                                failed = false
+                                nextSubject = 0
+                                featuredDone = false
+                                more = true
+                                page = 0
+                                subjects = emptyList()
+                                familyHid = 0
+                                retries += 1
+                            }
+                            .padding(horizontal = 22.dp, vertical = 9.dp),
+                    ) { Text("Try again", color = Color.White, fontSize = 13.sp) }
+                }
             }
         }
         return
@@ -367,6 +526,53 @@ fun ClipsScreen(
         val id = current?.clip?.subjectId
         if (id != null && id !in dubsCache) {
             dubsCache[id] = runCatching { MovieBoxClient.dubsOf(id) }.getOrNull().orEmpty()
+        }
+    }
+    /*
+     * A FILE THAT WILL NOT OPEN IS NOT A BLACK PAGE
+     * -------------------------------------------------------------------------
+     * Their clip addresses are signed and they expire (measured 2026-09-18: `Expires=` a
+     * week out), and any single file can be gone. Until now that meant the feed sat on a
+     * black page with a spinner and the viewer had to guess whether to swipe. Now the dead
+     * clip leaves the feed and the next one starts, which is what their own feed does.
+     */
+    DisposableEffect(player, feed.size) {
+        val l = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val at = pager.currentPage
+                if (feed.getOrNull(at) == null) return
+                feed = feed.filterIndexed { i, _ -> i != at }
+                lastMini = ""
+            }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
+    /*
+     * TWELVE SECONDS, THEN A LOWER RUNG, THEN THE NEXT CLIP
+     * -------------------------------------------------------------------------
+     * THE OWNER, 2026-09-18: *“কোনো শর্টস চলেই না বলতে খালি লোডিং নেয়”*. Whatever the cause of
+     * a file that will not begin — a thin line, a refused profile, an address that has
+     * expired — the answer is never to sit there. Twelve seconds without a first frame steps
+     * down to the rung below ([nextClipRung]); with no rung left the clip leaves the feed and
+     * the next one starts.
+     */
+    LaunchedEffect(chosenUrl, pager.currentPage) {
+        val item = current ?: return@LaunchedEffect
+        if (chosenUrl == null) return@LaunchedEffect
+        delay(12_000)
+        if (player.playbackState == Player.STATE_READY || player.currentPosition > 0) {
+            return@LaunchedEffect
+        }
+        val lower = nextClipRung(item.clip.variants.map { it.resolution }, qualityPick)
+        if (lower != null) {
+            qualityPick = lower
+            return@LaunchedEffect
+        }
+        val at = pager.currentPage
+        if (feed.getOrNull(at) != null) {
+            feed = feed.filterIndexed { i, _ -> i != at }
+            lastMini = ""
         }
     }
     LaunchedEffect(speed, chosenUrl) { player.setPlaybackSpeed(speed) }
@@ -552,6 +758,15 @@ fun ClipsScreen(
                     indication = null,
                 ) { paused = !paused }
             )
+            // Waiting is said out loud, not left as a black page (owner, 2026-09-18).
+            if (index == pager.currentPage && !paused && buffering) {
+                Box(Modifier.align(Alignment.Center)) {
+                    CircularProgressIndicator(
+                        color = Color.White, strokeWidth = 2.dp,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
             if (paused && index == pager.currentPage) {
                 Box(
                     Modifier.align(Alignment.Center).size(64.dp)

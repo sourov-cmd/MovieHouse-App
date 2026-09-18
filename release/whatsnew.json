@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 32,
+   "versionName": "1.2.10",
+   "date": "2026-09-18",
+   "highlights": [
+    {
+     "title": "Shorts that start, or say why",
+     "body": "The feed now asks for six titles at a time instead of one, a file that will not begin steps down a quality or is passed over, and a feed with nothing in it says so and offers Try again."
+    },
+    {
+     "title": "One player for both screens",
+     "body": "Going full screen and coming back does not load anything again: the film you are watching simply moves to the other screen."
+    },
+    {
+     "title": "The small picture does everything the big one does",
+     "body": "Swipe across it to move through the film from exactly where you are, hold it down for double speed, and the volume and brightness read-outs sit in the middle of the picture."
+    },
+    {
+     "title": "A window you can move, and a widget with real posters",
+     "body": "The floating window inside the app drags anywhere on the screen, and the home-screen widget carries four of your own posters with a search line above them."
+    }
+   ]
+  },
+  {
    "versionCode": 31,
    "versionName": "1.2.9",
    "date": "2026-09-18",

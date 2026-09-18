@@ -113,6 +113,8 @@ fun InlineStage(
     var skipTotal by remember { mutableIntStateOf(0) }
     var scrubTo by remember { mutableStateOf<Long?>(null) }
     var scrubFrom by remember { mutableLongStateOf(-1L) }
+    /** True while a finger is holding the picture down for double speed. */
+    var held by remember { mutableStateOf(false) }
 
     val playing = PlaybackHost.playing
     val position = PlaybackHost.position
@@ -164,19 +166,45 @@ fun InlineStage(
                     PlaybackHost.nudge(if (forward) secs * 1000L else -secs * 1000L)
                 },
                 onSingleTap = { controls = !controls },
-                onHold = { },
+                /*
+                 * PRESS AND HOLD FOR DOUBLE SPEED, HERE TOO (owner, 2026-09-18)
+                 * -----------------------------------------------------------------
+                 * *“এখন ছোটো পর্দায় Tap করে ধরে রাখলে যে 2X এ চলে বড় পর্দায় তা কিন্তু ছোটো
+                 * পর্দায় নাই”* — it was an empty lambda here while the full screen had it.
+                 * The same setting decides the speed on both screens, and letting go puts
+                 * the viewer's own chosen speed back rather than 1x.
+                 */
+                onHold = { on ->
+                    held = on
+                    PlaybackHost.setSpeed(
+                        if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f
+                        else Settings.playbackSpeed,
+                    )
+                },
                 onGestureEnd = {
                     scrubTo?.let { PlaybackHost.seekTo(it) }
                     scrubTo = null
                     scrubFrom = -1L
                 },
+                /*
+                 * WHY EVERY SCRUB WENT BACKWARDS (owner, 2026-09-18)
+                 * -----------------------------------------------------------------
+                 * *“এখন কাটা-কাটি করার চেষ্টা করলে সঠিকভাবে ভিডিও এগোনো পিছানো না করে সবসময়
+                 * পিছাতে থাকে বলতে গেলে প্রথম থেকেই আবার ভিডিও চালু হয়”*.
+                 *
+                 * He is describing this exactly. The gesture engine is a `pointerInput`
+                 * whose lambdas are created once, so `position` and `duration` read here
+                 * were the values from the composition that BUILT the modifier — zero, at
+                 * the moment the page opened. Every drag therefore measured from zero and
+                 * landed back at the beginning. The live figures are read from the host
+                 * (an object, never a captured snapshot), and the span is the film's own,
+                 * so a long film and a short episode both feel right ([seekTargetMs]).
+                 */
                 onHorizontalDrag = { dx, widthPx ->
-                    if (duration > 0 && widthPx > 0) {
-                        if (scrubFrom < 0) scrubFrom = position
-                        // A full width of the small picture is 90 seconds, the same feel as
-                        // the full screen at its own size.
-                        val delta = (dx / widthPx) * 90_000f
-                        scrubTo = (scrubFrom + delta.toLong()).coerceIn(0, duration)
+                    val dur = PlaybackHost.duration
+                    if (dur > 0 && widthPx > 0) {
+                        if (scrubFrom < 0) scrubFrom = PlaybackHost.position
+                        scrubTo = seekTargetMs(scrubFrom, dx, widthPx, dur)
                     }
                 },
             )
@@ -212,9 +240,25 @@ fun InlineStage(
             }
         }
 
-        scrubTo?.let { t -> ScrubPreview(t, t - (if (scrubFrom >= 0) scrubFrom else t), duration) }
-        gauge?.let { (label, value) -> GaugeReadout(label, value) }
-        if (skipSeq > 0) SkipBurst(skipSide, skipTotal, skipSeq)
+        /*
+         * IN THE MIDDLE, NOT IN A CORNER (owner, 2026-09-18)
+         * ---------------------------------------------------------------------------------
+         * *“সাউন্ড বাড়ানো-কমানো বা Brightness … করলে Preview টা উপরে বাম দিকের কর্ণারে দেখায়
+         * এটা কেমন কথা আর এটা দেখতেও প্রফেশনাল লাগে না”* — right again: these three read-outs
+         * were dropped into the Box with no alignment at all, so they landed top-left, while
+         * the full screen centres the same three. Centred here now, from one place.
+         */
+        Box(Modifier.matchParentSize(), Alignment.Center) {
+            scrubTo?.let { t -> ScrubPreview(t, t - (if (scrubFrom >= 0) scrubFrom else t), PlaybackHost.duration) }
+            gauge?.let { (label, value) -> GaugeReadout(label, value) }
+            if (skipSeq > 0) SkipBurst(skipSide, skipTotal, skipSeq)
+        }
+        // The same pill the full screen shows while a finger holds the picture down.
+        if (held) {
+            Box(Modifier.matchParentSize().padding(top = 10.dp), Alignment.TopCenter) {
+                HoldSpeedPill(Settings.holdSpeed)
+            }
+        }
 
         if (controls && !Pip.active) {
             Box(Modifier.matchParentSize()) {
@@ -303,7 +347,19 @@ private fun InlineControlBar(
 @Composable
 fun MiniWindow(onOpen: () -> Unit) {
     val density = LocalDensity.current
-    var offset by remember { mutableStateOf<IntOffset?>(null) }
+    /*
+     * WHY IT COULD NOT BE MOVED (owner, 2026-09-18)
+     * ---------------------------------------------------------------------------------
+     * *“অ্যাপের ভিতরেই যে PIP হয় সেটা পার্ফেক্ট হয় নাই কারন এইটা নড়া-চড়া করা যায় না”* — and this
+     * is the whole of it. The window was dragged with `detectDragGestures`, but the position
+     * it added the finger's movement to was a value read during composition and captured by
+     * the gesture block, which Compose does not restart while a finger is down. Every event
+     * therefore added its own two or three pixels to the SAME starting point, so the window
+     * quivered where it stood and came back. Two float states, read inside the callback, move
+     * with the finger — and the drag is `consume`d, so nothing behind the window steals it.
+     */
+    var dragX by remember { mutableStateOf<Float?>(null) }
+    var dragY by remember { mutableStateOf<Float?>(null) }
     var controls by remember { mutableStateOf(true) }
     val aspect = PlaybackHost.aspect.takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -318,21 +374,27 @@ fun MiniWindow(onOpen: () -> Unit) {
         val h = if (portrait) 232.dp else (196.dp * 9f / 16f)
         val maxX = with(density) { (maxWidth - w - 12.dp).toPx() }.coerceAtLeast(0f)
         val maxY = with(density) { (maxHeight - h - 90.dp).toPx() }.coerceAtLeast(0f)
-        val start = remember(maxX, maxY) { IntOffset(maxX.roundToInt(), maxY.roundToInt()) }
-        val at = offset ?: start
         LaunchedEffect(controls) { if (controls) { delay(2600); controls = false } }
         Box(
-            Modifier.offset { at }
+            Modifier.offset {
+                IntOffset(
+                    (dragX ?: maxX).coerceIn(0f, maxX).roundToInt(),
+                    (dragY ?: maxY).coerceIn(0f, maxY).roundToInt(),
+                )
+            }
                 .size(w, h)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color.Black)
                 .pointerInput(maxX, maxY) {
-                    detectDragGestures { _, drag ->
-                        val next = IntOffset(
-                            (at.x + drag.x).coerceIn(0f, maxX).roundToInt(),
-                            (at.y + drag.y).coerceIn(0f, maxY).roundToInt(),
-                        )
-                        offset = next
+                    detectDragGestures(
+                        onDragStart = {
+                            if (dragX == null) dragX = maxX
+                            if (dragY == null) dragY = maxY
+                        },
+                    ) { change, drag ->
+                        change.consume()
+                        dragX = ((dragX ?: maxX) + drag.x).coerceIn(0f, maxX)
+                        dragY = ((dragY ?: maxY) + drag.y).coerceIn(0f, maxY)
                     }
                 }
                 .clickable { controls = true }
