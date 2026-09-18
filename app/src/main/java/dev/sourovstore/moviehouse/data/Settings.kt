@@ -47,9 +47,10 @@ object Settings {
         streamQuality = sp.getString(K_STQ, "Auto") ?: "Auto"
         preferredAudio = sp.getString(K_AUDIO, "Original") ?: "Original"
         audioLanguage = sp.getString(K_AUDIOLANG, "") ?: ""
-        // On by default: a file that carries its own black bars looks broken on a phone,
-        // and the picture is never cut off, so there is nothing to lose by removing them.
-        fillScreen = sp.getBoolean(K_FILLSCREEN, true)
+        // Off by default from 1.2.9, under a new key so the old default cannot survive an
+        // update: growing the picture until the file's own bars leave the screen IS a crop,
+        // and a film is played at its own shape here unless the viewer asks otherwise.
+        fillScreen = sp.getBoolean(K_FILLSCREEN2, false)
         // Off by default. Switching captions on for everybody, unasked, is what made the
         // film reload a few seconds after it started, and a caption nobody chose is not
         // worth one second of loading to anybody.
@@ -67,6 +68,7 @@ object Settings {
         playbackSpeed = sp.getFloat(K_PLAYSPEED, 1f)
         gesturesEnabled = sp.getBoolean(K_GESTURES, true)
         coachDone = sp.getBoolean(K_COACH, false)
+        widgetOffered = sp.getBoolean(K_WIDGET, false)
         keepHistory = sp.getBoolean(K_HISTORY, true)
     }
 
@@ -83,7 +85,7 @@ object Settings {
     private const val K_STQ = "stream_quality"
     private const val K_AUDIO = "preferred_audio"
     private const val K_AUDIOLANG = "audio_language"
-    private const val K_FILLSCREEN = "fill_screen"
+    private const val K_FILLSCREEN2 = "fill_screen_v2"
     private const val K_SUBS = "subtitle_language"
     private const val K_SUBSIZE = "subtitle_size"
     private const val K_BG = "background_play"
@@ -98,6 +100,7 @@ object Settings {
     private const val K_PLAYSPEED = "playback_speed"
     private const val K_GESTURES = "gestures_enabled"
     private const val K_COACH = "coach_done"
+    private const val K_WIDGET = "widget_offered_v1"
     private const val K_HISTORY = "keep_history"
     private const val K_RECENTQ = "recent_searches_v1"
     private const val K_CLIPREACT = "clip_reactions"
@@ -148,8 +151,16 @@ object Settings {
      * to server and from film to film, while [preferredAudio] stays the setting they chose.
      */
     var audioLanguage by mutableStateOf(""); private set
-    /** Remove black bars that are part of the file itself (R-P2). */
-    var fillScreen by mutableStateOf(true); private set
+    /**
+     * Remove black bars that are part of the file itself (R-P2).
+     *
+     * Off from 1.2.9, and under a new key so that the old default cannot survive an
+     * update. Removing bars means growing the picture until they leave the screen, which
+     * is a crop — and the owner's rule, set on 2026-09-18, is that a film plays at its own
+     * shape and nothing is ever cut off or stretched unless the viewer asks for it. The
+     * switch is still in Settings for whoever wants it.
+     */
+    var fillScreen by mutableStateOf(false); private set
     var subtitleLanguage by mutableStateOf("Off"); private set
     var subtitleSize by mutableStateOf("Medium"); private set
     var background by mutableStateOf(false); private set
@@ -165,6 +176,12 @@ object Settings {
     var playbackSpeed by mutableFloatStateOf(1f); private set
     var gesturesEnabled by mutableStateOf(true); private set
     var coachDone by mutableStateOf(false); private set
+    /**
+     * Whether the home-screen widget has already been offered. The offer is made once, on
+     * the first open, and never again however it was answered — an invitation that returns
+     * every launch is an advertisement.
+     */
+    var widgetOffered by mutableStateOf(false); private set
     var keepHistory by mutableStateOf(true); private set
 
     fun updateFamilyMode(v: Boolean) { familyMode = v; put(K_FAMILY, v) }
@@ -191,7 +208,7 @@ object Settings {
     fun updateStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
     fun updatePreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
     fun updateAudioLanguage(v: String) { audioLanguage = v; put(K_AUDIOLANG, v) }
-    fun updateFillScreen(v: Boolean) { fillScreen = v; put(K_FILLSCREEN, v) }
+    fun updateFillScreen(v: Boolean) { fillScreen = v; put(K_FILLSCREEN2, v) }
     fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
     fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
     fun updateBackground(v: Boolean) { background = v; put(K_BG, v) }
@@ -206,6 +223,7 @@ object Settings {
     fun updatePlaybackSpeed(v: Float) { playbackSpeed = v; if (::sp.isInitialized) sp.edit().putFloat(K_PLAYSPEED, v).apply() }
     fun updateGesturesEnabled(v: Boolean) { gesturesEnabled = v; put(K_GESTURES, v) }
     fun markCoachDone() { coachDone = true; put(K_COACH, true) }
+    fun markWidgetOffered() { widgetOffered = true; put(K_WIDGET, true) }
     fun updateKeepHistory(v: Boolean) { keepHistory = v; put(K_HISTORY, v) }
 
     /**
