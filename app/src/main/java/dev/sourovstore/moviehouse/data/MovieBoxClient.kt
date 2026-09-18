@@ -1262,7 +1262,11 @@ object MovieBoxClient {
         val r = recipe() ?: return@withContext emptyMap()
         val mob = r.mobile ?: return@withContext emptyMap()
         if (!r.enabled) return@withContext emptyMap()
-        runCatching { MovieBoxMobile.seasons(mob, subjectId) }.getOrElse { emptyMap() }
+        val map = runCatching { MovieBoxMobile.seasons(mob, subjectId) }.getOrElse { emptyMap() }
+        // Noted for the player: when an episode comes back with nothing, the reason is
+        // often that the library never had it, and that is what the viewer should read.
+        if (map.isNotEmpty()) MbAvailability.rememberEpisodes(subjectId, map)
+        map
     }
 
     /**

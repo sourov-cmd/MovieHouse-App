@@ -1,5 +1,76 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-18 (সবচেয়ে নতুন সত্য; নিচের 09-16 ব্লক তার আগের)
+>
+> - **সবার জন্য লাইভ = ১.২.৪ (26)** (`account.sourovstore.dev/v1/app/latest`-এ মাপা 2026-09-18)।
+>   **১.২.৫ (27) ও ১.২.৬ (28) কখনোই প্রকাশ হয়নি**, আর **১.২.৬-এর APK মালিকের হাতেও যায়নি**
+>   (রিলিজ asset-এর download count শূন্য) — আগের সেশনের ক্রেডিট ওখানেই শেষ হয়েছিল।
+> - **১.২.৭ (29)** = মালিকের 2026-09-18-এর রায়ের বাকি অংশ (নিচে §২৪)। ১.২.৬-এর সব কাজ এর ভিতরেই আছে,
+>   তাই মালিককে **একটাই টেস্ট বিল্ড** দিলেই হবে।
+> - নিয়ম আগের মতোই: **মালিক আগে টেস্ট করবেন**, তারপর তাঁর "হ্যা"-তে KV + `app_config` প্রকাশ।
+> - টেস্ট বিল্ড তাঁর হাতে যায় **GitHub Release-এর লিংক দিয়ে** (§২৪.২ — কেন অন্য পথগুলো বন্ধ)।
+
+## ২৪. ১.২.৭ (২৯) — ২০২৬-০৯-১৮, মালিকের রায়ের বাকি অংশ
+
+### ২৪.১ Episode-এর সংখ্যা: এডিশন বদলালে সংখ্যাও বদলায়
+
+মালিক: *"কিছু কিছুর ক্ষেত্রে প্রথম Episode বাদে আর পরেরগুলো চলে না"*, *"Tohfa এটার প্রথমটা চলে
+আর পরেরগুলো চলে না"*।
+
+**মাপা (2026-09-18, তাদের নিজের `season-info`):**
+
+| subject | তাদের উত্তর |
+|---|---|
+| `Tohfa` সিরিজ `4692192566903718736` | season 1, **maxEp 1** |
+| `Squid Game` `3089349649006742360` | `{1: 9, 2: 7, 3: 6}` |
+
+অর্থাৎ Tohfa-র দ্বিতীয় চিপটা "স্ট্রিম ফেল" নয় — **origin-এ ওই episode-ই নেই**, আর আমরা সেটা
+দেখিয়ে তারপর "Could not reach MovieHouse" বলছিলাম, যা মালিককে নিজের নেটওয়ার্ক সন্দেহ করায়।
+
+**দুটো বদল:**
+
+1. `ui/detail/DetailScreen.kt` — audio এডিশন বদলালে (`subjectKey`) **season map ওই subject-এর
+   জন্য আবার আনা হয়**, আর season/episode ওই এডিশনের সীমার ভিতরে টেনে আনা হয়। কারণ এডিশন =
+   আলাদা subject, আর তাদের episode সংখ্যা আলাদা (`Aah Se Aaha Tak` ৬, তার `[Hindi]` ২ — 09-16-এ মাপা)।
+2. `data/PlayCache.kt` (`MbAvailability.rememberEpisodes/maxEpOf`) + `data/MovieBoxClient.seasonsOf`
+   এখন প্রতিটা subject-এর পুরো season map মনে রাখে, আর `ui/player/PlaybackHost.kt` ব্যর্থ resolve-এ
+   সত্যি কথাটা লেখে: *"The library has N episodes in this season so far."* টেস্ট:
+   `data/MbEpisodeTruthTest.kt`।
+
+### ২৪.২ APK মালিকের হাতে দেওয়া — কোন পথটা সত্যিই খোলা (২০২৬-০৯-১৮ মাপা)
+
+| পথ | অবস্থা |
+|---|---|
+| `mirror-apk.yml` workflow_dispatch | **বন্ধ** Viktor-এর GitHub App দিয়ে: `403 Resource not accessible by integration` (dispatch-এর জন্য `actions: write` নেই) |
+| `.github/workflows/*` বদলে অটো-মিরর যোগ করা | **বন্ধ**: push-ই রিজেক্ট হয় — *"refusing to allow a GitHub App to create or update workflow … without `workflows` permission"* |
+| Release asset REST দিয়ে নামানো | **বন্ধ**: `GET /releases/assets/{id}` ৩০২ দেয় আর টুল `location` হেডার ফেরত দেয় না |
+| **মালিক নিজে GitHub Release পাতা থেকে নামানো** | **খোলা** — ১.২.৪ ও ১.২.৫ ঠিক এভাবেই তাঁর হাতে গিয়েছিল (asset-এর download count ১) |
+
+তাই টেস্ট বিল্ড দেওয়ার নিয়ম: main-এ push → CI সই করা APK বানায় ও `v<name>+<code>` রিলিজ রাখে →
+**মালিককে ওই রিলিজের লিংক দেওয়া হয়**। বাইট নিজের হাতে লাগলে (KV-তে প্রকাশ করার সময়) হয়
+ব্রাউজার থেকে দিতে হবে, নয়তো App-কে `workflows`/`actions: write` পারমিশন দিতে হবে।
+
+### ২৪.৩ ⚠️ origin কতটা মাপা যায়, আর কতটা নয় (২০২৬-০৯-১৮, নিজে মেপে)
+
+MovieBox-এর app API (`/wefeed-mobile-bff/*`) **রিজিওন দেখে**:
+
+| কোথা থেকে | উত্তর |
+|---|---|
+| Viktor স্যান্ডবক্স (US) | `403 Service not available in current region` |
+| Cloudflare Worker (EWR ও **SIN** colo) | `440 ServiceNotAvailable` — Cloudflare রেঞ্জ আলাদা করে আটকানো |
+| সিঙ্গাপুরের সাধারণ datacentre IP (প্রক্সি) | **কাজ করে** — `visitor-login` 200, token ৯০ দিন |
+
+প্রক্সি দিয়ে যা **পাওয়া যায়**: `season-info` (কোন season-এ কত episode) — এটাই উপরের বাগটা ধরিয়ে দিয়েছে।
+যা **পাওয়া যায় না**: `play-info`, `resource`, `subject-api/get` — datacentre IP-তে সবগুলোই
+`406 "find no content"` (Fight Club, Squid Game, Tohfa — তিনটেতেই একই)। অর্থাৎ **স্ট্রিম আছে কি নেই
+তা এখান থেকে প্রমাণ করা যায় না**; সেটার প্রমাণ হয় (ক) মালিকের ফোন, (খ) অ্যাপের নিজের
+`/v1/mb-diag` লাইন, (গ) `egress/` বক্স — কোনো residential/মোবাইল লাইনে বসালে।
+
+**রেপ্লিকা ক্লায়েন্টের দুটো ফাঁদ** (Kotlin-এর সাথে হুবহু মেলাতে হবে, নইলে ঘণ্টা নষ্ট):
+`x-client-info` **base64 নয়, প্লেইন JSON**, আর তাতে `device_id` থাকতেই হবে (নইলে
+`400 "DeviceId is required"`); আর `Content-Type: application/json` charset ছাড়া **সব মেথডে**,
+কারণ signature ওটার উপরেও চলে।
+
 > ## ⬛ CURRENT STATE — 2026-09-16 (সবচেয়ে নতুন সত্য; নিচের 09-14 ব্লক তার পরের)
 >
 > ১.২.৩ **`main`-এ merge হয়ে গেছে** (`f1619bc`), CI **সবুজ**, সই করা APK তৈরি।

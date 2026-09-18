@@ -431,11 +431,31 @@ object PlaybackHost {
         }
         if (chosen == null) {
             failed = true
-            // What to say when a season was never published: the library's own answer,
-            // never "could not reach" for something it simply does not hold.
-            val have = MbAvailability.seasonSummary(MbRegistry.get(want.id)?.subjectId ?: want.mbId)
+            // What to say when a season or an episode was never published: the library's
+            // own answer, never "could not reach" for something it simply does not hold.
+            val subject = MbRegistry.get(want.id)?.subjectId ?: want.mbId
+            val have = MbAvailability.seasonSummary(subject)
+            // Their own season-info, asked now if it was never asked before: an episode
+            // past a season's `maxEp` has no file at all, and saying "could not reach"
+            // for it sends the viewer looking for a fault in their connection.
+            val isSeries = want.type == "tv"
+            val wantSeason: Int? = want.season
+            val wantEpisode: Int? = want.episode
+            var maxEp = MbAvailability.maxEpOf(subject, wantSeason)
+            if (maxEp == null && isSeries && !subject.isNullOrBlank()) {
+                runCatching { MovieBoxClient.seasonsOf(subject) }
+                maxEp = MbAvailability.maxEpOf(subject, wantSeason)
+            }
+            val knownSeasons = MbAvailability.seasonsOf(subject)
+            val seasonMissing = isSeries && wantSeason != null &&
+                knownSeasons.isNotEmpty() && !knownSeasons.contains(wantSeason)
+            val episodeMissing = isSeries && maxEp != null && wantEpisode != null &&
+                wantEpisode > maxEp
             status = when {
-                have.isNotEmpty() && want.type == "tv" ->
+                episodeMissing ->
+                    if (maxEp == 1) "This season has one episode in the library so far."
+                    else "The library has " + maxEp + " episodes in this season so far."
+                seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
                 mbOnly -> "Could not reach MovieHouse"
                 else -> "No server has this yet"
