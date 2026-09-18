@@ -60,6 +60,19 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- হোম স্ক্রিনের উইজেট। প্রথমবার অ্যাপ খুললে একবার অফার করা হয়
+             (WidgetOffer), তারপর আর জ্বালানো হয় না। -->
+        <receiver
+            android:name=".widget.MhWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_widget_info" />
+        </receiver>
+
         <!-- ডাউনলোড করা APK ইনস্টল করার জন্য নিজস্ব provider; বাইরের কেউ পড়তে পারে না -->
         <provider
             android:name="androidx.core.content.FileProvider"

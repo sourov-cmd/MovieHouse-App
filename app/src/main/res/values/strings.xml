@@ -2,4 +2,9 @@
     <string name="app_name">MovieHouse</string>
     <!-- Shown by Android in Settings → Notifications as the name of the download channel. -->
     <string name="downloads_channel_name">Downloads</string>
+    <!-- হোম স্ক্রিনের উইজেট: লঞ্চারের উইজেট তালিকায় এই লেখাটাই দেখা যায় -->
+    <string name="widget_description">Films, series and shorts, one tap from your home screen.</string>
+    <string name="widget_line">Films · Series · Shorts</string>
+    <string name="widget_search">Search</string>
+    <string name="widget_clips">Shorts</string>
 </resources>

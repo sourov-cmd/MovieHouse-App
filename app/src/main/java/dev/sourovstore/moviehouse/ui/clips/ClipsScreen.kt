@@ -58,6 +58,7 @@ import dev.sourovstore.moviehouse.ui.common.IconDownload
 import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.common.rememberResumed
+import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.player.AudioLabels
@@ -463,6 +464,55 @@ fun ClipsScreen(
     }
     LaunchedEffect(pager.currentPage) {
         myReaction = current?.clip?.miniId?.let { Settings.clipReaction(it) }
+    }
+
+    /*
+     * A SHORT HAS A FLOATING WINDOW TOO, AT A SHORT'S OWN SHAPE
+     * -------------------------------------------------------------------------
+     * THE OWNER, 2026-09-18: *“আমাদের শোর্টসের কোনো PIP নাই এখনো শর্টসের সাইজ অনুযায়ী”* — and
+     * he was right twice over: this section runs its own player, so the app never even asked
+     * the platform for a window while a short was playing, and the window would have been
+     * 16:9 if it had.
+     *
+     * Registered here as the frontmost player, so the same three buttons the film's window
+     * carries (back 10 · play-pause · forward 10) act on this player, and the window is asked
+     * for at THIS clip's measured shape — a tall window for a 9:16 short.
+     */
+    val clipAspect = remember { mutableFloatStateOf(9f / 16f) }
+    LaunchedEffect(pager.currentPage, feed.size) {
+        val c = feed.getOrNull(pager.currentPage)?.clip ?: return@LaunchedEffect
+        if (c.width > 0 && c.height > 0) clipAspect.floatValue = c.width.toFloat() / c.height
+    }
+    DisposableEffect(player) {
+        val controls = object : Pip.Frontmost.Controls {
+            override val playing: Boolean get() = player.isPlaying || player.playWhenReady
+            override val aspect: Float get() = clipAspect.floatValue
+            // Through the same flag the tap uses, so the window and the page never disagree
+            // about whether this clip is paused.
+            override fun playPause() { paused = !paused }
+            override fun nudge(ms: Long) {
+                runCatching { player.seekTo((player.currentPosition + ms).coerceAtLeast(0L)) }
+            }
+        }
+        Pip.Frontmost.clips = controls
+        onDispose { if (Pip.Frontmost.clips === controls) Pip.Frontmost.clips = null }
+    }
+
+    // While the app is in the floating window this section draws the clip's picture and
+    // nothing else: no rail, no captions, no bar. The platform draws no chrome of its own in
+    // there, so anything of ours would be covering a two-inch picture.
+    if (Pip.active) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { c -> SurfaceView(c) },
+                update = { sv ->
+                    player.setVideoSurfaceView(sv)
+                    player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                },
+                modifier = Modifier.fillMaxWidth().aspectRatio(clipAspect.floatValue),
+            )
+        }
+        return
     }
 
     VerticalPager(state = pager, modifier = Modifier.fillMaxSize().background(Color.Black)) { index ->

@@ -64,6 +64,15 @@ object Pip {
         /** Set by the full screen player while it is on screen; null the rest of the time. */
         var fullscreen: Controls? = null
 
+        /**
+         * Set by the Clips feed while it is on screen. Shorts run their own player, which is
+         * why they had no floating window at all until 1.2.9 — the owner's report of
+         * 2026-09-18: *“আমাদের শোর্টসের কোনো PIP নাই এখনো শর্টসের সাইজ অনুযায়ী”*. A short's
+         * window is asked for at the short's own shape, so it is a tall window, not a
+         * letterboxed 16:9 one.
+         */
+        var clips: Controls? = null
+
         interface Controls {
             val playing: Boolean
             val aspect: Float
@@ -71,18 +80,25 @@ object Pip {
             fun nudge(ms: Long)
         }
 
-        val playing: Boolean get() = fullscreen?.playing ?: PlaybackHost.playing
-        val aspect: Float get() = fullscreen?.aspect ?: PlaybackHost.aspect
+        /**
+         * Which player the window belongs to. The full screen player wins when it is up —
+         * it is literally in front of everything else — then the Clips feed, and otherwise
+         * the app's own player behind the watch page.
+         */
+        val current: Controls? get() = fullscreen ?: clips
+
+        val playing: Boolean get() = current?.playing ?: PlaybackHost.playing
+        val aspect: Float get() = current?.aspect ?: PlaybackHost.aspect
         fun playPause() {
-            val f = fullscreen
+            val f = current
             if (f != null) f.playPause() else PlaybackHost.playPause()
         }
         fun nudge(ms: Long) {
-            val f = fullscreen
+            val f = current
             if (f != null) f.nudge(ms) else PlaybackHost.nudge(ms)
         }
         /** True when there is something a floating window could show. */
-        val live: Boolean get() = fullscreen != null || (PlaybackHost.live && !PlaybackHost.handedOver)
+        val live: Boolean get() = current != null || (PlaybackHost.live && !PlaybackHost.handedOver)
     }
 
     private fun action(context: Context, what: String, iconRes: Int, title: String): RemoteAction {

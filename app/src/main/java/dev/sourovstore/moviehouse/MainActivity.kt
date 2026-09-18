@@ -89,6 +89,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
 import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
+import dev.sourovstore.moviehouse.ui.common.WidgetOffer
+import dev.sourovstore.moviehouse.widget.MhWidget
+import dev.sourovstore.moviehouse.widget.WidgetNav
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -175,9 +178,13 @@ class MainActivity : ComponentActivity() {
 
     private fun readIntent(intent: android.content.Intent?) {
         if (intent == null) return
-        if (DownloadNav.wantsShelf(intent.action, intent.getStringExtra(DownloadNav.EXTRA_OPEN))) {
+        val open = intent.getStringExtra(DownloadNav.EXTRA_OPEN)
+        if (DownloadNav.wantsShelf(intent.action, open)) {
             DownloadNav.openShelf = true
         }
+        // Tapped on the home-screen widget: it says which part of the app it wants, and the
+        // UI consumes that once. Nothing else in the intent is trusted.
+        MhWidget.destinationFor(open)?.let { WidgetNav.open = it }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -320,6 +327,19 @@ class MainActivity : ComponentActivity() {
                 // Whether this gateway offers the Clips and Music sections (see BottomBar).
                 var hasClips by remember { mutableStateOf(false) }
                 var hasMusic by remember { mutableStateOf(false) }
+
+                // Tapped on the home-screen widget. Signed-out users still have to sign in
+                // first, so this only ever moves the tab once the shell is the screen.
+                LaunchedEffect(WidgetNav.open, stack.last()) {
+                    val want = WidgetNav.open ?: return@LaunchedEffect
+                    if (stack.last() != Screen.Shell) return@LaunchedEffect
+                    tab = when (want) {
+                        "search" -> Tab.SEARCH
+                        "clips" -> if (hasClips) Tab.CLIPS else Tab.HOME
+                        else -> Tab.HOME
+                    }
+                    WidgetNav.open = null
+                }
                 var episodeList by remember { mutableStateOf<List<Episode>>(emptyList()) }
                 var seasonList by remember { mutableStateOf<List<SeasonRef>>(emptyList()) }
                 var nextUp by remember { mutableStateOf<Card?>(null) }
@@ -559,6 +579,22 @@ class MainActivity : ComponentActivity() {
                                 onAdmin = { push(Screen.Admin) }
                             )
                         }
+                        }
+                        // First open, once: the home-screen widget is offered the way the
+                        // reference app offers its own, in our colours (WidgetOffer). It waits
+                        // for the feed so it never covers an empty page, and it is never shown
+                        // where the launcher cannot pin a widget at all.
+                        val canOfferWidget = remember { MhWidget.canPin(this@MainActivity) }
+                        if (!Settings.widgetOffered && canOfferWidget && feed != null &&
+                            tab == Tab.HOME && !mustSetPassword
+                        ) {
+                            WidgetOffer(
+                                onAdd = {
+                                    Settings.markWidgetOffered()
+                                    MhWidget.requestPin(this@MainActivity)
+                                },
+                                onSkip = { Settings.markWidgetOffered() },
+                            )
                         }
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             BottomBar(

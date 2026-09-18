@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, EPISODES }
+private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, EPISODES }
 
 /** One picture quality the running stream genuinely carries. */
 data class QualityOption(val height: Int, val label: String, val bitrate: Int)
@@ -197,6 +197,16 @@ fun PlayerScreen(
     // rather than a reload.
     var subFiles by remember(type, id, season, episode) { mutableStateOf<List<Pair<Int, android.net.Uri>>>(emptyList()) }
     var subNote by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
+    // The “Download subtitle” panel: what was typed, what came back, which files are
+    // already on the phone, and which one is being written at this moment. Their app keeps
+    // this behind the subtitle list and so do we (see SubtitleFinder.kt).
+    var subQuery by remember(type, id) { mutableStateOf(subtitleQueryFor(titleHint)) }
+    var subFound by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    var subSearching by remember { mutableStateOf(false) }
+    var subFilterLang by remember { mutableStateOf("") }
+    var subSaved by remember { mutableStateOf(setOf<String>()) }
+    var subSaving by remember { mutableStateOf<String?>(null) }
+    var subFindNote by remember { mutableStateOf<String?>(null) }
     var cueText by remember { mutableStateOf("") }
 
     var seasonNow by remember(type, id) { mutableStateOf(season) }
@@ -1068,6 +1078,8 @@ fun PlayerScreen(
 
     BackHandler {
         when {
+            // The caption search sits behind the subtitle list, so back goes there first.
+            sheet == Sheet.SUBTITLE_GET -> sheet = Sheet.SUBTITLES
             sheet != Sheet.NONE -> sheet = Sheet.NONE
             locked -> locked = false
             else -> { handOver(); onBack() }
@@ -1591,9 +1603,9 @@ fun PlayerScreen(
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
                         SheetRow("Off", subIndex < 0) { subIndex = -1; sheet = Sheet.NONE }
-                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                        LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(subs.size) { i ->
-                                SheetRow("${subs[i].language} · ${subs[i].label.take(34)}", i == subIndex) {
+                                SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
                                     subIndex = i; sheet = Sheet.NONE
                                 }
                             }
@@ -1601,6 +1613,70 @@ fun PlayerScreen(
                         if (subs.isEmpty()) {
                             Text("No subtitles found for this title", color = MhTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
                         }
+                        // Their app keeps a whole caption search behind this list and saves the
+                        // file onto the phone; the owner asked for the same on 2026-09-18.
+                        SheetRow("Download subtitle", false) { sheet = Sheet.SUBTITLE_GET }
+                    }
+                    Sheet.SUBTITLE_GET -> {
+                        val finderBase = if (subFound.isEmpty()) subs else subFound
+                        val finderRows = finderBase
+                            .filter { subtitleMatchesLanguage(it, subFilterLang) }
+                            .map { t ->
+                                SubtitleRow(
+                                    track = t,
+                                    index = subs.indexOfFirst { it.url == t.url },
+                                    playing = subIndex >= 0 && subs.getOrNull(subIndex)?.url == t.url,
+                                    saved = subSaved.contains(t.url),
+                                    saving = subSaving == t.url,
+                                )
+                            }
+                        SubtitleFinderPanel(
+                            query = subQuery,
+                            onQuery = { subQuery = it },
+                            onSearch = {
+                                val q = subQuery.trim()
+                                if (q.isNotBlank() && !subSearching) scope.launch {
+                                    subSearching = true
+                                    subFindNote = null
+                                    val found = findSubtitlesByName(q, season, episode)
+                                    subSearching = false
+                                    subFound = found
+                                    subFilterLang = ""
+                                    if (found.isEmpty()) subFindNote = "Nothing found for “" + q + "”"
+                                }
+                            },
+                            searching = subSearching,
+                            language = subFilterLang,
+                            languages = subtitleLanguages(finderBase),
+                            onLanguage = { subFilterLang = it },
+                            rows = finderRows,
+                            note = subFindNote,
+                            onPlay = { row ->
+                                // A row from a search is not in the playing title's list yet.
+                                // It is added there first, so the one mechanism that fetches a
+                                // caption and attaches it as a local file is the one used here.
+                                val merged = if (subs.any { it.url == row.track.url }) subs else subs + row.track
+                                subs = merged
+                                subIndex = merged.indexOfFirst { it.url == row.track.url }
+                                sheet = Sheet.NONE
+                            },
+                            onSave = { row ->
+                                if (subSaving == null) scope.launch {
+                                    subSaving = row.track.url
+                                    val name = runCatching {
+                                        SubtitleSaver.saveToDownloads(context, row.track, titleHint, season, episode)
+                                    }.getOrNull()
+                                    subSaving = null
+                                    if (name != null) {
+                                        subSaved = subSaved + row.track.url
+                                        subFindNote = "Saved to " + SubtitleSaver.FOLDER + " as " + name
+                                    } else {
+                                        subFindNote = "That caption file could not be saved"
+                                    }
+                                }
+                            },
+                            onBack = { sheet = Sheet.SUBTITLES },
+                        )
                     }
                     Sheet.EPISODES -> {
                         SheetTitle("Episodes")
