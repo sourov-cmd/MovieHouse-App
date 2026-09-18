@@ -38,7 +38,7 @@ fun SettingsScreen(
     onSetPassword: () -> Unit = {},
     onUpdate: () -> Unit = {},
 ) {
-    LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
+    LazyColumn(Modifier.fillMaxSize().background(MhBg)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 10.dp),

@@ -127,7 +127,7 @@ fun SetPasswordScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MhBlack)
+            .background(MhBg)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 26.dp)
             .padding(top = topInset + 46.dp, bottom = 40.dp),

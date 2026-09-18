@@ -7,6 +7,37 @@
  },
  "releases": [
   {
+   "versionCode": 30,
+   "versionName": "1.2.8",
+   "date": "2026-09-18",
+   "highlights": [
+    {
+     "title": "Films at their real shape",
+     "body": "Every picture keeps its own proportions on the watch page and in the floating window, with clean black edges instead of a stretched frame."
+    },
+    {
+     "title": "One floating window, everywhere",
+     "body": "The same window with the same controls inside the app and over your home screen, from the small player and from full screen alike."
+    },
+    {
+     "title": "The language the title promises",
+     "body": "A title marked [Hindi] opens its Hindi copy, and the audio menu names what you are really hearing."
+    },
+    {
+     "title": "Full quality on a fast line",
+     "body": "Films are no longer held to your screen size: the best picture the server has plays when your connection can carry it."
+    },
+    {
+     "title": "Clips are short again",
+     "body": "The swipe feed keeps to real shorts in your own language, with a slim progress line like the rest of the app."
+    },
+    {
+     "title": "A calmer home page",
+     "body": "Shorts shelves live in Clips, and the page itself is a softer dark grey."
+    }
+   ]
+  },
+  {
    "versionCode": 29,
    "versionName": "1.2.7",
    "date": "2026-09-18",

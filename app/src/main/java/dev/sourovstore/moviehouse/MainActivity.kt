@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -83,7 +84,7 @@ import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
@@ -105,6 +106,22 @@ class MainActivity : ComponentActivity() {
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
     }
 
+    /**
+     * The floating window's own three buttons (⏪10 · ⏯ · ⏩10) come back as a broadcast,
+     * which is the only way the platform lets a window's actions reach the app. Registered
+     * for as long as the activity lives, and it acts on whichever player is frontmost —
+     * the app's own or the full screen one (see Pip.Frontmost).
+     */
+    private val pipButtons = dev.sourovstore.moviehouse.ui.player.Pip.receiver()
+
+    /** Keep the middle button showing what the film is doing while the window is open. */
+    private fun refreshPipActions() {
+        val pip = dev.sourovstore.moviehouse.ui.player.Pip
+        val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
+        if (!pip.active) return
+        pip.update(this, front.aspect, front.playing)
+    }
+
     /*
      * HOME, WHILE SOMETHING IS PLAYING (owner, 2026-09-18)
      * -------------------------------------------------------------------------
@@ -115,10 +132,19 @@ class MainActivity : ComponentActivity() {
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
         val pip = dev.sourovstore.moviehouse.ui.player.Pip
-        if (Settings.pip && host.live && host.playing && !host.handedOver && pip.supported(this)) {
-            pip.enter(this, host.aspect)
+        /*
+         * FROM THE FULL SCREEN TOO (owner, 2026-09-18)
+         * ---------------------------------------------------------------------
+         * *"আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP
+         * চালু হয় না কেনো?"* — because this used to require `!host.handedOver`, and the
+         * full screen player sets exactly that flag while it runs its own player. Asking
+         * Pip.Frontmost instead covers both routes: the watch page's player and the full
+         * screen one.
+         */
+        val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
+        if (Settings.pip && front.live && front.playing && pip.supported(this)) {
+            pip.enter(this, front.aspect)
         }
     }
 
@@ -129,12 +155,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
+        runCatching {
+            val pip = dev.sourovstore.moviehouse.ui.player.Pip
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(pipButtons, pip.filter(), android.content.Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(pipButtons, pip.filter())
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
         val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
         if (!dev.sourovstore.moviehouse.ui.player.Pip.active && host.live) host.pauseForBackground()
+        runCatching { unregisterReceiver(pipButtons) }
     }
 
     private fun readIntent(intent: android.content.Intent?) {
@@ -350,7 +386,7 @@ class MainActivity : ComponentActivity() {
 
                 // ১) বদলে ফেলা APK, root করা ফোন বা hooking টুল — এখানেই থামা
                 if (guard.hostile) {
-                    Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(MhBg), contentAlignment = Alignment.Center) {
                         Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("MovieHouse can't run here", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
@@ -414,6 +450,8 @@ class MainActivity : ComponentActivity() {
                 // Not while the full screen player is the one playing: it has its own
                 // picture and its own PiP, and drawing this one over it would show a
                 // paused surface in the window instead of the film.
+                // The window's play/pause button follows the watch page's player too.
+                LaunchedEffect(PlaybackHost.playing, Pip.active) { refreshPipActions() }
                 if (Pip.active && PlaybackHost.live && !PlaybackHost.handedOver) {
                     PipStage()
                 } else {
@@ -450,7 +488,7 @@ class MainActivity : ComponentActivity() {
 
                     Screen.Admin -> AdminScreen(topInset = topInset, bottomInset = bottomInset, onBack = { pop() })
 
-                    Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBlack)) {
+                    Screen.Shell -> Box(Modifier.fillMaxSize().background(MhBg)) {
                         // Whether the gateway offers Clips and Music at all. Asked once, and
                         // false until it answers: a bar entry that leads nowhere is worse
                         // than one that appears a moment late.

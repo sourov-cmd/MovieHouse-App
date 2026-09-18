@@ -27,7 +27,7 @@ import dev.sourovstore.moviehouse.ui.common.IconHistory
 import dev.sourovstore.moviehouse.ui.common.IconLock
 import dev.sourovstore.moviehouse.ui.common.IconPlus
 import dev.sourovstore.moviehouse.ui.common.IconProfile
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhGreen
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
@@ -44,7 +44,7 @@ fun ProfileScreen(
     onAdmin: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize().background(MhBlack)) {
+    LazyColumn(Modifier.fillMaxSize().background(MhBg)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = topInset + 14.dp, bottom = 16.dp),

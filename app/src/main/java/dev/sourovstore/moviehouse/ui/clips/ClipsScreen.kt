@@ -15,8 +15,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +61,7 @@ import dev.sourovstore.moviehouse.ui.common.rememberResumed
 import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.player.AudioLabels
+import dev.sourovstore.moviehouse.ui.player.ScrubBar
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -93,6 +92,26 @@ import kotlinx.coroutines.launch
  * they actually watch through come first. One ExoPlayer follows the current page —
  * a player per page runs a phone out of decoders within a dozen swipes.
  */
+/**
+ * HOW LONG A THING CAN BE AND STILL BE A CLIP
+ * =============================================================================
+ * THE OWNER, 2026-09-18: *"আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?"*
+ *
+ * Measured on their own feed the same day: a short-drama episode runs about three minutes
+ * (`Where is Home [Bengali]` EP01 = 3:10), and their whole short catalogue is built of
+ * episodes of that order. What he caught in ours was `Summer Love Letter` Episode 1 at
+ * 1:56:16 — a subject filed under their short-drama type whose "episode" is a feature film.
+ *
+ * Fifteen minutes is the line: four times the longest ordinary short-drama episode measured,
+ * so nothing genuine is thrown out of the feed, and far below anything that is really a film.
+ * A length of 0 means the feed did not publish one, and then the file's own clock decides
+ * once it is known (see the reader in ClipsScreen).
+ */
+const val CLIP_MAX_SECONDS: Int = 15 * 60
+
+/** True when this length belongs in the ordinary player rather than in the swipe feed. */
+fun clipTooLong(seconds: Int): Boolean = seconds > CLIP_MAX_SECONDS
+
 @OptIn(UnstableApi::class)
 @Composable
 fun ClipsScreen(
@@ -197,6 +216,7 @@ fun ClipsScreen(
         ) { it.language }
         val made = MovieBoxCards.cards(
             ordered, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
+            preferLanguage = MbRegion.languageName(mine),
         ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
         subjects = subjects + clipsTaste(made)
     }
@@ -212,6 +232,9 @@ fun ClipsScreen(
         } else {
             val made = MovieBoxCards.cards(
                 got.hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
+                // Their dub of a foreign short is the one a viewer here can follow — see
+                // MbRegion.languageName and MovieBoxCards.cards(preferLanguage).
+                preferLanguage = MbRegion.languageName(MbRegion.languageCode()),
             ).filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
             subjects = subjects + clipsTaste(made)
             page = next
@@ -249,9 +272,19 @@ fun ClipsScreen(
             val id = card.mbId ?: continue
             val clips = runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
             if (clips.isEmpty()) continue
-            // Their own page order is the story order; the first is where a stranger starts.
+            /*
+             * A CLIP IS A SHORT THING (owner, 2026-09-18)
+             * -------------------------------------------------------------------------
+             * *"আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?"* — his screenshot shows our
+             * Clips feed playing `Summer Love Letter`, Episode 1, `19:08 / 1:56:16`. Their
+             * short-drama section holds a few subjects whose "episodes" are whole films, and
+             * a two-hour film in a swipe feed is not a short by any reading. Anything longer
+             * than [CLIP_MAX_SECONDS] is left to the ordinary player, where it belongs; a
+             * subject with no short episode at all is skipped entirely rather than half-shown.
+             */
             episodes[id] = clips
-            feed = feed + ClipItem(card, clips.first())
+            val opener = clips.firstOrNull { !clipTooLong(it.seconds) } ?: continue
+            feed = feed + ClipItem(card, opener)
         }
     }
 
@@ -366,6 +399,20 @@ fun ClipsScreen(
             val d = player.duration
             val at = player.currentPosition
             if (d > 0) durMs = d
+            // The feed's own length is sometimes absent, so the file's real clock is the
+            // second chance to keep a two-hour "episode" out of a swipe feed (see
+            // clipTooLong and the note in fillFeed).
+            if (d > 0 && clipTooLong((d / 1000L).toInt())) {
+                val at1 = pager.currentPage
+                val gone = feed.getOrNull(at1)
+                if (gone != null) {
+                    feed = feed.filterIndexed { i, _ -> i != at1 }
+                    if (feed.isNotEmpty()) {
+                        runCatching { pager.scrollToPage(at1.coerceAtMost(feed.lastIndex)) }
+                    }
+                }
+                return@LaunchedEffect
+            }
             if (!scrubbing) {
                 posMs = at
                 progress = if (d > 0) at.toFloat() / d else 0f
@@ -637,22 +684,30 @@ fun ClipsScreen(
 
             // The progress line, draggable, on the current page only.
             if (index == pager.currentPage) {
-                Slider(
-                    value = progress.coerceIn(0f, 1f),
-                    onValueChange = { v -> scrubbing = true; progress = v },
-                    onValueChangeFinished = {
+                /*
+                 * THEIR HAIRLINE, NOT A MATERIAL SLIDER (owner, 2026-09-18)
+                 * -----------------------------------------------------------------
+                 * *"এখানে শোর্টস যে কাটা-কাটি করে দেখার Progress টা সেটাও Moviebox এর মতো চিকন
+                 * নয় আমাদেরটা অনেক মোটা"* — Material's slider draws a 4 dp track and a 20 dp
+                 * thumb; theirs is a 2 dp line with a small dot, which is the same bar the
+                 * film player already draws (see ScrubBar), so both feeds now share one.
+                 */
+                ScrubBar(
+                    position = (progress.coerceIn(0f, 1f) * player.duration.coerceAtLeast(0)).toLong(),
+                    duration = player.duration.coerceAtLeast(0),
+                    onSeek = { ms ->
                         val d = player.duration
-                        if (d > 0) player.seekTo((progress * d).toLong())
-                        scrubbing = false
+                        if (d > 0) {
+                            progress = (ms.toFloat() / d).coerceIn(0f, 1f)
+                            player.seekTo(ms)
+                        }
                     },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = MhRed,
-                        inactiveTrackColor = Color(0x40FFFFFF),
-                    ),
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = bottomInset.coerceAtLeast(2.dp)),
+                        .padding(horizontal = 10.dp)
+                        .padding(bottom = bottomInset.coerceAtLeast(2.dp)),
+                    thickness = 2.dp,
+                    dot = 7.dp,
                 )
             }
             Spacer(Modifier.height(topInset))

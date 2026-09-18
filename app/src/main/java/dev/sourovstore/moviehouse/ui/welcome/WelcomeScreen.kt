@@ -67,7 +67,7 @@ fun WelcomeScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
         PosterWall(pool)
         Box(
             Modifier.fillMaxSize().background(

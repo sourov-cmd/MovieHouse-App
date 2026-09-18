@@ -1,29 +1,41 @@
 package dev.sourovstore.moviehouse.ui.player
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Rational
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sourovstore.moviehouse.R
 
 /**
- * Picture in picture: the floating window the reference player has, made real.
+ * ONE FLOATING WINDOW, WHEREVER THE VIEWER IS
  * =============================================================================
- * Settings has offered a "Picture in picture" switch since 1.1.x and **nothing in the app
- * ever read it** — there was no PiP code at all, and the manifest did not declare support,
- * so the switch could not have worked whatever it was set to. A control that does nothing
- * is the kind of thing this app is not allowed to have, and the owner's 2026-09-17 note
- * about the player looking and feeling premium is the other half of the reason it is
- * implemented here rather than the switch being deleted.
+ * THE OWNER, 2026-09-18: *“আমাদের app এর ভিতরের PIP টা একরকম আর app এর বাইরেরটা আবার আরেক রকম
+ * সেক্ষেত্রে Moviebox এরগুলো দেখুন একই রকম … আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে
+ * Back করলে বাইরের দিকে PIP চালু হয় না কেনো?”*
  *
- * Kept deliberately small: whether the device can do it, how to ask for it, and whether we
- * are in it. [active] is set from the activity's own callback, so the player can take its
- * controls away in the small window — the platform draws no chrome of its own, and a play
- * button the size of a fingernail over a two-inch video is not a premium detail.
+ * Measured off his own screenshots (2026-09-18, their window over his launcher AND over their
+ * own home page): their two windows carry the same three controls, ⏪10 · ⏯ · ⏩10, under the
+ * picture. The outside one is the platform's window with those three handed to it as
+ * [RemoteAction]s; the inside one is their own window drawn to match. Ours had neither: the
+ * platform window carried no actions at all and our in-app window carried a different set.
+ *
+ * So this file now:
+ *  - hands the platform the same three actions, and keeps the middle one in step with
+ *    play/pause ([update]);
+ *  - is asked for at the film's own shape, including a portrait shape for a short;
+ *  - works from the full screen player too, through [Frontmost], which is what fixes Home
+ *    from the full screen not shrinking into a window.
  */
 object Pip {
 
@@ -36,22 +48,98 @@ object Pip {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
+    // ------------------------------------------------------------------ the three actions
+
+    internal const val ACTION = "dev.sourovstore.moviehouse.PIP_ACTION"
+    internal const val EXTRA = "what"
+    internal const val BACK = "back10"
+    internal const val TOGGLE = "toggle"
+    internal const val FORWARD = "forward10"
+
+    /**
+     * Whoever is playing right now: the app's own player, or the full screen player which
+     * runs its own. The window's buttons act on that one, so they work on both routes.
+     */
+    object Frontmost {
+        /** Set by the full screen player while it is on screen; null the rest of the time. */
+        var fullscreen: Controls? = null
+
+        interface Controls {
+            val playing: Boolean
+            val aspect: Float
+            fun playPause()
+            fun nudge(ms: Long)
+        }
+
+        val playing: Boolean get() = fullscreen?.playing ?: PlaybackHost.playing
+        val aspect: Float get() = fullscreen?.aspect ?: PlaybackHost.aspect
+        fun playPause() {
+            val f = fullscreen
+            if (f != null) f.playPause() else PlaybackHost.playPause()
+        }
+        fun nudge(ms: Long) {
+            val f = fullscreen
+            if (f != null) f.nudge(ms) else PlaybackHost.nudge(ms)
+        }
+        /** True when there is something a floating window could show. */
+        val live: Boolean get() = fullscreen != null || (PlaybackHost.live && !PlaybackHost.handedOver)
+    }
+
+    private fun action(context: Context, what: String, iconRes: Int, title: String): RemoteAction {
+        val intent = Intent(ACTION).setPackage(context.packageName).putExtra(EXTRA, what)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pending = PendingIntent.getBroadcast(context, what.hashCode(), intent, flags)
+        return RemoteAction(Icon.createWithResource(context, iconRes), title, title, pending)
+    }
+
+    private fun params(context: Context, aspect: Float, playing: Boolean): PictureInPictureParams {
+        // Android refuses anything outside about 0.42..2.39, and a refusal is an exception,
+        // so the video's shape is clamped into what the platform will accept. A 9:16 short
+        // (0.5625) is inside that range, which is why a short now gets a tall window.
+        val safe = aspect.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.5f, 2.35f) ?: (16f / 9f)
+        val num = (safe * 1000f).toInt().coerceAtLeast(1)
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(num, 1000))
+        runCatching {
+            builder.setActions(
+                listOf(
+                    action(context, BACK, R.drawable.ic_pip_back10, "Back 10 seconds"),
+                    if (playing) action(context, TOGGLE, R.drawable.ic_pip_pause, "Pause")
+                    else action(context, TOGGLE, R.drawable.ic_pip_play, "Play"),
+                    action(context, FORWARD, R.drawable.ic_pip_forward10, "Forward 10 seconds"),
+                )
+            )
+        }
+        return builder.build()
+    }
+
     /**
      * Ask the platform to shrink the app into the floating window, at the video's own
-     * shape. Returns false when it cannot be done, and then nothing happens at all —
-     * the caller has already checked [supported], so this is the platform refusing.
+     * shape and with the same three controls the in-app window has.
      */
     fun enter(context: Context, aspect: Float): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val activity = context as? Activity ?: return false
-        // Android refuses anything outside about 0.42..2.39, and a refusal is an exception,
-        // so the video's shape is clamped into what the platform will accept.
-        val safe = aspect.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.5f, 2.35f) ?: (16f / 9f)
-        val num = (safe * 1000f).toInt().coerceAtLeast(1)
         return runCatching {
-            activity.enterPictureInPictureMode(
-                PictureInPictureParams.Builder().setAspectRatio(Rational(num, 1000)).build()
-            )
+            activity.enterPictureInPictureMode(params(activity, aspect, Frontmost.playing))
         }.getOrDefault(false)
     }
+
+    /** Keep the middle button honest while the window is open. */
+    fun update(activity: Activity, aspect: Float, playing: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !active) return
+        runCatching { activity.setPictureInPictureParams(params(activity, aspect, playing)) }
+    }
+
+    /** The window's buttons arriving back from the platform. */
+    fun receiver(): BroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.getStringExtra(EXTRA)) {
+                BACK -> Frontmost.nudge(-10_000L)
+                TOGGLE -> Frontmost.playPause()
+                FORWARD -> Frontmost.nudge(10_000L)
+            }
+        }
+    }
+
+    fun filter(): IntentFilter = IntentFilter(ACTION)
 }

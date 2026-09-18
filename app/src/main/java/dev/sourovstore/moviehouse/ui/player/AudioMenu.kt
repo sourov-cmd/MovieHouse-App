@@ -50,16 +50,45 @@ fun buildAudioMenu(
     sources: List<PlaySource>,
     shapes: Map<String, StreamShape>,
     currentUrl: String?,
+    /**
+     * The name of the language edition that is playing, when the library or the row's own
+     * title names one (`Lenin [Hindi]` → Hindi). See the note below.
+     */
+    editionName: String? = null,
 ): List<AudioMenuRow> {
     val rows = ArrayList<AudioMenuRow>()
     val covered = HashSet<String>()
 
+    /*
+     * A ONE-TRACK COPY IS THE EDITION IT IS (owner, 2026-09-18)
+     * ---------------------------------------------------------------------------------
+     * *"Lenin [Hindi] … ছোটো পর্দার পেজে টাইটেল অনুযায়ী সঠিক দেখালেও ভিডিওর Audio কাজ করছে অন্য
+     * ভাষায় … আর Moviebox এ তো Audio English নাই সেই টাইটেলে তাহলে কেনো এমন?"*
+     *
+     * His sheet showed `English` as the running track over a `[Hindi]` row, and the reference
+     * app offers no English at all on that title — because the library's own file carried the
+     * tag `eng` (measured on other titles too: the Bengali `Alinagarer Golokdhadha` file is
+     * tagged `eng` as well). A copy with exactly ONE audio track cannot be "in" any language
+     * other than the edition it is, so the edition's name is what the row says. Two or more
+     * tracks are never renamed: there the tags are the only thing telling them apart.
+     */
+    val single = audios.size == 1
+    val edition = editionName?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("Original", true) && !it.equals("Original Audio", true)
+    }
     for (a in audios) {
-        val name = AudioLabels.display(a.language)
+        val fromTrack = AudioLabels.display(a.language)
+        val name = if (single && edition != null) edition else fromTrack
+        val label = if (single && edition != null) {
+            // Keep whatever else genuinely distinguishes the track (5.1, Dolby), drop only
+            // the language word the file got wrong.
+            val extras = a.label.substringAfter(" · ", "")
+            if (extras.isBlank()) name else name + " · " + extras
+        } else a.label
         covered.add(name.lowercase())
         rows.add(
             AudioMenuRow(
-                label = a.label,
+                label = label,
                 langCode = AudioLabels.code(name),
                 inStream = true,
                 group = a.group,

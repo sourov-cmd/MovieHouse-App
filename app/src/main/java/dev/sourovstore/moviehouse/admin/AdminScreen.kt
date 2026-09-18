@@ -48,7 +48,7 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
     val tabs = listOf("Overview", "Users", "Requests", "Downloads", "Controls", "Security", "Audit")
     val scope = rememberCoroutineScope()
 
-    Column(Modifier.fillMaxSize().background(MhBlack)) {
+    Column(Modifier.fillMaxSize().background(MhBg)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = topInset + 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -110,7 +110,7 @@ private fun AdminLogin(topInset: Dp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     Column(
-        Modifier.fillMaxSize().background(MhBlack).padding(horizontal = 26.dp).padding(top = topInset + 70.dp),
+        Modifier.fillMaxSize().background(MhBg).padding(horizontal = 26.dp).padding(top = topInset + 70.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Admin sign-in", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)

@@ -11,12 +11,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Typography
 
-// Netflix-derived palette
+/*
+ * THE MOVIEHOUSE PALETTE
+ * =============================================================================
+ * THE OWNER, 2026-09-18: *“আমাদের Background টা তুলনামূলকভাবে অনেক বেশি গাঢ় এবং প্রায় সম্পূর্ণ
+ * কালো রঙের আর Moviebox এর Background টা কিছুটা হালকা, যা দেখতে ডার্ক-গ্রে বা গাঢ় ছাই রঙের মতো”*
+ * and, in the same message, *“এগুলো আমাদের Branding অনুযায়ী আমাদের কালার অনুযায়ীই নিতে হবে তবে
+ * সিস্টেমটা তাদের মতোই হবে”*.
+ *
+ * So two rules, and they are not in conflict:
+ *  - the PAGE is a dark grey, never pure black. Measured off his own screenshots
+ *    (2026-09-18): our page was `#000000`, the reference app's page `#101115` and its sheets
+ *    `#28292E`. Pure black is also what made a film's letterbox bars and the page merge into
+ *    one flat slab, which is the \"premium feel\" he keeps missing.
+ *  - the COLOUR of everything on that page is ours: MovieHouse red. Never their cyan-green.
+ *
+ * [MhBlack] stays, and means true black: the bars around a picture, and nothing else.
+ */
 val MhRed = Color(0xFFE50914)
 val MhRedDark = Color(0xFFB20710)
+/** A red bright enough to read as text on a dark row. */
+val MhRedBright = Color(0xFFFF5A63)
+/** The page: our dark grey, one clear step above the black of a picture. */
+val MhBg = Color(0xFF121317)
+/** True black: the letterbox around a picture. Not a page colour. */
 val MhBlack = Color(0xFF000000)
-val MhSurface = Color(0xFF141414)
-val MhCard = Color(0xFF1F1F1F)
+val MhSurface = Color(0xFF1A1B20)
+val MhCard = Color(0xFF232429)
 val MhTextPrimary = Color(0xFFFFFFFF)
 val MhTextSecondary = Color(0xFFB3B3B3)
 val MhTextDim = Color(0xFF6D6D6D)
@@ -26,7 +47,7 @@ private val Scheme = darkColorScheme(
     primary = MhRed,
     onPrimary = Color.White,
     secondary = MhRedDark,
-    background = MhBlack,
+    background = MhBg,
     onBackground = MhTextPrimary,
     surface = MhSurface,
     onSurface = MhTextPrimary,

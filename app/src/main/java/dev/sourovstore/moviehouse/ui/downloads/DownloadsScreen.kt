@@ -88,7 +88,7 @@ fun DownloadsScreen(
         while (active) { delay(1000); tick += 1 }
     }
 
-    Column(Modifier.fillMaxSize().background(MhBlack)) {
+    Column(Modifier.fillMaxSize().background(MhBg)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = topInset + 14.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically

@@ -50,7 +50,7 @@ fun UpdateScreen(topInset: Dp, mandatory: Boolean, onSkip: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MhBlack)
+            .background(MhBg)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
             .padding(top = topInset + 40.dp, bottom = 28.dp),

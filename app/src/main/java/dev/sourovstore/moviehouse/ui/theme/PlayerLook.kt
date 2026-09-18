@@ -6,41 +6,43 @@ import androidx.compose.ui.graphics.Color
 /**
  * THE LOOK OF EVERYTHING AROUND A PICTURE, IN ONE PLACE
  * =============================================================================
- * THE OWNER, 2026-09-18: *“আমাদের যে বড় পর্দার স্ক্রিনটা আছে সেটাকেও Moviebox এর মতোই করেন
- * এটাকে আবার আগেরমতোই রাখছেন কেনো।”* — the watch page had been rebuilt to the reference
- * app's look and the full screen player had been left on the old red chrome, so the two
- * halves of the same film looked like two different apps.
+ * THE OWNER, 2026-09-18 (after testing 1.2.7): *“এখানে বাকি বিষয়গুলোর কালার Moviebox এর মতো
+ * নিয়েছেন কেনো আপনি একজন ডেভেলপার হয়েও বুঝেন না যে এগুলো আমাদের Branding অনুযায়ী আমাদের কালার
+ * অনুযায়ীই নিতে হবে তবে সিস্টেমটা তাদের মতোই হবে।”*
  *
- * Every value here is read off the reference screenshots he sent (2026-09-18, four frames
- * of their watch page and their two bottom sheets), so both players now share one set:
+ * The previous version of this file took the reference app's cyan-green (`#39D2C0`) and its
+ * teal→green selection gradient literally, so our player wore another company's colour. That
+ * is corrected here and the rule is written down so it is not lost again:
  *
- *   - the page sits a shade above the picture's black, never on pure black, which is what
- *     stopped the letterbox bars and the page from merging into one flat slab;
- *   - the accent is their cyan-green, not our red — red stays the brand mark on the home
- *     page (the MH logo, the tab underline) and does not belong inside a film;
- *   - anything selected is a teal→green gradient with cyan text on it;
- *   - a sheet is a slightly lifted surface with a hairline under its title and full-width
- *     rows, exactly as their "Select language" and "4 seasons" sheets are drawn.
+ *   **THEIR SYSTEM, OUR COLOURS.** The shape of the chrome — a page a shade above the
+ *   picture's black, fully-rounded pills, a hairline progress bar with one dot, sheets that
+ *   lift off the page with a hairline under their title, whole-width rows, a filled row for
+ *   whatever is selected — is measured off their player and copied, because he asked for
+ *   their system. Every colour in it is MovieHouse red on MovieHouse grey.
  *
- * No value here is invented and none is a house style of mine: when one of their sheets
- * changes, this file is the one place to change.
+ * The greys are one family with the page ([MhBg] `#121317`), so a film, its watch page and
+ * its sheets read as one app; the reference app's own page was measured at `#101115` and its
+ * sheets at `#28292E` from his screenshots, which is the lightness this family matches.
  */
 
-/** The watch page's own surface: one shade above the picture's black. */
-val WatchSurface = Color(0xFF101013)
+/** The watch page's own surface: one shade above the picture's black, same family as the page. */
+val WatchSurface = Color(0xFF15161A)
 
 /** An unselected chip or row. */
-val MbChipOff = Color(0xFF232327)
+val MbChipOff = Color(0xFF23252B)
 
-/** Their cyan-green: the colour of text on anything selected, and of a filled bar. */
-val MbAccent = Color(0xFF39D2C0)
+/** Our red, bright enough to read as the text of a selected row. */
+val MbAccent = MhRedBright
 
-/** The played part of a progress bar. */
-val MbBarFill = Color(0xFF2BD6C4)
+/** The played part of a progress bar: the brand mark itself. */
+val MbBarFill = MhRed
 
 /** A bottom sheet's surface, and the hairline under its title. */
-val MbSheetSurface = Color(0xFF17171A)
-val MbHairline = Color(0xFF262629)
+val MbSheetSurface = Color(0xFF1B1D22)
+val MbHairline = Color(0xFF2B2D34)
 
-/** Selected: teal on the left, green on the right, the way their chips and rows are. */
-val MbSelected = Brush.horizontalGradient(listOf(Color(0xFF103C4C), Color(0xFF11492F)))
+/**
+ * Selected: their filled row, in our red — deep on the left, deeper on the right, so white
+ * and [MbAccent] both stay readable on it.
+ */
+val MbSelected = Brush.horizontalGradient(listOf(Color(0xFF4A0B10), Color(0xFF2A0A0D)))

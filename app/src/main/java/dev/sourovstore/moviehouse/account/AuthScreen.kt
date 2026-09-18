@@ -346,7 +346,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MhBlack)
+            .background(MhBg)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 26.dp)
             .padding(top = topInset + 52.dp, bottom = 40.dp),

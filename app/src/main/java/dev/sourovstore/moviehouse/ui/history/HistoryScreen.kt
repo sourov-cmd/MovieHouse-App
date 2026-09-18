@@ -54,7 +54,7 @@ fun HistoryScreen(
         if (HistorySync.sync() > 0) items = Settings.history()
     }
 
-    Column(Modifier.fillMaxSize().background(MhBlack)) {
+    Column(Modifier.fillMaxSize().background(MhBg)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically

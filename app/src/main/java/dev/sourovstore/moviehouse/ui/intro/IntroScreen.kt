@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.R
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import kotlin.math.max
 import kotlin.math.sin
@@ -89,7 +89,7 @@ fun IntroScreen(onFinished: () -> Unit) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(MhBlack)
+            .background(MhBg)
             .pointerInput(Unit) { detectTapGestures { finishOnce() } },
         contentAlignment = Alignment.Center
     ) {

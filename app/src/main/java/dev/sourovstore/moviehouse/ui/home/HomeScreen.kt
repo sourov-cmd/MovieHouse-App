@@ -124,7 +124,7 @@ fun HomeScreen(
      * or freshly offline — falls through to the legacy page below within one layout() call.
      */
     if (l == null) {
-        Box(Modifier.fillMaxSize().background(MhBlack))
+        Box(Modifier.fillMaxSize().background(MhBg))
         return
     }
 
@@ -151,7 +151,7 @@ fun HomeScreen(
         lastIndex = i; lastOffset = o
     }
 
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
         when (val m = mode) {
             is Mode.Rails -> {
                 if (feed == null) {
@@ -262,7 +262,7 @@ private fun TopBar(
     onCategories: () -> Unit,
 ) {
     val bg by animateColorAsState(
-        if (solid) MhBlack else Color.Transparent,
+        if (solid) MhBg else Color.Transparent,
         tween(240), label = "topbar"
     )
     Column(

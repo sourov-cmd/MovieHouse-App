@@ -45,7 +45,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconSearch
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -109,7 +109,7 @@ internal fun MusicSearch(
     }
 
     BackHandler(enabled = true) { onClose() }
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.height(topInset + 10.dp))
             Row(

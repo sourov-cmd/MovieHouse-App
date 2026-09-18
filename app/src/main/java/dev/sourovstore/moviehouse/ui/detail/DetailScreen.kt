@@ -339,7 +339,7 @@ fun DetailScreen(
 
     val d = detail
     if (d == null) {
-        Box(Modifier.fillMaxSize().background(MhBlack), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(MhBg), contentAlignment = Alignment.Center) {
             if (error == null) CircularProgressIndicator(color = MhRed)
             else Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
         }
@@ -751,7 +751,7 @@ private fun Hero(d: TitleDetail, playable: Boolean = true, onPlayHere: () -> Uni
                     0f to Color.Black.copy(alpha = 0.55f),
                     0.30f to Color.Transparent,
                     0.72f to Color.Black.copy(alpha = 0.55f),
-                    1f to MhBlack
+                    1f to MhBg
                 )
             )
         )

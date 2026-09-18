@@ -238,10 +238,7 @@ fun PlayerScreen(
      * title and puts the language in the name ("... [Bengali]"). Used to open on that
      * edition's copy and to label the audio pill honestly. Null for an untagged title.
      */
-    val titleEdition = remember(titleHint) {
-        Regex("\\[([^\\]]+)\\]").find(titleHint)?.groupValues?.get(1)?.trim()
-            ?.let { editionLanguage(it) }
-    }
+    val titleEdition = remember(titleHint) { editionOfTitle(titleHint) }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
     var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
@@ -852,7 +849,10 @@ fun PlayerScreen(
     }
 
     // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere.
-    val audioRows = buildAudioMenu(audios, sources, shapes, chosen?.url)
+    val audioRows = buildAudioMenu(
+        audios, sources, shapes, chosen?.url,
+        editionName = editionLanguage(chosen?.label) ?: titleEdition,
+    )
 
     /**
      * A download, checked against what was ordered.
@@ -903,10 +903,53 @@ fun PlayerScreen(
         Settings.saveProgress(type, id, season, episode, player.currentPosition, duration, mbId)
     }
 
-    // The picture quality cap, from Settings until the viewer says otherwise.
+    /*
+     * THE FLOATING WINDOW WORKS FROM HERE TOO (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *"আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP চালু হয়
+     * না কেনো?"* — the activity asks Pip.Frontmost who is playing when the viewer leaves,
+     * and while this screen is up the answer has to be this player, not the watch page's.
+     * Registered for exactly as long as the screen lives, and the window's three buttons
+     * then move THIS film.
+     */
+    DisposableEffect(player) {
+        Pip.Frontmost.fullscreen = object : Pip.Frontmost.Controls {
+            override val playing: Boolean get() = player.isPlaying
+            override val aspect: Float get() = videoAspect
+            override fun playPause() { if (player.isPlaying) player.pause() else player.play() }
+            override fun nudge(ms: Long) {
+                player.seekTo((player.currentPosition + ms).coerceIn(0, player.duration.coerceAtLeast(0)))
+            }
+        }
+        onDispose { Pip.Frontmost.fullscreen = null }
+    }
+
+    // The middle button of the floating window says what the film is doing, not what it was
+    // doing when the window opened.
+    LaunchedEffect(playing, videoAspect, Pip.active) {
+        (context as? android.app.Activity)?.let { Pip.update(it, videoAspect, playing) }
+    }
+
+    /*
+     * THE PICTURE CAP — AND THE CAP NOBODY ASKED FOR (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *"এখানে দেখেন সার্ভারে দেখাচ্ছে 1080p যেটা দিয়ে চালু হয়েছে সেটা ছিলো 1080p কিন্তু আমাদের
+     * এখানে দেখাচ্ছে 720p"* — measured against his 720 × 1560 handset, and he is right that
+     * something was holding the film down.
+     *
+     * Media3's own default is to refuse any video track larger than the phone's PANEL
+     * (`Parameters.getDefaults(context)` sets the viewport to the display), so on a 720p
+     * screen a 1080p rung was never selected however fast the line was and whatever the
+     * server offered. That default is a data saver, not a truth, and it is not what the
+     * owner asked for: a film opens at the best it has, and the LINE decides after that.
+     *
+     * So the viewport limit is lifted whenever there is no explicit choice, and an explicit
+     * choice is applied as a real ceiling on both sides.
+     */
     LaunchedEffect(qualityCap, qualities) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, if (qualityCap <= 0) Int.MAX_VALUE else qualityCap)
+            .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
             .build()
     }
 
@@ -1359,7 +1402,7 @@ fun PlayerScreen(
 
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     // Their bar, the same one the small picture has: a hairline, the played
-                    // part in cyan, one dot, and the clock reading `09:08/49:54` beside it.
+                    // part in our red, one dot, and the clock reading `09:08/49:54` beside it.
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         ScrubBar(
                             position = position,
@@ -1716,6 +1759,17 @@ fun bestOf(list: List<PlaySource>): PlaySource? {
  * and the others only if nothing of it plays at all; the pill then says what is really
  * playing, so the viewer is never told something untrue either way.
  */
+/**
+ * The language a row's own title names, if it names one: `Lenin [Hindi]` → Hindi.
+ *
+ * A title can carry more than one bracket (`Alpha [Hindi] [HD]`), so every bracket is read
+ * and the first one that is a language wins — a print marker like `[HD]` is not an edition.
+ */
+internal fun editionOfTitle(title: String?): String? =
+    Regex("\\[([^\\]]+)\\]").findAll(title.orEmpty())
+        .mapNotNull { editionLanguage(it.groupValues[1].trim()) }
+        .firstOrNull()
+
 fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
     val want = editionLanguage(wantLanguage)
     if (want == null || want.equals("Original", true)) return bestOf(list)
@@ -1753,7 +1807,13 @@ fun readQualities(tracks: Tracks): List<QualityOption> {
  */
 fun qualityLabel(list: List<QualityOption>, cap: Int, playingHeight: Int = 0): String = when {
     cap > 0 -> cap.toString() + "p"
-    playingHeight > 0 -> playingHeight.toString() + "p"
+    // WHY "Auto · 720p" AND NOT JUST "720p" (owner, 2026-09-18)
+    // -------------------------------------------------------------------------
+    // *"নিজে কোয়ালিটি পরিবর্তন করলেও মনে হয় কাজ হয় না … নাকি ইউজারের ইন্টারনেটের গতীর উপর
+    // নির্ভর করে কোয়ালিটিটা রাখলে ভালো হবে"*. Both are answered by saying which of the two
+    // is happening: with no choice of his own the line picks the rung and the number is
+    // what is on the screen this second; after a tap the number is the ceiling he set.
+    playingHeight > 0 -> "Auto · " + playingHeight + "p"
     list.isEmpty() -> "Quality"
     else -> "Auto"
 }
@@ -1871,7 +1931,7 @@ internal fun SheetTitle(t: String) {
     }
 }
 
-/** One row of a sheet: full width, their grey, and a teal gradient when it is the one on. */
+/** One row of a sheet: full width, our grey, and our red gradient when it is the one on. */
 @Composable
 internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
     Box(

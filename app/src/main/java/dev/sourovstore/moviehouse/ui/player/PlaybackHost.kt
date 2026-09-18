@@ -130,6 +130,17 @@ object PlaybackHost {
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )
+        .setTrackSelector(
+            // The same lifted viewport as the full screen player: Media3's default refuses
+            // any picture larger than the phone's panel, which is what kept a 1080p rung off
+            // a 720p screen even on a fast line (owner, 2026-09-18). The line decides the
+            // rung, not the glass.
+            androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context.applicationContext).apply {
+                parameters = buildUponParameters()
+                    .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
+                    .build()
+            }
+        )
         .setBandwidthMeter(
             // Why a film used to OPEN blurry: with no history Media3 guesses a slow line,
             // so an adaptive stream started on its lowest rung. Assume a line that carries
@@ -285,6 +296,19 @@ object PlaybackHost {
     /** True when there is something to show in a floating window. */
     val live: Boolean get() = target != null && chosen != null && !failed
 
+    /**
+     * WHICH LANGUAGE EDITION IS PLAYING, BY NAME
+     * -------------------------------------------------------------------------
+     * THE OWNER, 2026-09-18: *"এখানে ছোটো পর্দার পেজে টাইটেল অনুযায়ী সঠিক দেখালেও ভিডিওর Audio
+     * কাজ করছে অন্য ভাষায়"* (his example: `Lenin [Hindi]`).
+     *
+     * The name of the copy that is running — from the copy's own label when the library
+     * named it, otherwise from the row's title. Every label the app shows for the audio of
+     * this playback comes from here, so the page, the small player and the full screen
+     * cannot disagree about what is being heard.
+     */
+    val editionName: String? get() = editionLanguage(chosen?.label) ?: editionOfTitle(target?.titleHint)
+
     // ------------------------------------------------------------------ surfaces
 
     fun attach(view: SurfaceView) {
@@ -365,10 +389,25 @@ object PlaybackHost {
      * it, measured 2026-09-03).
      */
     private suspend fun resolve(context: Context, want: Target) {
+        /*
+          * THE COPY THAT MATCHES THE ROW'S OWN LANGUAGE (owner, 2026-09-18)
+          * -----------------------------------------------------------------------------
+          * *"Lenin [Hindi] এটা যখন চালু করলাম তখন দেখি … ভিডিওর Audio কাজ করছে অন্য ভাষায়"*.
+          *
+          * A resolve collects every language edition of the same film, and until now this
+          * player took whichever one had been PROVEN playable first (`bestOf`) — so the
+          * `[Hindi]` row could open the copy the library labels English, and the audio pill
+          * then honestly reported English over a row that promised Hindi. The full screen
+          * player has always preferred the row's own edition (`bestOfEdition`); the app's
+          * player, which is the one that starts every film since 1.2.6, did not. It does
+          * now, and "something rather than nothing" is still kept: if no copy of that
+          * edition plays, the best of the rest is used.
+          */
+        val edition = editionOfTitle(want.titleHint)
         val warm = PlayCache.get(want.type, want.id, want.season, want.episode)?.sources.orEmpty()
         if (warm.isNotEmpty()) {
             sources = warm
-            bestOf(warm)?.let { use(it) }
+            bestOfEdition(warm, edition)?.let { use(it) }
         }
         val mbEntry = MbRegistry.get(want.id)
         val mbOnly = mbEntry != null
@@ -401,7 +440,7 @@ object PlaybackHost {
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
-                        if (it.sources.any { s -> s.ok == true }) use(bestOf(it.sources))
+                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition))
                     }
                 }
         }
@@ -410,7 +449,7 @@ object PlaybackHost {
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(want.type, want.id, want.season, want.episode, full)
                     sources = full.sources
-                    val best = bestOf(full.sources)
+                    val best = bestOfEdition(full.sources, edition)
                     if (best != null && (chosen == null || !ready)) use(best)
                 }
             }
@@ -422,7 +461,7 @@ object PlaybackHost {
             }.getOrNull() ?: merged
             PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = ordered))
             sources = ordered
-            val pick = bestOf(ordered)
+            val pick = bestOfEdition(ordered, edition)
                 ?: ordered.firstOrNull { it.ok != false }
                 ?: ordered.firstOrNull { it.usable }
             if (pick != null && (chosen == null || !ready)) use(pick) else if (chosen != null) {

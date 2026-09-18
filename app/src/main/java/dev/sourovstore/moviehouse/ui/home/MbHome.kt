@@ -39,7 +39,7 @@ import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
 import dev.sourovstore.moviehouse.ui.common.rememberResumed
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
-import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import kotlinx.coroutines.delay
 
@@ -163,7 +163,11 @@ fun MbHome(
     // would otherwise be drawn twice under the same name. Theirs wins, because it is the
     // one that is still true today.
     val alsoTheirs = theirs.map { MovieBoxCards.norm(it.title) }.toSet()
-    val shelves = theirs + ours.filter { MovieBoxCards.norm(it.title) !in alsoTheirs }
+    // Shorts do not belong on the front page — see HomeShelves for the owner's ask and why
+    // this is a rule about the kind of shelf rather than a list of their shelf names.
+    val shelves = HomeShelves.forTab(
+        tabId, theirs + ours.filter { MovieBoxCards.norm(it.title) !in alsoTheirs },
+    )
     var openRail by remember { mutableStateOf(MbHomeMemory.openRail) }
     LaunchedEffect(openRail) { MbHomeMemory.openRail = openRail }
 
@@ -176,7 +180,7 @@ fun MbHome(
     LaunchedEffect(active.isScrollInProgress) { onScrolling(active.isScrollInProgress) }
     LaunchedEffect(Settings.familyMode) { MbMemory.syncFamilyMode(Settings.familyMode) }
 
-    Box(Modifier.fillMaxSize().background(MhBlack)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
         val rail = openRail
         if (rail != null) {
             MovieBoxGrid(rail, gridState, topInset, bottomInset, onOpen)
@@ -406,7 +410,7 @@ private fun MbBannerHero(
                 // Only the bottom edge is shaded, and only far enough to hold the name.
                 Box(
                     Modifier.matchParentSize().background(
-                        Brush.verticalGradient(0.62f to Color.Transparent, 1f to MhBlack)
+                        Brush.verticalGradient(0.62f to Color.Transparent, 1f to MhBg)
                     )
                 )
                 Column(
@@ -499,7 +503,7 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    0.45f to Color.Transparent, 1f to MhBlack,
+                    0.45f to Color.Transparent, 1f to MhBg,
                 )
             )
         )

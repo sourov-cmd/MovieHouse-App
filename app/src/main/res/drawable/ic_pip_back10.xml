@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ten seconds back: the reference app's circular arrow with a 10 inside it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#FFFFFFFF">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,5 V2 L7.5,5.6 L12,9.2 V6.6 c3,0 5.4,2.4 5.4,5.4 c0,3 -2.4,5.4 -5.4,5.4 c-3,0 -5.4,-2.4 -5.4,-5.4 H5 c0,3.9 3.1,7 7,7 c3.9,0 7,-3.1 7,-7 C19,8.1 15.9,5 12,5 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M9.6,10.4 h0.9 v4.2 h-0.9 z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12.2,10.3 c1,0 1.6,0.7 1.6,2.2 c0,1.5 -0.6,2.2 -1.6,2.2 c-1,0 -1.6,-0.7 -1.6,-2.2 C10.6,11 11.2,10.3 12.2,10.3 Z M12.2,11.1 c-0.5,0 -0.7,0.4 -0.7,1.4 c0,1 0.2,1.4 0.7,1.4 c0.5,0 0.7,-0.4 0.7,-1.4 C12.9,11.5 12.7,11.1 12.2,11.1 Z" />
+</vector>

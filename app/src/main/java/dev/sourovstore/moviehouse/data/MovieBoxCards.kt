@@ -182,6 +182,21 @@ object MovieBoxCards {
          * never mixes them in — they live in the adult tab (see below).
          */
         adultAllowed: Boolean = false,
+        /**
+         * THE EDITION A VIEWER CAN UNDERSTAND WINS THE SLOT (owner, 2026-09-18)
+         * -------------------------------------------------------------------------
+         * *"এখন আমাদের শর্টস মানে clip গুলো … যেনো সেই ভাষায় শোনায় কিন্তু আমাদেরতো অন্য ভাষায়
+         * শোনাচ্ছে সবসময়"*.
+         *
+         * When editions are folded, the plain (original-language) card takes the slot — right
+         * for a browsing shelf, where the work's own name is what a viewer looks for, and
+         * wrong for Clips, where the point is to HEAR it. Their own feed on his phone plays
+         * `Where is Home [Bengali]`, the Bengali dub of a Chinese short. So a caller may name
+         * the language it wants, and an edition tagged with that language takes the slot
+         * ahead of the plain one. "" (the default) keeps every existing caller exactly as it
+         * was measured.
+         */
+        preferLanguage: String = "",
     ): List<Card> {
         val seen = mutableSetOf<String>()
         val seenIds = mutableSetOf<String>()
@@ -229,10 +244,19 @@ object MovieBoxCards {
                 if (key in have) continue
                 val work = key + "|" + seasonOf(h.title)
                 val at = slot[work]
+                val want = preferLanguage.trim().lowercase()
+                val mine = want.isNotEmpty() && languageTag(h.title) == want
                 if (at != null) {
-                    if (languageTag(h.title) == null && languageTag(out[at].title) != null) {
-                        out[at] = card(h, idFor(h.subjectId), fromAdultRail)
+                    val heldIsMine = want.isNotEmpty() && languageTag(out[at].title) == want
+                    val replace = when {
+                        // The language the caller asked for beats everything, including plain.
+                        mine && !heldIsMine -> true
+                        // Otherwise the old rule: the plain card reads like the work.
+                        !heldIsMine && languageTag(h.title) == null &&
+                            languageTag(out[at].title) != null -> true
+                        else -> false
                     }
+                    if (replace) out[at] = card(h, idFor(h.subjectId), fromAdultRail)
                     continue
                 }
                 slot[work] = out.size

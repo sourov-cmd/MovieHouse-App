@@ -97,6 +97,27 @@ object MbRegion {
         language(locale.language)
 
     /**
+     * The catalogue's own spelling of a language code, which is also how it tags an edition
+     * in a title: `bn` → "Bengali", so a `[Bengali]` dub can be recognised by name. "" when
+     * the code is not one they publish.
+     *
+     * THE OWNER, 2026-09-18: *"এখন আমাদের শর্টস মানে clip গুলো Moviebox এর মতো ইউজারের country
+     * অনুযায়ী না কি অনুযায়ী যেনো সেই ভাষায় শোনায় কিন্তু আমাদেরতো অন্য ভাষায় শোনাচ্ছে সবসময়।"*
+     *
+     * His own screenshot of their feed answers how they do it: `Where is Home [Bengali]`,
+     * EP01/EP70 — a Chinese short drama, played in its BENGALI edition. Their shorts are not
+     * Bengali by country (Bangladesh holds seven short subjects in total, measured
+     * 2026-09-18); they are Bengali because the app opens the Bengali DUB of a foreign short.
+     * That is what this name is for.
+     */
+    fun languageName(code: String): String {
+        val c = code.trim().lowercase()
+        if (c.isEmpty()) return ""
+        return LANG_NAMES.entries.firstOrNull { it.value == c }
+            ?.key?.replaceFirstChar { ch -> ch.uppercase() }.orEmpty()
+    }
+
+    /**
      * The same rows, with the ones in the viewer's language in front and everything else
      * behind in the order the library gave it. A stable partition: nothing is dropped and
      * no row changes place inside its group.
