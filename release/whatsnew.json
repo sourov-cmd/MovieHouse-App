@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 29,
+   "versionName": "1.2.7",
+   "date": "2026-09-18",
+   "highlights": [
+    {
+     "title": "Every episode on offer really plays",
+     "body": "The episode list follows the audio language you pick, so what you tap is what the library actually has."
+    },
+    {
+     "title": "A clear word when something is not there yet",
+     "body": "If a season or an episode has not arrived, the page says so instead of blaming your connection."
+    }
+   ]
+  },
+  {
    "versionCode": 28,
    "versionName": "1.2.6",
    "date": "2026-09-18",

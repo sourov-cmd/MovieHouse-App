@@ -436,6 +436,38 @@ fun DetailScreen(
      * different file, so this is the only way the second can survive the change.
      */
     var editionResume by remember(type, id) { mutableLongStateOf(-1L) }
+
+    /*
+     * EACH LANGUAGE EDITION HAS ITS OWN EPISODE COUNT (owner, 2026-09-18)
+     * -------------------------------------------------------------------------
+     * *"কিছু কিছুর ক্ষেত্রে প্রথম Episode বাদে আর পরেরগুলো চলে না"* — and this is one of the
+     * two reasons for it. An audio edition is a different subject in their catalogue, and
+     * their seasons do NOT carry over: measured on their own `season-info` (2026-09-16),
+     * `Aah Se Aaha Tak` has six episodes and its `[Hindi]` edition has two. Until now the
+     * page kept the season map of the subject it was opened with, so after switching the
+     * audio it went on offering episodes three to six — chips that cannot play, because
+     * past a season's `maxEp` the library answers with no stream at all.
+     *
+     * So the map follows the chosen edition. The season and the episode are clamped into
+     * what the new edition really holds, which is also why changing the audio never
+     * strands the viewer on an episode that has just stopped existing.
+     */
+    LaunchedEffect(subjectKey, isTv) {
+        val sid = subjectKey
+        if (!isTv || sid.isNullOrBlank()) return@LaunchedEffect
+        val map = runCatching { MovieBoxClient.seasonsOf(sid) }.getOrNull().orEmpty()
+        if (map.isEmpty()) return@LaunchedEffect
+        val refs = map.keys.sorted().map { se ->
+            SeasonRef(number = se, name = "Season $se", episodes = map[se] ?: 0)
+        }
+        if (refs.map { it.number to it.episodes } != d.seasons.map { it.number to it.episodes }) {
+            detail = d.copy(seasons = refs)
+        }
+        val keepSeason = if (map.containsKey(season)) season else refs.first().number
+        if (keepSeason != season) season = keepSeason
+        val maxEp = (map[keepSeason] ?: 0).coerceAtLeast(1)
+        epChip?.let { if (it > maxEp) epChip = maxEp }
+    }
     val epNow = if (isTv) (epChip ?: 1) else null
     val snNow = if (isTv) season else null
     val episodeRuntime =

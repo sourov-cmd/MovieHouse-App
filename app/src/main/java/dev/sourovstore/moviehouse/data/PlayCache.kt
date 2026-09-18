@@ -133,10 +133,32 @@ object MbRegistry {
  */
 object MbAvailability {
     private val seasons = HashMap<String, List<Int>>()
+    /** subjectId -> season number -> how many episodes that season really has. */
+    private val episodes = HashMap<String, Map<Int, Int>>()
 
     fun remember(subjectId: String, have: List<Int>) {
         if (subjectId.isBlank() || have.isEmpty()) return
         seasons[subjectId] = have
+    }
+
+    /**
+     * Their whole season map for one subject, as `season-info` answered it.
+     *
+     * Kept so that an episode that does not exist can be *named* as such instead of being
+     * reported as a network failure: *"Tohfa এটার প্রথমটা চলে আর পরেরগুলো চলে না"* (owner,
+     * 2026-09-18) — measured the same day, their `season-info` for that subject says the
+     * season holds one episode, so the second chip could never have played.
+     */
+    fun rememberEpisodes(subjectId: String, map: Map<Int, Int>) {
+        if (subjectId.isBlank() || map.isEmpty()) return
+        episodes[subjectId] = map
+        remember(subjectId, map.keys.sorted())
+    }
+
+    /** How many episodes that season holds, or null when we have never been told. */
+    fun maxEpOf(subjectId: String?, season: Int?): Int? {
+        if (subjectId.isNullOrBlank() || season == null) return null
+        return episodes[subjectId]?.get(season)?.takeIf { it > 0 }
     }
 
     fun seasonsOf(subjectId: String?): List<Int> =
