@@ -23,7 +23,7 @@ import androidx.compose.material3.Typography
  *  - the PAGE is a dark grey, never pure black. Measured off his own screenshots
  *    (2026-09-18): our page was `#000000`, the reference app's page `#101115` and its sheets
  *    `#28292E`. Pure black is also what made a film's letterbox bars and the page merge into
- *    one flat slab, which is the \"premium feel\" he keeps missing.
+ *    one flat slab, which is the “premium feel” he keeps missing.
  *  - the COLOUR of everything on that page is ours: MovieHouse red. Never their cyan-green.
  *
  * [MhBlack] stays, and means true black: the bars around a picture, and nothing else.

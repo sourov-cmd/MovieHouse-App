@@ -38,8 +38,8 @@ import kotlin.math.roundToInt
  * The three surfaces of the one playback in [PlaybackHost].
  * =============================================================================
  * None of them owns a player, so moving between them costs nothing and loses nothing —
- * which is the whole of the owner's *"যেখান থেকেই যেখানেই যেভাবেই যাক না কেনো … যেখান পর্যন্ত
- * ভিডিওটি চলা ছিলো সেখান থেকেই চলবে"* (2026-09-18).
+ * which is the whole of the owner's *“যেখান থেকেই যেখানেই যেভাবেই যাক না কেনো … যেখান পর্যন্ত
+ * ভিডিওটি চলা ছিলো সেখান থেকেই চলবে”* (2026-09-18).
  */
 
 /** The picture itself: one SurfaceView, handed to the running player. */
@@ -69,7 +69,7 @@ fun PlayerSurface(modifier: Modifier = Modifier) {
  * player was right, because it alone sized the picture to the film ([fitByWidth]).
  *
  * One rule, used by all three from now on: match the side that runs out first and leave true
- * black on the other two edges — his \"হালকা কালো বর্ডার\", nothing cut off, nothing stretched.
+ * black on the other two edges — his “হালকা কালো বর্ডার”, nothing cut off, nothing stretched.
  */
 @Composable
 fun FittedPicture(videoAspect: Float, modifier: Modifier = Modifier) {
@@ -90,7 +90,7 @@ fun FittedPicture(videoAspect: Float, modifier: Modifier = Modifier) {
  * nothing else over it: play or pause, a hairline bar with a dot, `09:08/49:54`, then the
  * floating window and full screen. There is no close button, because closing the picture
  * and looking at a poster instead is not a thing their app does — the owner asked for that
- * one to go: *"ছোটো পর্দায় (X) করে ভিডিও বন্ধ হয়ে পোস্টার দেখানোর সিস্টেমটাও আমাদের লাগবে না"*.
+ * one to go: *“ছোটো পর্দায় (X) করে ভিডিও বন্ধ হয়ে পোস্টার দেখানোর সিস্টেমটাও আমাদের লাগবে না”*.
  *
  * Volume, brightness, double-tap skip and sideways scrubbing work here exactly as they do
  * on the full screen (*“Moviebox এর ছোটো স্ক্রিনেরও সবকিছুই করে যায় … কিন্তু আমাদের ক্ষেত্রে
@@ -294,8 +294,8 @@ private fun InlineControlBar(
 /**
  * The floating window **inside the app**, after Back from the watch page.
  * =============================================================================
- * THE OWNER, 2026-09-18: *"তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP
- * Screen আসে … App এর ভিতরেই PIP Screen টা আসে"*.
+ * THE OWNER, 2026-09-18: *“তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP
+ * Screen আসে … App এর ভিতরেই PIP Screen টা আসে”*.
  *
  * It is draggable, it keeps playing, tapping it opens the watch page again at the exact
  * second, and the close cross is the only thing that stops the film.
@@ -309,7 +309,7 @@ fun MiniWindow(onOpen: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // THE WINDOW IS THE SHAPE OF THE FILM (owner, 2026-09-18)
         // ---------------------------------------------------------------------------------
-        // *"আমাদের শোর্টসের কোনো PIP নাই এখনো শর্টসের সাইজ অনুযায়ী"* — and his screenshot of
+        // *“আমাদের শোর্টসের কোনো PIP নাই এখনো শর্টসের সাইজ অনুযায়ী”* — and his screenshot of
         // their window on a short is a TALL window, not a letterboxed 16:9 one. So a
         // landscape film gets a 196 dp-wide window and a portrait one a 232 dp-tall window,
         // exactly as the system's own window is asked to be shaped (see Pip.enter).
@@ -348,12 +348,12 @@ fun MiniWindow(onOpen: () -> Unit) {
             if (controls) {
                 // ONE FLOATING WINDOW, INSIDE THE APP AND OUTSIDE IT (owner, 2026-09-18)
                 // -----------------------------------------------------------------------
-                // *"আমাদের app এর ভিতরের PIP টা একরকম আর app এর বাইরেরটা আবার আরেক রকম … Moviebox
-                // এরগুলো দেখুন একই রকম … তাদের মনে মনে হয় একটাই PIP"*.
+                // *“আমাদের app এর ভিতরের PIP টা একরকম আর app এর বাইরেরটা আবার আরেক রকম … Moviebox
+                // এরগুলো দেখুন একই রকম … তাদের মনে মনে হয় একটাই PIP”*.
                 //
                 // Their two windows are the same because the outside one is the platform's
                 // window carrying THEIR three actions (his screenshot: ⏪10 · ⏯ · ⏩10 under
-                // the picture, with the platform's own ⤢ and ✕ above it), and the inside one
+                // the picture, with the platform's own ⤢ and close above it), and the inside one
                 // is their own window drawn to match it. So this window now carries exactly
                 // the three actions Pip.enter hands the platform, in the same places.
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.34f))) {
@@ -407,7 +407,7 @@ private fun RoundControl(size: Dp, onClick: () -> Unit, content: @Composable () 
 /**
  * The system's floating window: **the picture, and nothing else**.
  * =============================================================================
- * THE OWNER, 2026-09-18: *"আমাদের PIP Screen টা কেমন যেনো হয়েছে পার্ফেক্ট হয় নাই একদমই"* —
+ * THE OWNER, 2026-09-18: *“আমাদের PIP Screen টা কেমন যেনো হয়েছে পার্ফেক্ট হয় নাই একদমই”* —
  * and his screenshot shows why: the whole page was being shrunk into the window, so what
  * the window held was a black page with the Download pill across the middle of it. The
  * platform draws no chrome of its own in there, so anything of ours in the window is

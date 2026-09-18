@@ -125,8 +125,8 @@ class MainActivity : ComponentActivity() {
     /*
      * HOME, WHILE SOMETHING IS PLAYING (owner, 2026-09-18)
      * -------------------------------------------------------------------------
-     * *"সরাসরি পর্দা থেকে Home বাটন দিয়ে বের হলেতো অ্যাপের বাইরেই PIP চালু হয় কিন্তু এখন
-     * আমাদের তা হয় না"*. The platform tells an activity that the viewer is leaving it, and
+     * *“সরাসরি পর্দা থেকে Home বাটন দিয়ে বের হলেতো অ্যাপের বাইরেই PIP চালু হয় কিন্তু এখন
+     * আমাদের তা হয় না”*. The platform tells an activity that the viewer is leaving it, and
      * that is the one moment PiP may be asked for. Only when something is really playing,
      * and only when the viewer's own Settings switch says so.
      */
@@ -136,8 +136,8 @@ class MainActivity : ComponentActivity() {
         /*
          * FROM THE FULL SCREEN TOO (owner, 2026-09-18)
          * ---------------------------------------------------------------------
-         * *"আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP
-         * চালু হয় না কেনো?"* — because this used to require `!host.handedOver`, and the
+         * *“আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP
+         * চালু হয় না কেনো?”* — because this used to require `!host.handedOver`, and the
          * full screen player sets exactly that flag while it runs its own player. Asking
          * Pip.Frontmost instead covers both routes: the watch page's player and the full
          * screen one.
@@ -290,8 +290,8 @@ class MainActivity : ComponentActivity() {
                 /**
                  * BACK FROM THE WATCH PAGE (owner, 2026-09-18)
                  * -------------------------------------------------------------
-                 * *"তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP Screen
-                 * আসে … App এর ভিতরেই PIP Screen টা আসে"*. So Back does not stop the film:
+                 * *“তাদের কিন্তু ছোটো পর্দার স্ক্রিনের ওইখান থেকে Back করলেই কিন্তু PIP Screen
+                 * আসে … App এর ভিতরেই PIP Screen টা আসে”*. So Back does not stop the film:
                  * it shrinks it into the floating window inside the app ([MiniWindow]),
                  * which keeps playing, can be dragged anywhere, reopens the page at the
                  * same second on a tap, and stops only on its own close cross.
@@ -401,7 +401,7 @@ class MainActivity : ComponentActivity() {
                 // ১.০.৯ পর্যন্ত শর্ত ছিল `mandatory == true`, অর্থাৎ নতুন ভার্সন থাকলেও
                 // সেটা বাধ্যতামূলক ঘোষণা না করলে ইউজার কিছুই দেখত না — মালিক নিজেই
                 // ১.০.৮-এ বসে থেকে ধরেছেন। এখন নিয়মটা বড় প্লাটফর্মের মতো: নতুন ভার্সন
-                // থাকলেই একবার দেখানো হয়, "Later" চাপলে ওই ভার্সনের জন্য আর জ্বালানো
+                // থাকলেই একবার দেখানো হয়, “Later” চাপলে ওই ভার্সনের জন্য আর জ্বালানো
                 // হয় না (ফোনেই মনে থাকে), আর Settings-এ সারিটা থেকে যায় যাতে যেকোনো
                 // সময় নিজে থেকে আপডেট করা যায়।
                 val newVersion = Updater.latest?.versionCode ?: 0
@@ -428,7 +428,7 @@ class MainActivity : ComponentActivity() {
                 // v8: এটা আর পুরো পাতা দখল করে না। ইউজার যেখানে ছিল সেখানেই থাকে,
                 // পেছনের পর্দাটা ঝাপসা হয় আর তার উপরে পপ-আপ ওঠে — মালিকের চাওয়া
                 // ঠিক এটাই। পপ-আপ বাইরে চাপ দিয়ে বা back চেপে বন্ধ করা যায় না,
-                // তাই "পাসওয়ার্ড না বসিয়ে অ্যাপ চালানো যাবে না" নিয়মটা অটুট থাকে।
+                // তাই “পাসওয়ার্ড না বসিয়ে অ্যাপ চালানো যাবে না” নিয়মটা অটুট থাকে।
                 val mustSetPassword = startupDone && Account.needsPassword
 
                 Box(
@@ -589,7 +589,7 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onWhatsNew = { push(Screen.WhatsNewPage) },
                         onSetPassword = { push(Screen.SetPassword) },
-                        // "Later" is remembered per version; asking for the update from
+                        // “Later” is remembered per version; asking for the update from
                         // Settings simply forgets that answer, and the update page opens.
                         onUpdate = {
                             Settings.updateSkippedUpdate(0)

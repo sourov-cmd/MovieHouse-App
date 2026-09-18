@@ -94,8 +94,8 @@ data class QualityOption(val height: Int, val label: String, val bitrate: Int)
  * Choosing a server. Every candidate has already been contacted by the gateway, followed
  * down to real media bytes, and ordered best first: proven before unproven, a codec every
  * device can decode before one that not every device can, then resolution, then how fast
- * the first bytes arrived. The player takes the top of that order, never "whichever
- * answered first". If the measured list has not landed yet it says so and waits for it,
+ * the first bytes arrived. The player takes the top of that order, never “whichever
+ * answered first”. If the measured list has not landed yet it says so and waits for it,
  * because starting on a weak server and making the viewer find a better one by hand is
  * worse than a second of honest waiting (R-P1, R-P10, R-P12).
  */
@@ -206,7 +206,7 @@ fun PlayerScreen(
      * They used to arrive only as an argument, filled in by whoever had a detail page
      * loaded. Reach the player another way and the list was empty, so the same series
      * showed a season strip on one route and none on another, and the button changed its
-     * own name between "Seasons" and "Episodes" depending on nothing the viewer did. The
+     * own name between “Seasons” and “Episodes” depending on nothing the viewer did. The
      * player now asks for them itself when it was handed nothing.
      */
     var seasonRefs by remember(type, id) { mutableStateOf(seasons) }
@@ -235,7 +235,7 @@ fun PlayerScreen(
     var playingHeight by remember(type, id, season, episode) { mutableIntStateOf(0) }
     /**
      * The language this row names, if it names one: MovieBox files each dub as its own
-     * title and puts the language in the name ("... [Bengali]"). Used to open on that
+     * title and puts the language in the name (”... [Bengali]”). Used to open on that
      * edition's copy and to label the audio pill honestly. Null for an untagged title.
      */
     val titleEdition = remember(titleHint) { editionOfTitle(titleHint) }
@@ -263,7 +263,7 @@ fun PlayerScreen(
     var gaugeSeq by remember { mutableIntStateOf(0) }
     /* A double tap now reads like it does everywhere else: the seconds accumulate while
      * the viewer keeps tapping, and the burst is drawn on the side they tapped instead of
-     * a bare "+10s" appearing and vanishing. */
+     * a bare “+10s” appearing and vanishing. */
     var skipSide by remember { mutableIntStateOf(0) }
     var skipTotal by remember { mutableIntStateOf(0) }
     var skipSeq by remember { mutableIntStateOf(0) }
@@ -493,7 +493,7 @@ fun PlayerScreen(
                 }
                 // No failure is declared here any more. The origin is still being asked
                 // at this moment, and it answers for titles and episodes the gateway has
-                // nothing for, so announcing "No server has this yet" now put an error on
+                // nothing for, so announcing “No server has this yet” now put an error on
                 // screen in front of a title that was about to play. The one report is
                 // made below, after every source has had its turn.
             }
@@ -503,7 +503,7 @@ fun PlayerScreen(
         // already play is ever taken away — if the origin is rate limited, blocked in
         // some region, or simply down, the older servers are still sitting underneath
         // and the picture does not stop. Ordering then puts the origin first (see
-        // SourceRace.originRank), which is the owner's "VIP plays first" with automatic
+        // SourceRace.originRank), which is the owner's “VIP plays first” with automatic
         // fallback, and both halves of that are one mechanism rather than two.
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (mbFound.isNotEmpty()) {
@@ -531,8 +531,8 @@ fun PlayerScreen(
              * WHAT TO SAY WHEN A SEASON WAS NEVER PUBLISHED (owner, 2026-09-17)
              * -------------------------------------------------------------------------
              * Bigg Boss [Hindi] is the case: the library holds seasons 14 to 20 and our
-             * catalogue starts at 1, so season 1 episode 1 cannot play — and "could not
-             * reach" is not what happened. The resolver records the seasons that do exist
+             * catalogue starts at 1, so season 1 episode 1 cannot play — and “could not
+             * reach“ is not what happened. The resolver records the seasons that do exist
              * (MbAvailability), and the viewer is told which they are instead of being told
              * something untrue. Playing season 14 in season 1's place is never an option.
              */
@@ -552,8 +552,8 @@ fun PlayerScreen(
         // The origin library's own captions, which the app never used to ask for.
         // ---------------------------------------------------------------------------
         // PlayCache.kt recorded, for two releases, that this library publishes no captions
-        // anywhere reachable — "their four caption endpoints all answer 404, extCaptions
-        // came back empty on all fifteen titles probed". That was measured against their
+        // anywhere reachable — “their four caption endpoints all answer 404, extCaptions
+        // came back empty on all fifteen titles probed”. That was measured against their
         // web flow, which is dead. Asked properly on 2026-09-14, with the resource id that
         // resolve already has in hand, the mobile API answers with real signed .srt files:
         // Game of Thrones season 1 episode 1 carries English and বাংলা, Animal carries ten.
@@ -605,7 +605,7 @@ fun PlayerScreen(
 
     // subIndex is deliberately NOT a key here.
     //
-    // It used to be, and that single line was the "subtitles make it load forever" bug.
+    // It used to be, and that single line was the “subtitles make it load forever” bug.
     // Every caption change tore the media source down and called prepare() again, so the
     // film reloaded from scratch the moment the caption list arrived and auto-selected a
     // language. Worse, the caption was side-loaded straight off the network, so ExoPlayer
@@ -740,7 +740,7 @@ fun PlayerScreen(
                 // filtered subset. Measured 2026-08-22 over 240 live sources: 79 that the
                 // gateway had recorded as not playable served real video when contacted
                 // from an ordinary network, and skipping them is why a title whose sheet
-                // said "0 working" would not play at all when a dozen of its servers did.
+                // said “0 working” would not play at all when a dozen of its servers did.
                 val playable = sources
                 val at = playable.indexOfFirst { it.url == src?.url }
                 val ladder = containerLadder(src?.type, src?.mime)
@@ -906,8 +906,8 @@ fun PlayerScreen(
     /*
      * THE FLOATING WINDOW WORKS FROM HERE TOO (owner, 2026-09-18)
      * -------------------------------------------------------------------------
-     * *"আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP চালু হয়
-     * না কেনো?"* — the activity asks Pip.Frontmost who is playing when the viewer leaves,
+     * *“আমাদের বড় পর্দা থেকে ইউজার সরাসরি ফোনের Home দিয়ে Back করলে বাইরের দিকে PIP চালু হয়
+     * না কেনো?”* — the activity asks Pip.Frontmost who is playing when the viewer leaves,
      * and while this screen is up the answer has to be this player, not the watch page's.
      * Registered for exactly as long as the screen lives, and the window's three buttons
      * then move THIS film.
@@ -933,8 +933,8 @@ fun PlayerScreen(
     /*
      * THE PICTURE CAP — AND THE CAP NOBODY ASKED FOR (owner, 2026-09-18)
      * -------------------------------------------------------------------------
-     * *"এখানে দেখেন সার্ভারে দেখাচ্ছে 1080p যেটা দিয়ে চালু হয়েছে সেটা ছিলো 1080p কিন্তু আমাদের
-     * এখানে দেখাচ্ছে 720p"* — measured against his 720 × 1560 handset, and he is right that
+     * *“এখানে দেখেন সার্ভারে দেখাচ্ছে 1080p যেটা দিয়ে চালু হয়েছে সেটা ছিলো 1080p কিন্তু আমাদের
+     * এখানে দেখাচ্ছে 720p”* — measured against his 720 × 1560 handset, and he is right that
      * something was holding the film down.
      *
      * Media3's own default is to refuse any video track larger than the phone's PANEL
@@ -1009,14 +1009,14 @@ fun PlayerScreen(
     LaunchedEffect(chosen?.url, resumed) {
         if (offline != null) return@LaunchedEffect
         // Nothing to fail over to while the app is away, and playback there is paused by
-        // PauseWhenAway, so a "stall" while away is not a stall. The watchdog restarts with
+        // PauseWhenAway, so a “stall” while away is not a stall. The watchdog restarts with
         // a clean count the moment the viewer is back.
         if (!resumed) return@LaunchedEffect
         var stalledFor = 0
         // How long to let this exact source buffer before failing over. 1080p and below keep
         // the original 9 s; a 4K source is given 25 s and a 4K REMUX 30 s, because a heavier
         // stream legitimately takes longer to fill its buffer and dropping it early is what
-        // made hand-picked 4K "not play". The grace is read from the source, not hardcoded.
+        // made hand-picked 4K “not play”. The grace is read from the source, not hardcoded.
         val grace = chosen?.stallGraceSec ?: 9
         while (true) {
             delay(1000)
@@ -1423,7 +1423,7 @@ fun PlayerScreen(
                         Spacer(Modifier.weight(1f))
                         // Named in words, like the server, so nobody has to guess an icon.
                         // Always the same word for the same thing. The seasons live inside
-                        // this sheet, so the button is "Episodes" on every series, on every
+                        // this sheet, so the button is “Episodes” on every series, on every
                         // route into the player.
                         if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
                             Pill("Episodes") { sheet = Sheet.EPISODES }
@@ -1682,7 +1682,7 @@ fun PlayerScreen(
 /**
  * A language tag unique to one entry in the sheet.
  *
- * A title routinely lists fifteen English captions. Tagging them all "en" makes them one
+ * A title routinely lists fifteen English captions. Tagging them all “en” makes them one
  * track as far as track selection is concerned, so picking the third would silently show
  * the first. The index rides along in the tag's subtag so each one is its own track.
  */
@@ -1691,8 +1691,8 @@ fun subtitleTag(index: Int, language: String): String = langBase(language) + "-x
 /**
  * The ISO code for a caption's language.
  *
- * The resolvers give a display name, not a code, so the old `take(2)` turned "Bengali"
- * into "be", which is Belarusian, and "Hindi" into "hi" only by luck. Track selection
+ * The resolvers give a display name, not a code, so the old `take(2)` turned “Bengali”
+ * into “be”, which is Belarusian, and “Hindi” into “hi” only by luck. Track selection
  * still worked because both sides used the same wrong string, but the player was
  * announcing the wrong language to the system and to anyone reading the track list.
  */
@@ -1700,7 +1700,7 @@ fun langBase(language: String): String {
     val n = language.trim().lowercase()
     if (n.isEmpty()) return "un"
     LANG_CODES[n]?.let { return it }
-    // Already a code, e.g. "en" or "pt-BR".
+    // Already a code, e.g. “en” or “pt-BR”.
     if (n.length <= 3 || n[2] == '-' || n[2] == '_') return n.take(2)
     return n.take(2)
 }
@@ -1749,11 +1749,11 @@ fun bestOf(list: List<PlaySource>): PlaySource? {
 /**
  * The same choice, but a title that names its language gets that language's copy.
  *
- * THE OWNER'S REPORT, 2026-09-17: *"কিছু কিছু ভিডিওতে ভিডিওর টাইটেলে যে Audio এর কথা বলা
- * হচ্ছে, ভিডিও চালু করলে সেই audio দিয়ে চালু হচ্ছে না, অন্য Audio দিয়ে চালু হচ্ছে"*.
+ * THE OWNER'S REPORT, 2026-09-17: *“কিছু কিছু ভিডিওতে ভিডিওর টাইটেলে যে Audio এর কথা বলা
+ * হচ্ছে, ভিডিও চালু করলে সেই audio দিয়ে চালু হচ্ছে না, অন্য Audio দিয়ে চালু হচ্ছে”*.
  *
  * A resolve collects every language edition of a title at once (that is what fills the
- * Audio menu), and all of them are the same film, so any of them "works" — which meant
+ * Audio menu), and all of them are the same film, so any of them “works” — which meant
  * the `[Hindi]` card could open on the Telugu edition's file simply because that one
  * answered first. When the row names an edition, that edition's copies are tried first
  * and the others only if nothing of it plays at all; the pill then says what is really
@@ -1797,41 +1797,38 @@ fun readQualities(tracks: Tracks): List<QualityOption> {
 /**
  * What the button says, and it now says what is actually on the screen.
  *
- * THE OWNER'S REPORT, 2026-09-17: *"Quality System টা মনে হয় কাজই করে না আর যদি Video
- * Quality আলাদা হয় তারপরেও সবসময় শুধু 720p এই দেখায়"*. Both halves had the same cause.
+ * THE OWNER'S REPORT, 2026-09-17: *“Quality System টা মনে হয় কাজই করে না আর যদি Video
+ * Quality আলাদা হয় তারপরেও সবসময় শুধু 720p এই দেখায়”*. Both halves had the same cause.
  * The label used to be the CAP, and on Auto the cap was this phone's screen height — 720
- * on his CPH1937 — so every title, whatever it carried, was labelled "720p", and it was
+ * on his CPH1937 — so every title, whatever it carried, was labelled “720p”, and it was
  * also really being limited to 720. The cap no longer comes from the screen (see
  * [settingsHeightCap]) and the label no longer comes from the cap: with no explicit
  * choice it reports [playingHeight], the height Media3 says it is decoding right now.
  */
 fun qualityLabel(list: List<QualityOption>, cap: Int, playingHeight: Int = 0): String = when {
     cap > 0 -> cap.toString() + "p"
-    // WHY "Auto · 720p" AND NOT JUST "720p" (owner, 2026-09-18)
-    // -------------------------------------------------------------------------
-    // *"নিজে কোয়ালিটি পরিবর্তন করলেও মনে হয় কাজ হয় না … নাকি ইউজারের ইন্টারনেটের গতীর উপর
-    // নির্ভর করে কোয়ালিটিটা রাখলে ভালো হবে"*. Both are answered by saying which of the two
-    // is happening: with no choice of his own the line picks the rung and the number is
-    // what is on the screen this second; after a tap the number is the ceiling he set.
-    playingHeight > 0 -> "Auto · " + playingHeight + "p"
+    // The number is the picture that is really on the screen this second, which is also how
+    // the reference player words it (his screenshot of theirs: a plain 720P). What was wrong
+    // was never the wording but the number: see the lifted viewport limit above.
+    playingHeight > 0 -> playingHeight.toString() + "p"
     list.isEmpty() -> "Quality"
     else -> "Auto"
 }
 
 /** The ceiling the viewer set in Settings, honoured until they choose otherwise. */
 /**
- * The picture cap in pixels of height, 0 meaning "no cap at all".
+ * The picture cap in pixels of height, 0 meaning “no cap at all”.
  *
  * AUTO IS NOW THE PHONE'S OWN SCREEN (owner asked about battery, 2026-09-16)
  * -----------------------------------------------------------------------------
- * *"অ্যাপটা ব্যাবহার করলে খুব দ্রুতই ফোনের চার্জ খেয়ে ফেলতেছে নাকি এটা আমার ভুল ধারণা?"*
+ * *“অ্যাপটা ব্যাবহার করলে খুব দ্রুতই ফোনের চার্জ খেয়ে ফেলতেছে নাকি এটা আমার ভুল ধারণা?”*
  *
- * It was not a wrong impression, and this was one honest cause: on "Auto" this returned 0,
+ * It was not a wrong impression, and this was one honest cause: on “Auto” this returned 0,
  * which asked the track selector for the largest picture the file has. A 1080p handset was
  * being handed 4K where a title had it — four times the bytes over the radio, four times
  * the decode, and not one extra pixel a viewer can see, because the panel cannot draw them.
  *
- * So Auto now means "as good as this screen can actually show": the smaller side of the
+ * So Auto now means “as good as this screen can actually show”: the smaller side of the
  * display in pixels (a 1080×2400 phone shows a landscape film 1080 tall), with a 720 floor
  * so a small or oddly-reported screen never drops a film below what it could play before.
  * Low/Medium/High stay exactly as they were — a viewer's explicit choice is never widened.
@@ -1841,13 +1838,13 @@ fun settingsHeightCap(screenHeightPx: Int = 0): Int = when (Settings.streamQuali
     "Medium" -> 720
     "High" -> 1080
     // The battery-saving cap the note above describes. It is now a choice the viewer
-    // makes on purpose ("Match my screen"), never the default: the owner's instruction of
+    // makes on purpose (“Match my screen”), never the default: the owner's instruction of
     // 2026-09-17 is that a film opens at the best quality it has until someone says
     // otherwise. The old behaviour capped everybody's Auto — and ALSO caught the two
-    // settings that mean the opposite ("Data saver" and "Highest available" both fell into
-    // this branch), which is why "Highest available" on a 720p panel still gave 720p.
+    // settings that mean the opposite (“Data saver” and “Highest available” both fell into
+    // this branch), which is why “Highest available” on a 720p panel still gave 720p.
     "Match my screen" -> if (screenHeightPx > 0) screenHeightPx.coerceAtLeast(720) else 0
-    // "Auto" and "Highest available": no ceiling. Auto still adapts to the line, it just
+    // “Auto” and “Highest available”: no ceiling. Auto still adapts to the line, it just
     // is no longer forbidden to reach the top rung.
     else -> 0
 }
@@ -1896,7 +1893,7 @@ internal fun Pill(label: String, onClick: () -> Unit) {
 }
 
 /**
- * A sheet, drawn the way their "Select language" and "4 seasons" sheets are drawn (his
+ * A sheet, drawn the way their “Select language” and “4 seasons” sheets are drawn (his
  * screenshots, 2026-09-18): a lifted surface, the name on the left, a close cross on the
  * right, a hairline under it, and full-width rows below. Sideways it rises from the right
  * instead of the bottom, because that is the edge a landscape hand reaches.
@@ -2068,7 +2065,7 @@ internal fun CoachOverlayContent(
 /**
  * What the picture does when the viewer double taps.
  *
- * The complaint was fair: a "+10s" that simply appeared and disappeared looks unfinished
+ * The complaint was fair: a “+10s” that simply appeared and disappeared looks unfinished
  * next to the arc of light every big platform draws. So this grows out of the side that
  * was tapped, counts up while the tapping continues, and fades — and because it is keyed
  * on the tap sequence, a second tap restarts the animation instead of freezing it.

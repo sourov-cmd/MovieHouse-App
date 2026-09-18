@@ -86,7 +86,7 @@ import kotlinx.coroutines.launch
  * So this screen is a player, not just a feed: tap to pause, a draggable progress line,
  * quality, audio, speed, share, download, an episode picker — and the picture held to its
  * own measured shape, never stretched (the old raw SurfaceView let a 1:1 short fill a
- * 9:16 screen, which is the owner's "ভিডিও লাম্বাটে করে দেওয়া হয়েছে").
+ * 9:16 screen, which is the owner's “ভিডিও লাম্বাটে করে দেওয়া হয়েছে”).
  *
  * Ordering is [ClipTaste]: a shuffle for a viewer nothing is known about, then the genres
  * they actually watch through come first. One ExoPlayer follows the current page —
@@ -95,12 +95,12 @@ import kotlinx.coroutines.launch
 /**
  * HOW LONG A THING CAN BE AND STILL BE A CLIP
  * =============================================================================
- * THE OWNER, 2026-09-18: *"আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?"*
+ * THE OWNER, 2026-09-18: *“আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?”*
  *
  * Measured on their own feed the same day: a short-drama episode runs about three minutes
  * (`Where is Home [Bengali]` EP01 = 3:10), and their whole short catalogue is built of
  * episodes of that order. What he caught in ours was `Summer Love Letter` Episode 1 at
- * 1:56:16 — a subject filed under their short-drama type whose "episode" is a feature film.
+ * 1:56:16 — a subject filed under their short-drama type whose “episode” is a feature film.
  *
  * Fifteen minutes is the line: four times the longest ordinary short-drama episode measured,
  * so nothing genuine is thrown out of the feed, and far below anything that is really a film.
@@ -122,8 +122,8 @@ fun ClipsScreen(
      * Whether the shell must clear its bottom bar.
      *
      * THIS IS NOW ALWAYS TRUE WHILE CLIPS IS ON SCREEN (owner, 2026-09-16)
-     * *"আমি চাই শর্টসে ওই অপশনটা কখনোই আসবেই না কারন সেটার কারনে কেউ যখন Episode,Quality
-     * ইত্যাদিগুলো পরিবর্তন করার জন্য ক্লিক করতেছি তখন ভাই নিচের ওই বারটা এসে ঢেকে দিচ্ছে"* —
+     * *“আমি চাই শর্টসে ওই অপশনটা কখনোই আসবেই না কারন সেটার কারনে কেউ যখন Episode,Quality
+     * ইত্যাদিগুলো পরিবর্তন করার জন্য ক্লিক করতেছি তখন ভাই নিচের ওই বারটা এসে ঢেকে দিচ্ছে”* —
      * it used to come back on a pause and on every sheet, which is exactly when the sheet it
      * covered was open. A clip owns the whole screen; the way out is the arrow top-left.
      */
@@ -136,8 +136,8 @@ fun ClipsScreen(
     /*
      * WHERE THE FEED LIVES (owner, 2026-09-16)
      * -------------------------------------------------------------------------
-     * *"কোনো কারনে ভিডিও থেকে বের হয়ে যাওয়া হয় তখন অনেক ক্ষেত্রে … সেই আগের সেই যায়গায় ফিরিয়ে
-     * দেওয়া হয় না"* — and Clips was one of those places. Opening a title from a clip unmounts
+     * *“কোনো কারনে ভিডিও থেকে বের হয়ে যাওয়া হয় তখন অনেক ক্ষেত্রে … সেই আগের সেই যায়গায় ফিরিয়ে
+     * দেওয়া হয় না”* — and Clips was one of those places. Opening a title from a clip unmounts
      * this screen, and `remember` does not survive that (only `rememberSaveable` does, and a
      * feed of parsed clips is not a Bundle). So the whole feed — the titles, the clips, how
      * far in the viewer was — is held in [ClipsMemory], and coming back resumes on the same
@@ -198,7 +198,7 @@ fun ClipsScreen(
      *
      * These shelves are not country-filtered (measured: their short-drama shelves are
      * Indian, their plain section 96% foreign), so prepending them was exactly what the
-     * owner saw on 2026-09-18: *"আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে"*.
+     * owner saw on 2026-09-18: *“আমাদের এখনো কিন্তু শর্ট ভিডিওতে অন্য ভাষার শর্টসগুলো আসতেছে”*.
      * The feed now starts with MovieBoxClient.clipsShelf, which walks this viewer's own
      * country first, and these shelves are appended only when that walk has nothing left —
      * so nothing that used to be reachable became unreachable, it just comes later, and
@@ -246,8 +246,8 @@ fun ClipsScreen(
     /*
      * ONE CLIP PER TITLE, NOT TEN (owner, 2026-09-16)
      * -------------------------------------------------------------------------
-     * *"যেকোনো টাইটেলের ক্ষেত্রেই সেটার ১০ টা পর্যন্ত Episode দেখানোর পরেই অন্য টাইটেলের ভিডিও আসে এটা
-     * কোনো সিস্টেম হলো … তাহলে টাইটেলকেই জোড় করে Episode দেখানোর কোনো দরকার আছে বলেন"*
+     * *“যেকোনো টাইটেলের ক্ষেত্রেই সেটার ১০ টা পর্যন্ত Episode দেখানোর পরেই অন্য টাইটেলের ভিডিও আসে এটা
+     * কোনো সিস্টেম হলো … তাহলে টাইটেলকেই জোড় করে Episode দেখানোর কোনো দরকার আছে বলেন”*
      *
      * He is right, and the old behaviour was mine: the feed appended a title's whole first
      * page — up to ten episodes — before moving on, so ten swipes were spent on one story
@@ -275,9 +275,9 @@ fun ClipsScreen(
             /*
              * A CLIP IS A SHORT THING (owner, 2026-09-18)
              * -------------------------------------------------------------------------
-             * *"আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?"* — his screenshot shows our
+             * *“আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?”* — his screenshot shows our
              * Clips feed playing `Summer Love Letter`, Episode 1, `19:08 / 1:56:16`. Their
-             * short-drama section holds a few subjects whose "episodes" are whole films, and
+             * short-drama section holds a few subjects whose “episodes” are whole films, and
              * a two-hour film in a swipe feed is not a short by any reading. Anything longer
              * than [CLIP_MAX_SECONDS] is left to the ordinary player, where it belongs; a
              * subject with no short episode at all is skipped entirely rather than half-shown.
@@ -386,7 +386,7 @@ fun ClipsScreen(
     // The progress line: read while playing, written by a drag.
     var progress by remember { mutableFloatStateOf(0f) }
     var scrubbing by remember { mutableStateOf(false) }
-    // How far in and how long: *"এখানে কেনো যেনো শর্টসটা কত সময়ের ইত্যাদি ওইগুলো দেখাচ্ছে না"*
+    // How far in and how long: *“এখানে কেনো যেনো শর্টসটা কত সময়ের ইত্যাদি ওইগুলো দেখাচ্ছে না”*
     // (owner, 2026-09-16). Read from the player itself, so it is the real clock of the file
     // that is playing rather than the length the feed claims.
     var posMs by remember { mutableLongStateOf(0L) }
@@ -400,7 +400,7 @@ fun ClipsScreen(
             val at = player.currentPosition
             if (d > 0) durMs = d
             // The feed's own length is sometimes absent, so the file's real clock is the
-            // second chance to keep a two-hour "episode" out of a swipe feed (see
+            // second chance to keep a two-hour “episode” out of a swipe feed (see
             // clipTooLong and the note in fillFeed).
             if (d > 0 && clipTooLong((d / 1000L).toInt())) {
                 val at1 = pager.currentPage
@@ -525,7 +525,7 @@ fun ClipsScreen(
                     /*
                      * The reaction, at the top of the rail where a thumb reaches it.
                      *
-                     * *"এখানে যদি Reaction দেওয়ার সিস্টেম থাকতো তাহলে ষোলোকলা পূর্ণ হতো ভাই"* —
+                     * *“এখানে যদি Reaction দেওয়ার সিস্টেম থাকতো তাহলে ষোলোকলা পূর্ণ হতো ভাই”* —
                      * so this is a real one: the count is every MovieHouse viewer's, kept by our
                      * own gateway, and the number moves the moment it is tapped rather than
                      * after a round trip. Tapping again takes it back.
@@ -630,8 +630,8 @@ fun ClipsScreen(
             ) {
                 /*
                  * THE TITLE'S OWN POSTER, BESIDE ITS NAME (owner, 2026-09-16)
-                 * *"Clips এ কেনো যেনো সেই টাইটেলের Poster টা দেখাচ্ছে না যেটা দেখালে আরো ভালো
-                 * লাগতো"* — the feed knew the poster all along and drew only the name. It is a
+                 * *“Clips এ কেনো যেনো সেই টাইটেলের Poster টা দেখাচ্ছে না যেটা দেখালে আরো ভালো
+                 * লাগতো”* — the feed knew the poster all along and drew only the name. It is a
                  * door as well as a picture: tapping it opens the title, like the name does.
                  */
                 val art = item.card.poster ?: item.clip.cover
@@ -687,8 +687,8 @@ fun ClipsScreen(
                 /*
                  * THEIR HAIRLINE, NOT A MATERIAL SLIDER (owner, 2026-09-18)
                  * -----------------------------------------------------------------
-                 * *"এখানে শোর্টস যে কাটা-কাটি করে দেখার Progress টা সেটাও Moviebox এর মতো চিকন
-                 * নয় আমাদেরটা অনেক মোটা"* — Material's slider draws a 4 dp track and a 20 dp
+                 * *“এখানে শোর্টস যে কাটা-কাটি করে দেখার Progress টা সেটাও Moviebox এর মতো চিকন
+                 * নয় আমাদেরটা অনেক মোটা”* — Material's slider draws a 4 dp track and a 20 dp
                  * thumb; theirs is a 2 dp line with a small dot, which is the same bar the
                  * film player already draws (see ScrubBar), so both feeds now share one.
                  */
@@ -716,8 +716,8 @@ fun ClipsScreen(
 
     /*
      * THE WAY OUT (owner, 2026-09-16)
-     * *"Back করার জন্যে … উপরে বামদিকে কোর্নারে একটা অপশন রাখেন যেনো সেটাতে ক্লিক করলে যেনো আগের
-     * যায়গায় ফিরত যায়"* — with the bottom bar gone for good, this arrow is the exit, and it sits
+     * *“Back করার জন্যে … উপরে বামদিকে কোর্নারে একটা অপশন রাখেন যেনো সেটাতে ক্লিক করলে যেনো আগের
+     * যায়গায় ফিরত যায়”* — with the bottom bar gone for good, this arrow is the exit, and it sits
      * where the original keeps it. Drawn over the pager so it is on every clip.
      */
     Box(Modifier.fillMaxSize()) {
@@ -1009,11 +1009,11 @@ private fun EpisodePicker(
     }
     /*
      * SEASONS, WHEN A SHORT HAS THEM (owner, 2026-09-16)
-     * *"আর ভাই এখানে যদি কয়েকটা Season ও থাকে সেক্ষেত্রে কি হবে?"*
+     * *“আর ভাই এখানে যদি কয়েকটা Season ও থাকে সেক্ষেত্রে কি হবে?”*
      *
      * Measured the same day: of twenty shorts checked live, every one numbered its episodes
-     * inside a single season, so nothing was visibly broken — but "nothing I checked has
-     * two" is not "there cannot be two". Each clip states its own season, so they are read
+     * inside a single season, so nothing was visibly broken — but “nothing I checked has
+     * two“ is not ”there cannot be two”. Each clip states its own season, so they are read
      * from the clips themselves: one season and the list is a plain list of episodes, more
      * than one and a chip row appears above it and the list follows the chosen season.
      */

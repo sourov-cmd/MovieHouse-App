@@ -135,10 +135,12 @@ class OwnerRound128Test {
     // ---------------------------------------------------------------- the quality pill
 
     @Test
-    fun `with no choice of his own the pill says it is automatic, and what is on screen`() {
+    fun `the pill reports the picture that is really on the screen`() {
         val list = listOf(QualityOption(1080, "1080p", 0), QualityOption(720, "720p", 0))
-        assertEquals("Auto · 720p", qualityLabel(list, cap = 0, playingHeight = 720))
-        assertEquals("Auto · 1080p", qualityLabel(list, cap = 0, playingHeight = 1080))
+        assertEquals("720p", qualityLabel(list, cap = 0, playingHeight = 720))
+        // The point of the fix is that 1080p can now BE what is playing on a 720p panel:
+        // the label was always honest, the track selector's own viewport limit was not.
+        assertEquals("1080p", qualityLabel(list, cap = 0, playingHeight = 1080))
     }
 
     @Test
@@ -217,13 +219,15 @@ class OwnerRound128Test {
             preferLanguage = "Bengali",
         )
         assertEquals(1, mine.size)
-        assertEquals("Where is Home [Bengali]", mine[0].title)
+        // A card's own title is always the plain one (that is what a poster reads), so what
+        // is checked here is WHICH subject won the slot: the Bengali dub's id.
+        assertEquals("2", mine[0].mbId)
 
-        // Every other shelf is unchanged: the plain card still takes the slot.
+        // Every other shelf is unchanged: the plain original still takes the slot.
         val shelf = MovieBoxCards.cards(
             hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
         )
         assertEquals(1, shelf.size)
-        assertEquals("Where is Home", shelf[0].title)
+        assertEquals("1", shelf[0].mbId)
     }
 }
