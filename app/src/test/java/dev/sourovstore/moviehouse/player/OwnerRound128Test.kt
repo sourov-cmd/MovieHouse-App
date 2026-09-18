@@ -191,6 +191,29 @@ class OwnerRound128Test {
         assertFalse(HomeShelves.isShortShelf(2))
     }
 
+    // ---------------------------------------------------------------- the 22-hour “films”
+
+    /**
+     * MEASURED 2026-09-18 on their own season-info, through a proxy that their region gate
+     * lets through:
+     *
+     *   Class 12 Maths (Complete CBSE Course)  subjectType 5, duration 1,758,896 -> {1: 461}
+     *   Class 10 Maths (Complete CBSE Course)  subjectType 5, duration   983,153 -> {1: 310}
+     *
+     * So the owner's *“প্রায় ২২/২৩ ঘন্টার ... সেগুলো কেনো যেনো চলেই না”* was a label, not a
+     * missing file: a course of 461 parts was being asked for as one film.
+     */
+    @Test
+    fun `a course of parts is an episode title, so its parts can play`() {
+        assertEquals("tv", MovieBoxClient.typeOf(5))
+        // The two that were already right stay right, and a single clip stays a single clip.
+        assertEquals("tv", MovieBoxClient.typeOf(2))
+        assertEquals("tv", MovieBoxClient.typeOf(7))
+        assertEquals("movie", MovieBoxClient.typeOf(1))
+        assertEquals("movie", MovieBoxClient.typeOf(9))
+        assertEquals("movie", MovieBoxClient.typeOf(4))
+    }
+
     // ---------------------------------------------------------------- shorts in his language
 
     @Test
@@ -205,6 +228,8 @@ class OwnerRound128Test {
         subjectId = id, detailPath = "/detail/$id", title = title, year = "2026",
         poster = "https://example.com/$id.jpg", type = "tv", rating = null, overview = null,
         genres = emptyList(), restrictKid = false, subjectType = 7,
+        // A row carries its kind; a short drama is what the Clips feed asks for.
+        kind = dev.sourovstore.moviehouse.data.MbIdentity.Kind.SHORT_DRAMA,
     )
 
     @Test
