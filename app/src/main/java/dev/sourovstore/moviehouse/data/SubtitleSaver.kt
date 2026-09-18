@@ -46,7 +46,10 @@ object SubtitleSaver {
         val base = safe(title).ifBlank { "Subtitle" }
         val ep = if (season != null && episode != null && episode > 0)
             ".S" + pad(season) + "E" + pad(episode) else ""
-        val lang = safe(language).ifBlank { "Unknown" }
+        // The resolvers are not consistent about case: one episode came back with both
+        // `Arabic` and `arabic` on 2026-09-18. A saved file is named the same way whichever
+        // spelling it arrived in.
+        val lang = pretty(safe(language)).ifBlank { "Unknown" }
         // The release name tells two English captions of the same film apart. Only a short
         // tail of it is used: these names run to sixty characters and more.
         val tail = safe(label).take(24).trim('.', ' ', '-', '_')
@@ -55,6 +58,11 @@ object SubtitleSaver {
     }
 
     private fun pad(n: Int) = if (n < 10) "0$n" else n.toString()
+
+    /** `english` and `ENGLISH` both become `English`. */
+    private fun pretty(s: String): String =
+        s.split(" ").filter { it.isNotBlank() }
+            .joinToString(" ") { w -> w.lowercase().replaceFirstChar { c -> c.uppercase() } }
 
     private fun safe(s: String): String {
         val cleaned = s.trim().map { c ->

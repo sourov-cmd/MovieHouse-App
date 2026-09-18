@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.MbRegion
 import dev.sourovstore.moviehouse.data.SubtitleTrack
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconCheck
@@ -91,14 +92,36 @@ fun subtitleQueryFor(title: String): String {
 }
 
 /**
+ * One display name for a caption's language.
+ *
+ * The resolvers do not agree with themselves: measured against our own gateway on
+ * 2026-09-18, a single episode of one series came back with `Arabic` AND `arabic`,
+ * `english`, `bengali`, `french`. Left alone, that draws two chips for one language and a
+ * lower-case row in the middle of the list. A two-letter code is answered with its real
+ * name, so `bn` reads as Bengali rather than as “Bn”.
+ */
+fun subtitleLanguageName(raw: String): String {
+    val t = raw.trim()
+    if (t.isBlank()) return "Unknown"
+    if (t.length <= 3 || (t.length > 2 && (t[2] == '-' || t[2] == '_'))) {
+        val named = MbRegion.languageName(langBase(t))
+        if (named.isNotBlank()) return named
+    }
+    return t.split(" ").filter { it.isNotBlank() }.joinToString(" ") { w ->
+        w.lowercase().replaceFirstChar { c -> c.uppercase() }
+    }
+}
+
+/**
  * The languages present in [list], commonest first, as the chips over the results.
  *
  * Counted rather than sorted alphabetically: a title with twenty English files and one
- * Bengali one should show English first, which is also the order their panel uses.
+ * Bengali one should show English first, which is also the order their panel uses. Names
+ * are normalised first ([subtitleLanguageName]), so one language is one chip.
  */
 fun subtitleLanguages(list: List<SubtitleTrack>): List<String> =
-    list.map { it.language.trim() }
-        .filter { it.isNotBlank() }
+    list.map { subtitleLanguageName(it.language) }
+        .filter { it.isNotBlank() && it != "Unknown" }
         .groupingBy { it }
         .eachCount()
         .entries
@@ -114,7 +137,7 @@ fun subtitleMatchesLanguage(track: SubtitleTrack, language: String): Boolean {
 
 /** The line under a caption's name: its language, and whether it is a hearing-impaired file. */
 fun subtitleRowNote(track: SubtitleTrack): String {
-    val lang = track.language.trim().ifBlank { "Unknown" }
+    val lang = subtitleLanguageName(track.language)
     return if (track.hearingImpaired) "$lang  ·  SDH" else lang
 }
 

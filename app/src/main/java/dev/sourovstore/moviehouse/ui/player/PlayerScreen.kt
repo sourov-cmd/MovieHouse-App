@@ -1605,7 +1605,7 @@ fun PlayerScreen(
                         SheetRow("Off", subIndex < 0) { subIndex = -1; sheet = Sheet.NONE }
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(subs.size) { i ->
-                                SheetRow("${subs[i].language} · ${subs[i].label.take(34)}", i == subIndex) {
+                                SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
                                     subIndex = i; sheet = Sheet.NONE
                                 }
                             }

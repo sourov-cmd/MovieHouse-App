@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.player
 
 import dev.sourovstore.moviehouse.data.SubtitleSaver
 import dev.sourovstore.moviehouse.data.SubtitleTrack
+import dev.sourovstore.moviehouse.ui.player.subtitleLanguageName
 import dev.sourovstore.moviehouse.ui.player.subtitleLanguages
 import dev.sourovstore.moviehouse.ui.player.subtitleMatchesLanguage
 import dev.sourovstore.moviehouse.ui.player.subtitleQueryFor
@@ -143,6 +144,35 @@ class OwnerRound129Test {
             track("English", "d"), track("Bengali", "e"), track("Hindi", "f"),
         )
         assertEquals(listOf("English", "Bengali", "Hindi"), subtitleLanguages(list))
+    }
+
+    /**
+     * Measured against our own gateway on 2026-09-18: one episode of Money Heist answered
+     * with `Arabic` AND `arabic`, plus `english`, `bengali`, `french`. One language is one
+     * chip, whichever way the resolver spelled it.
+     */
+    @Test
+    fun `two spellings of one language are one chip`() {
+        val list = listOf(
+            track("Arabic", "a"), track("arabic", "b"), track("english", "c"), track("English", "d"),
+        )
+        assertEquals(listOf("Arabic", "English"), subtitleLanguages(list))
+    }
+
+    @Test
+    fun `a language name is shown the same way however it arrived`() {
+        assertEquals("English", subtitleLanguageName("english"))
+        assertEquals("Arabic", subtitleLanguageName("ARABIC"))
+        assertEquals("Bengali", subtitleLanguageName("bn"))
+        assertEquals("Unknown", subtitleLanguageName("  "))
+    }
+
+    @Test
+    fun `a saved file is named the same however the language arrived`() {
+        assertEquals(
+            "Animal.English.srt",
+            SubtitleSaver.subtitleFileName("Animal", null, null, "english"),
+        )
     }
 
     @Test
