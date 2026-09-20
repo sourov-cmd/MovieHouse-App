@@ -565,7 +565,7 @@ object MovieBoxMobile {
     }
 
     /** Tries the host that worked last, then the rest of the pool. */
-    private fun rotate(cfg: Cfg, pathWithQuery: String, method: String, body: String?): Pair<String, JSONObject>? {
+    private fun rotateOnce(cfg: Cfg, pathWithQuery: String, method: String, body: String?): Pair<String, JSONObject>? {
         val order = (listOfNotNull(goodHosts[cfgKey(cfg)]) + cfg.hosts).distinct()
         for (host in order) {
             val a = call(cfg, host, pathWithQuery, method, body)
@@ -584,6 +584,44 @@ object MovieBoxMobile {
     }
 
     /*
+     * A REFUSED TOKEN MINTS ITS OWN REPLACEMENT (owner, 2026-09-20)
+     * =============================================================================
+     * *"শর্টস এখনো চলে না"* — and measured on the live origin the same day, the one refusal
+     * on this path that never recovers is 401. Their handset answers a stale token with
+     * `401` and `401` is NOT in [Recipe.rotateOn] (measured: 403, 406, 407, 429, 500, 502,
+     * 503, 504), so [rotateOnce] treats it as "a real answer, just not a good one" and walks
+     * away; [ensureToken] had already returned true from the cached token, so the shorts ask
+     * comes back empty and nothing anywhere says why. Measured on the origin: a short's
+     * mini-list answers `200 code 0` normally and `401 code 401` with a dead token.
+     *
+     * So 401 gets the one treatment that fixes it: drop the cached token, mint a fresh one,
+     * and ask again — once, never in a loop.
+     */
+    private fun rotate(
+        cfg: Cfg, pathWithQuery: String, method: String, body: String?, heal: Boolean = true,
+    ): Pair<String, JSONObject>? {
+        val got = rotateOnce(cfg, pathWithQuery, method, body)
+        if (got != null) return got
+        if (heal && lastHttp == 401) {
+            tokens.remove(cfgKey(cfg))
+            if (mintToken(cfg)) return rotateOnce(cfg, pathWithQuery, method, body)
+        }
+        return null
+    }
+
+    /** A brand-new visitor token for this config, or false when their login refuses too. */
+    private fun mintToken(cfg: Cfg): Boolean {
+        val r = rotate(
+            cfg, cfg.path("login", "/wefeed-mobile-bff/user-api/visitor-login"), "POST", "{}",
+            heal = false,
+        ) ?: return false
+        val t = r.second.optJSONObject("data")?.optString("token").orEmpty()
+        if (t.isBlank()) return false
+        tokens[cfgKey(cfg)] = t to System.currentTimeMillis()
+        return true
+    }
+
+    /*
      * ONE TOKEN FOR SIX CALLERS (owner, 2026-09-20)
      * =============================================================================
      * The clips feed asks for six subjects at once, and every one of those six used to walk
@@ -593,14 +631,9 @@ object MovieBoxMobile {
      */
     @Synchronized
     private fun ensureToken(cfg: Cfg): Boolean {
-        val now = System.currentTimeMillis()
         if (tokenOf(cfg) != null) return true
         tokens.remove(cfgKey(cfg))
-        val r = rotate(cfg, cfg.path("login", "/wefeed-mobile-bff/user-api/visitor-login"), "POST", "{}") ?: return false
-        val t = r.second.optJSONObject("data")?.optString("token").orEmpty()
-        if (t.isBlank()) return false
-        tokens[cfgKey(cfg)] = t to now
-        return true
+        return mintToken(cfg)
     }
 
     // ---------------------------------------------------------------- queries

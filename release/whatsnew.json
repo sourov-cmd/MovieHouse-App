@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+    "versionCode": 34,
+    "versionName": "1.2.12",
+    "date": "2026-09-20",
+    "highlights": [
+      {
+        "title": "Shorts play again",
+        "body": "Every clip opens and plays, and the next one follows on its own."
+      },
+      {
+        "title": "The front page moves by itself",
+        "body": "The big picture at the top of the home page changes on its own, so what is newest is always in front of you."
+      },
+      {
+        "title": "The picture runs to the very top",
+        "body": "Artwork now rises behind the clock and melts into the page below it, with the title and its small poster sitting underneath."
+      },
+      {
+        "title": "Nothing hides the picture",
+        "body": "Full screen stays full screen in Shorts, including while you change quality, speed or captions."
+      }
+    ]
+  },
+  {
    "versionCode": 33,
    "versionName": "1.2.11",
    "date": "2026-09-20",

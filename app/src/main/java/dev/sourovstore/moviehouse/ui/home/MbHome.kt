@@ -17,9 +17,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -42,7 +47,9 @@ import dev.sourovstore.moviehouse.ui.common.PosterCardTitled
 import dev.sourovstore.moviehouse.ui.common.rememberResumed
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
 
 /**
@@ -237,8 +244,13 @@ fun MbHome(
                 Brush.verticalGradient(
                     // Solid enough to read against a white poster, and it ends before the
                     // artwork does, so the picture keeps its own light.
-                    0f to Color.Black.copy(alpha = (0.78f + 0.22f * fade)),
-                    0.72f to Color.Black.copy(alpha = (0.55f + 0.45f * fade)),
+                    // Measured off the original: over the billboard its band is a LIGHT
+                    // scrim, the status-bar strip reading only 17-20/255 darker than the
+                    // picture below it, same hue. A near-opaque band here is exactly why the
+                    // poster's colour never reached the clock (owner, 2026-09-20). Scrolling
+                    // away still settles it to solid, as it did.
+                    0f to Color.Black.copy(alpha = (0.34f + 0.66f * fade)),
+                    0.72f to Color.Black.copy(alpha = (0.52f + 0.48f * fade)),
                     1f to Color.Black.copy(alpha = (0.10f + 0.90f * fade)),
                 )
             )
@@ -401,8 +413,20 @@ private fun MbBannerHero(
      *    a finger changes it — and a finger also STOPS the timer, so it does not yank the
      *    page back out from under the swipe.
      */
-    LaunchedEffect(pool.size, every, resumed, pager.isScrollInProgress) {
-        if (pool.size > 1 && resumed && !pager.isScrollInProgress) {
+    /*
+     * THE TIMER IS NOT ITS OWN KEY ANY MORE (owner, 2026-09-20)
+     * =============================================================================
+     * *“ম্যানুয়ালি পোস্টার swipe করা যাচ্ছে কিন্তু এটা অটো swipe কাজ করে না”* — and this is
+     * why: the animating pager sets [PagerState.isScrollInProgress], and that flag WAS one of
+     * the keys of the effect that drives it, so the moment the animation began the effect was
+     * cancelled and restarted and the wait began again from zero, on every tick. The flag is
+     * read inside the loop instead, which is what stopping a finger-swipe needs, and the keys
+     * are the ones 1.2.4 used: what the pool is, how long the tick is, whether the app is in
+     * front of the viewer. A finger still pauses it, because the loop checks the flag after
+     * each wait.
+     */
+    LaunchedEffect(pool.size, every, resumed) {
+        if (pool.size > 1 && resumed) {
             while (true) {
                 delay(every)
                 if (!pager.isScrollInProgress) {
@@ -413,39 +437,16 @@ private fun MbBannerHero(
     }
     val at = pager.currentPage.coerceIn(0, pool.lastIndex)
     val card = remember(at, pool) { MovieBoxCards.card(pool[at].hit!!) }
-    Column(Modifier.fillMaxWidth().padding(top = topInset)) {
-        HorizontalPager(
-            state = pager,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-        ) { page ->
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(MbHeroArtH)) { page ->
             val s = pool[page]
             val c = remember(s) { MovieBoxCards.card(s.hit!!) }
-            Box(Modifier.fillMaxWidth().clickable { onOpen(c) }) {
-                AsyncImage(
-                    model = MbImg.wide(s.image),
-                    contentDescription = s.name,
-                    contentScale = ContentScale.Crop,
-                    placeholder = blurPainter(s.blur),
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                )
-            }
+            MbHeroArt(wide = s.image, poster = s.image, blur = s.blur, title = s.name) { onOpen(c) }
         }
         Spacer(Modifier.height(10.dp))
-        // The name below the picture, where MovieBox keeps it: white on the page, two lines.
-        Text(
-            MovieBoxCards.plainTitle(pool[at].name),
-            color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier.padding(start = 16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
-                .clickable { onOpen(card) }
-                .padding(horizontal = 22.dp, vertical = 7.dp)
-        ) {
-            Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
+        // The name under the picture, in a row with a small poster beside it: MovieBox's own
+        // arrangement, minus the Play control the owner struck out.
+        MbHeroCardRow(card, onOpen)
         // Where in the rotation we are. The dots are taps too, like every banner row.
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
@@ -456,9 +457,113 @@ private fun MbBannerHero(
                     Modifier.padding(horizontal = 2.dp)
                         .height(2.dp).width(if (i == at) 14.dp else 6.dp)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(if (i == at) Color.White else Color(0x55FFFFFF))
+                        .background(if (i == at) MhRed else Color(0x55FFFFFF))
                 )
             }
+        }
+    }
+}
+
+/**
+ * THE BILLBOARD, MEASURED OFF THE ORIGINAL RATHER THAN GUESSED AT (owner, 2026-09-20)
+ * ===============================================================================
+ * *“hero poster গুলো হবহু Moviebox এর মতো পার্ফেক্টভবে থাকতে হবে … আমাদের ব্র্যান্ডিংয়ে কিন্তু
+ * ডিজাইন Moviebox এর মতোই”*.
+ *
+ * So the geometry stopped being a style choice: it is read off his own screenshots of the
+ * original, five of them at 720x1560 on a 360x780dp screen. Measured there —
+ *  - the artwork starts at y=0 and runs to about 302dp, close to 41% of the screen: the poster
+ *    really does continue behind the status bar, which is the thing he kept pointing at;
+ *  - the band over it is a LIGHT scrim, not a black bar: the status-bar strip reads only
+ *    17-20/255 darker than the picture below it, same hue;
+ *  - the bottom of the picture does not cut, it softens and fades into the page;
+ *  - the name is NOT on the picture. Under it sits a row: a small poster, the name beside it,
+ *    and a year and genre line under the name.
+ *
+ * The Play control is deliberately absent: *“শুধু play নয় এখানে play না রেখেই ছোটো করে নিচেও
+ * টাইটেলের সাথে পোস্টার রাখবেন”*. The row itself opens the title.
+ */
+private val MbHeroArtH = 302.dp
+private val MbHeroThumbW = 42.dp
+private val MbHeroThumbH = 60.dp
+
+/** The artwork, full bleed to y=0, with their light top scrim and softened tail. */
+@Composable
+private fun MbHeroArt(wide: String?, poster: String?, blur: String?, title: String?, onOpen: () -> Unit) {
+    val art = MbImg.wide(wide?.takeIf { it.isNotBlank() } ?: poster.orEmpty())
+    Box(Modifier.fillMaxWidth().height(MbHeroArtH).clickable { onOpen() }) {
+        AsyncImage(
+            model = art,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            placeholder = blurPainter(blur),
+            modifier = Modifier.matchParentSize(),
+        )
+        // The tail: the same picture, blurred, kept only in the lower band by a DstIn mask so
+        // the crop lines up with the sharp one above. Below API 31 blur() is a no-op and the
+        // fade alone carries the edge, the way WideArtwork already documents.
+        Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+            AsyncImage(
+                model = art,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().blur(20.dp),
+            )
+            Box(
+                Modifier.matchParentSize().drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.45f to Color.Transparent, 0.72f to Color.Transparent, 1f to Color.Black,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            )
+        }
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(0.80f to Color.Transparent, 1f to MhBg),
+            )
+        )
+        // Their own status-bar scrim: light enough that the poster keeps its colour.
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.30f), 0.26f to Color.Transparent),
+            )
+        )
+    }
+}
+
+/** The row under the picture: small poster, name, year and genre. No Play control. */
+@Composable
+private fun MbHeroCardRow(card: Card, onOpen: (Card) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpen(card) }
+            .padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(MbHeroThumbW).height(MbHeroThumbH).clip(RoundedCornerShape(6.dp)).background(MhCard)) {
+            AsyncImage(
+                model = MbImg.poster(card.poster?.takeIf { it.isNotBlank() } ?: card.backdrop.orEmpty()),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                placeholder = blurPainter(card.blur),
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                MovieBoxCards.plainTitle(card.title),
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                listOfNotNull(card.year?.take(4)?.takeIf { it.isNotBlank() }, card.mbGenres.firstOrNull())
+                    .joinToString("   ·   "),
+                color = MhTextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -501,35 +606,15 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         }
     }
     val show = pool[at.coerceIn(0, pool.lastIndex)]
-    // The fallback billboard, laid out like the one above it: artwork clears the status bar
-    // and the name sits UNDER the picture rather than across it (owner, 2026-09-20).
-    Column(Modifier.fillMaxWidth().padding(top = topInset)) {
-        Box(Modifier.fillMaxWidth().height(220.dp).clickable { onOpen(show) }) {
-            WideArtwork(
-                show.backdrop, show.posterHi ?: show.poster, show.title,
-                modifier = Modifier.matchParentSize(), scrim = 0.16f, blur = show.blur,
-            )
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to MhBg),
-                )
-            )
-        }
+    // Laid out like the one above it: the picture runs up behind the status bar and the name
+    // sits under it beside a small poster (owner, 2026-09-20).
+    Column(Modifier.fillMaxWidth()) {
+        MbHeroArt(
+            wide = show.backdrop, poster = show.posterHi ?: show.poster,
+            blur = show.blur, title = show.title,
+        ) { onOpen(show) }
         Spacer(Modifier.height(10.dp))
-        Text(
-            MovieBoxCards.plainTitle(show.title),
-            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier.padding(start = 16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
-                .clickable { onOpen(show) }
-                .padding(horizontal = 22.dp, vertical = 7.dp)
-        ) {
-            Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
+        MbHeroCardRow(show, onOpen)
         Spacer(Modifier.height(10.dp))
     }
 }

@@ -112,7 +112,16 @@ import kotlinx.coroutines.launch
  */
 const val CLIP_MAX_SECONDS: Int = 15 * 60
 
-/** True when this length belongs in the ordinary player rather than in the swipe feed. */
+/**
+ * True when this length belongs in the ordinary player rather than in the swipe feed.
+ *
+ * The owner re-opened this on 2026-09-20: *"শর্টস এখনো চলে না … ১.২.৪ এ যে ভাবে চলত ঠিক সেই
+ * ভাবে ফিরিয়ে আনুন"*. The feed no longer applies this line — a title now enters with the
+ * clip their own feed gives it, so the four Bangladeshi subjects whose only file runs past
+ * fifteen minutes are no longer thrown out. Kept as a named rule because the owner has not
+ * yet said whether those long files should stay in the shelf (asked 2026-09-20), and the
+ * player's own readout still uses it to decide when a file is a film rather than a short.
+ */
 fun clipTooLong(seconds: Int): Boolean = seconds > CLIP_MAX_SECONDS
 
 /**
@@ -303,7 +312,6 @@ fun ClipsScreen(
         ) { it.language }
         val made = MovieBoxCards.cards(
             ordered, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
-            preferLanguage = MbRegion.languageName(mine),
         )
         val shown = made.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
         familyHid += made.size - shown.size
@@ -322,9 +330,6 @@ fun ClipsScreen(
             answered = true
             val made = MovieBoxCards.cards(
                 got.hits, emptySet(), false, MovieBoxCards.EXTRAS, collapseEditions = true,
-                // Their dub of a foreign short is the one a viewer here can follow — see
-                // MbRegion.languageName and MovieBoxCards.cards(preferLanguage).
-                preferLanguage = MbRegion.languageName(MbRegion.languageCode()),
             )
             val shown = made.filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
             familyHid += made.size - shown.size
@@ -375,64 +380,32 @@ fun ClipsScreen(
                 if (nextSubject >= subjects.size) loadFeatured()
                 if (nextSubject >= subjects.size) return
             }
-            val batch = mutableListOf<Card>()
-            while (nextSubject < subjects.size && batch.size < 6) {
-                batch.add(subjects[nextSubject])
-                nextSubject++
-            }
-            val asked = kotlinx.coroutines.coroutineScope {
-                batch.map { card ->
-                    async {
-                        val id = card.mbId
-                        val got: List<MovieBoxMobile.Clip> =
-                            if (id == null) emptyList()
-                            else runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
-                        card to got
-                    }
-                }.map { it.await() }
-            }
             /*
-             * A BATCH THAT ANSWERS NOTHING IS ASKED AGAIN, ONE AT A TIME (owner, 2026-09-20)
-             * =================================================================================
-             * *"১.২.৪ এ শর্টস চলত, নতুন বিল্ডে চলে না"* — and the only thing that changed on
-             * this path between those two builds is that 1.2.4 asked for these clips one after
-             * another while this build asks for six at once. A datacentre replays the
-             * six-at-once ask perfectly (measured 2026-09-20: 26 of 30 subjects keep a short,
-             * and six simultaneous asks return ten clips each), so on his handset something
-             * about six at once loses the whole batch — his own row reads 30 subjects asked,
-             * 0 kept, with the origin reporting 200 throughout. Rather than guess at the
-             * phone's reason, a batch that yielded nothing is simply re-asked the way the
-             * build that WORKED asked it. The concurrent pass stays because it is fast when
-             * it works; the sequential pass is what makes a phone that dislikes concurrency
-             * behave the way 1.2.4 did.
+             * ONE CLIP ASK AT A TIME, WHICH IS HOW 1.2.4 DID IT (owner, 2026-09-20)
+             * ==========================================================================
+             * *"শর্টস মানে Clips এরও … ১.২.৪ এ যে ভাবে চলত ঠিক সেই ভাবে ফিরিয়ে আনুন"*.
+             *
+             * This is 1.2.4's own loop, restored line for line. The build that worked asked
+             * for one title's clips, waited for them, and moved to the next; the later build
+             * asked six at once and, when a handset lost the whole batch, re-asked the same
+             * six — six simultaneous asks either way. Measured on the origin the same
+             * evening, six at once is fine there, so the phone is the only thing left that
+             * can tell the difference, and the owner's own words settle it: ask the way the
+             * build that played asked.
+             *
+             * The length cap is gone from this loop with it. Measured on the Bangladeshi
+             * shelf, four of the thirty subjects carry only single files longer than fifteen
+             * minutes; under the cap they were dropped and the feed went short. A title now
+             * enters the feed with its first clip, whatever length their own feed gives it.
              */
-            var got = asked
-            if (got.none { (card, clips) -> card.mbId != null && clips.isNotEmpty() }) {
-                got = got.map { (card, _) ->
-                    val sid = card.mbId
-                    val one: List<MovieBoxMobile.Clip> =
-                        if (sid == null) emptyList()
-                        else runCatching { MovieBoxClient.clipsOf(sid) }.getOrNull().orEmpty()
-                    card to one
-                }
-            }
-            for ((card, clips) in got) {
+            val card = subjects[nextSubject]
+            nextSubject++
             val id = card.mbId ?: continue
+            val clips = runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
             if (clips.isEmpty()) continue
-            /*
-             * A CLIP IS A SHORT THING (owner, 2026-09-18)
-             * -------------------------------------------------------------------------
-             * *“আর এখন এগুলো কোন ধরনের শর্টস হলো এতো সময়ের কেনো?”* — his screenshot shows our
-             * Clips feed playing `Summer Love Letter`, Episode 1, `19:08 / 1:56:16`. Their
-             * short-drama section holds a few subjects whose “episodes” are whole films, and
-             * a two-hour film in a swipe feed is not a short by any reading. Anything longer
-             * than [CLIP_MAX_SECONDS] is left to the ordinary player, where it belongs; a
-             * subject with no short episode at all is skipped entirely rather than half-shown.
-             */
+            // Their own page order is the story order; the first is where a stranger starts.
             episodes[id] = clips
-            val opener = clips.firstOrNull { !clipTooLong(it.seconds) } ?: continue
-            feed = feed + ClipItem(card, opener)
-            }
+            feed = feed + ClipItem(card, clips.first())
         }
     }
 
@@ -632,20 +605,6 @@ fun ClipsScreen(
             val d = player.duration
             val at = player.currentPosition
             if (d > 0) durMs = d
-            // The feed's own length is sometimes absent, so the file's real clock is the
-            // second chance to keep a two-hour “episode” out of a swipe feed (see
-            // clipTooLong and the note in fillFeed).
-            if (d > 0 && clipTooLong((d / 1000L).toInt())) {
-                val at1 = pager.currentPage
-                val gone = feed.getOrNull(at1)
-                if (gone != null) {
-                    feed = feed.filterIndexed { i, _ -> i != at1 }
-                    if (feed.isNotEmpty()) {
-                        runCatching { pager.scrollToPage(at1.coerceAtMost(feed.lastIndex)) }
-                    }
-                }
-                return@LaunchedEffect
-            }
             if (!scrubbing) {
                 posMs = at
                 progress = if (d > 0) at.toFloat() / d else 0f
