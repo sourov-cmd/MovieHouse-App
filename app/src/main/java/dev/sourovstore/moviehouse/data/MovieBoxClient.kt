@@ -595,7 +595,8 @@ object MovieBoxClient {
         diag(
             step = "clips", path = "app", subjectId = null, title = "",
             se = subjects, ep = kept, streams = familyHid, startedAt = System.currentTimeMillis(),
-            detail = if (answered) "answered" else "no answer",
+            detail = (if (answered) "answered" else "no answer") +
+                " code=" + MovieBoxMobile.lastJsonCode,
         )
     }
 

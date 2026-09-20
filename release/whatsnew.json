@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 33,
+   "versionName": "1.2.11",
+   "date": "2026-09-20",
+   "highlights": [
+    {
+     "title": "Shorts that play again",
+     "body": "The clips feed asks for its six titles more patiently and, if a batch still comes back empty, asks again one at a time the way the build that worked did — so a slow line can no longer turn into an empty feed. A clip that will not start still steps down a quality rather than waiting for ever."
+    },
+    {
+     "title": "One floating window, twice",
+     "body": "The window inside the app and the one outside it are now drawn from a single definition, so they carry the same three actions in the same places instead of looking like two different things."
+    },
+    {
+     "title": "The page behind the picture",
+     "body": "The small screen and the player now sit on the same near-black their own app uses, so the picture and the page around it belong together."
+    },
+    {
+     "title": "The poster at the top, as it should be",
+     "body": "The name sits under the poster instead of across it, the artwork clears the status bar, and the billboard can be swiped by hand — a finger also stops the rotation so it cannot pull the page back mid-swipe."
+    }
+   ]
+  },
+  {
    "versionCode": 32,
    "versionName": "1.2.10",
    "date": "2026-09-18",

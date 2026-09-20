@@ -416,9 +416,26 @@ object MovieBoxMobile {
 
     // ---------------------------------------------------------------- network
 
+    /*
+     * SIX REQUESTS AT ONCE NEED MORE ROOM THAN ONE DID (owner, 2026-09-20)
+     * =============================================================================
+     * *"১.২.৪ এ শর্টস চলত, নতুন বিল্ডে চলে না"* — so the question was what changed on this
+     * path between those two builds, and the answer is that 1.2.4 asked for ONE of these at a
+     * time while this one asks for six. Six sockets opened together on a thin mobile link do
+     * not each get the speed one socket got: they share it, so every one of them takes
+     * longer, and a budget that fitted a single request starts expiring all six at once. A
+     * batch that times out is not a slow batch — it is an EMPTY feed, which is exactly what
+     * his phone reported (30 subjects asked, 0 kept, origin answering 200 throughout).
+     *
+     * Measured here on 2026-09-20: one short's play address answers in about 0.3 s and six
+     * together in about 1.6-1.9 s. That is a datacentre link; on a phone in Dhaka the same
+     * six take far longer, and 8 s to connect plus 15 s to read is not a budget with any
+     * slack in it. Raised so a slow six cannot masquerade as an empty section.
+     */
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -461,6 +478,17 @@ object MovieBoxMobile {
      * the 407 below was "streams=0 in 0.6 s", which fits half a dozen causes.
      */
     @Volatile var lastHttp: Int = 0
+        private set
+
+    /*
+     * HTTP 200 IS NOT THE SAME THING AS ACCEPTANCE (measured 2026-09-20)
+     * =============================================================================
+     * Their API refuses a request with a perfectly happy status code and a non-zero `code`
+     * in the body. That is why a handset can report `http 200` and still keep nothing, and
+     * why "answered" on its own is not evidence. The code is kept for the same reason
+     * [lastHttp] is: so the next report from a phone says WHY it got nothing.
+     */
+    @Volatile var lastJsonCode: Int = -1
         private set
 
     /** Short label of the host that answered last ("api6"), for the same reason. */
@@ -545,14 +573,25 @@ object MovieBoxMobile {
                 val j = runCatching { JSONObject(a.body) }.getOrNull() ?: continue
                 if (j.optInt("code", 0) == 0) {
                     goodHosts[cfgKey(cfg)] = host
+                    lastJsonCode = 0
                     return host to j
                 }
+                lastJsonCode = j.optInt("code", 0)
             }
             if (a.code !in cfg.rotateOn && a.code != -1) return null   // a real answer, just not a good one
         }
         return null
     }
 
+    /*
+     * ONE TOKEN FOR SIX CALLERS (owner, 2026-09-20)
+     * =============================================================================
+     * The clips feed asks for six subjects at once, and every one of those six used to walk
+     * in here, find no token, and mint its own — six simultaneous logins for one handset.
+     * Whether their side tolerates that is not something to bet a release on, and none of
+     * the work needs it: the first caller mints, the other five wait and use it.
+     */
+    @Synchronized
     private fun ensureToken(cfg: Cfg): Boolean {
         val now = System.currentTimeMillis()
         if (tokenOf(cfg) != null) return true

@@ -516,7 +516,7 @@ fun DetailScreen(
             if (comingSoon) {
                 Box(Modifier.padding(top = topInset)) { Hero(d, playable = false) { } }
             } else {
-                Box(Modifier.background(Color.Black).padding(top = topInset)) {
+                Box(Modifier.background(dev.sourovstore.moviehouse.ui.theme.MhPage).padding(top = topInset)) {
                     InlineStage(
                         onExpand = {
                             PlaybackHost.handOver()

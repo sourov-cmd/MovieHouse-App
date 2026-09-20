@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -380,71 +382,82 @@ private fun MbBannerHero(
         Spacer(Modifier.height(topInset + 92.dp))
         return
     }
-    var at by remember(pool.size) { mutableIntStateOf(0) }
     val every = (if (intervalSec in 2..30) intervalSec else 7) * 1000L
-    // Rotating pictures nobody can see is work nobody asked for: the carousel stops while the
-    // app is in the background and carries on from the same face when it comes back.
     val resumed = rememberResumed()
-    LaunchedEffect(pool.size, every, resumed) {
-        if (pool.size > 1 && resumed) {
+    val pager = rememberPagerState(pageCount = { pool.size })
+
+    /*
+     * THE BILLBOARD IS SWIPED BY HAND, AND IT NO LONGER SITS UNDER THE CLOCK
+     * =====================================================================================
+     * THE OWNER, 2026-09-20, on the same screen: *“Poster টা একদম Moviebox এর মত হতে হবে…
+     * Postore এর নিচে নাম থাকবে… এবং ম্যানুয়ালি পোস্টার swipe করা যাবে”*.
+     *
+     * Three faults, one cause each, all fixed here:
+     *  - the name sat ON the artwork, so the picture and the word competed. MovieBox puts the
+     *    name UNDER the poster, and that is what this does now;
+     *  - the whole slot was laid out from y=0, so the artwork ran up behind the status bar.
+     *    [topInset] clears it, the way it already did for every other hero on this page;
+     *  - the only way to change the picture was to wait for the timer. It is a pager now, so
+     *    a finger changes it — and a finger also STOPS the timer, so it does not yank the
+     *    page back out from under the swipe.
+     */
+    LaunchedEffect(pool.size, every, resumed, pager.isScrollInProgress) {
+        if (pool.size > 1 && resumed && !pager.isScrollInProgress) {
             while (true) {
                 delay(every)
-                at = (at + 1) % pool.size
+                if (!pager.isScrollInProgress) {
+                    pager.animateScrollToPage((pager.currentPage + 1) % pool.size)
+                }
             }
         }
     }
-    val show = pool[at.coerceIn(0, pool.lastIndex)]
-    val card = remember(show) { MovieBoxCards.card(show.hit!!) }
-    Box(Modifier.fillMaxWidth().clickable { onOpen(card) }) {
-        Column {
-            // Their artwork is 16:9, so the frame is 16:9: a wide picture put in a taller
-            // box is a cropped picture, which is the complaint this replaces.
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+    val at = pager.currentPage.coerceIn(0, pool.lastIndex)
+    val card = remember(at, pool) { MovieBoxCards.card(pool[at].hit!!) }
+    Column(Modifier.fillMaxWidth().padding(top = topInset)) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        ) { page ->
+            val s = pool[page]
+            val c = remember(s) { MovieBoxCards.card(s.hit!!) }
+            Box(Modifier.fillMaxWidth().clickable { onOpen(c) }) {
                 AsyncImage(
-                    model = MbImg.wide(show.image),
-                    contentDescription = show.name,
+                    model = MbImg.wide(s.image),
+                    contentDescription = s.name,
                     contentScale = ContentScale.Crop,
-                    placeholder = blurPainter(show.blur),
-                    modifier = Modifier.matchParentSize(),
+                    placeholder = blurPainter(s.blur),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 )
-                // Only the bottom edge is shaded, and only far enough to hold the name.
-                Box(
-                    Modifier.matchParentSize().background(
-                        Brush.verticalGradient(0.62f to Color.Transparent, 1f to MhBg)
-                    )
-                )
-                Column(
-                    Modifier.align(Alignment.BottomStart)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                ) {
-                    Text(
-                        MovieBoxCards.plainTitle(show.name),
-                        color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
-                            .clickable { onOpen(card) }
-                            .padding(horizontal = 22.dp, vertical = 7.dp)
-                    ) {
-                        Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
             }
-            // Where in the rotation we are, in their own dress: a short row of dashes.
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                pool.forEachIndexed { i, _ ->
-                    Box(
-                        Modifier.padding(horizontal = 2.dp)
-                            .height(2.dp).width(if (i == at) 14.dp else 6.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(if (i == at) Color.White else Color(0x55FFFFFF))
-                    )
-                }
+        }
+        Spacer(Modifier.height(10.dp))
+        // The name below the picture, where MovieBox keeps it: white on the page, two lines.
+        Text(
+            MovieBoxCards.plainTitle(pool[at].name),
+            color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.padding(start = 16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
+                .clickable { onOpen(card) }
+                .padding(horizontal = 22.dp, vertical = 7.dp)
+        ) {
+            Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        // Where in the rotation we are. The dots are taps too, like every banner row.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            pool.forEachIndexed { i, _ ->
+                Box(
+                    Modifier.padding(horizontal = 2.dp)
+                        .height(2.dp).width(if (i == at) 14.dp else 6.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (i == at) Color.White else Color(0x55FFFFFF))
+                )
             }
         }
     }
@@ -488,42 +501,36 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         }
     }
     val show = pool[at.coerceIn(0, pool.lastIndex)]
-    Box(
-        Modifier.fillMaxWidth().height(topInset + 300.dp)
-            .clickable { onOpen(show) }
-    ) {
-        // The fallback billboard (a tab of theirs with no banner section): the poster is
-        // shown whole against a blurred copy of itself, and the dimming is light — the
-        // strip above carries its own band now, so this no longer has to darken artwork
-        // to keep white text readable.
-        WideArtwork(
-            show.backdrop, show.posterHi ?: show.poster, show.title,
-            modifier = Modifier.matchParentSize(), scrim = 0.16f, blur = show.blur,
-        )
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0.45f to Color.Transparent, 1f to MhBg,
+    // The fallback billboard, laid out like the one above it: artwork clears the status bar
+    // and the name sits UNDER the picture rather than across it (owner, 2026-09-20).
+    Column(Modifier.fillMaxWidth().padding(top = topInset)) {
+        Box(Modifier.fillMaxWidth().height(220.dp).clickable { onOpen(show) }) {
+            WideArtwork(
+                show.backdrop, show.posterHi ?: show.poster, show.title,
+                modifier = Modifier.matchParentSize(), scrim = 0.16f, blur = show.blur,
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to MhBg),
                 )
             )
-        )
-        Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
-        ) {
-            Text(
-                MovieBoxCards.plainTitle(show.title),
-                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
-                    .clickable { onOpen(show) }
-                    .padding(horizontal = 22.dp, vertical = 7.dp)
-            ) {
-                Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            MovieBoxCards.plainTitle(show.title),
+            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.padding(start = 16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White)
+                .clickable { onOpen(show) }
+                .padding(horizontal = 22.dp, vertical = 7.dp)
+        ) {
+            Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
     }
 }
 

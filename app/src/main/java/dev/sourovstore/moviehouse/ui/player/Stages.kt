@@ -408,39 +408,17 @@ fun MiniWindow(onOpen: () -> Unit) {
                 }
             }
             if (controls) {
-                // ONE FLOATING WINDOW, INSIDE THE APP AND OUTSIDE IT (owner, 2026-09-18)
-                // -----------------------------------------------------------------------
-                // *“আমাদের app এর ভিতরের PIP টা একরকম আর app এর বাইরেরটা আবার আরেক রকম … Moviebox
-                // এরগুলো দেখুন একই রকম … তাদের মনে মনে হয় একটাই PIP”*.
-                //
-                // Their two windows are the same because the outside one is the platform's
-                // window carrying THEIR three actions (his screenshot: ⏪10 · ⏯ · ⏩10 under
-                // the picture, with the platform's own ⤢ and close above it), and the inside one
-                // is their own window drawn to match it. So this window now carries exactly
-                // the three actions Pip.enter hands the platform, in the same places.
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.34f))) {
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RoundControl(26.dp, { PlaybackHost.nudge(-10_000L) }) {
-                            IconSkip(15.dp, back = true)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        RoundControl(30.dp, { PlaybackHost.playPause() }) {
-                            if (PlaybackHost.playing) IconPause(15.dp) else IconPlay(15.dp, Color.White)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        RoundControl(26.dp, { PlaybackHost.nudge(10_000L) }) {
-                            IconSkip(15.dp, back = false)
-                        }
-                    }
-                    Row(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
-                        RoundControl(24.dp, { PlaybackHost.mini = false; onOpen() }) { IconExpand(12.dp) }
-                        Spacer(Modifier.width(4.dp))
-                        RoundControl(24.dp, { PlaybackHost.close() }) { IconClose(12.dp, Color.White) }
-                    }
-                }
+                // The same three actions the platform draws on the outside window, in the
+                // same places, from one definition — and no scrim, because the platform
+                // lays nothing over its picture and neither does this one now.
+                FloatingActions(
+                    playing = PlaybackHost.playing,
+                    onBack10 = { PlaybackHost.nudge(-10_000L) },
+                    onToggle = { PlaybackHost.playPause() },
+                    onForward10 = { PlaybackHost.nudge(10_000L) },
+                    onExpand = { PlaybackHost.mini = false; onOpen() },
+                    onClose = { PlaybackHost.close() },
+                )
             }
             // A hairline of progress, so the window says how far along the film is.
             val f = (
@@ -452,6 +430,46 @@ fun MiniWindow(onOpen: () -> Unit) {
                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
                 Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(MbBarFill))
             }
+        }
+    }
+}
+
+/*
+ * ONE SET OF FLOATING CONTROLS FOR BOTH WINDOWS (owner, 2026-09-20)
+ * =============================================================================
+ * *“আমাদের in app PIP টা হুবহু বাইরের PIP এর মত হতে হবে … একটাই ইমপ্লিমেন্টেশন”* — the
+ * outside one is the platform's, and it is the one he calls perfect, so its three actions
+ * and their places are the specification. They are defined here once and drawn by the
+ * inside window from that single definition, so the two cannot drift apart again.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.FloatingActions(
+    playing: Boolean,
+    onBack10: () -> Unit,
+    onToggle: () -> Unit,
+    onForward10: () -> Unit,
+    onExpand: (() -> Unit)?,
+    onClose: (() -> Unit)?,
+) {
+    Box(Modifier.matchParentSize()) {
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundControl(26.dp, onBack10) { IconSkip(15.dp, back = true) }
+            Spacer(Modifier.width(10.dp))
+            RoundControl(30.dp, onToggle) {
+                if (playing) IconPause(15.dp) else IconPlay(15.dp, Color.White)
+            }
+            Spacer(Modifier.width(10.dp))
+            RoundControl(26.dp, onForward10) { IconSkip(15.dp, back = false) }
+        }
+        Row(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
+            if (onExpand != null) {
+                RoundControl(24.dp, onExpand) { IconExpand(12.dp) }
+                Spacer(Modifier.width(4.dp))
+            }
+            if (onClose != null) RoundControl(24.dp, onClose) { IconClose(12.dp, Color.White) }
         }
     }
 }

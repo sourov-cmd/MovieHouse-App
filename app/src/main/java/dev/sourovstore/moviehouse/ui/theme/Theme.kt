@@ -34,6 +34,17 @@ val MhRedDark = Color(0xFFB20710)
 val MhRedBright = Color(0xFFFF5A63)
 /** The page: our dark grey, one clear step above the black of a picture. */
 val MhBg = Color(0xFF121317)
+
+/**
+ * THE PAGE BEHIND THE PICTURE (owner, 2026-09-20)
+ * =========================================================================
+ * *“আমাদের যে ছোটো পর্দার background কালারটার কথা বলেছি সেটা হবহু Moviebox এর Background
+ * কালারটাই দিবেন”* — measured off his own MovieBox screenshots the same day: every MovieBox
+ * page and its shorts player sit on #101115, not on pure black. [MhBlack] keeps its own job
+ * exactly as documented above — the bars around a picture and nothing else — so nothing here
+ * is a video's letterbox, and no picture is stretched to fill this.
+ */
+val MhPage = Color(0xFF101115)
 /** True black: the letterbox around a picture. Not a page colour. */
 val MhBlack = Color(0xFF000000)
 val MhSurface = Color(0xFF1A1B20)

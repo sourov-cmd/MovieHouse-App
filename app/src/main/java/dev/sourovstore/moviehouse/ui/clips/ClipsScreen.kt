@@ -64,6 +64,7 @@ import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.player.AudioLabels
 import dev.sourovstore.moviehouse.ui.player.ScrubBar
 import dev.sourovstore.moviehouse.ui.theme.MhBlack
+import dev.sourovstore.moviehouse.ui.theme.MhPage
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.async
@@ -390,7 +391,32 @@ fun ClipsScreen(
                     }
                 }.map { it.await() }
             }
-            for ((card, clips) in asked) {
+            /*
+             * A BATCH THAT ANSWERS NOTHING IS ASKED AGAIN, ONE AT A TIME (owner, 2026-09-20)
+             * =================================================================================
+             * *"১.২.৪ এ শর্টস চলত, নতুন বিল্ডে চলে না"* — and the only thing that changed on
+             * this path between those two builds is that 1.2.4 asked for these clips one after
+             * another while this build asks for six at once. A datacentre replays the
+             * six-at-once ask perfectly (measured 2026-09-20: 26 of 30 subjects keep a short,
+             * and six simultaneous asks return ten clips each), so on his handset something
+             * about six at once loses the whole batch — his own row reads 30 subjects asked,
+             * 0 kept, with the origin reporting 200 throughout. Rather than guess at the
+             * phone's reason, a batch that yielded nothing is simply re-asked the way the
+             * build that WORKED asked it. The concurrent pass stays because it is fast when
+             * it works; the sequential pass is what makes a phone that dislikes concurrency
+             * behave the way 1.2.4 did.
+             */
+            var got = asked
+            if (got.none { (card, clips) -> card.mbId != null && clips.isNotEmpty() }) {
+                got = got.map { (card, _) ->
+                    val sid = card.mbId
+                    val one: List<MovieBoxMobile.Clip> =
+                        if (sid == null) emptyList()
+                        else runCatching { MovieBoxClient.clipsOf(sid) }.getOrNull().orEmpty()
+                    card to one
+                }
+            }
+            for ((card, clips) in got) {
             val id = card.mbId ?: continue
             if (clips.isEmpty()) continue
             /*
@@ -428,7 +454,7 @@ fun ClipsScreen(
     }
 
     if (feed.isEmpty()) {
-        Box(Modifier.fillMaxSize().background(MhBlack), Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(dev.sourovstore.moviehouse.ui.theme.MhPage), Alignment.Center) {
             if (working) {
                 CircularProgressIndicator(color = MhRed)
             } else {
@@ -708,7 +734,7 @@ fun ClipsScreen(
     // nothing else: no rail, no captions, no bar. The platform draws no chrome of its own in
     // there, so anything of ours would be covering a two-inch picture.
     if (Pip.active) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(dev.sourovstore.moviehouse.ui.theme.MhPage), contentAlignment = Alignment.Center) {
             AndroidView(
                 factory = { c -> SurfaceView(c) },
                 update = { sv ->
@@ -721,7 +747,7 @@ fun ClipsScreen(
         return
     }
 
-    VerticalPager(state = pager, modifier = Modifier.fillMaxSize().background(Color.Black)) { index ->
+    VerticalPager(state = pager, modifier = Modifier.fillMaxSize().background(dev.sourovstore.moviehouse.ui.theme.MhPage)) { index ->
         val item = feed[index]
         Box(Modifier.fillMaxSize()) {
             // The picture in its own measured shape, centred — never stretched. The feed
