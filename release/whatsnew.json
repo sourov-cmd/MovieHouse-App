@@ -7,27 +7,54 @@
  },
  "releases": [
   {
-    "versionCode": 34,
-    "versionName": "1.2.12",
-    "date": "2026-09-20",
-    "highlights": [
-      {
-        "title": "Shorts play again",
-        "body": "Every clip opens and plays, and the next one follows on its own."
-      },
-      {
-        "title": "The front page moves by itself",
-        "body": "The big picture at the top of the home page changes on its own, so what is newest is always in front of you."
-      },
-      {
-        "title": "The picture runs to the very top",
-        "body": "Artwork now rises behind the clock and melts into the page below it, with the title and its small poster sitting underneath."
-      },
-      {
-        "title": "Nothing hides the picture",
-        "body": "Full screen stays full screen in Shorts, including while you change quality, speed or captions."
-      }
-    ]
+   "versionCode": 35,
+   "versionName": "1.2.13",
+   "date": "2026-09-20",
+   "highlights": [
+    {
+     "title": "The whole picture, edge to edge",
+     "body": "The big picture at the top of the home page now shows the full frame, all the way to both sides, exactly as it was made."
+    },
+    {
+     "title": "Nothing hidden behind the bar",
+     "body": "The artwork begins below the search box and the category tabs, so the clock, the search box and the tabs stay easy to read and nothing is drawn across the picture."
+    },
+    {
+     "title": "Posters show in full",
+     "body": "Posters on the home page now fit their card, so no title loses the sides of its artwork."
+    },
+    {
+     "title": "Shorts right on the home page",
+     "body": "Tap a shorts shelf and Clips opens on it straight away; Back puts you back exactly where you were on the home page."
+    },
+    {
+     "title": "Back returns to the floating player",
+     "body": "After watching several films in a row, Back tucks the one you were watching into the small window instead of stepping back through the ones before it."
+    }
+   ]
+  },
+  {
+   "versionCode": 34,
+   "versionName": "1.2.12",
+   "date": "2026-09-20",
+   "highlights": [
+    {
+     "title": "Shorts play again",
+     "body": "Every clip opens and plays, and the next one follows on its own."
+    },
+    {
+     "title": "The front page moves by itself",
+     "body": "The big picture at the top of the home page changes on its own, so what is newest is always in front of you."
+    },
+    {
+     "title": "The picture runs to the very top",
+     "body": "Artwork now rises behind the clock and melts into the page below it, with the title and its small poster sitting underneath."
+    },
+    {
+     "title": "Nothing hides the picture",
+     "body": "Full screen stays full screen in Shorts, including while you change quality, speed or captions."
+    }
+   ]
   },
   {
    "versionCode": 33,

@@ -476,13 +476,21 @@ fun DetailScreen(
     // Coming back from the full screen player: it wrote down where it got to and which
     // episode it ended on, so the page follows it rather than the other way round.
     LaunchedEffect(Unit) {
-        if (!Handoff.matchesTitle(d.type, d.id)) return@LaunchedEffect
-        val (hsSeason, hsEpisode) = Handoff.seasonEpisode()
-        if (isTv) {
-            hsSeason?.let { if (it != season) season = it }
-            hsEpisode?.let { if (it != epChip) epChip = it }
+        if (Handoff.matchesTitle(d.type, d.id)) {
+            val (hsSeason, hsEpisode) = Handoff.seasonEpisode()
+            if (isTv) {
+                hsSeason?.let { if (it != season) season = it }
+                hsEpisode?.let { if (it != epChip) epChip = it }
+            }
+            if (PlaybackHost.target?.id == d.id) PlaybackHost.resumeAfterFullscreen(Handoff.positionMs)
         }
-        if (PlaybackHost.target?.id == d.id) PlaybackHost.resumeAfterFullscreen(Handoff.positionMs)
+        // Whichever way this page came forward — from the full screen player, from another
+        // page, or from a title opened over it — it is the page in front of the viewer now,
+        // so it owns the picture and the full screen player's hand-over is over. Without
+        // this, a hand-over whose note did not match this page left the shell thinking the
+        // full screen player still owned the film, and Back walked the stack of earlier
+        // pages instead of shrinking the film into the window (owner, 2026-09-20).
+        if (PlaybackHost.target?.id == d.id) PlaybackHost.claimPage()
     }
 
     LaunchedEffect(d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime) {

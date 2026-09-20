@@ -241,6 +241,22 @@ object PlaybackHost {
     }
 
     /**
+     * A PAGE IS IN FRONT OF THE VIEWER AGAIN, SO THE HAND-OVER IS OVER
+     * =============================================================================
+     * THE OWNER, 2026-09-20: *“একটার পর একটা লম্বা ভিডিও খুলে Back দিলে PIP আসে না, আগের ছোটো
+     * পর্দার ভিডিওগুলো একটার পর একটা ফিরে আসে”*.
+     *
+     * [handedOver] is what the shell reads to decide whether Back shrinks the film into the
+     * floating window, and the full screen player is what raises it. It used to be lowered
+     * only when a new stream opened or when the full screen player handed the picture back
+     * — and that hand-back runs only when the watch page coming forward is the one the note
+     * was written for. Every other way home left it raised, so the next Back saw a hand-over
+     * that had already finished and walked the stack back through the earlier watch pages
+     * instead of shrinking the film. The page that owns the live stream now says so itself.
+     */
+    fun claimPage() { handedOver = false }
+
+    /**
      * True while the full screen player is drawing on this very player — see [lend].
      *
      * Deliberately a plain field, not Compose state: [lend] is called while the full screen

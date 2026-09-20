@@ -122,6 +122,53 @@ fun PosterCardTitled(
     }
 }
 
+/**
+ * THE SHELF CARD, SHAPED AND FILLED LIKE THE ORIGINAL'S
+ * =============================================================================
+ * THE OWNER, 2026-09-20: *“আমাদের পোস্টার আর হিরো আর্ট এখনো কেটে যাচ্ছে, তাদেরটা কখনো কাটে না”*.
+ * On the billboard it was plain: a 302 dp slot (AR 1.19) against 16:9 artwork threw away
+ * 16.5% of the picture on each side.
+ *
+ * The shelf card carried the same fault, measured off his own screenshots at 720x1560:
+ * their card slot is 205 x 281 px = 102.5 x 140.5 dp (AR 0.730), ours was drawn at 2:3
+ * (0.667). Their covers measure 0.667, 0.75, 0.80 and 0.864, so a 0.667 slot cut 8.3% off
+ * each side of an 0.80 cover — and 0.80 and above are the majority of their catalogue (six
+ * of twelve measured 2026-09-20: Waiting Hai 0.864, Lust Stories 3 0.800, Neagley 0.800;
+ * Irumudi 0.750; Bigg Boss 0.667).
+ *
+ * So the slot takes THEIR shape and the artwork is fitted WHOLE inside it; the card's own
+ * blurred preview fills the rest, which keeps a row coloured instead of striped with grey.
+ * [fittedRect] is the arithmetic, and PosterFrameTest proves no cover shape in their
+ * catalogue can be cut.
+ */
+internal object PosterFrame {
+    /** Their own slot, measured: 102.5 dp wide, 140.5 dp tall. */
+    const val W_DP = 102.5f
+    const val H_DP = 140.5f
+    /** width / height — what [Modifier.aspectRatio] takes. */
+    const val AR = W_DP / H_DP
+
+    /** The cover shapes their catalogue publishes (measured 2026-09-20). */
+    val COVER_AR = listOf(0.667f, 0.75f, 0.80f, 0.864f)
+}
+
+/**
+ * The whole artwork inside the slot, as fractions of it: left, top, right, bottom.
+ * Fit, never Crop — the rectangle always stays inside 0..1 on both axes.
+ */
+internal fun fittedRect(coverAr: Float, boxAr: Float = PosterFrame.AR): FloatArray {
+    if (coverAr <= 0f || boxAr <= 0f) return floatArrayOf(0f, 0f, 1f, 1f)
+    // The box is 1 wide and 1/boxAr tall; the cover is 1 wide and 1/coverAr tall.
+    val coverH = 1f / coverAr
+    val boxH = 1f / boxAr
+    val scale = minOf(1f, boxH / coverH)
+    val w = scale
+    val h = coverH * scale
+    val l = (1f - w) / 2f
+    val t = (boxH - h) / 2f
+    return floatArrayOf(l, t / boxH, l + w, (t + h) / boxH)
+}
+
 @Composable
 fun PosterCard(
     card: Card,
@@ -137,7 +184,7 @@ fun PosterCard(
     Box(
         modifier
             .let { if (width != null) it.width(width) else it }
-            .aspectRatio(2f / 3f)
+            .aspectRatio(PosterFrame.AR)
             .clip(RoundedCornerShape(4.dp))
             .background(MhCard)
             .clickable(enabled = !blocked) { onOpen(card) }
@@ -151,11 +198,23 @@ fun PosterCard(
          *  2. Their own blurred preview of this poster fills the card at once, so a shelf
          *     is coloured immediately instead of being a row of grey boxes.
          */
+        // The card's own blurred preview fills the slot first, so a cover that is not the
+        // slot's exact shape sits on its own colour instead of on grey bars.
+        blurPainter(card.blur)?.let { preview ->
+            androidx.compose.foundation.Image(
+                painter = preview,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        // Fit, not Crop: the whole poster is on the card, the way the original shows it
+        // (owner, 2026-09-20). Nothing is trimmed off either side any more.
         AsyncImage(
             model = MbImg.poster(card.poster),
             contentDescription = card.title,
-            contentScale = ContentScale.Crop,
-            placeholder = blurPainter(card.blur),
+            contentScale = ContentScale.Fit,
+            placeholder = null,
             modifier = if (blocked) Modifier.matchParentSize().blur(18.dp) else Modifier.matchParentSize()
         )
         // The language ribbon their own posters wear ("Hindi", "Bengali"), top-left, in

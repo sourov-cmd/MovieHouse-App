@@ -53,6 +53,13 @@ fun HomeScreen(
     onNotifications: () -> Unit,
     onProfile: () -> Unit,
     onScrolling: (Boolean) -> Unit,
+    /**
+     * A short shelf opens Clips instead of a grid (owner, 2026-09-20). Clips lives in the
+     * shell's tab bar, so the switch is the shell's; this screen only carries the shelf's
+     * subjects out, and it keeps the shelf's own scroll position in [HomeMemory] so Back
+     * lands on the very shelf the finger left.
+     */
+    onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
 ) {
     // Which page this tab is on, and whether the category list is open, both held outside
     // composition (see HomeMemory) so coming back from a title returns to the category
@@ -111,7 +118,11 @@ fun HomeScreen(
      */
     val l = layout
     if (l != null && !l.legacyVisible && l.tabs.isNotEmpty()) {
-        MbHome(l, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling)
+        MbHome(
+            layout = l, topInset = topInset, bottomInset = bottomInset, onOpen = onOpen,
+            onSearch = onSearch, onNotifications = onNotifications, onProfile = onProfile,
+            onScrolling = onScrolling, onOpenClips = onOpenClips,
+        )
         return
     }
     /*

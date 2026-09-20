@@ -369,6 +369,29 @@ fun ClipsScreen(
      * playable short arrives in about one round trip instead of up to eight, and an all-long
      * page costs one round rather than the whole budget.
      */
+    /**
+     * THE SAME LOOP, OVER A SHELF'S OWN SUBJECTS (owner, 2026-09-20)
+     *
+     * [fillFeed]'s rule is the one the owner gave for Clips: one clip per title, the title's
+     * first episode, and the next title on the next swipe. A shelf seeded from the front page
+     * is the same loop over a shorter list — the only difference is that this list is the
+     * shelf and not the library.
+     */
+    suspend fun fillSeeded() {
+        var rounds = 0
+        while (feed.size < 24 && rounds < 6) {
+            rounds++
+            if (nextSubject >= subjects.size) return
+            val card = subjects[nextSubject]
+            nextSubject++
+            val id = card.mbId ?: continue
+            val clips = runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
+            if (clips.isEmpty()) continue
+            episodes[id] = clips
+            feed = feed + ClipItem(card, clips.first())
+        }
+    }
+
     suspend fun fillFeed() {
         var rounds = 0
         while (feed.size < 24 && rounds < 6) {
@@ -412,8 +435,18 @@ fun ClipsScreen(
     LaunchedEffect(Settings.familyMode, retries) {
         if (feed.isEmpty()) {
             working = true
-            if (subjects.isEmpty()) loadSubjects()
-            fillFeed()
+            // A SHELF'S OWN FEED IS LEFT ALONE (owner, 2026-09-20)
+            // ClipsSeed has already put that shelf's subjects in place, and every request
+            // below is the library-wide one — so when a shelf is loaded, the seed's subjects
+            // are filled directly and nothing wider is asked for. Only the shelf's own
+            // subjects are used, and `more` is false, so loadFeatured's library shelves can
+            // never be appended behind them.
+            if (ClipsSeed.active) {
+                fillSeeded()
+            } else {
+                if (subjects.isEmpty()) loadSubjects()
+                fillFeed()
+            }
             working = false
             // The one line that turns the next report into evidence: what this handset
             // really got back, kept for a week by our own gateway.

@@ -18,6 +18,7 @@ import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.ui.home.HeroFrame
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -61,6 +62,15 @@ class HomeHeroScreenshotTest {
     /** Page background, from the app's own theme: MhBg #121317. */
     private val pageBg = intArrayOf(0x12, 0x13, 0x17)
 
+    /**
+     * The synthetic 16:9 artwork: a 1152x648 frame with a 4%-wide colour border on each
+     * edge — RED on the left, BLUE on the right, GREEN across the top, YELLOW along the
+     * bottom. The billboard slot used to be 302 dp tall (AR 1.19) for this 1.78 picture, so
+     * the red and the blue edges were exactly what got cut off; with the slot at 16:9 both
+     * are on screen, and this test proves it by finding those four colours.
+     */
+    private var wide: Bitmap? = null
+
     /** A picture Coil can hand back without a network: the real poster, drawn as-is. */
     private class HeldImage(private val bmp: Bitmap) : Image {
         override val size: Long get() = bmp.allocationByteCount.toLong()
@@ -78,11 +88,21 @@ class HomeHeroScreenshotTest {
         val bytes = javaClass.classLoader!!.getResourceAsStream("hero_art.jpg")!!.use { it.readBytes() }
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         check(bmp != null && bmp.width > 0) { "hero_art.jpg did not decode" }
+        val wideBytes =
+            javaClass.classLoader!!.getResourceAsStream("hero_art_wide.png")!!.use { it.readBytes() }
+        wide = BitmapFactory.decodeByteArray(wideBytes, 0, wideBytes.size)
+        check(wide != null && wide!!.width > 0) { "hero_art_wide.png did not decode" }
+        val hero = HeldImage(wide!!)
         val answer = object : Interceptor {
-            override suspend fun intercept(chain: Interceptor.Chain): ImageResult =
-                SuccessResult(
-                    HeldImage(bmp), chain.request, DataSource.MEMORY, null, null, false, false,
+            override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                // The billboard draws the wide artwork; the small poster beside the name and
+                // every card keeps the real one. Both are already in memory.
+                val wants = chain.request.data.toString()
+                val held = if (wants.contains("wide-art")) hero else HeldImage(bmp)
+                return SuccessResult(
+                    held, chain.request, DataSource.MEMORY, null, null, false, false,
                 )
+            }
         }
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(ctx).components { add(answer) }.build())
@@ -97,6 +117,9 @@ class HomeHeroScreenshotTest {
         posterTitles = false,
     )
 
+    /** The billboard's own picture is the synthetic 16:9 frame with its four coloured edges. */
+    private val wideArt = "https://pbcdn.aoneroom.com/image/wide-art.webp"
+
     private fun card() = Card(
         id = 9001,
         type = "movie",
@@ -104,7 +127,7 @@ class HomeHeroScreenshotTest {
         year = "2026",
         poster = art,
         posterHi = art,
-        backdrop = art,
+        backdrop = wideArt,
         mbGenres = listOf("Drama"),
     )
 
@@ -134,21 +157,140 @@ class HomeHeroScreenshotTest {
         val img = BitmapFactory.decodeFile(File(out).absolutePath)
         check(img != null) { "no screenshot was written to $out" }
 
-        // 1. The status-bar row carries the poster's colour, not the page's.
-        val top = band(img, 6, 14)
-        val middle = band(img, 150, 260)
-        println("MEASURED top=${top.toList()} middle=${middle.toList()} page=${pageBg.toList()}")
+        // 1. THE WHOLE ARTWORK, BOTH EDGES INCLUDED (owner, 2026-09-20).
+        //
+        // The synthetic frame is red along its left edge, blue along its right, green across
+        // its top and yellow along its bottom, 4% wide each. The old 302 dp slot was AR 1.19
+        // against this 1.78 picture: it kept 67.1% of the width and threw the red and the
+        // blue edges away, which is the crop the owner kept reporting. Both edges on screen
+        // means nothing is cut.
+        //
+        // The artwork's height is its own shape over the page's width — 360 dp / (16/9) =
+        // 202.5 dp = 405 px at 2x, the very band measured in his own screenshots.
+        val artTop = artworkTopRow(img)
+        println("MEASURED artwork top row = $artTop px, page bg = ${pageBg.toList()}")
         assertTrue(
-            "the status-bar row is still the page background ($top) — the poster's colour " +
-                "is not reaching the clock row",
-            distance(top, pageBg) > 24,
+            "no row of the frame carried the artwork's own left and right edges together — " +
+                "the billboard was not drawn at all",
+            artTop >= 0,
         )
 
-        // 2. The billboard is really drawn.
+        val artH = (img.width / HeroFrame.ART_AR).toInt()
+        // The edges are read from the MIDDLE of the artwork, where the billboard's own dark
+        // gradient is not over the picture: a colour averaged through that gradient is a
+        // colour nobody sees.
+        val rows = (artTop + artH * 30 / 100) until (artTop + artH * 70 / 100)
+        val red = colourAt(img, 6, rows)
+        val blue = colourAt(img, img.width - 7, rows)
+        println("MEASURED red-left=${red.toList()} blue-right=${blue.toList()} rows=$rows artH=$artH")
+
+        assertTrue(
+            "the artwork's LEFT edge (red) is not on screen — the picture is still cut on " +
+                "the left ($red)",
+            isRed(red),
+        )
+        assertTrue(
+            "the artwork's RIGHT edge (blue) is not on screen — the picture is still cut on " +
+                "the right ($blue)",
+            isBlue(blue),
+        )
+
+        // The artwork's own top edge is on the frame too: the green band is somewhere in the
+        // upper half of the picture. (It is read through the billboard's top gradient, so it
+        // is a tint rather than a flat green.)
+        val green = greenTintRow(img, artTop, artTop + artH / 2)
+        println("MEASURED green top edge at row $green")
+        assertTrue(
+            "the artwork's own TOP edge (green) is not on the frame above row " +
+                "${artTop + artH / 2} — the picture is being cropped off the top",
+            green >= 0,
+        )
+
+        // 2. THE BAR AND THE TAB STRIP ARE NOT ON THE PICTURE (owner, 2026-09-20).
+        //
+        // The bar is drawn over the page, so what proves it is clear is that the artwork's
+        // own top edge begins BELOW the rows the search box and the tabs occupy.
+        val stripBottom = (HeroFrame.TOP_STRIP_DP * img.density).toInt()
+        println("MEASURED strip bottom row $stripBottom px, artwork top $artTop px")
+        assertTrue(
+            "the artwork starts at row $artTop but the bar and the tab strip reach row " +
+                "$stripBottom — the artwork is being drawn behind them",
+            artTop >= stripBottom - 3,
+        )
+
+        // 3. The billboard is really drawn, not a blank band.
+        val middle = band(img, artTop + artH / 3, artTop + artH * 2 / 3)
+        println("MEASURED middle=${middle.toList()} page=${pageBg.toList()}")
         assertTrue(
             "the billboard band ($middle) is empty — no artwork was drawn",
             distance(middle, pageBg) > 24,
         )
+    }
+
+    /**
+     * The artwork's first row, found from the picture itself: the synthetic frame is red on
+     * its left 4% and blue on its right 4%, so the first row that carries BOTH is the
+     * artwork's own first row. Nothing about the bar's colours is assumed, and nothing that
+     * is only red (the wordmark) or only blue can be mistaken for it.
+     */
+    private fun artworkTopRow(img: Bitmap): Int {
+        for (y in 0 until img.height) {
+            val l = pixelAt(img, 6, y)
+            val r = pixelAt(img, img.width - 7, y)
+            if (isRed(l) && isBlue(r)) return y
+        }
+        return -1
+    }
+
+    /** The first row inside [from]..[to] whose mean colour leans green: the artwork's top. */
+    private fun greenTintRow(img: Bitmap, from: Int, to: Int): Int {
+        for (y in maxOf(0, from) until minOf(to, img.height)) {
+            val c = band(img, y, y + 1)
+            if (c[1] >= 45 && c[1] > c[0] + 20 && c[1] > c[2] + 20) return y
+        }
+        return -1
+    }
+
+    private fun pixelAt(img: Bitmap, x: Int, y: Int): IntArray {
+        val p = img.getPixel(x.coerceIn(0, img.width - 1), y.coerceIn(0, img.height - 1))
+        return intArrayOf((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+    }
+
+    /** Red-dominant, whatever the gradient over it has done to the brightness. */
+    private fun isRed(c: IntArray) = c[0] >= 45 && c[0] > c[1] + 20 && c[0] > c[2] + 20
+
+    /** Blue-dominant, likewise. */
+    private fun isBlue(c: IntArray) = c[2] >= 45 && c[2] > c[0] + 20 && c[2] > c[1] + 20
+
+    /** Whether a mean colour is the given colour, allowing for the scrim over it. */
+    private fun isNear(c: IntArray, r: Int, g: Int, b: Int): Boolean =
+        c[0] > r - 90 && c[1] > g - 90 && c[2] > b - 90 &&
+            (if (r == 0xFF) c[0] > c[1] + 40 && c[0] > c[2] + 40 else true) &&
+            (if (b == 0xFF) c[2] > c[0] + 40 && c[2] > c[1] + 40 else true) &&
+            (if (g == 0xFF) c[1] > c[0] + 40 && c[1] > c[2] + 40 else true)
+
+    /** The mean colour down a single column, across the artwork's rows. */
+    private fun colourAt(img: Bitmap, x: Int, rows: IntRange): IntArray {
+        var r = 0L; var g = 0L; var b = 0L; var n = 0L
+        for (y in rows) {
+            if (x < 0 || x >= img.width) continue
+            val p = img.getPixel(x, y)
+            r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; n++
+        }
+        return if (n == 0L) intArrayOf(0, 0, 0)
+        else intArrayOf((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    }
+
+    private fun colourAtBandRows(img: Bitmap, from: Int, to: Int): IntArray {
+        var r = 0L; var g = 0L; var b = 0L; var n = 0L
+        for (y in from until minOf(to, img.height)) {
+            for (x in 0 until img.width step 2) {
+                val p = img.getPixel(x, y)
+                r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; n++
+            }
+        }
+        return if (n == 0L) intArrayOf(0, 0, 0)
+        else intArrayOf((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
     }
 
     /** The mean colour of a horizontal band, a few rows either side of [from]..[to]. */

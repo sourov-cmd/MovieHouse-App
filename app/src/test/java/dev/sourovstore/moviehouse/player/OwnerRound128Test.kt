@@ -173,7 +173,12 @@ class OwnerRound128Test {
     )
 
     @Test
-    fun `shorts shelves are off the front page and untouched everywhere else`() {
+    fun `a short shelf stays on the front page and is the one that opens Clips`() {
+        // HIS RULE ON 2026-09-18 was the opposite — *“hot short tv, late-night shorts না রাখলেই
+        // মনে হয় ভালো হয়”* — and this test pinned it. On 2026-09-20 he reversed it: *“আমাদের
+        // হোমপেজেও এই ক্যাটাগরিগুলো আনতে চাই, ট্যাপ করলে Clips খুলবে”*. The shelf is on the page
+        // again, and what changed is where a tap goes: a short shelf seeds Clips, a film shelf
+        // opens a grid. So the fact this test must hold is the CLASSIFICATION, not the filter.
         val shelves = listOf(
             rail("Trending Movies", 1),
             rail("Hot Short TV", 7),
@@ -181,7 +186,7 @@ class OwnerRound128Test {
             rail("Trending TV Series", 2),
         )
         assertEquals(
-            listOf("Trending Movies", "Trending TV Series"),
+            listOf("Trending Movies", "Hot Short TV", "Late-night Shorts", "Trending TV Series"),
             HomeShelves.forTab("home", shelves).map { it.title },
         )
         assertEquals(4, HomeShelves.forTab("indian", shelves).size)

@@ -3,39 +3,40 @@ package dev.sourovstore.moviehouse.ui.home
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 
 /**
- * WHAT BELONGS ON THE FRONT PAGE
+ * WHICH SHELVES ARE SHORT-DRAMA SHELVES
  * =============================================================================
- * THE OWNER, 2026-09-18: *“আর আমার মনে হয় কি hot short tv, late-night shorts না রাখলেই মনে হয়
- * ভালো হয় বা এগুলোর ক্ষেত্রে বেকার Clips এ না দেখিয়ে আমাদের Long ভিডিওর ওই প্লেয়ারে দেখাচ্ছেন কেনো?”*
- * — and on 2026-09-17 he had already asked me to recommend, as a developer, whether they
- * should be on home at all.
+ * THE OWNER'S RULE, AS HE LAST STATED IT (2026-09-20): *“আমাদের হোমপেজেও এই ক্যাটাগরিগুলো আনতে
+ * চাই — ট্যাপ করলে Clips খুলবে, Back করলে ঠিক আগের হোমপেজের জায়গায় ফিরবে”*.
  *
- * The answer both times is no, and for a reason that is about the page rather than about the
- * shelves: a short-drama shelf on home sends a viewer from a page of films into a swipe feed
- * of three-minute episodes, and the app already has a whole tab for that (Clips). Home keeps
- * films and series; shorts live where shorts live.
+ * On 2026-09-18 he had asked for the opposite — *“hot short tv, late-night shorts না রাখলেই মনে হয়
+ * ভালো হয়”* — and this object filtered them off the front page. That is reversed now, and the
+ * reversal is his: the shelves stay, and what changes is where a tap goes. A short shelf no
+ * longer opens a grid of titles; it opens Clips on that very shelf, so the page of films
+ * never turns into a swipe feed by accident.
  *
- * `Late-night Shorts` is ours and was already `home:false` in the recipe. `Hot Short TV` is
- * not ours at all — it is one of THEIR live home shelves, mirrored by [MbHome], so it cannot
- * be switched off in our recipe's rail list. This rule is what keeps it off, and it is a rule
- * about the KIND of shelf, not a list of names: a name of theirs can change overnight (it
- * carries a flame glyph today), and the next short-drama shelf they promote is caught too.
+ * The list is by KIND, not by name, because their names change overnight (the one below
+ * carries a flame glyph today). Everything measured on the live front page on 2026-09-20:
  *
- * Nothing is hidden from the catalogue. The same titles stay in Clips, in search, and on the
- * shelf's own page when it is opened from anywhere else.
+ *   - `Hot Short TV` (its name carries a flame glyph today) — SUBJECTS_MOVIE with subjectType 7: ten short-drama subjects, all
+ *     measured 0.9–4.0 minutes. THIS is the one the rule is for.
+ *   - `Movies in Minutes`, `K-Drama Shorts`, `Hot Movie Roundup` — POST_LIST and CUSTOM rows.
+ *     They carry posts rather than subjects, so they are not shelves of type 7 and are not
+ *     touched here; they already draw as ordinary shelves.
+ *   - `Late-night Shorts` is ours and is not on the live front page at all.
  */
 object HomeShelves {
 
-    /** Their short-drama type and their short-clip type: the two Clips owns. */
+    /** Their short-drama type and their short-clip type: the two that route to Clips. */
     private val SHORT_TYPES = setOf(7, 9)
 
-    /** True when this shelf is a shelf of shorts and therefore not a front-page shelf. */
+    /** True when this shelf is a shelf of shorts — and therefore opens Clips. */
     fun isShortShelf(subjectType: Int): Boolean = subjectType in SHORT_TYPES
 
     /**
-     * The shelves a tab should draw. Only the front page is filtered: on any other tab a
-     * short-drama shelf is exactly what a viewer went looking for.
+     * The shelves a tab should draw. Kept as one place that decides, so the front page's
+     * contents are never assembled anywhere else: shorts stay, on every tab, because the
+     * owner asked for them back on the front page on 2026-09-20.
      */
     fun forTab(tabId: String, shelves: List<MovieBoxClient.Rail>): List<MovieBoxClient.Rail> =
-        if (tabId != "home") shelves else shelves.filterNot { isShortShelf(it.subjectType) }
+        shelves
 }

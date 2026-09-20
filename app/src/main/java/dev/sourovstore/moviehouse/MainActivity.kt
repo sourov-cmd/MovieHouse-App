@@ -80,7 +80,9 @@ import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
 import dev.sourovstore.moviehouse.ui.player.MiniWindow
 import dev.sourovstore.moviehouse.ui.player.PipStage
 import dev.sourovstore.moviehouse.ui.player.Pip
+import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
+import dev.sourovstore.moviehouse.ui.player.backShrinksToWindow
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
@@ -252,6 +254,12 @@ class MainActivity : ComponentActivity() {
                     runCatching { HistorySync.sync() }
                 }
                 var tab by remember { mutableStateOf(Tab.HOME) }
+
+                // Which tab Clips was opened FROM, or null when it was opened by its own tab in
+                // the bottom bar. A short shelf on the home page sets this to Home, so Back returns
+                // to that shelf's place on the home page rather than to the front of it (owner,
+                // 2026-09-20); the bar's own Clips tab leaves it null and keeps the old behaviour.
+                var clipsBackTo by remember { mutableStateOf<Tab?>(null) }
                 var feed by remember { mutableStateOf<HomeFeed?>(null) }
                 var reload by remember { mutableStateOf(0) }
 
@@ -307,7 +315,21 @@ class MainActivity : ComponentActivity() {
                  */
                 fun pop() {
                     val leaving = stack.lastOrNull()
-                    if (leaving is Screen.Detail && PlaybackHost.live && !PlaybackHost.handedOver) {
+                    // Back on a watch page shrinks ITS film into the floating window, and the
+                    // test is the page rather than a flag: the film shrinks when the page in
+                    // front was showing the stream that is live, whichever screen came before
+                    // it (owner, 2026-09-20). Reading the full screen player's hand-over flag
+                    // here meant one un-cleared flag turned every later Back into a walk back
+                    // through the pages left behind, one small video at a time.
+                    val playingNow = PlaybackHost.target
+                    if (leaving is Screen.Detail && backShrinksToWindow(
+                            live = PlaybackHost.live,
+                            playingId = playingNow?.id,
+                            playingType = playingNow?.type,
+                            leavingId = leaving.id,
+                            leavingType = leaving.type,
+                        )
+                    ) {
                         miniFrom = leaving
                         PlaybackHost.mini = true
                     }
@@ -557,7 +579,21 @@ class MainActivity : ComponentActivity() {
                                 onSearch = { tab = Tab.SEARCH },
                                 onNotifications = { push(Screen.Notifications) },
                                 onProfile = { tab = Tab.PROFILE },
-                                onScrolling = { scrolling = it }
+                                onScrolling = { scrolling = it },
+                                // A SHORT SHELF OPENS CLIPS, AND BACK COMES STRAIGHT BACK
+                                // (owner, 2026-09-20). *“ট্যাপ করলে Clips খুলবে, Back করলে ঠিক
+                                // আগের হোমপেজের জায়গায় ফিরবে”*. Clips is a tab, so this is a
+                                // tab switch; where the home page was is the page's own saved
+                                // state (MbHomeMemory + SaveableStateProvider), so the position
+                                // is waiting when this switch comes back. Home is remembered as
+                                // the tab to return to only when the viewer was already on
+                                // Home — a tap on the Clips tab in the bar must still be able
+                                // to leave by the bar.
+                                onOpenClips = { shelf, cards, at ->
+                                    ClipsSeed.open(shelf.id, cards, at)
+                                    clipsBackTo = Tab.HOME
+                                    tab = Tab.CLIPS
+                                }
                             )
                             /*
                              * Clips and Music: their own sections, side by side, exactly as
@@ -572,7 +608,17 @@ class MainActivity : ComponentActivity() {
                                 // and on every sheet, covering the very sheet it opened. The
                                 // way out is the arrow in the top-left corner, below.
                                 onImmersive = { scrolling = it },
-                                onBack = { tab = Tab.HOME; scrolling = false },
+                                // BACK GOES WHERE CLIPS WAS OPENED FROM (owner, 2026-09-20):
+                                // from a short shelf on the home page, back to that shelf's
+                                // own place on the home page; from the bar's own Clips tab,
+                                // back to home as before.
+                                onBack = {
+                                    val to = clipsBackTo
+                                    clipsBackTo = null
+                                    if (to == null) ClipsSeed.clear()
+                                    tab = to ?: Tab.HOME
+                                    scrolling = false
+                                },
                             )
                             Tab.MUSIC -> MusicScreen(
                                 topInset = topInset,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -118,6 +119,12 @@ fun MbHome(
     onNotifications: () -> Unit,
     onProfile: () -> Unit,
     onScrolling: (Boolean) -> Unit,
+    /**
+     * A short shelf is not a shelf of films, so tapping it opens Clips on that shelf rather
+     * than a grid of titles (owner, 2026-09-20). The shell owns the tab switch; this page
+     * only says which shelf, and where in it the finger landed.
+     */
+    onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
 ) {
     // The 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
     // account's own switch on, and the age confirmed.
@@ -199,17 +206,38 @@ fun MbHome(
                 // library's own choice of what is big today and it changes when theirs does.
                 item(key = "hero:$tabId") {
                     val banners = heroes[tabId]
+                    // The bar and the strip are drawn above this page, so the billboard
+                    // starts UNDER them (owner, 2026-09-20): their own height is its
+                    // clearance, and neither of them ever sits on the picture.
+                    val clear = topInset + MbTopStripH
                     when {
-                        banners != null && banners.first.isNotEmpty() ->
+                        banners != null && banners.first.isNotEmpty() -> Column {
+                            Spacer(Modifier.height(clear))
                             MbBannerHero(banners.first, banners.second, topInset, onOpen)
-                        shelves.isNotEmpty() -> MbHero(shelves.first(), topInset, onOpen)
-                        else -> Spacer(Modifier.height(topInset + 92.dp))
+                        }
+                        shelves.isNotEmpty() -> Column {
+                            Spacer(Modifier.height(clear))
+                            MbHero(shelves.first(), topInset, onOpen)
+                        }
+                        else -> Spacer(Modifier.height(clear + 92.dp))
                     }
                 }
                 items(shelves) { r ->
-                    // A shelf with sub-tabs hands back the sub-tab that is open, so its own
-                    // page shows what the row is showing rather than the shelf's first one.
-                    MbRail(r, onOpen) { opened -> openRail = opened }
+                    if (HomeShelves.isShortShelf(r.subjectType)) {
+                        // A SHELF OF SHORTS IS NOT A GRID OF TITLES (owner, 2026-09-20)
+                        // *“আমাদের হোমপেজেও এই ক্যাটাগরিগুলো আনতে চাই — ট্যাপ করলে Clips খুলবে,
+                        // আর Back করলে ঠিক আগের হোমপেজের জায়গায় ফিরবে”*. The row is drawn
+                        // from the shelf's own subjects and a tap hands them to Clips, at the
+                        // subject whose poster was tapped. Back returns here, and the page
+                        // position is the shell's saved state (see MbHomeMemory), so it lands
+                        // on the shelf the viewer left.
+                        ClipsShelfRow(r, onOpenClips)
+                    } else {
+                        // A shelf with sub-tabs hands back the sub-tab that is open, so its
+                        // own page shows what the row is showing rather than the shelf's
+                        // first one.
+                        MbRail(r, onOpen) { opened -> openRail = opened }
+                    }
                 }
                 item { Spacer(Modifier.height(bottomInset + 96.dp)) }
             }
@@ -438,7 +466,7 @@ private fun MbBannerHero(
     val at = pager.currentPage.coerceIn(0, pool.lastIndex)
     val card = remember(at, pool) { MovieBoxCards.card(pool[at].hit!!) }
     Column(Modifier.fillMaxWidth()) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(MbHeroArtH)) { page ->
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr)) { page ->
             val s = pool[page]
             val c = remember(s) { MovieBoxCards.card(s.hit!!) }
             MbHeroArt(wide = s.image, poster = s.image, blur = s.blur, title = s.name) { onOpen(c) }
@@ -465,6 +493,73 @@ private fun MbBannerHero(
 }
 
 /**
+ * A SHELF OF SHORTS, ON THE FRONT PAGE, THAT OPENS CLIPS
+ * =============================================================================
+ * THE OWNER, 2026-09-20: *“hot short tv, late night shorts, K-Drama shorts, hot movie roundup —
+ * আমাদের হোমপেজেও এই ক্যাটাগরিগুলো আনতে চাই; ট্যাপ করলে Clips খুলবে”*, and the day before he had
+ * pointed at the same shelf and asked what it was doing on a page of films. Both hold at once
+ * if a tap goes to Clips instead of to a grid: the shelf is visible where he wants it, and it
+ * never turns the front page into a swipe feed.
+ *
+ * The cards are the shelf's own subjects, resolved the way every other shelf resolves its
+ * page (see MbRail), and the whole row — heading included — is one target, because the
+ * heading is where a thumb lands when the row is what the eye went to.
+ */
+@Composable
+private fun ClipsShelfRow(
+    shelf: MovieBoxClient.Rail,
+    onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit,
+) {
+    var cards by remember(shelf.id) {
+        mutableStateOf(MbMemory.cardsOf(shelf.id).ifEmpty { MbMemory.homeCards(shelf.id) })
+    }
+    var more by remember(shelf.id) { mutableStateOf(MbMemory.moreOf(shelf.id)) }
+    LaunchedEffect(shelf.id, Settings.familyMode) {
+        if (cards.isNotEmpty()) return@LaunchedEffect
+        val got = runCatching { MovieBoxClient.cataloguePage(shelf, 1) }.getOrNull()
+            ?: return@LaunchedEffect
+        val made = allowed(
+            MovieBoxCards.cards(got.hits, emptySet(), shelf.adult, kindsFor(shelf), collapseEditions = true)
+        )
+        if (made.isNotEmpty()) {
+            cards = made
+            more = got.hasMore
+            MbMemory.rememberHome(shelf.id, made)
+            MbMemory.remember(shelf.id, made, 1, got.hasMore)
+        }
+    }
+    // Nothing to show yet: a heading with no posters under it would be a lie on a page that
+    // is otherwise complete, so the row waits until it has something.
+    if (cards.isEmpty()) return
+    Column(Modifier.padding(top = 14.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable { onOpenClips(shelf, cards, 0) }
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                shelf.title,
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("›", color = Color(0xFFB4B4B4), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+            itemsIndexed(cards) { i, c ->
+                Box(
+                    Modifier.padding(horizontal = 4.dp).width(108.dp)
+                        .clickable { onOpenClips(shelf, cards, i) }
+                ) {
+                    PosterCardTitled(c, { onOpenClips(shelf, cards, i) })
+                }
+            }
+        }
+    }
+}
+
+/**
  * THE BILLBOARD, MEASURED OFF THE ORIGINAL RATHER THAN GUESSED AT (owner, 2026-09-20)
  * ===============================================================================
  * *“hero poster গুলো হবহু Moviebox এর মতো পার্ফেক্টভবে থাকতে হবে … আমাদের ব্র্যান্ডিংয়ে কিন্তু
@@ -472,10 +567,14 @@ private fun MbBannerHero(
  *
  * So the geometry stopped being a style choice: it is read off his own screenshots of the
  * original, five of them at 720x1560 on a 360x780dp screen. Measured there —
- *  - the artwork starts at y=0 and runs to about 302dp, close to 41% of the screen: the poster
- *    really does continue behind the status bar, which is the thing he kept pointing at;
- *  - the band over it is a LIGHT scrim, not a black bar: the status-bar strip reads only
- *    17-20/255 darker than the picture below it, same hue;
+ *  - the artwork is EXACTLY 16:9 — the shape they publish it in — so the whole picture is on
+ *    screen and nothing is cut off at either side. It used to be drawn into a 302dp slot, AR
+ *    1.19 against the artwork's 1.78, which threw away 16.5% of its width on each side, and
+ *    that is the *“পোস্টার কেটে যাচ্ছে”* he kept reporting;
+ *  - it begins BELOW the bar and the tab strip rather than behind them, so the clock, the
+ *    search box and the tabs are always readable and never sit on the picture (owner,
+ *    2026-09-20). Their own band above the artwork is a smooth ground, not artwork;
+ *  - the picture keeps their LIGHT scrim, not a black bar;
  *  - the bottom of the picture does not cut, it softens and fades into the page;
  *  - the name is NOT on the picture. Under it sits a row: a small poster, the name beside it,
  *    and a year and genre line under the name.
@@ -483,7 +582,18 @@ private fun MbBannerHero(
  * The Play control is deliberately absent: *“শুধু play নয় এখানে play না রেখেই ছোটো করে নিচেও
  * টাইটেলের সাথে পোস্টার রাখবেন”*. The row itself opens the title.
  */
-private val MbHeroArtH = 302.dp
+private val MbHeroArtAr = HeroFrame.ART_AR
+
+/**
+ * THE BAR AND THE STRIP, WHOSE OWN HEIGHT THE BILLBOARD STARTS BELOW
+ * =====================================================================================
+ * THE OWNER, 2026-09-20: *“কনফার্ম করবেন আমাদের সার্চ বক্স + ক্যাটাগরি ট্যাবগুলো হিরো আর্টের
+ * উপর পড়ে না, আর হিরো কনটেন্ট স্টেটাস বারের ভেতরে উঠে যায় না — তাদেরটা সবসময় পরিষ্কারভাবে
+ * পড়া যায়”*. Measured on his own pictures, that is exactly what the original does: their
+ * artwork band begins below the bar, and the strip above it is their own smooth ground.
+ * So the strip's height is the billboard's top clearance, read off the drawn bar itself.
+ */
+private val MbTopStripH = HeroFrame.TOP_STRIP_DP.dp
 private val MbHeroThumbW = 42.dp
 private val MbHeroThumbH = 60.dp
 
@@ -491,7 +601,7 @@ private val MbHeroThumbH = 60.dp
 @Composable
 private fun MbHeroArt(wide: String?, poster: String?, blur: String?, title: String?, onOpen: () -> Unit) {
     val art = MbImg.wide(wide?.takeIf { it.isNotBlank() } ?: poster.orEmpty())
-    Box(Modifier.fillMaxWidth().height(MbHeroArtH).clickable { onOpen() }) {
+    Box(Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr).clickable { onOpen() }) {
         AsyncImage(
             model = art,
             contentDescription = title,
