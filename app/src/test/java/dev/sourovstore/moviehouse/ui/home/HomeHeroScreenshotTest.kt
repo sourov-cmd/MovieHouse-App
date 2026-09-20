@@ -199,7 +199,11 @@ class HomeHeroScreenshotTest {
         //
         // The bar is drawn over the page, so what proves it is clear is that the artwork's
         // own top edge begins BELOW the rows the search box and the tabs occupy.
-        val stripBottom = (HeroFrame.TOP_STRIP_DP * img.density).toInt()
+        // Pixels per dp, straight off the frame: the shot is a 360 dp-wide screen, so px/dp
+        // is its own width over 360. (A Bitmap's `density` is 320 DPI here — a DPI, not a
+        // scale factor — and multiplying dp by it is how this assertion first read 24,960.)
+        val pxPerDp = img.width / 360f
+        val stripBottom = (HeroFrame.TOP_STRIP_DP * pxPerDp).toInt()
         println("MEASURED strip bottom row $stripBottom px, artwork top $artTop px")
         assertTrue(
             "the artwork starts at row $artTop but the bar and the tab strip reach row " +
