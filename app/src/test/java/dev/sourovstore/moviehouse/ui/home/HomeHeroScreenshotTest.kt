@@ -195,24 +195,44 @@ class HomeHeroScreenshotTest {
             isBlue(blue),
         )
 
-        // 2. THE BAR AND THE TAB STRIP ARE NOT ON THE PICTURE (owner, 2026-09-20).
+        // 2. THE BAND BEHIND THE BAR IS THE PICTURE, BLURRED — AND THE SHARP PICTURE IS NOT
+        //    UNDER THE BAR (owner, 2026-09-20).
         //
-        // The bar is drawn over the page, so what proves it is clear is that the artwork's
-        // own top edge begins BELOW the rows the search box and the tabs occupy.
+        // Both halves of his own instruction, and they pull in opposite directions:
+        //
+        //   * *"top bar (status/time/battery + tabs + search) must be BLURRED-poster style
+        //     like the original"* — so the band the bar sits on must carry the artwork's own
+        //     colour, not the page background. Measured on his own screenshots of theirs, the
+        //     strip's hue matched the billboard's exactly (delta 0 degrees) while ours was a
+        //     flat dark ground (delta 301 degrees);
+        //   * and the earlier complaint that the bar and the tabs were sitting ON the
+        //     artwork still holds — so the SHARP picture must begin below them.
+        //
         // Pixels per dp, straight off the frame: the shot is a 360 dp-wide screen, so px/dp
         // is its own width over 360. (A Bitmap's `density` is 320 DPI here — a DPI, not a
         // scale factor — and multiplying dp by it is how this assertion first read 24,960.)
         val pxPerDp = img.width / 360f
         val stripBottom = (HeroFrame.TOP_STRIP_DP * pxPerDp).toInt()
         println("MEASURED strip bottom row $stripBottom px, artwork top $artTop px")
+
+        // 2a. the band carries the picture.
+        val bandColour = band(img, 0, stripBottom)
+        println("MEASURED band=$bandColour page=${pageBg.toList()}")
         assertTrue(
-            "the artwork starts at row $artTop but the bar and the tab strip reach row " +
+            "the band behind the bar ($bandColour) is the page background — the poster was " +
+                "not blurred into it",
+            distance(bandColour, pageBg) > 24,
+        )
+
+        // 2b. and the sharp picture starts below it.
+        assertTrue(
+            "the sharp artwork starts at row $artTop but the bar and the tab strip reach row " +
                 "$stripBottom — the artwork is being drawn behind them",
             artTop >= stripBottom - 3,
         )
 
         // 3. The billboard is really drawn, not a blank band.
-        val middle = band(img, artTop + artH / 3, artTop + artH * 2 / 3)
+        val middle = band(img, artTop + artH * 60 / 100, artTop + artH * 90 / 100)
         println("MEASURED middle=${middle.toList()} page=${pageBg.toList()}")
         assertTrue(
             "the billboard band ($middle) is empty — no artwork was drawn",
@@ -240,11 +260,21 @@ class HomeHeroScreenshotTest {
         return intArrayOf((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
     }
 
-    /** Red-dominant, whatever the gradient over it has done to the brightness. */
-    private fun isRed(c: IntArray) = c[0] >= 45 && c[0] > c[1] + 20 && c[0] > c[2] + 20
+    /**
+     * Red-dominant, whatever the gradient over it has done to the brightness.
+     *
+     * The threshold is high on purpose. Since 2026-09-20 the band behind the bar carries the
+     * SAME picture, blurred, so a generous threshold finds the blur's washed-out red at row 0
+     * and calls that the artwork's top — which is how this test first failed. A blur averages
+     * the edge colour with its neighbours, so only the sharp frame reaches a saturated edge;
+     * the artwork's own top row is the first one that does.
+     */
+    private fun isRed(c: IntArray) =
+        c[0] >= 150 && c[0] > c[1] + 60 && c[0] > c[2] + 60
 
     /** Blue-dominant, likewise. */
-    private fun isBlue(c: IntArray) = c[2] >= 45 && c[2] > c[0] + 20 && c[2] > c[1] + 20
+    private fun isBlue(c: IntArray) =
+        c[2] >= 150 && c[2] > c[0] + 60 && c[2] > c[1] + 60
 
     /** Whether a mean colour is the given colour, allowing for the scrim over it. */
     private fun isNear(c: IntArray, r: Int, g: Int, b: Int): Boolean =

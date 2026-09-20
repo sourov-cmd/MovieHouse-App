@@ -7,6 +7,37 @@
  },
  "releases": [
   {
+   "versionCode": 36,
+   "versionName": "1.2.14",
+   "date": "2026-09-21",
+   "highlights": [
+    {
+     "title": "The bar sits on the picture itself",
+     "body": "The strip behind the clock, the search box and the category tabs now carries the top of the page's own artwork, softened, exactly as the picture reaches it."
+    },
+    {
+     "title": "And nothing covers the picture",
+     "body": "The sharp artwork still begins below the bar and the tabs, so nothing is drawn across it."
+    },
+    {
+     "title": "Language pages move by hand",
+     "body": "The big picture on the Hindi, Bengali, Tamil and Telugu pages can now be swiped, and small dots underneath show how many there are."
+    },
+    {
+     "title": "Back returns to the floating player",
+     "body": "Leaving a full-screen video with Back now shrinks it into the floating window instead of closing it, on every player page."
+    },
+    {
+     "title": "Only the shorts you asked for",
+     "body": "The home page keeps just the short shelves you named, in the order they appear today; everything else stays exactly where it was."
+    },
+    {
+     "title": "A ShortTV tab of its own",
+     "body": "ShortTV now has its own tab carrying every category it offers, including the Mini TV rows for Hindi, Bengali, Tamil, Telugu, Malayalam and Kannada."
+    }
+   ]
+  },
+  {
    "versionCode": 35,
    "versionName": "1.2.13",
    "date": "2026-09-20",

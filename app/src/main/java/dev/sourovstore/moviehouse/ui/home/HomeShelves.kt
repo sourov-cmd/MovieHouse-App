@@ -29,6 +29,22 @@ object HomeShelves {
     /** Their short-drama type and their short-clip type: the two that route to Clips. */
     private val SHORT_TYPES = setOf(7, 9)
 
+    /**
+     * THE KIND THE FRONT PAGE TRIMS ON: SHORT DRAMAS, AND ONLY THOSE (measured 2026-09-20)
+     * ===============================================================================
+     * [SHORT_TYPES] carries two types because both route a tap to Clips. The front page must
+     * NOT be trimmed on both of them, and that was measured rather than reasoned: on the live
+     * front page the only type-9 shelf is `Netflix WWE Live & Replay` — a live/replay row
+     * whose cards open a match, not a feed of short dramas. Trimming on type 9 threw it off
+     * the page, which is the opposite of what the owner asked for: he named eight shelves to
+     * KEEP, not a ninth to lose.
+     *
+     * So the trim is narrow on purpose. It only ever removes a shelf of short DRAMAS whose
+     * name is not one of his eight. Every other shelf — live replays, films, series, their
+     * hand-curated collections — keeps its exact position whether it is named or not.
+     */
+    private const val SHORT_DRAMA = 7
+
     /** True when this shelf is a shelf of shorts — and therefore opens Clips. */
     fun isShortShelf(subjectType: Int): Boolean = subjectType in SHORT_TYPES
 
@@ -37,6 +53,79 @@ object HomeShelves {
      * contents are never assembled anywhere else: shorts stay, on every tab, because the
      * owner asked for them back on the front page on 2026-09-20.
      */
-    fun forTab(tabId: String, shelves: List<MovieBoxClient.Rail>): List<MovieBoxClient.Rail> =
-        shelves
+    /**
+     * THE SHORT SHELVES THE FRONT PAGE KEEPS (owner, 2026-09-20)
+     * -----------------------------------------------------------------------------
+     * *"remove long shorts; keep ONLY these 8 shelves: hot short tv, movies in minutes,
+     * k-drama shorts, cricket viral shorts, hot movie roundup, shorts, Anime shorts,
+     * late-night shorts"*.
+     *
+     * Matched on the NORMALISED title rather than on a hard-coded list of ids, because
+     * their ids are rebuilt whenever they reshuffle a tab while a name survives the
+     * reshuffle. The comparison is deliberately generous about punctuation and case
+     * ("K-Drama Shorts" / "k drama shorts"), and it never *invents* a shelf: a shelf
+     * this list does not name is dropped only when it is really a shelf of shorts.
+     */
+    private val HOME_KEEP: Set<String> = listOf(
+        "hot short tv",
+        "movies in minutes",
+        "k drama shorts",
+        "cricket viral shorts",
+        "hot movie roundup",
+        "shorts",
+        "anime shorts",
+        "late night shorts",
+    ).map { key(it) }.toSet()
+
+    /** Lower case, letters and digits only: "K-Drama Shorts" and "k drama shorts" agree. */
+    private fun key(title: String): String =
+        title.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * The shelves a tab should draw.
+     *
+     * On the front page the SHORT shelves are trimmed to [HOME_KEEP]; every other shelf is
+     * left exactly where their tab page put it, so the page still mirrors their order
+     * position for position. On every other tab nothing is filtered at all.
+     *
+     * A shelf that is not a shelf of shorts is never touched here, which is what keeps
+     * "Movies in Minutes", "K-Drama Shorts" and "Hot Movie Roundup" on the page even
+     * though this list names them: they carry posts, not type-7 subjects, so
+     * [isShortShelf] is false for them and the trim does not reach them.
+     */
+    fun forTab(tabId: String, shelves: List<MovieBoxClient.Rail>): List<MovieBoxClient.Rail> {
+        val kept = if (tabId != "home") shelves
+        else shelves.filter { it.subjectType != SHORT_DRAMA || key(it.title) in HOME_KEEP }
+        return if (tabId == "shorttv") groupMiniTv(kept) else kept
+    }
+
+    /** The one genre their Mini-TV rows carry on the ShortTV tab. */
+    private const val MINI_TV = "MiniTV"
+
+    /**
+     * THE MINI TV ROWS SIT TOGETHER (owner, 2026-09-20)
+     * -----------------------------------------------------------------------------
+     * Their ShortTV tab carries a family of rows named "Mini TV in <language>" — Hindi,
+     * Bengali, Tamil and more, one per audio edition. Their own server hands our client only
+     * the ones it decides to (his phone shows "Mini TV in Bengali" where ours shows "Mini TV
+     * in Hindi", same slot), so the missing editions are built by us from their own catalogue
+     * (recipe rails with `genre: MiniTV`).
+     *
+     * Those extras would otherwise land at the bottom of the tab, away from their siblings.
+     * This moves every Mini-TV rail so the family stays ONE block in their order, anchored
+     * where their own first Mini-TV row already sits. Everything else keeps its exact
+     * position, so the tab still mirrors theirs row for row.
+     */
+    private fun groupMiniTv(shelves: List<MovieBoxClient.Rail>): List<MovieBoxClient.Rail> {
+        val anchor = shelves.indexOfLast { it.title.startsWith("Mini TV in") }
+        if (anchor < 0) return shelves
+        val family = shelves.filter { it.genre == MINI_TV }
+        if (family.isEmpty()) return shelves
+        val rest = shelves.filter { it.genre != MINI_TV }
+        // Their own rows for the family stay first, then ours; `rest`'s own order is intact.
+        val at = rest.indexOfLast { it.title.startsWith("Mini TV in") }
+        val head = rest.take(at + 1)
+        val tail = rest.drop(at + 1)
+        return head + family.filter { r -> rest.none { it.title == r.title } } + tail
+    }
 }

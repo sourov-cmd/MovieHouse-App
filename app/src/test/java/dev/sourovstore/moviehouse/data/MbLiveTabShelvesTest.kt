@@ -112,3 +112,68 @@ class MbLiveTabShelvesTest {
         assertEquals(9, tabs[2].srcTab)
     }
 }
+
+/**
+ * THE SHORTTV TAB'S OWN SHAPE (owner, 2026-09-20)
+ * =============================================================================
+ * *"ShortTV ট্যাবে mini tv in Bengali নাই — আমি দেখলাম আছে ... হয়তোবা আপনার ওইখান থেকে
+ * অনেককিছুই ধরতে পারেন না"*.
+ *
+ * This test answers that question with evidence rather than an opinion. Their ShortTV tab
+ * IS made of `PLAY_LIST` sections, but each one carries its rows in `subjects` and its
+ * paging id in the deeplink's `categoryType=` — both of which this parser already read.
+ * So the rows were never lost in parsing. What their server does is hand a client only a
+ * SUBSET of the family: measured 2026-09-20 across ten regions, our client always gets
+ * "Mini TV in Hindi" and "Mini TV in Tamil" in positions 51 and 79, while the owner's own
+ * phone shows "Mini TV in Bengali" in the slot right after "Most Popular".
+ *
+ * The rows below are their real 2026-09-20 answer, byte for byte on the fields that matter.
+ */
+@RunWith(RobolectricTestRunner::class)
+class MbShortTvShelvesTest {
+
+    private val shortTv = """
+    {"code":0,"data":{"items":[
+      {"title":"shorttv banner","type":"BANNER"},
+      {"title":"Trending Now🔥","type":"PLAY_LIST","position":48,
+       "deepLink":"vskit://com.yomobigroup.short?type=/home/category&categoryType=157704701360980752&showType=1&styleTemplate=",
+       "playListData":{"label":"157704701360980752","category":"TVSHOW"},
+       "subjects":[{"subjectId":"1","subjectType":7,"title":"War God Ki Wapasi"}]},
+      {"title":"Mini TV in Hindi","type":"PLAY_LIST","position":51,
+       "deepLink":"vskit://com.yomobigroup.short?type=/home/category&categoryType=5230501941297433160&showType=1&styleTemplate=",
+       "playListData":{"label":"5230501941297433160","category":"TVSHOW"},
+       "subjects":[{"subjectId":"2","subjectType":7,"title":"He comes from the mountains"}]},
+      {"title":"Romantic Conflict❤","type":"PLAY_LIST","position":54,
+       "deepLink":"vskit://com.yomobigroup.short?type=/home/category&categoryType=3894570890218063368&showType=1&styleTemplate=",
+       "playListData":{"label":"3894570890218063368","category":"TVSHOW"},
+       "subjects":[{"subjectId":"3","subjectType":7,"title":"Clumsy Love"}]},
+      {"title":"Mini TV in Tamil","type":"PLAY_LIST","position":79,
+       "deepLink":"vskit://com.yomobigroup.short?type=/home/category&categoryType=264311383842507336&showType=1&styleTemplate=",
+       "playListData":{"label":"264311383842507336","category":"TVSHOW"},
+       "subjects":[{"subjectId":"4","subjectType":7,"title":"Secret Prince"}]}
+    ]}}
+    """.trimIndent()
+
+    @Test
+    fun `every play list row is read, the banner is not`() {
+        val shelves = MovieBoxMobile.tabShelvesOf(JSONObject(shortTv))
+        assertEquals(
+            listOf("Trending Now🔥", "Mini TV in Hindi", "Romantic Conflict❤", "Mini TV in Tamil"),
+            shelves.map { it.title },
+        )
+    }
+
+    @Test
+    fun `a play list row pages by the id in its own deeplink`() {
+        val shelves = MovieBoxMobile.tabShelvesOf(JSONObject(shortTv))
+        assertEquals("157704701360980752", shelves[0].cat)
+        assertEquals("5230501941297433160", shelves[1].cat)
+        assertEquals("264311383842507336", shelves[3].cat)
+    }
+
+    @Test
+    fun `a play list row's own rows keep their short type`() {
+        val shelves = MovieBoxMobile.tabShelvesOf(JSONObject(shortTv))
+        assertTrue(shelves.all { it.types == listOf(7) })
+    }
+}

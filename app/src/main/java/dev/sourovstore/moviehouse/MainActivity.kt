@@ -322,15 +322,34 @@ class MainActivity : ComponentActivity() {
                     // here meant one un-cleared flag turned every later Back into a walk back
                     // through the pages left behind, one small video at a time.
                     val playingNow = PlaybackHost.target
-                    if (leaving is Screen.Detail && backShrinksToWindow(
+                    // THE PAGE THAT HOLDS THE FILM IS `Screen.Play` (owner, 2026-09-20)
+                    // ------------------------------------------------------------------
+                    // *“কি ফিক্সড করলেন তাহলে বলেন”* — the previous round gated this on
+                    // `Screen.Detail`, which is the title's page, not the full screen
+                    // player. Tapping a card pushes Detail, Detail starts the stream by
+                    // itself, and going full screen pushes `Screen.Play` on top. So the
+                    // page the viewer actually leaves with Back was never Detail, the test
+                    // never matched, and Back walked the stack of earlier watch pages
+                    // instead of shrinking the film. Both pages hold the live stream now,
+                    // and the match is still on the film rather than on a flag.
+                    val held = when (leaving) {
+                        is Screen.Detail -> leaving.id to leaving.type
+                        is Screen.Play -> leaving.id to leaving.type
+                        else -> null
+                    }
+                    if (held != null && backShrinksToWindow(
                             live = PlaybackHost.live,
                             playingId = playingNow?.id,
                             playingType = playingNow?.type,
-                            leavingId = leaving.id,
-                            leavingType = leaving.type,
+                            leavingId = held.first,
+                            leavingType = held.second,
                         )
                     ) {
-                        miniFrom = leaving
+                        miniFrom = when (leaving) {
+                            is Screen.Detail -> leaving
+                            is Screen.Play -> Screen.Detail(leaving.type, leaving.id)
+                            else -> miniFrom
+                        }
                         PlaybackHost.mini = true
                     }
                     if (stack.size > 1) {

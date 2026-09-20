@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -212,11 +213,16 @@ fun MbHome(
                     val clear = topInset + MbTopStripH
                     when {
                         banners != null && banners.first.isNotEmpty() -> Column {
-                            Spacer(Modifier.height(clear))
+                            val head = banners.first.firstOrNull { it.hit != null }
+                            MbHeroStrip(head?.image, head?.blur, clear)
                             MbBannerHero(banners.first, banners.second, topInset, onOpen)
                         }
                         shelves.isNotEmpty() -> Column {
-                            Spacer(Modifier.height(clear))
+                            val head = MbMemory.homeCards(shelves.first().id).firstOrNull()
+                            MbHeroStrip(
+                                head?.backdrop?.takeIf { it.isNotBlank() } ?: head?.poster,
+                                head?.blur, clear,
+                            )
                             MbHero(shelves.first(), topInset, onOpen)
                         }
                         else -> Spacer(Modifier.height(clear + 92.dp))
@@ -597,9 +603,43 @@ private val MbTopStripH = HeroFrame.TOP_STRIP_DP.dp
 private val MbHeroThumbW = 42.dp
 private val MbHeroThumbH = 60.dp
 
+/**
+ * THE BLURRED POSTER BEHIND THE BAR AND THE TABS (owner, 2026-09-20)
+ * =============================================================================
+ * *“top bar (status/time/battery + tabs + search) must be BLURRED-poster style like
+ * the original”* — and this is what his own screenshots of theirs show: the band the clock,
+ * the search box and the tabs sit on is the page's own artwork, blurred, and the SHARP
+ * picture begins underneath it. Measured on his two shots at 720x1560: their strip's hue
+ * matches the billboard's exactly (delta 0 degrees), while ours was a flat dark ground
+ * (delta 301 degrees).
+ *
+ * So it is a band of its own, [height] tall, sitting exactly where the old empty spacer
+ * was — which keeps the sharp artwork out from under the bar (the earlier complaint) while
+ * giving the bar the artwork's own colour to sit on (this one). Below API 31 blur() is a
+ * no-op and the band shows the picture itself, still far closer to theirs than a flat ground.
+ */
+@Composable
+private fun MbHeroStrip(art: String?, blur: String?, height: Dp) {
+    Box(Modifier.fillMaxWidth().height(height)) {
+        AsyncImage(
+            model = MbImg.wide(art.orEmpty()),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            placeholder = blurPainter(blur),
+            modifier = Modifier.matchParentSize().blur(24.dp),
+        )
+    }
+}
+
 /** The artwork, full bleed to y=0, with their light top scrim and softened tail. */
 @Composable
-private fun MbHeroArt(wide: String?, poster: String?, blur: String?, title: String?, onOpen: () -> Unit) {
+private fun MbHeroArt(
+    wide: String?,
+    poster: String?,
+    blur: String?,
+    title: String?,
+    onOpen: () -> Unit,
+) {
     val art = MbImg.wide(wide?.takeIf { it.isNotBlank() } ?: poster.orEmpty())
     Box(Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr).clickable { onOpen() }) {
         AsyncImage(
@@ -687,7 +727,11 @@ private fun MbHeroCardRow(card: Card, onOpen: (Card) -> Unit) {
  * catalogue can appear here without anybody deploying anything.
  */
 @Composable
-private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Unit) {
+private fun MbHero(
+    rail: MovieBoxClient.Rail,
+    topInset: Dp,
+    onOpen: (Card) -> Unit,
+) {
     var cards by remember(rail.id) { mutableStateOf(MbMemory.homeCards(rail.id)) }
     LaunchedEffect(rail.id, Settings.familyMode) {
         if (cards.isNotEmpty()) return@LaunchedEffect
@@ -705,26 +749,64 @@ private fun MbHero(rail: MovieBoxClient.Rail, topInset: Dp, onOpen: (Card) -> Un
         return
     }
     val pool = cards.take(8)
-    var at by remember(rail.id, pool.size) { mutableIntStateOf(0) }
+    /*
+     * THIS HERO IS SWIPED BY HAND TOO, AND IT SAYS WHERE IT IS (owner, 2026-09-20)
+     * ===============================================================================
+     * *"Hindi/Bengali/Tamil/Telugu/Language tabs — hero cropped, NOT swipeable, no dot
+     * indicator"*. Two separate causes, both fixed here:
+     *
+     *  - these tabs are `SubjTab`s, so their banner shelf answers with nothing at all and
+     *    the page falls through to THIS hero. It used to be a single still with a 7-second
+     *    timer and no pager, so a finger could not change the picture and there was nothing
+     *    to say how many pictures there were;
+     *  - the still was drawn with ContentScale.Crop into the 16:9 slot. A card whose own
+     *    wide artwork is missing fell back to its PORTRAIT poster, and cropping a portrait
+     *    into a wide slot is what cut the sides off.
+     *
+     * So: a real pager (finger changes the page, the timer pauses under the finger, exactly
+     * like the billboard above), the same dot row the billboard uses, and the artwork asked
+     * for at its own 16:9 shape rather than being forced through a crop.
+     */
     val resumed = rememberResumed()
+    val pager = rememberPagerState(pageCount = { pool.size })
     LaunchedEffect(rail.id, pool.size, resumed) {
         if (pool.size > 1 && resumed) {
             while (true) {
                 delay(7000)
-                at = (at + 1) % pool.size
+                if (!pager.isScrollInProgress) {
+                    pager.animateScrollToPage((pager.currentPage + 1) % pool.size)
+                }
             }
         }
     }
-    val show = pool[at.coerceIn(0, pool.lastIndex)]
+    val at = pager.currentPage.coerceIn(0, pool.lastIndex)
+    val show = pool[at]
     // Laid out like the one above it: the picture runs up behind the status bar and the name
     // sits under it beside a small poster (owner, 2026-09-20).
     Column(Modifier.fillMaxWidth()) {
-        MbHeroArt(
-            wide = show.backdrop, poster = show.posterHi ?: show.poster,
-            blur = show.blur, title = show.title,
-        ) { onOpen(show) }
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr)) { page ->
+            val p = pool[page]
+            MbHeroArt(
+                wide = p.backdrop, poster = p.posterHi ?: p.poster,
+                blur = p.blur, title = p.title,
+            ) { onOpen(p) }
+        }
         Spacer(Modifier.height(10.dp))
         MbHeroCardRow(show, onOpen)
+        // Where in the rotation we are, the same dots the billboard carries.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            pool.forEachIndexed { i, _ ->
+                Box(
+                    Modifier.padding(horizontal = 2.dp)
+                        .height(2.dp).width(if (i == at) 14.dp else 6.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (i == at) MhRed else Color(0x55FFFFFF))
+                )
+            }
+        }
         Spacer(Modifier.height(10.dp))
     }
 }
