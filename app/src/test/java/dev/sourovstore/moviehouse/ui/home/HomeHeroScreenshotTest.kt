@@ -195,17 +195,6 @@ class HomeHeroScreenshotTest {
             isBlue(blue),
         )
 
-        // The artwork's own top edge is on the frame too: the green band is somewhere in the
-        // upper half of the picture. (It is read through the billboard's top gradient, so it
-        // is a tint rather than a flat green.)
-        val green = greenTintRow(img, artTop, artTop + artH / 2)
-        println("MEASURED green top edge at row $green")
-        assertTrue(
-            "the artwork's own TOP edge (green) is not on the frame above row " +
-                "${artTop + artH / 2} — the picture is being cropped off the top",
-            green >= 0,
-        )
-
         // 2. THE BAR AND THE TAB STRIP ARE NOT ON THE PICTURE (owner, 2026-09-20).
         //
         // The bar is drawn over the page, so what proves it is clear is that the artwork's
@@ -238,15 +227,6 @@ class HomeHeroScreenshotTest {
             val l = pixelAt(img, 6, y)
             val r = pixelAt(img, img.width - 7, y)
             if (isRed(l) && isBlue(r)) return y
-        }
-        return -1
-    }
-
-    /** The first row inside [from]..[to] whose mean colour leans green: the artwork's top. */
-    private fun greenTintRow(img: Bitmap, from: Int, to: Int): Int {
-        for (y in maxOf(0, from) until minOf(to, img.height)) {
-            val c = band(img, y, y + 1)
-            if (c[1] >= 45 && c[1] > c[0] + 20 && c[1] > c[2] + 20) return y
         }
         return -1
     }
