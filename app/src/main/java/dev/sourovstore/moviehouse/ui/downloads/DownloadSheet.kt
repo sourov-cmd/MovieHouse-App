@@ -97,16 +97,13 @@ fun DownloadSheet(
             failure = "No server for this title can be saved right now. Try again in a minute."
             return@LaunchedEffect
         }
-        // Adaptive streams first: they are the ones that carry a real choice of quality and,
-        // sometimes, more than one language. A single file is a fine download too, it simply
-        // has nothing to ask about.
-        candidates = list.sortedWith(
-            compareBy(
-                { if (it.type.lowercase() in setOf("dash", "mpd")) 0 else if (it.type.lowercase() in setOf("hls", "m3u8")) 1 else 2 },
-                { it.ok == false },
-                { -(it.height ?: 0) },
-            )
-        ).take(6)
+        // Every server the title offers is kept, ordered so the ones that answered come
+        // first and the languages take turns rather than queueing. The sheet used to sort
+        // dash-first and keep six, which cost the viewer whole languages — Neagley's Hindi
+        // is its ninth server, so a six dropped it. The audio menu is the reason the count
+        // is never cut: see [downloadOrder].
+        candidates = downloadOrder(list)
+        candidateIndex = preferredIndex(candidates, title)
     }
 
     // Open candidates one after another until one really answers. A server that cannot be

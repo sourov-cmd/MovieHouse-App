@@ -1,0 +1,99 @@
+package dev.sourovstore.moviehouse.ui.downloads
+
+import dev.sourovstore.moviehouse.data.PlaySource
+
+/**
+ * Which server gets offered first, so that no language is ever lost.
+ * =============================================================================
+ * The owner's order, 2026-09-21: "Audio যেনো বাদ না যায় … MovieBox-এরও যে যে Audio
+ * থাকবে আমাদেরও তা থাকলেই হলো". The sheet used to sort dash-first and then keep the
+ * first six entries. Measured live against the gateway that same day: Neagley carries
+ * its languages as one DASH server each, in MovieBox's own order — Kannada, English,
+ * Arabic, French, Spanish, Tamil, Portuguese, Telugu, Hindi, Malayalam. A flat six
+ * therefore handed the viewer six languages and quietly dropped Hindi, Telugu,
+ * Malayalam and Portuguese: the film would download in a language the viewer never
+ * picked. Irumudi's Hindi is a server of its own for the same reason.
+ *
+ * So the order is built rather than truncated. A server that really answered is never
+ * offered after one that did not; inside a group the languages take turns instead of
+ * queueing, so the first few entries are a spread of languages rather than the first
+ * few of one language. Nothing is cut: every server the title offers survives, which
+ * is what keeps the audio menu equal to MovieBox's.
+ */
+internal fun typeRank(src: PlaySource): Int = when (src.type.lowercase()) {
+    "dash", "mpd" -> 0
+    "hls", "m3u8" -> 1
+    else -> 2
+}
+
+/** 0 answered, 1 never contacted, 2 tried and failed. A measured server leads. */
+internal fun okRank(src: PlaySource): Int = when (src.ok) {
+    true -> 0
+    null -> 1
+    else -> 2
+}
+
+/**
+ * The language a server carries, as a key to group by. MovieBox names the edition in
+ * the server's own label ("Delta - Hindi", "Epsilon - Kannada dub", "Halo - 720p Tamil"),
+ * so the tail after the dash is read, with a resolution and the word "dub" taken off.
+ * A server that names no language stands alone under its own name rather than being
+ * lumped in with a language it may not carry.
+ */
+internal fun languageKeyOf(src: PlaySource): String {
+    val raw = src.label.ifBlank { src.why.orEmpty() }.ifBlank { src.provider }.trim()
+    val tail = raw.substringAfterLast(" - ", raw).trim()
+    val words = tail.split(' ', '\u00b7', ',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .filterNot { it.matches(Regex(".*\\d{3,4}p", RegexOption.IGNORE_CASE)) }
+        .filterNot { it.equals("dub", true) }
+    return (if (words.isEmpty()) tail else words.joinToString(" ")).lowercase().ifBlank { "unknown" }
+}
+
+/**
+ * Every server, ordered so that the ones that answered come first and the languages
+ * are spread rather than stacked. Nothing is dropped — the count in equals the count out.
+ */
+internal fun downloadOrder(list: List<PlaySource>): List<PlaySource> = buildList {
+    for (tier in 0..2) {
+        for (type in 0..2) {
+            val rows = list.filter { okRank(it) == tier && typeRank(it) == type }
+            if (rows.isEmpty()) continue
+            val buckets = LinkedHashMap<String, MutableList<PlaySource>>()
+            for (s in rows.sortedByDescending { it.height ?: 0 }) {
+                buckets.getOrPut(languageKeyOf(s)) { mutableListOf() }.add(s)
+            }
+            var i = 0
+            while (true) {
+                var added = false
+                for (b in buckets.values) {
+                    if (i < b.size) { add(b[i]); added = true }
+                }
+                if (!added) break
+                i += 1
+            }
+        }
+    }
+}
+
+/** Languages a title can name in its own brackets, e.g. "Neagley [Hindi]". */
+private val TITLE_LANGUAGES = listOf(
+    "bengali", "hindi", "tamil", "telugu", "malayalam", "kannada", "marathi",
+    "punjabi", "gujarati", "urdu", "english", "spanish", "arabic", "french",
+    "portuguese", "russian", "indonesian", "thai", "vietnamese", "korean", "japanese",
+    "chinese", "mandarin", "turkish", "german", "italian", "nepali", "sinhala", "odia",
+)
+
+/**
+ * The language the viewer opened, read from the title MovieBox itself gave the edition:
+ * "Irumudi [Hindi]" is a Hindi request, so the Hindi server is the one to land on rather
+ * than whichever server happens to sort first. No match leaves the default alone.
+ */
+internal fun preferredIndex(candidates: List<PlaySource>, title: String): Int {
+    if (candidates.isEmpty()) return 0
+    val t = title.lowercase()
+    val wanted = TITLE_LANGUAGES.firstOrNull { t.contains(it) } ?: return 0
+    val hit = candidates.indexOfFirst { languageKeyOf(it).contains(wanted) }
+    return if (hit >= 0) hit else 0
+}

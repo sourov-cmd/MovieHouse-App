@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 40,
+   "versionName": "1.2.18",
+   "date": "2026-09-21",
+   "highlights": [
+    {
+     "title": "Every language the film has is offered",
+     "body": "The download list now shows all of a film's servers, so a Hindi or Tamil soundtrack is never left out of the choices."
+    },
+    {
+     "title": "The download starts on the language you opened",
+     "body": "Opening a film in a language now starts the download from that language's own server, instead of whichever one came first."
+    }
+   ]
+  },
+  {
    "versionCode": 39,
    "versionName": "1.2.17",
    "date": "2026-09-21",
