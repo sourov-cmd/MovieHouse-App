@@ -121,6 +121,9 @@ object MovieBoxClient {
      */
     @Volatile private var recipeFile: java.io.File? = null
 
+    /** The tab list this BUILD was built with, kept for the merge below. */
+    private var shippedJson: org.json.JSONObject? = null
+
     fun init(ctx: android.content.Context) {
         val f = java.io.File(ctx.filesDir, "mb_recipe.json")
         recipeFile = f
@@ -144,13 +147,18 @@ object MovieBoxClient {
                 if (JSONObject(text).optInt("version") <= 4) f.writeText(text)
             }
         }
+        // Kept in memory, so an older answer from the gateway can never take a tab or a row
+        // away from the app that shipped with it (see [withShippedMissing]).
+        shippedJson = runCatching {
+            ctx.assets.open("mb_recipe.json").use { org.json.JSONObject(it.readBytes().decodeToString()) }
+        }.getOrNull()
         runCatching { Sources.init(ctx) }
     }
 
     private fun recipeFromDisk(): Recipe? = runCatching {
         val f = recipeFile ?: return null
         if (!f.exists()) return null
-        val j = JSONObject(f.readText())
+        val j = withShippedMissing(JSONObject(f.readText()))
         if (j.optInt("version") > 4) return null
         Sources.remember(j)
         Recipe(j)
@@ -167,7 +175,7 @@ object MovieBoxClient {
             client.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) return@runCatching null
                 val body = r.body?.string().orEmpty()
-                val j = JSONObject(body)
+                val j = withShippedMissing(JSONObject(body))
                 // A recipe from the future is refused rather than half-understood.
                 // 4 is the generation that carries `tabs`, `classify` and `sort`; the
                 // gateway only sends it to a build that asks for it by User-Agent.
@@ -184,6 +192,49 @@ object MovieBoxClient {
         cached = disk
         cachedAt = now - RECIPE_TTL + RECIPE_RETRY
         return disk
+    }
+
+    /**
+     * A GATEWAY RECIPE MAY ADD TABS, BUT IT MAY NOT TAKE THEM AWAY
+     * =============================================================================
+     * THE OWNER, 2026-09-21: the ShortTV tab he asked for did not appear on his phone in
+     * 1.2.14 — and he was right. Measured with his own User-Agent against his own gateway,
+     * `GET /v1/mb-recipe` answers `version 4` with 18 tabs and 185 rails and no shorttv,
+     * while the recipe inside the shipped app carries 19 tabs and 191 rails including it and
+     * its six Mini TV rows. The network answer is what the app uses, so the built-in tab was
+     * overwritten on the very first launch and never appeared.
+     *
+     * A live recipe is the right authority for what a shelf CONTAINS — that is why it is read
+     * at all — but an app that shipped with a tab keeps that tab until the gateway carries
+     * it, or a build could never introduce anything new. So the two are merged by id: the
+     * gateway's own tabs and rails stand exactly as they are, in their own order, and any tab
+     * or rail this build ships and the gateway does not mention is appended. Nothing is ever
+     * removed and nothing the gateway defines is overridden.
+     */
+    internal fun withShippedMissing(served: org.json.JSONObject): org.json.JSONObject =
+        mergeShipped(served, shippedJson ?: return served)
+
+    /** The merge itself, pure, so it can be checked without a network or a context. */
+    internal fun mergeShipped(
+        served: org.json.JSONObject,
+        shipped: org.json.JSONObject,
+    ): org.json.JSONObject {
+        for (key in arrayOf("tabs", "rails")) {
+            val have = served.optJSONArray(key) ?: continue
+            val ids = HashSet<String>()
+            for (i in 0 until have.length()) {
+                have.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+            }
+            val add = shipped.optJSONArray(key) ?: continue
+            for (i in 0 until add.length()) {
+                val o = add.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank() || id in ids) continue
+                have.put(o)
+                ids.add(id)
+            }
+        }
+        return served
     }
 
     /**

@@ -30,6 +30,7 @@ import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.InlineStage
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
+import dev.sourovstore.moviehouse.ui.player.pageMayAutoPlay
 import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
@@ -493,8 +494,8 @@ fun DetailScreen(
         if (PlaybackHost.target?.id == d.id) PlaybackHost.claimPage()
     }
 
-    LaunchedEffect(d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime) {
-        if (comingSoon) return@LaunchedEffect
+    /** This page's own film, started by the page itself or by the viewer's finger. */
+    val startHere: () -> Unit = {
         val resume = when {
             editionResume > 0 -> editionResume
             Handoff.matches(d.type, d.id, snNow, epNow) -> Handoff.positionMs
@@ -517,6 +518,26 @@ fun DetailScreen(
             resumeFrom = resume,
         )
     }
+    /*
+     * A PAGE THAT COMES FORWARD DOES NOT TAKE THE FILM OFF THE FLOATING WINDOW
+     * ===============================================================================
+     * THE OWNER, 2026-09-21 — the measurement is on [pageMayAutoPlay]. Back brings the page he
+     * came from forward, and that page used to start its own film the moment it was composed,
+     * so the film he had just shrunk into the window was replaced by the PREVIOUS title and
+     * the loop began.
+     */
+    LaunchedEffect(d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime) {
+        if (comingSoon) return@LaunchedEffect
+        if (!pageMayAutoPlay(
+                floatingLive = PlaybackHost.mini && PlaybackHost.live,
+                floatingId = PlaybackHost.target?.id,
+                pageId = d.id,
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        startHere()
+    }
 
     Box(Modifier.fillMaxSize().background(WatchSurface)) {
         Column(Modifier.fillMaxSize()) {
@@ -525,6 +546,12 @@ fun DetailScreen(
                 Box(Modifier.padding(top = topInset)) { Hero(d, playable = false) { } }
             } else {
                 Box(Modifier.background(dev.sourovstore.moviehouse.ui.theme.MhPage).padding(top = topInset)) {
+                    if (PlaybackHost.mini && PlaybackHost.live && PlaybackHost.target?.id != d.id) {
+                        // The live film belongs to another page and is in the floating window,
+                        // so this page is a page of posters: artwork only, and it starts
+                        // nothing until the viewer taps it (owner, 2026-09-21).
+                        Hero(d, playable = true) { startHere() }
+                    } else {
                     InlineStage(
                         onExpand = {
                             PlaybackHost.handOver()
@@ -536,6 +563,7 @@ fun DetailScreen(
                         },
                         onBack = onBack,
                     )
+                    }
                 }
             }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {

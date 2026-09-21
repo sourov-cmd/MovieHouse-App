@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 37,
+   "versionName": "1.2.15",
+   "date": "2026-09-21",
+   "highlights": [
+    {
+     "title": "The band above the picture now belongs to the picture",
+     "body": "The strip behind the clock, the search box and the tabs is drawn from the page that is actually showing, so it changes with the artwork instead of keeping the first one."
+    },
+    {
+     "title": "Only the shorts rows you asked for",
+     "body": "On the front page a row of shorts is drawn only for the shelves you named. Everything else shows the ordinary row of posters it always was."
+    },
+    {
+     "title": "Back stays with the player",
+     "body": "Coming back from a full-screen video keeps the film in the floating window. The page underneath no longer starts a different video of its own, so Back stops putting the previous title back on screen."
+    },
+    {
+     "title": "The ShortTV tab is back",
+     "body": "ShortTV carries its own tab again with every category it offers, including the Mini TV rows for Hindi, Bengali, Tamil, Telugu, Malayalam and Kannada."
+    }
+   ]
+  },
+  {
    "versionCode": 36,
    "versionName": "1.2.14",
    "date": "2026-09-21",

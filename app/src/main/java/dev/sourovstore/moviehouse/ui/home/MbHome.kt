@@ -212,24 +212,15 @@ fun MbHome(
                     // clearance, and neither of them ever sits on the picture.
                     val clear = topInset + MbTopStripH
                     when {
-                        banners != null && banners.first.isNotEmpty() -> Column {
-                            val head = banners.first.firstOrNull { it.hit != null }
-                            MbHeroStrip(head?.image, head?.blur, clear)
-                            MbBannerHero(banners.first, banners.second, topInset, onOpen)
-                        }
-                        shelves.isNotEmpty() -> Column {
-                            val head = MbMemory.homeCards(shelves.first().id).firstOrNull()
-                            MbHeroStrip(
-                                head?.backdrop?.takeIf { it.isNotBlank() } ?: head?.poster,
-                                head?.blur, clear,
-                            )
-                            MbHero(shelves.first(), topInset, onOpen)
-                        }
+                        banners != null && banners.first.isNotEmpty() ->
+                            MbBannerHero(banners.first, banners.second, topInset, clear, onOpen)
+                        shelves.isNotEmpty() ->
+                            MbHero(shelves.first(), topInset, clear, onOpen)
                         else -> Spacer(Modifier.height(clear + 92.dp))
                     }
                 }
                 items(shelves) { r ->
-                    if (HomeShelves.isShortShelf(r.subjectType)) {
+                    if (HomeShelves.drawsAsClipsRow(tabId, r.title, r.subjectType)) {
                         // A SHELF OF SHORTS IS NOT A GRID OF TITLES (owner, 2026-09-20)
                         // *“আমাদের হোমপেজেও এই ক্যাটাগরিগুলো আনতে চাই — ট্যাপ করলে Clips খুলবে,
                         // আর Back করলে ঠিক আগের হোমপেজের জায়গায় ফিরবে”*. The row is drawn
@@ -414,6 +405,7 @@ private fun MbBannerHero(
     banners: List<MovieBoxClient.MbBanner>,
     intervalSec: Int,
     topInset: Dp,
+    stripHeight: Dp,
     onOpen: (Card) -> Unit,
 ) {
     val pool = remember(banners) {
@@ -471,7 +463,19 @@ private fun MbBannerHero(
     }
     val at = pager.currentPage.coerceIn(0, pool.lastIndex)
     val card = remember(at, pool) { MovieBoxCards.card(pool[at].hit!!) }
+    /*
+     * THE BAND ABOVE THE PICTURE IS THE PICTURE THAT IS SHOWING (owner, 2026-09-21)
+     * =============================================================================
+     * THE OWNER, on 1.2.14: *“হিরো পোস্টার এখনো ঠিক নাই”*, with his own screenshot. Measured
+     * cause: the band was drawn once, from the FIRST banner that had a poster, and then the
+     * billboard underneath it rotated — so the blurred band and the sharp picture disagreed
+     * from the second picture onwards, and the top of his screen was artwork from a title
+     * that was not on it any more. The band is this page's own artwork, so it is drawn from
+     * the page the pager is ON.
+     */
+    val strip = pool[at]
     Column(Modifier.fillMaxWidth()) {
+        MbHeroStrip(strip.image, strip.blur, stripHeight)
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr)) { page ->
             val s = pool[page]
             val c = remember(s) { MovieBoxCards.card(s.hit!!) }
@@ -730,6 +734,7 @@ private fun MbHeroCardRow(card: Card, onOpen: (Card) -> Unit) {
 private fun MbHero(
     rail: MovieBoxClient.Rail,
     topInset: Dp,
+    stripHeight: Dp,
     onOpen: (Card) -> Unit,
 ) {
     var cards by remember(rail.id) { mutableStateOf(MbMemory.homeCards(rail.id)) }
@@ -781,9 +786,13 @@ private fun MbHero(
     }
     val at = pager.currentPage.coerceIn(0, pool.lastIndex)
     val show = pool[at]
-    // Laid out like the one above it: the picture runs up behind the status bar and the name
-    // sits under it beside a small poster (owner, 2026-09-20).
+    // The same band as the billboard's, from the page this pager is ON rather than from the
+    // first card of the shelf (owner, 2026-09-21 — see the note on the billboard above).
     Column(Modifier.fillMaxWidth()) {
+        MbHeroStrip(
+            show.backdrop?.takeIf { it.isNotBlank() } ?: show.posterHi ?: show.poster,
+            show.blur, stripHeight,
+        )
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr)) { page ->
             val p = pool[page]
             MbHeroArt(

@@ -49,6 +49,30 @@ object HomeShelves {
     fun isShortShelf(subjectType: Int): Boolean = subjectType in SHORT_TYPES
 
     /**
+     * WHETHER THIS ROW IS DRAWN AS A ROW OF SHORTS — ON HOME, ONLY IF HE NAMED IT
+     * =============================================================================
+     * THE OWNER, 2026-09-21: *“শর্ট ভিডিও এতো ব্র আপনাকে রাখতে বলেছি … আমি যেগুলো বলেছি সেগুলোর
+     * বাইটেও রাখছেন কেনো?”* — he counted more rows of shorts on the front page than the eight
+     * he listed, and the trim in 1.2.14 was indeed not the whole rule: it only DROPPED unnamed
+     * short-drama shelves, while every other shelf of shorts was still DRAWN as a row of
+     * shorts, because the two questions were asked separately — whether a tap opens Clips
+     * ([SHORT_TYPES], which carries type 9 as well as 7 for the library's clip rows) and
+     * whether the shelf was one of his eight (the trim, which only ever looked at type 7).
+     *
+     * Measured on the live front page the same day, that is one row: a live/replay collection
+     * whose cards open a match. One row he did not name is still one row too many by his
+     * instruction, and his rule is about the front page rather than about that row.
+     *
+     * So on the front page a row is drawn as a row of shorts ONLY when it is one by kind AND
+     * he named it; every other row draws as the ordinary shelf of posters it always was. On
+     * every other tab nothing changes: their own ShortTV tab is made of rows of shorts and
+     * every one of them opens Clips, which is what that tab is for.
+     */
+    fun drawsAsClipsRow(tabId: String, title: String, subjectType: Int): Boolean =
+        if (tabId == "home") isShortShelf(subjectType) && key(title) in HOME_KEEP
+        else isShortShelf(subjectType)
+
+    /**
      * The shelves a tab should draw. Kept as one place that decides, so the front page's
      * contents are never assembled anywhere else: shorts stay, on every tab, because the
      * owner asked for them back on the front page on 2026-09-20.

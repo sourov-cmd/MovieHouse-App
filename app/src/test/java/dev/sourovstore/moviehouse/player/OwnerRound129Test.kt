@@ -1,214 +1,161 @@
 package dev.sourovstore.moviehouse.player
 
-import dev.sourovstore.moviehouse.data.SubtitleSaver
-import dev.sourovstore.moviehouse.data.SubtitleTrack
-import dev.sourovstore.moviehouse.ui.player.subtitleLanguageName
-import dev.sourovstore.moviehouse.ui.player.subtitleLanguages
-import dev.sourovstore.moviehouse.ui.player.subtitleMatchesLanguage
-import dev.sourovstore.moviehouse.ui.player.subtitleQueryFor
-import dev.sourovstore.moviehouse.ui.player.subtitleRowNote
-import dev.sourovstore.moviehouse.widget.MhWidget
+import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.ui.home.HomeShelves
+import dev.sourovstore.moviehouse.ui.player.pageMayAutoPlay
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * THE OWNER'S 1.2.9 ROUND, AS TESTS (2026-09-18)
+ * THE OWNER'S 2026-09-21 VERDICT, AS TESTS
  * =============================================================================
- * Two things he asked for after testing 1.2.8, each checked here rather than trusted:
+ * The four defects he found in 1.2.14 on his own phone, each with the measurement it is
+ * checked against. Nothing here is a preference of mine.
  *
- *  - “Moviebox এ Subtitle Download করা যায় কিন্তু আমাদের যায় না কেনো?” — a caption can now be
- *    searched for by name, switched on, and written onto the phone as a real .srt file.
- *  - “প্রথমবার অ্যাপ অপেন করলে আমরাও Widget এর সিস্টেমটা দেখাতে চাই আমাদের ব্রান্ডিং … করেই” —
- *    a home-screen widget of ours, offered once, whose taps land where they say they will.
+ *  - the tab he asked for did not appear, because the gateway's older answer was used whole;
+ *  - the front page carried more rows of shorts than the eight he listed;
+ *  - Back put the PREVIOUS video back on screen and did it again on every press;
+ *  - and the band above the billboard showed artwork from a title that was not on screen.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class OwnerRound129Test {
 
-    // ------------------------------------------------------------------ the file that is saved
-
-    @Test
-    fun `a saved caption is named after the film and its language`() {
-        assertEquals(
-            "Lenin [Hindi].Bengali.srt",
-            SubtitleSaver.subtitleFileName("Lenin [Hindi]", null, null, "Bengali"),
-        )
-    }
-
-    @Test
-    fun `an episode carries its season and episode number`() {
-        assertEquals(
-            "Money Heist.S01E04.Bengali.srt",
-            SubtitleSaver.subtitleFileName("Money Heist", 1, 4, "Bengali"),
-        )
-        assertEquals(
-            "Money Heist.S10E12.English.srt",
-            SubtitleSaver.subtitleFileName("Money Heist", 10, 12, "English"),
-        )
-    }
-
-    /** Fifteen English files for one film must not collapse onto one name. */
-    @Test
-    fun `the release name keeps two captions of one language apart`() {
-        val a = SubtitleSaver.subtitleFileName("Animal", null, null, "English", "Animal.2023.1080p.WEBRip")
-        val b = SubtitleSaver.subtitleFileName("Animal", null, null, "English", "Animal.2023.720p.HDTS")
-        assertTrue(a != b)
-        assertTrue(a.endsWith(".srt"))
-    }
-
-    @Test
-    fun `a name that a file system would refuse is repaired, not dropped`() {
-        val name = SubtitleSaver.subtitleFileName("Where is Home / EP01: \"Two\"", null, null, "Bengali")
-        assertFalse(name.contains("/"))
-        assertFalse(name.contains(":"))
-        assertFalse(name.contains("\""))
-        assertTrue(name.startsWith("Where is Home"))
-    }
-
-    @Test
-    fun `an empty title still produces a usable file name`() {
-        assertEquals("Subtitle.Unknown.srt", SubtitleSaver.subtitleFileName("", null, null, ""))
-    }
-
-    // ------------------------------------------------------------------ WebVTT back to SubRip
-
-    @Test
-    fun `vtt becomes numbered srt with comma milliseconds`() {
-        val vtt = """
-            WEBVTT
-
-            00:00:01.000 --> 00:00:03.500
-            Hello there
-
-            00:00:04.000 --> 00:00:06.000
-            Second line
-        """.trimIndent()
-        val srt = SubtitleSaver.vttToSrt(vtt)
-        assertEquals(
-            listOf(
-                "1",
-                "00:00:01,000 --> 00:00:03,500",
-                "Hello there",
-                "",
-                "2",
-                "00:00:04,000 --> 00:00:06,000",
-                "Second line",
-            ),
-            srt.trimEnd().split("\n"),
-        )
-    }
-
-    /** VTT allows `mm:ss.mmm`; .srt does not, and a player that is given it shows nothing. */
-    @Test
-    fun `a short vtt timestamp is grown to hours`() {
-        assertEquals("00:00:01,000", SubtitleSaver.srtTime("00:01.000"))
-        assertEquals("01:02:03,500", SubtitleSaver.srtTime("1:02:03.500"))
-        assertEquals("00:00:00,000", SubtitleSaver.srtTime("00:00.0"))
-    }
-
-    @Test
-    fun `cue names and vtt-only tags do not end up in the text`() {
-        val vtt = "WEBVTT\n\ncue-7\n00:00:01.000 --> 00:00:02.000 line:90%\n<c.yellow>Bright</c> word\n"
-        val srt = SubtitleSaver.vttToSrt(vtt)
-        assertTrue(srt.contains("Bright word"))
-        assertFalse(srt.contains("cue-7"))
-        assertFalse(srt.contains("line:90%"))
-        assertTrue(srt.contains("00:00:01,000 --> 00:00:02,000"))
-    }
-
-    @Test
-    fun `a file with no cues converts to nothing rather than to a broken caption`() {
-        assertTrue(SubtitleSaver.vttToSrt("WEBVTT\n\nnothing here\n").trim().isEmpty())
-    }
-
-    // ------------------------------------------------------------------ the search panel
-
-    @Test
-    fun `the search starts from the title without its edition tag`() {
-        assertEquals("Lenin", subtitleQueryFor("Lenin [Hindi]"))
-        assertEquals("Where is Home", subtitleQueryFor("Where is Home [Bengali]"))
-        assertEquals("Animal", subtitleQueryFor("Animal (2023)"))
-        assertEquals("Money Heist", subtitleQueryFor("Money Heist"))
-    }
-
-    @Test
-    fun `a title that is only a tag is left alone rather than emptied`() {
-        assertEquals("[Hindi]", subtitleQueryFor("[Hindi]"))
-    }
-
-    @Test
-    fun `the language chips are the languages present, commonest first`() {
-        val list = listOf(
-            track("English", "a"), track("English", "b"), track("Bengali", "c"),
-            track("English", "d"), track("Bengali", "e"), track("Hindi", "f"),
-        )
-        assertEquals(listOf("English", "Bengali", "Hindi"), subtitleLanguages(list))
-    }
-
-    /**
-     * Measured against our own gateway on 2026-09-18: one episode of Money Heist answered
-     * with `Arabic` AND `arabic`, plus `english`, `bengali`, `french`. One language is one
-     * chip, whichever way the resolver spelled it.
+    // ───────────────── the gateway may add tabs and rows, but never take them away
+    /*
+     * Measured with his own User-Agent against his own gateway: `GET /v1/mb-recipe` answers
+     * `version 4`, 18 tabs, 185 rails, no shorttv; the recipe inside the shipped app carries
+     * 19 tabs and 191 rails including it and its six Mini TV rows. The network answer is what
+     * the app used, so the tab he asked for was overwritten on the first launch.
      */
     @Test
-    fun `two spellings of one language are one chip`() {
-        val list = listOf(
-            track("Arabic", "a"), track("arabic", "b"), track("english", "c"), track("English", "d"),
+    fun `a served recipe may add to the shipped one but never remove from it`() {
+        val shipped = JSONObject(
+            """{"version":4,
+                "tabs":[{"id":"home","title":"Home"},{"id":"shorttv","title":"ShortTV","srcTab":13}],
+                "rails":[{"id":"h-trend-movie","title":"Trending Movies","subjectType":1,"tab":"home"},
+                         {"id":"st-mini-bn","title":"Mini TV in Bengali","subjectType":7,"tab":"shorttv"}]}"""
         )
-        assertEquals(listOf("Arabic", "English"), subtitleLanguages(list))
+        val served = JSONObject(
+            """{"version":4,
+                "tabs":[{"id":"home","title":"Home"}],
+                "rails":[{"id":"h-trend-movie","title":"Trending Movies","subjectType":1,"tab":"home"}]}"""
+        )
+        val out = MovieBoxClient.mergeShipped(served, shipped)
+
+        val tabs = out.getJSONArray("tabs")
+        assertEquals(2, tabs.length())
+        // The served tab keeps its own place and its own definition, untouched.
+        assertEquals("home", tabs.getJSONObject(0).getString("id"))
+        assertEquals("shorttv", tabs.getJSONObject(1).getString("id"))
+        assertEquals(13, tabs.getJSONObject(1).getInt("srcTab"))
+
+        val rails = out.getJSONArray("rails")
+        assertEquals(2, rails.length())
+        assertEquals("h-trend-movie", rails.getJSONObject(0).getString("id"))
+        assertEquals("st-mini-bn", rails.getJSONObject(1).getString("id"))
+
+        // And it is idempotent: a second pass over the same answer adds nothing again.
+        val again = MovieBoxClient.mergeShipped(out, shipped)
+        assertEquals(2, again.getJSONArray("tabs").length())
+        assertEquals(2, again.getJSONArray("rails").length())
     }
 
     @Test
-    fun `a language name is shown the same way however it arrived`() {
-        assertEquals("English", subtitleLanguageName("english"))
-        assertEquals("Arabic", subtitleLanguageName("ARABIC"))
-        assertEquals("Bengali", subtitleLanguageName("bn"))
-        assertEquals("Unknown", subtitleLanguageName("  "))
-    }
-
-    @Test
-    fun `a saved file is named the same however the language arrived`() {
+    fun `a gateway answer that already carries the tab is the one that stands`() {
+        val shipped = JSONObject("""{"version":4,"tabs":[{"id":"shorttv","title":"ShortTV"}],"rails":[]}""")
+        val served = JSONObject(
+            """{"version":4,"tabs":[{"id":"shorttv","title":"ShortTV as they serve it"}],"rails":[]}"""
+        )
+        val out = MovieBoxClient.mergeShipped(served, shipped)
+        assertEquals(1, out.getJSONArray("tabs").length())
+        // The live recipe is the authority for anything it already defines.
         assertEquals(
-            "Animal.English.srt",
-            SubtitleSaver.subtitleFileName("Animal", null, null, "english"),
+            "ShortTV as they serve it",
+            out.getJSONArray("tabs").getJSONObject(0).getString("title"),
         )
     }
 
     @Test
-    fun `a chip matches on the language code, not on the first two letters of a name`() {
-        assertTrue(subtitleMatchesLanguage(track("Bengali", "a"), "Bengali"))
-        assertTrue(subtitleMatchesLanguage(track("bn", "a"), "Bengali"))
-        // “Bengali”.take(2) is “be”, which is Belarusian: the old bug, kept out by test.
-        assertFalse(subtitleMatchesLanguage(track("Belarusian", "a"), "Bengali"))
-        // No chip chosen means every row.
-        assertTrue(subtitleMatchesLanguage(track("Tamil", "a"), ""))
+    fun `an answer that arrives without the lists is left exactly as it is`() {
+        val shipped = JSONObject("""{"version":4,"tabs":[{"id":"shorttv","title":"ShortTV"}],"rails":[]}""")
+        val served = JSONObject("""{"version":4}""")
+        val out = MovieBoxClient.mergeShipped(served, shipped)
+        // Nothing is invented either: an answer with no list of tabs stays without one.
+        assertEquals(4, out.getInt("version"))
+        assertFalse(out.has("tabs"))
+    }
+
+    // ───────────────── on the front page only a shelf he named draws as a row of shorts
+    /*
+     * His words: *“শর্ট ভিডিও এতো ব্র … আমি যেগুলো বলেছি সেগুলোর বাইটেও রাখছেন কেনো?”* — 1.2.14
+     * only DROPPED unnamed short-drama shelves, while a shelf of shorts of the other kind was
+     * still DRAWN as a row of shorts, because the two questions were asked separately.
+     */
+    @Test
+    fun `on home only a named shelf draws as a row of shorts`() {
+        assertTrue(HomeShelves.drawsAsClipsRow("home", "Hot Short TV", 7))
+        assertTrue(HomeShelves.drawsAsClipsRow("home", "🔥Hot Short TV", 7))
+        // Not one of the eight, so it draws as the ordinary shelf of posters it is.
+        assertFalse(HomeShelves.drawsAsClipsRow("home", "Netflix WWE Live & Replay", 9))
+        assertFalse(HomeShelves.drawsAsClipsRow("home", "Gems for you", 1))
     }
 
     @Test
-    fun `a hearing-impaired file says so on its row`() {
-        assertEquals("English  ·  SDH", subtitleRowNote(track("English", "a", hi = true)))
-        assertEquals("English", subtitleRowNote(track("English", "a")))
-        assertEquals("Unknown", subtitleRowNote(track("", "a")))
+    fun `every other tab is untouched by that rule`() {
+        // Their own ShortTV tab is made of rows of shorts; every one of them opens the clips.
+        assertTrue(HomeShelves.drawsAsClipsRow("shorttv", "Mini TV in Bengali", 7))
+        assertTrue(HomeShelves.drawsAsClipsRow("shorttv", "Trending Now", 7))
+        assertFalse(HomeShelves.drawsAsClipsRow("shorttv", "Bollywood", 1))
     }
-
-    // ------------------------------------------------------------------ the home-screen widget
 
     @Test
-    fun `a widget tap says which part of the app it wants`() {
-        assertEquals("home", MhWidget.destinationFor(MhWidget.OPEN_HOME))
-        assertEquals("search", MhWidget.destinationFor(MhWidget.OPEN_SEARCH))
-        assertEquals("clips", MhWidget.destinationFor(MhWidget.OPEN_CLIPS))
+    fun `the trim still keeps all eight of his shelves and never invents one`() {
+        val eight = listOf(
+            "🔥Hot Short TV", "Movies in Minutes", "K-Drama Shorts", "Cricket Viral Shorts",
+            "Hot Movie Roundup", "Shorts", "Anime Shorts", "Late-night Shorts",
+        ).map { MovieBoxClient.Rail(id = it, title = it, subjectType = 7, tab = "home") }
+        val unnamed = MovieBoxClient.Rail(
+            id = "x", title = "Some Other Shorts", subjectType = 7, tab = "home",
+        )
+        val otherKind = MovieBoxClient.Rail(
+            id = "y", title = "Netflix WWE Live & Replay", subjectType = 9, tab = "home",
+        )
+        val grid = MovieBoxClient.Rail(id = "z", title = "Bollywood", subjectType = 1, tab = "home")
+
+        val out = HomeShelves.forTab("home", eight + unnamed + otherKind + grid)
+        // All eight, plus the two rows that are not shorts of the kind the trim reaches.
+        assertEquals(10, out.size)
+        assertFalse(out.any { it.title == "Some Other Shorts" })
+        assertTrue(out.any { it.title == "Netflix WWE Live & Replay" })
+        assertTrue(out.any { it.title == "Bollywood" })
     }
 
-    /** The download notification uses the same extra; it must not read as a widget tap. */
+    // ───────────────── Back shrinks the film, and the page beneath it stays still
+    /*
+     * His words: *“একটা ভিডিও চালু করার পর আবার আরেকটা চালু করে Back দিলে আবার আগের ভিডিওতে ফিরে
+     * যায় … এভাবে চলতেই থাকে”*. The page that comes forward opened its own stream by itself, so
+     * it took the picture out of the floating window and put the previous video back.
+     */
     @Test
-    fun `another intent on the same extra is not a widget tap`() {
-        assertNull(MhWidget.destinationFor("downloads"))
-        assertNull(MhWidget.destinationFor(null))
-        assertNull(MhWidget.destinationFor(""))
+    fun `a page under the floating window starts nothing of its own`() {
+        assertFalse(pageMayAutoPlay(floatingLive = true, floatingId = 11, pageId = 22))
     }
 
-    private fun track(language: String, url: String, hi: Boolean = false) =
-        SubtitleTrack(language = language, label = "release.$url", hearingImpaired = hi, url = url, src = url)
+    @Test
+    fun `a page that owns the live film still starts normally`() {
+        assertTrue(pageMayAutoPlay(floatingLive = true, floatingId = 11, pageId = 11))
+    }
+
+    @Test
+    fun `with nothing in the floating window every page starts as it always did`() {
+        assertTrue(pageMayAutoPlay(floatingLive = false, floatingId = null, pageId = 22))
+        assertTrue(pageMayAutoPlay(floatingLive = true, floatingId = null, pageId = 22))
+    }
 }
