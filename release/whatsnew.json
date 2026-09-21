@@ -7,6 +7,17 @@
  },
  "releases": [
   {
+   "versionCode": 42,
+   "versionName": "1.2.20",
+   "date": "2026-09-21",
+   "highlights": [
+    {
+     "title": "The download list now carries every language",
+     "body": "Titles opened from the film shelves were asking for their servers with the wrong number, so the list arrived empty and only a couple of servers were offered. They now ask with the right one, and the full language list appears."
+    }
+   ]
+  },
+  {
    "versionCode": 41,
    "versionName": "1.2.19",
    "date": "2026-09-21",

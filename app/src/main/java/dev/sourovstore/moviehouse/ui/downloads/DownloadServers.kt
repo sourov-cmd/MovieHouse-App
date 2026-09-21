@@ -1,5 +1,8 @@
 package dev.sourovstore.moviehouse.ui.downloads
 
+import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.MbTmdb
+import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.PlaySource
 
 /**
@@ -110,3 +113,38 @@ internal fun preferredIndex(candidates: List<PlaySource>, title: String): Int {
  */
 internal fun mergeServerLists(vararg answers: List<PlaySource>): List<PlaySource> =
     answers.flatMap { it }.filter { it.url.isNotBlank() }.distinctBy { it.url }
+
+/**
+ * The id the gateway will answer for, out of the id this screen was opened with.
+ *
+ * One library's titles carry the catalogue's own positive number; the other library's carry a
+ * local negative one, invented here so the two spaces can never collide. The gateway only
+ * knows the first kind, and asking it with the second returns 404 — measured live on
+ * 2026-09-21: /v1/play/tv/273207 answers 200 with its 58 sources, /v1/play/tv/-123456 answers
+ * 404. That 404 is why the download sheet fell back to our own resolver for those titles and
+ * offered two servers where the catalogue measured ten, which is the fault the owner reported
+ * twice. Zero means "the gateway has nothing to say"; it is never sent as an id.
+ */
+internal fun gatewayIdChoice(localId: Int, bridged: Int?): Int =
+    if (localId > 0) localId else (bridged ?: 0)
+
+/**
+ * [gatewayIdChoice], with the bridge looked up and the title searched for as a last resort.
+ *
+ * The page that was reached from a shelf or from history has never run the detail page's own
+ * match, so there is no bridge to read; the search is matched the same strict way that page
+ * matches it — plain title, same type, same year — so a film of the same name can never hand
+ * over its servers.
+ */
+internal suspend fun gatewayIdFor(localId: Int, title: String, type: String, year: String?): Int {
+    if (localId > 0) return localId
+    MbTmdb.get(localId)?.let { return it }
+    val plain = MovieBoxCards.plainTitle(title)
+    return runCatching {
+        Api.search(plain).results.firstOrNull { c ->
+            c.id > 0 && c.type == type &&
+                MovieBoxCards.norm(c.title) == MovieBoxCards.norm(plain) &&
+                (year == null || c.year == null || c.year == year)
+        }?.id
+    }.getOrNull() ?: 0
+}

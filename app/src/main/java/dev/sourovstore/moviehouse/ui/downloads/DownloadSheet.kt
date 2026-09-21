@@ -117,12 +117,20 @@ fun DownloadSheet(
 
         if (list.isEmpty()) status = "Looking for a server that can be saved"
 
-        val quick = runCatching { Api.play(type, tmdbId, season, episode, full = false) }
-            .getOrNull()?.sources.orEmpty()
+        // The catalogue only answers for its own ids. A title that arrived from the other
+        // library carries a local negative one and would come back 404, which is how this
+        // sheet ended up on two servers instead of ten in the first place.
+        val gwId = gatewayIdFor(tmdbId, title, type, year)
+        val quick = if (gwId > 0) {
+            runCatching { Api.play(type, gwId, season, episode, full = false) }
+                .getOrNull()?.sources.orEmpty()
+        } else emptyList()
         if (quick.isNotEmpty()) publish(quick)
 
-        val deep = runCatching { Api.play(type, tmdbId, season, episode, full = true) }
-            .getOrNull()?.sources.orEmpty()
+        val deep = if (gwId > 0) {
+            runCatching { Api.play(type, gwId, season, episode, full = true) }
+                .getOrNull()?.sources.orEmpty()
+        } else emptyList()
         // The deep pass measures every server, so it is used for what it adds to the quick
         // one; the two together are the catalogue's own list.
         if (deep.isNotEmpty()) publish(mergeServerLists(deep, quick))

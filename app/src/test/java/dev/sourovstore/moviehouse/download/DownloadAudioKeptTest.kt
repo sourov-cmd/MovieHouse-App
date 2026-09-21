@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.download
 
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.ui.downloads.downloadOrder
+import dev.sourovstore.moviehouse.ui.downloads.gatewayIdChoice
 import dev.sourovstore.moviehouse.ui.downloads.mergeServerLists
 import dev.sourovstore.moviehouse.ui.downloads.languageKeyOf
 import dev.sourovstore.moviehouse.ui.downloads.preferredIndex
@@ -143,5 +144,28 @@ class DownloadAudioKeptTest {
         assertTrue("and the measured list still carries every language",
             downloadOrder(measured).map { languageKeyOf(it) }.toSet().containsAll(
                 listOf("hindi", "kannada", "telugu", "malayalam", "portuguese", "tamil")))
+    }
+
+    /**
+     * The owner's third report, 2026-09-21 — the one that showed the first two had missed.
+     * A title that arrived from his own library carries a local negative id, and the sheet
+     * sent that straight to the catalogue, which answers 404 for it. So the measured list
+     * never arrived and the sheet fell back to our own resolver: two servers, one language.
+     */
+    @Test fun `a local id is never asked of the catalogue`() {
+        assertEquals(0, gatewayIdChoice(-1234567, null))
+        assertEquals(0, gatewayIdChoice(-1234567, 0))
+    }
+
+    /** With the bridge known, the catalogue's own id is what is asked. */
+    @Test fun `the bridged id is what the sheet asks with`() {
+        assertEquals(273207, gatewayIdChoice(-1234567, 273207))
+        assertEquals(273207, gatewayIdChoice(-1234567, 273207))
+    }
+
+    /** A title the catalogue issued itself is passed through untouched. */
+    @Test fun `the catalogue's own id passes straight through`() {
+        assertEquals(273207, gatewayIdChoice(273207, null))
+        assertEquals(273207, gatewayIdChoice(273207, 999))
     }
 }
