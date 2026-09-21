@@ -111,7 +111,52 @@ fun buildAudioMenu(
     // Third-party sources still never get a row from a label alone.
     for (src in sources) {
         if (!src.origin || src.url.isBlank() || src.url == currentUrl) continue
+        // A copy the catalogue measured and refused is not an option for the viewer.
+        if (src.ok == false) continue
         val name = editionLanguage(src.label) ?: continue
+        val key = name.lowercase()
+        if (key in covered) continue
+        covered.add(key)
+        val height = shapes[src.url]?.heights?.firstOrNull() ?: src.height
+        rows.add(
+            AudioMenuRow(
+                label = name,
+                langCode = AudioLabels.code(name),
+                inStream = false,
+                sourceUrl = src.url,
+                provider = src.provider.ifBlank { "another server" } +
+                    (if (height != null) " · ${height}p" else ""),
+            )
+        )
+        if (rows.size >= MAX_ROWS) return rows
+    }
+
+    /*
+     * EVERY MEASURED LANGUAGE, BECAUSE THESE ARE THE CATALOGUE'S OWN (owner, 2026-09-21)
+     * -----------------------------------------------------------------------------------
+     * *“Moviebox এ এবংকি আমাদের ছোটো পর্দায়েও Audio থাকলেও বড়ো পর্দায় এটার Audio অপশন নাই.”*
+     *
+     * Measured live the same day, and he is right: the gateway's sheet for `Neagley` names ten
+     * languages in its own server labels — Alpha - English, Theta - Spanish, Zeta - Malayalam
+     * dub, Track10 - Telugu, Track9 - Tamil, Delta - Hindi, Epsilon - Kannada dub, Beta - Arabic
+     * dub, Gamma - French dub, Eta - Portuguese — which are exactly the languages MovieBox's
+     * own Audio menu offers, and each is a file that carries the one language it is named for.
+     *
+     * Not one of those 60 sources carries an `origin` flag, so the origin-only rule below
+     * added nothing and the button vanished from the full screen player while the small
+     * screen (which reads the origin's `dubs` list) still listed the languages. A label that
+     * plainly names a language is now enough — and the honest check that the new file really
+     * carries it before saying so ([audioSwitchNote]) still runs after the switch.
+     */
+    for (src in sources) {
+        if (src.url.isBlank() || src.url == currentUrl) continue
+        // Written the catalogue's own way — "Delta - Hindi", "Epsilon - Kannada dub" — and
+        // answered when it was measured. A bare label off the open web ("Portuguese") is
+        // still never believed: measured 2026-09-17, one of those carried `und`.
+        val written = src.label.trim()
+        if (!written.contains(" - ")) continue
+        if (src.ok == false) continue
+        val name = editionLanguage(written) ?: continue
         val key = name.lowercase()
         if (key in covered) continue
         covered.add(key)
@@ -165,6 +210,19 @@ fun buildAudioMenu(
 }
 
 /**
+ * The edition the page asked for, over the one its title happens to bracket.
+ *
+ * The small screen's Resources chip is the viewer choosing an EDITION, and an edition is a
+ * different file with its own audio. Nothing in the player knew that until now: the pick was
+ * made from the title's bracket alone, so a viewer who chose the Kannada edition of a
+ * `[Hindi]` title was handed the cached Hindi file back and heard Hindi again — the owner's
+ * *“ছোটো পর্দা থেকে Audio পাল্টালেও সেই অনুযায়ী Audio পরিবর্তন হয় না কিন্তু বড় পর্দায় আবার
+ * ঠিকই হয়”* (2026-09-21). The big screen worked because it switches the file itself.
+ */
+internal fun wantedEditionName(explicitEdition: String?, titleEdition: String?): String? =
+    editionLanguage(explicitEdition) ?: titleEdition
+
+/**
  * True when the audio menu is worth a button.
  *
  * One track and nothing measured elsewhere is not a choice, and a button that opens a list
@@ -178,7 +236,21 @@ fun audioMenuWorthShowing(rows: List<AudioMenuRow>): Boolean = rows.size > 1
  * name passes as itself; anything else — server numbers, guesses, blank — is nothing.
  */
 internal fun editionLanguage(label: String?): String? {
-    val raw = label?.trim().orEmpty()
+    // An edition's label carries more than the language: the origin writes
+    // "Hindi · 3 subtitle languages" and the measured sheet writes "Delta - Hindi" or
+    // "Epsilon - Kannada dub". The language is the segment before the dot and the tail
+    // after the dash; taking the whole string rejected every one of them, which is why
+    // the full screen player had no Audio option at all on a title whose editions the
+    // origin does publish (owner, 2026-09-21: *“Moviebox এ এবংকি আমাদের ছোটো পর্দায়েও Audio
+    // থাকলেও বড় পর্দায় এটার Audio অপশন নাই”*).
+    val tail = label?.trim().orEmpty().substringBefore(" · ").trim()
+        .substringAfterLast(" - ").trim()
+    val raw = tail.split(' ', '\u00b7', ',')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .filterNot { it.matches(Regex(".*\\d{3,4}p", RegexOption.IGNORE_CASE)) }
+        .filterNot { it.equals("dub", true) }
+        .joinToString(" ")
     if (raw.isEmpty()) return null
     if (raw.equals("Original", true) || raw.equals("Original Audio", true)) return "Original"
     val base = raw.removeSuffix(" dub").removeSuffix(" Dub").trim()

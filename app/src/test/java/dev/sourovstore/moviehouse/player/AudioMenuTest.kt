@@ -10,6 +10,7 @@ import dev.sourovstore.moviehouse.ui.player.audioMenuWorthShowing
 import dev.sourovstore.moviehouse.ui.player.audioSwitchNote
 import dev.sourovstore.moviehouse.ui.player.buildAudioMenu
 import dev.sourovstore.moviehouse.ui.player.editionLanguage
+import dev.sourovstore.moviehouse.ui.player.wantedEditionName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -233,5 +234,71 @@ class AudioMenuTest {
         assertNull(audioSwitchNote(null, listOf(track("eng", "English", 0, selected = true))))
         // Tracks not read yet: stay quiet rather than accuse a server.
         assertNull(audioSwitchNote("hi", emptyList()))
+    }
+
+    /**
+     * The owner's report of 2026-09-21, and the measurement behind it. The catalogue names
+     * its one-language servers itself — "Delta - Hindi", "Epsilon - Kannada dub" — and the
+     * gateway vouched for each of them (ok = true, HTTP 206 measured live). The old
+     * origin-only rule added none of them, so a title whose languages the small screen still
+     * listed had no Audio button at all on the full screen.
+     */
+    @Test
+    fun `the catalogue's own per-language servers become the audio list`() {
+        val playing = src("https://a/1.mpd", "Server 1").copy(label = "Alpha - English", ok = true)
+        val hindi = src("https://b/2.mpd", "Server 6").copy(label = "Delta - Hindi", ok = true)
+        val telugu = src("https://c/3.mpd", "Server 4").copy(label = "Track10 - Telugu", ok = true)
+        val kannada = src("https://d/4.mpd", "Server 7").copy(label = "Epsilon - Kannada dub", ok = true)
+        val rows = buildAudioMenu(
+            audios = listOf(track("eng", "English", 0, selected = true)),
+            sources = listOf(playing, hindi, telugu, kannada),
+            shapes = emptyMap(),
+            currentUrl = playing.url,
+        )
+        // English is already the running file, so it is not offered a second time.
+        assertEquals(listOf("English", "Hindi", "Telugu", "Kannada"), rows.map { it.label })
+        assertEquals("hi", rows[1].langCode)
+        assertEquals(hindi.url, rows[1].sourceUrl)
+        assertFalse(rows[1].inStream)
+        assertTrue(audioMenuWorthShowing(rows))
+    }
+
+    /** A source the catalogue measured and rejected is never offered as a language. */
+    @Test
+    fun `a server that answered with a refusal is not offered`() {
+        val playing = src("https://a/1.mpd", "Server 1").copy(label = "Alpha - English", ok = true)
+        val dead = src("https://b/2.mpd", "Server 11", origin = false)
+            .copy(label = "Epsilon - Kannada dub", ok = false)
+        val rows = buildAudioMenu(
+            audios = listOf(track("eng", "English", 0, selected = true)),
+            sources = listOf(playing, dead),
+            shapes = emptyMap(),
+            currentUrl = playing.url,
+        )
+        assertEquals(1, rows.size)
+    }
+
+    /** The label shapes the catalogue really writes, and the edition a page may name. */
+    @Test
+    fun `an edition label is read through its real shape`() {
+        assertEquals("Hindi", editionLanguage("Delta - Hindi"))
+        assertEquals("Kannada", editionLanguage("Epsilon - Kannada dub"))
+        assertEquals("Tamil", editionLanguage("Halo - 720p Tamil"))
+        assertEquals("Hindi", editionLanguage("Hindi · 3 subtitle languages"))
+        assertNull(editionLanguage("Epsilon"))
+        assertNull(editionLanguage("Latest"))
+    }
+
+    /**
+     * The small screen's Resources chip is choosing an EDITION, and it must outrank the
+     * bracket in the title — otherwise a viewer who picks the Kannada edition of a
+     * `[Hindi]` title is handed the Hindi file back and hears Hindi again.
+     */
+    @Test
+    fun `the edition the page asked for wins over the title's bracket`() {
+        assertEquals("Kannada", wantedEditionName("Kannada dub", "Hindi"))
+        assertEquals("Kannada", wantedEditionName("Delta - Kannada dub", "Hindi"))
+        assertEquals("Hindi", wantedEditionName(null, "Hindi"))
+        assertEquals("Original", wantedEditionName("Original Audio", "Hindi"))
     }
 }

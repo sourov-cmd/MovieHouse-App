@@ -514,6 +514,8 @@ fun DetailScreen(
                 poster = d.poster,
                 runtimeMin = episodeRuntime,
                 subjectId = subjectKey,
+                // The viewer's chip choice, when there was one — see wantedEditionName.
+                editionName = editions.getOrNull(editionAt)?.name,
             ),
             resumeFrom = resume,
         )
@@ -546,10 +548,25 @@ fun DetailScreen(
                 Box(Modifier.padding(top = topInset)) { Hero(d, playable = false) { } }
             } else {
                 Box(Modifier.background(dev.sourovstore.moviehouse.ui.theme.MhPage).padding(top = topInset)) {
-                    if (PlaybackHost.mini && PlaybackHost.live && PlaybackHost.target?.id != d.id) {
-                        // The live film belongs to another page and is in the floating window,
-                        // so this page is a page of posters: artwork only, and it starts
-                        // nothing until the viewer taps it (owner, 2026-09-21).
+                    if (PlaybackHost.mini && PlaybackHost.live) {
+                        /*
+                         * ONLY ONE SURFACE EVER HOLDS THE PICTURE (owner, 2026-09-21)
+                         * ---------------------------------------------------------------
+                         * *“বড়ো পর্দায় ভিডিও চালু করে Back করার কারণে যে ছোটো পর্দায় ভিডিও চালু হয়ে
+                         * যায় তখন পর্দাটা কেনো যেনো কালো হয়ে যায় কিন্তু সাউন্ড ঠিকই আসে.”*
+                         *
+                         * Measured off his own recording: the picture band (rows 520-760 of a
+                         * 1280-tall frame) drops to black and stays there while the audio runs.
+                         *
+                         * This branch used to ask whether the floating window held a DIFFERENT
+                         * title, so after Back from the full screen — where the window holds
+                         * exactly this page's film — the page drew its own InlineStage as well.
+                         * One ExoPlayer got TWO surfaces (`setVideoSurfaceView` twice), and only
+                         * the last one attached draws: the other is a black rectangle with the
+                         * sound still coming out, which is precisely what he filmed. The window
+                         * is showing this film, so this page shows artwork like any other page
+                         * the window is over, and a tap brings the page's own player back.
+                         */
                         Hero(d, playable = true) { startHere() }
                     } else {
                     InlineStage(

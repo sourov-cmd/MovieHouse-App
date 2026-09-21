@@ -72,10 +72,12 @@ object PlaybackHost {
          * owner's *“Audio পরিবর্তন করছি তখন সিলেক্ট হচ্ছে ঠিকই কিন্তু Audio পরিবর্তন হচ্ছে না”*.
          */
         val subjectId: String? = null,
+        /** The edition the page asked for by name (`Hindi dub`), when it asked for one. */
+        val editionName: String? = null,
     ) {
         fun sameStream(o: Target?): Boolean =
             o != null && o.type == type && o.id == id && o.season == season &&
-                o.episode == episode && o.subjectId == subjectId
+                o.episode == episode && o.subjectId == subjectId && o.editionName == editionName
     }
 
     var target by mutableStateOf<Target?>(null)
@@ -304,7 +306,24 @@ object PlaybackHost {
         handedOver = false
         saveProgress()
         val p = exo ?: return
-        runCatching { p.clearVideoSurface() }
+        /*
+         * THE PICTURE IS NEVER WIPED HERE (owner, 2026-09-21)
+         * ---------------------------------------------------------------------------
+         * *“বড় পর্দায় ভিডিও চালু করে Back করার কারণে যে ছোটো পর্দায় ভিডিও চালু হয়ে যায় তখন
+         * পর্দাটা কেনো যেনো কালো হয়ে যায় কিন্তু সাউন্ড ঠিকই আসে.”*
+         *
+         * Measured off his own recording, and he is right: the picture area sits black
+         * (74% of it under 18/255) from 4.0 s to the end while the audio runs on.
+         *
+         * This function used to clear the video surface and then put the page's surface
+         * back. The two land in the same frame when Back brings the watch page forward,
+         * and the order is not guaranteed: the page composes first and attaches its
+         * surface, then this runs and CLEARS the surface it had just attached. The player
+         * is left drawing nowhere, so sound continues and the screen is black — exactly
+         * what he filmed. Nothing is cleared now; the page's own surface is simply
+         * confirmed, and a surface that is gone takes care of itself, because ExoPlayer
+         * drops a released surface by itself.
+         */
         attached?.let { runCatching { p.setVideoSurfaceView(it) } }
         if (!p.isPlaying) p.play()
     }
@@ -484,7 +503,7 @@ object PlaybackHost {
           * now, and “something rather than nothing” is still kept: if no copy of that
           * edition plays, the best of the rest is used.
           */
-        val edition = editionOfTitle(want.titleHint)
+        val edition = wantedEditionName(want.editionName, editionOfTitle(want.titleHint))
         val warm = PlayCache.get(want.type, want.id, want.season, want.episode)?.sources.orEmpty()
         if (warm.isNotEmpty()) {
             sources = warm
