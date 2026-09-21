@@ -21,3 +21,4 @@ app/release.keystore
 
 # Local git worktrees used while working on a branch — never part of the repo.
 .worktrees/
+hs_err_pid*.log
