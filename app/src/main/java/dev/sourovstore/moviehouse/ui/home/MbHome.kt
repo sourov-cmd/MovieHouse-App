@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.ui.common.BlurHash
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MbIdentity
 import dev.sourovstore.moviehouse.data.MovieBoxCards
@@ -604,6 +605,9 @@ private val MbHeroArtAr = HeroFrame.ART_AR
  * So the strip's height is the billboard's top clearance, read off the drawn bar itself.
  */
 private val MbTopStripH = HeroFrame.TOP_STRIP_DP.dp
+
+/** The ground under the bar when a page carries no colour to tint it with: flat, never art. */
+private val MbStripGround = Color(0xFF101116)
 private val MbHeroThumbW = 42.dp
 private val MbHeroThumbH = 60.dp
 
@@ -624,13 +628,31 @@ private val MbHeroThumbH = 60.dp
  */
 @Composable
 private fun MbHeroStrip(art: String?, blur: String?, height: Dp) {
+    /*
+     * THE BAND IS A FLAT GROUND, NOT THE PICTURE DRAWN TWICE (owner, 2026-09-21)
+     * =========================================================================
+     * *“পোস্টার এখনো REPEAT হয় … স্টেটাস বার/সার্চ/ট্যাব এর নিচে একই পোস্টার আবার”*.
+     *
+     * This used to draw the artwork again, blurred, behind the bar. Measured on his own
+     * frames at 720x1560, that is precisely what the eye reads as a repeat:
+     *
+     *   their band — 3 to 19 unique colours in the row, std 0.07-0.43, high-frequency
+     *   energy 0.00 (a flat ground), and its mean tracks their own artwork's mean;
+     *   our band — 106 to 571 unique colours, std up to 42.8, ncc(band, art) = +0.47,
+     *   so the band WAS the same picture.
+     *
+     * So the band is now one flat colour: the artwork's own average, which is what a
+     * BlurHash's DC term already holds. No network call, no second decode, and while a
+     * page has no hash it is a plain ground — never the picture twice.
+     *
+     * [art] is still taken because the caller owns the page it belongs to; nothing here
+     * fetches it any more.
+     */
+    val ground = remember(blur) { BlurHash.averageArgb(blur) }
     Box(Modifier.fillMaxWidth().height(height)) {
-        AsyncImage(
-            model = MbImg.wide(art.orEmpty()),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            placeholder = blurPainter(blur),
-            modifier = Modifier.matchParentSize().blur(24.dp),
+        Box(
+            Modifier.matchParentSize()
+                .background(ground?.let { Color(it) } ?: MbStripGround)
         )
     }
 }

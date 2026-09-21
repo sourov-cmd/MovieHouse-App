@@ -9,20 +9,19 @@ import java.io.File
 /**
  * THE MINI TV LANGUAGE ROWS, AS MEASURED INSIDE MOVIEBOX (owner, 2026-09-21).
  *
- * His order was *"STOP GUESSING"* — go inside and measure, never estimate — so this pins what
- * their own API answered from this sandbox that morning rather than what a recipe author
- * believed:
+ * His order: *"STOP GUESSING"* — go in and measure, never estimate. So these assertions hold
+ * what their own API answered from this sandbox that morning:
  *
  *  - `classify` is the English spelling and only the English spelling: "Bengali dub" answers,
- *    while "বাংলা ডাব" and "Bangla" are accepted with a 200 and then silently IGNORED. That is
- *    how one language's rows came to sit under another language's name;
- *  - `genre: "MiniTV"` is an ENGLISH shelf — 191 of the 200 rows it returns carry corner
- *    "English", and "MiniTV" together with "Bengali dub" returns ZERO rows — so a language row
- *    must not be built on it.
+ *    while "বাংলা ডাব" and "Bangla" return 200 and are then silently ignored;
+ *  - `genre: "MiniTV"` is an ENGLISH shelf — 191 of the 200 rows it answers carry corner
+ *    "English", and "MiniTV" with "Bengali dub" answers nothing — so a language row must not
+ *    stand on it.
  *
- * This reads source text, which is a weak proof on its own and is not offered as the whole of
- * it: the behaviour is proved on the wire by the live measurement in the release report. What
- * this does is stop the shape quietly drifting back.
+ * Source text is a weak proof by itself and is not offered as the whole of it: the behaviour is
+ * proved on the wire by the live measurement in the release report. This stops the shape
+ * drifting back. The recipe is ONE line of JSON, so every count here is a count of
+ * occurrences in that text, never of lines.
  */
 class MiniTvLanguageRuleTest {
 
@@ -39,34 +38,35 @@ class MiniTvLanguageRuleTest {
         "app/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt",
     )
 
-    private val regionFile: File = listOf(
+    private val region: String = read(
         "src/main/java/dev/sourovstore/moviehouse/data/MbRegion.kt",
         "app/src/main/java/dev/sourovstore/moviehouse/data/MbRegion.kt",
-    ).map { File(it) }.first { it.exists() }
+    )
 
-    /** One line of the recipe per language row, in the asset's own compact shape. */
+    /** Every language row's own JSON object, as the single-line recipe writes it. */
     private fun languageRows(): List<String> =
-        asset.lines().filter { it.contains("\"st-mini-") }
+        Regex("\\{[^{}]*\"id\":\"st-mini-[a-z]{2}\"[^{}]*\\}")
+            .findAll(asset).map { it.value }.toList()
 
     @Test
     fun `every language row carries the classify spelling their server really knows`() {
         val rows = languageRows()
-        assertTrue("the language rows must still be there", rows.size >= 6)
-        rows.forEach { line ->
+        assertTrue("the language rows must still be there, found ${rows.size}", rows.size >= 6)
+        rows.forEach { row ->
             assertTrue(
-                "a language row carries a classify their server would ignore: $line",
-                Regex("\"classify\":\"[A-Za-z]+ dub\"").containsMatchIn(line),
+                "a language row carries a classify their server would ignore: $row",
+                Regex("\"classify\":\"[A-Za-z]+ dub\"").containsMatchIn(row),
             )
         }
-        assertTrue("Bengali is one of them — the owner named it", asset.contains("Bengali dub"))
+        assertTrue("Bengali is one of them — the owner named it", asset.contains("\"Bengali dub\""))
     }
 
     @Test
     fun `no language row is built on the MiniTV genre, which is english-only`() {
-        languageRows().forEach { line ->
+        languageRows().forEach { row ->
             assertFalse(
-                "this row stands on genre MiniTV, measured 191 of 200 rows English: $line",
-                line.contains("\"genre\":\"MiniTV\""),
+                "this row stands on genre MiniTV, measured 191 of 200 rows English: $row",
+                row.contains("\"genre\":\"MiniTV\""),
             )
         }
     }
@@ -84,7 +84,7 @@ class MiniTvLanguageRuleTest {
         assertEquals(
             "the language is read from the classify value itself",
             1,
-            Regex("fun classifyCode\\(").findAll(regionFile.readText()).count(),
+            Regex("fun classifyCode\\(").findAll(region).count(),
         )
     }
 }

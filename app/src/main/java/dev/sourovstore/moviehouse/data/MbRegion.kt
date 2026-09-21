@@ -110,6 +110,25 @@ object MbRegion {
      * 2026-09-18); they are Bengali because the app opens the Bengali DUB of a foreign short.
      * That is what this name is for.
      */
+    /**
+     * A shelf's `classify` value as a language code: “Bengali dub” → `bn`. “” when blank.
+     *
+     * THE OWNER'S OWN STANDING ORDER, 2026-09-21: *“STOP GUESSING”* — so this was read out of
+     * MovieBox's own API from the sandbox the same morning, not inferred:
+     *
+     *   subjectType 7 + classify “Bengali dub” → 20 rows, 3 with corner “Bengali”
+     *   subjectType 7 + classify “Hindi dub”   → 20 rows, 18 with corner “Hindi”
+     *   subjectType 7 + classify “Tamil dub”   → 19 rows, 14 with corner “Tamil”
+     *   subjectType 7 + classify “Bangla”      →  0 rows   (not a value they know)
+     *
+     * Two things follow, and both matter:
+     *  - the server's own spelling is the English “<Language> dub”, exactly as this class
+     *    always said; a value it does not know is answered with the general catalogue;
+     *  - the server's filter is LOOSE — it answered “Tamil dub” with five Telugu rows — so
+     *    a shelf that promises one language has to say so itself. That is [inLanguage].
+     */
+    fun classifyCode(classify: String?): String = language(classify?.trim()?.substringBefore(' '))
+
     fun languageName(code: String): String {
         val c = code.trim().lowercase()
         if (c.isEmpty()) return ""

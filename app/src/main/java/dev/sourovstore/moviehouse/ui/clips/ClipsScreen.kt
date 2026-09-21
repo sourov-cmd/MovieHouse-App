@@ -388,7 +388,26 @@ fun ClipsScreen(
             val clips = runCatching { MovieBoxClient.clipsOf(id) }.getOrNull().orEmpty()
             if (clips.isEmpty()) continue
             episodes[id] = clips
-            feed = feed + ClipItem(card, clips.first())
+            /*
+             * A TITLE ENTERS WITH ITS FIRST FILE THAT IS REALLY A SHORT (owner, 2026-09-21)
+             * ============================================================================
+             * *“শর্টস অনেক লম্বা লম্বা আসে”* — and measured inside MovieBox's own API from
+             * this sandbox the same day, he is right: their short section serves whole
+             * films. On the Bangladeshi shelf 4 of 47 files run past fifteen minutes, and
+             * the longest is 1.92 hours.
+             *
+             * The earlier fix removed the cap for the opposite complaint (the feed went
+             * short because a title whose ONLY file is long was dropped whole). Both are
+             * answered at once here: the title is still kept, and only the FILE is
+             * chosen — its first file that fits, not blindly its first. A title whose
+             * every file is a film is the one case that still leaves the feed, which is
+             * the honest answer: it has no short in it.
+             *
+             * A length of 0 means their feed published none; the player's own readout
+             * decides then, so those are taken rather than lost.
+             */
+            val short = clips.firstOrNull { it.seconds <= 0 || !clipTooLong(it.seconds) } ?: continue
+            feed = feed + ClipItem(card, short)
         }
     }
 

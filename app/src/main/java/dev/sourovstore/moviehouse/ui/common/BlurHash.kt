@@ -58,6 +58,37 @@ object BlurHash {
         return made
     }
 
+    /**
+     * THE HASH'S OWN AVERAGE COLOUR — THE FLAT GROUND THEIR BAND IS MADE OF
+     * ==========================================================================
+     * THE OWNER, 2026-09-21: *“হিরো পোস্টার এখনো ঠিক নাই … পোস্টার REPEAT হয়”*.
+     *
+     * Measured on his own frames at 720x1560 (the numbers, not an opinion):
+     *
+     *   MOVIEBOX's band above the artwork — 3 to 19 unique colours across the whole
+     *   row, column std 0.07-0.43, high-frequency energy 0.00: a FLAT ground. Its mean
+     *   (119.7, 97.0, 74.3) tracks its own artwork's mean (119.7, 90.6, 59), so the
+     *   ground is a tint OF the picture — not the picture.
+     *
+     *   OURS — 106 to 571 unique colours in the same row, column std up to 42.8: the
+     *   artwork again. ncc(our band, our art) = +0.47, i.e. the band IS the picture
+     *   drawn a second time. That is the repeat he is looking at.
+     *
+     * A BlurHash's DC term (characters 2..6) is exactly the average colour of the
+     * image it was made from, so the flat ground needs no network call and no second
+     * decode: it is already in the hash the row shipped with.
+     *
+     * Returns null for a hash we cannot read, and then the caller uses a plain ground.
+     */
+    fun averageArgb(hash: String?): Int? {
+        val h = hash?.takeIf { valid(it) } ?: return null
+        val dc = value(h.substring(2, 6))
+        val r = linear(srgb(dc shr 16 and 255))
+        val g = linear(srgb(dc shr 8 and 255))
+        val b = linear(srgb(dc and 255))
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
     private fun value(s: String): Int {
         var v = 0
         for (c in s) v = v * 83 + ALPHABET.indexOf(c)

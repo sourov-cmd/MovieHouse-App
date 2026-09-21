@@ -37,21 +37,31 @@ class ClipsFeedRuleTest {
         )
         assertTrue(
             "one clip per title, not a six-wide batch",
-            src.contains("feed = feed + ClipItem(card, clips.first())"),
+            src.contains("ClipItem(card, ") && src.contains("feed = feed + ClipItem(card,"),
         )
     }
 
     @Test
-    fun `a long clip is no longer dropped from the feed`() {
-        // The rule is still named and still documented...
+    fun `a title whose first file is a film enters with a shorter one`() {
+        /*
+         * THE OWNER RE-OPENED THIS, 2026-09-21: *“শর্টস অনেক লম্বা লম্বা আসে”*, after the
+         * length line had been taken off the feed entirely. Measured inside MovieBox's own
+         * API from this sandbox that morning, his complaint is fact: their short section
+         * serves whole films — on the Bangladeshi shelf 4 of 47 files run past fifteen
+         * minutes, the longest 1.92 hours.
+         *
+         * The earlier complaint was the OPPOSITE one (the feed went short because a title
+         * whose only file is long was dropped whole), so both are answered at once and this
+         * test pins the shape that answers both: the rule is applied to the FILE, never to
+         * the title — a title is kept and given its first file that fits.
+         */
         assertTrue("the named rule must survive", src.contains("fun clipTooLong("))
-        // ...and it is declared once and applied nowhere.
-        val applications = Regex("clipTooLong\\s*\\(").findAll(src).count()
-        assertEquals(
-            "the cap must not be applied to the feed any more, only declared",
-            1,
-            applications,
+        assertTrue("and the declaration stays readable", src.contains("CLIP_MAX_SECONDS"))
+        assertTrue(
+            "the rule must be applied to the file the feed takes",
+            src.contains("clips.firstOrNull { it.seconds <= 0 || !clipTooLong(it.seconds) }"),
         )
-        assertTrue("and its constant stays, so the rule is readable", src.contains("CLIP_MAX_SECONDS"))
+        val applications = Regex("clipTooLong\\s*\\(").findAll(src).count()
+        assertEquals("declared once and applied once, to the file", 2, applications)
     }
 }

@@ -143,7 +143,20 @@ object HomeShelves {
     private fun groupMiniTv(shelves: List<MovieBoxClient.Rail>): List<MovieBoxClient.Rail> {
         val anchor = shelves.indexOfLast { it.title.startsWith("Mini TV in") }
         if (anchor < 0) return shelves
-        val family = shelves.filter { it.genre == MINI_TV }
+        /*
+         * THE FAMILY IS FOUND BY ITS NAME, NOT BY THE `MiniTV` GENRE (owner, 2026-09-21)
+         * =================================================================================
+         * Measured inside MovieBox's own API from this sandbox this morning: `genre: MiniTV`
+         * is an ENGLISH shelf — 191 of 200 rows answered by it carry corner "English", and
+         * "MiniTV" together with "Bengali dub" answers nothing at all. So the language rows
+         * cannot be built on that genre any more (see the recipe's st-mini-* rails and
+         * MiniTvLanguageRuleTest), and a grouping that keyed off it would silently stop
+         * grouping them the moment that was fixed. The name is what these rows have always
+         * shared in common, in their tab and in ours.
+         */
+        val family = shelves.filter {
+            it.genre == MINI_TV || it.title.startsWith("Mini TV in") || it.id.startsWith("st-mini-")
+        }
         if (family.isEmpty()) return shelves
         val rest = shelves.filter { it.genre != MINI_TV }
         // Their own rows for the family stay first, then ours; `rest`'s own order is intact.

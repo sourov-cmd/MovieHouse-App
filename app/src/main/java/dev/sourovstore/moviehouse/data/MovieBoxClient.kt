@@ -900,6 +900,23 @@ object MovieBoxClient {
         }
 
     /** One shape of search row, whichever MovieBox tier answered. */
+    /**
+     * True when this row's own markers really name the language [code] stands for.
+     *
+     * Read off the live API (2026-09-21) rather than assumed: a dub row carries the language
+     * in `language` ("en"/"English"), in `corner` ("Bengali"), and in its title ("Tapasya vs
+     * Temptation [Bengali]") — sometimes only in one of the three, which is why all three are
+     * read. A row with none of them is NOT this language, and that is the point.
+     */
+    private fun inLanguage(hit: MbHit, code: String): Boolean {
+        if (MbRegion.language(hit.language) == code) return true
+        val name = MbRegion.languageName(code)
+        if (name.isBlank()) return true
+        if (hit.corner?.trim().equals(name, ignoreCase = true)) return true
+        return Regex("\\[\\s*" + Regex.escape(name) + "[^\\]]*\\]", RegexOption.IGNORE_CASE)
+            .containsMatchIn(hit.title)
+    }
+
     private fun hitsFrom(items: org.json.JSONArray?): List<MbHit> {
         val out = mutableListOf<MbHit>()
         for (i in 0 until (items?.length() ?: 0)) {
@@ -1405,7 +1422,58 @@ object MovieBoxClient {
                     mob, rail.subjectType, rail.genre, page, perPage, rail.country,
                     rail.classify, rail.sort, rail.year,
                 )
-                MbPage(hitsFrom(p.items), p.hasMore)
+                val hits = hitsFrom(p.items)
+                /*
+                 * A LANGUAGE SHELF SHOWS THAT LANGUAGE AND NOTHING ELSE (owner, 2026-09-21)
+                 * ==========================================================================
+                 * *“Mini TV in Bengali তে অন্য ভাষার শর্টস ঢুকে যাচ্ছে”* — and measured inside
+                 * MovieBox's own API from this sandbox the same morning, this is the real
+                 * cause, not a bad recipe string:
+                 *
+                 *   classify “Tamil dub” → 19 rows of which FIVE are Telugu (corner “Telugu”).
+                 *
+                 * Their server's language filter is loose: it returns the whole edition
+                 * neighbourhood rather than the one edition. So the shelf itself is the only
+                 * place the promise can be kept, and this is it — a row stays only when the
+                 * row's OWN markers name that language:
+                 *
+                 *   `language` (their field), `corner` (their poster ribbon) or the title's
+                 *   own `[Bengali]` tag, which is how their feed labels a dub.
+                 *
+                 * Nothing is guessed: a row that carries no marker at all is not kept on a
+                 * language shelf, because that is exactly how the wrong language got in.
+                 */
+                val code = MbRegion.classifyCode(rail.classify)
+                if (code.isBlank()) return@runCatching MbPage(hits, p.hasMore)
+                /*
+                 * AND IT FILLS ITSELF FROM AS MANY PAGES AS THAT TAKES (owner, 2026-09-21)
+                 * ==========================================================================
+                 * Measured: “Bengali dub” answers 20 rows of which THREE carry corner
+                 * “Bengali” — their filter returns the edition neighbourhood, so one page of
+                 * it is not a shelf. Keeping only the three and calling the row finished is
+                 * how a language row ends up nearly empty and looks broken; the honest way to
+                 * a full row is to walk their own pages and keep the rows that really are
+                 * this language.
+                 *
+                 * Four pages, sequential, and it stops the moment the row is full or their
+                 * own `hasMore` says there is nothing behind: no probing, no guessing, and a
+                 * shelf never grows past what they published.
+                 */
+                val keep = hits.filter { inLanguage(it, code) }.toMutableList()
+                var more = p.hasMore
+                var pg = page
+                while (keep.size < perPage && more && pg < page + 3) {
+                    pg++
+                    val next = MovieBoxMobile.catalogue(
+                        mob, rail.subjectType, rail.genre, pg, perPage, rail.country,
+                        rail.classify, rail.sort, rail.year,
+                    )
+                    more = next.hasMore
+                    val got = hitsFrom(next.items).filter { inLanguage(it, code) }
+                    if (got.isEmpty()) break
+                    keep += got.filterNot { n -> keep.any { it.subjectId == n.subjectId } }
+                }
+                MbPage(keep.take(perPage), more)
             }.getOrElse { MbPage(emptyList(), false) }
         }
 
