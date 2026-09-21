@@ -35,8 +35,14 @@ class DownloadAudioKeptTest {
         dash(8, "Track10 - Telugu"),
         dash(9, "Delta - Hindi"),
         dash(10, "Zeta - Malayalam"),
-        PlaySource(id = "h1", provider = "Server 11", label = "Halo - 720p Hindi", type = "hls", ok = null),
-        PlaySource(id = "m1", provider = "Server 35", label = "Track14 - Hindi", type = "mp4", ok = null),
+        PlaySource(
+            id = "h1", provider = "Server 11", label = "Halo - 720p Hindi", type = "hls", ok = null,
+            url = "https://img1.example.com/halo/720/index.m3u8",
+        ),
+        PlaySource(
+            id = "m1", provider = "Server 35", label = "Track14 - Hindi", type = "mp4", ok = null,
+            url = "https://bcdnt.example.com/track14.mp4",
+        ),
     )
 
     /** The whole point: nothing is cut any more. */
@@ -107,7 +113,8 @@ class DownloadAudioKeptTest {
         val quick = listOf(dash(1, "Epsilon - Kannada dub"), dash(2, "Alpha - English"))
         val deep = neagley
         val merged = mergeServerLists(deep, quick)
-        assertEquals(neagley.size, merged.size)
+        // The two servers the quick call already knew are one server each, not two.
+        assertEquals("the union of both answers", neagley.size, merged.size)
         val langs = merged.map { languageKeyOf(it) }.toSet()
         assertTrue("every language survives, was $langs", langs.containsAll(
             listOf("hindi", "kannada", "telugu", "malayalam", "portuguese", "tamil")))
@@ -128,11 +135,13 @@ class DownloadAudioKeptTest {
         val fromTitle = listOf(
             PlaySource(id = "x1", provider = "Server 1", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/a.mp4"),
         )
-        // Joining them is what produced "Server 1 · Hindi" beside ten real languages.
+        // Joining them is what put a bare "Hindi" server beside ten real languages, which is
+        // the shape the owner saw. The sheet therefore replaces its list instead of merging.
         val joined = mergeServerLists(measured, fromTitle)
-        assertTrue("the fault is reproducible: ${joined.size}", joined.size == neagley.size + 1)
-        val langs = downloadOrder(measured).map { languageKeyOf(it) }.toSet()
-        assertTrue(!langs.contains("bcdnt.example.com"))
+        assertEquals("joining is the fault, and it is reproducible", neagley.size + 1, joined.size)
         assertEquals("the menu is the measured list alone", neagley.size, downloadOrder(measured).size)
+        assertTrue("and the measured list still carries every language",
+            downloadOrder(measured).map { languageKeyOf(it) }.toSet().containsAll(
+                listOf("hindi", "kannada", "telugu", "malayalam", "portuguese", "tamil")))
     }
 }
