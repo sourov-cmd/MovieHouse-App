@@ -6,6 +6,17 @@
   "facebook": "https://facebook.com/moviehousebdpro"
  },
  "releases": [
+
+  { "versionCode": 38, "versionName": "1.2.16", "date": "2026-09-21", "highlights": [
+   { "title": "The band above the picture is not the picture again",
+     "body": "The strip behind the clock, the search box and the tabs was drawing the same poster a second time, blurred — measured on the owner's own frames: 106 to 571 distinct colours in that band where the original shows 3 to 19, and its colour still tracked the artwork below. It is now one flat ground tinted from the poster's own average colour, which is what the original draws." },
+   { "title": "Mini TV in Bengali is Bengali now",
+     "body": "Measured inside the original's own API: its language filter is loose — a Tamil shelf answered with five Telugu titles in nineteen — and the Bengali Mini TV catalogue is not a genre at all. A language row now keeps a title only when the title's own language mark, poster ribbon or name says that language, and it fills itself across pages so a full row stays full." },
+   { "title": "Full-length films no longer pass as shorts",
+     "body": "Measured on the Bangladeshi short shelf: 4 of its 47 files run past fifteen minutes and the longest is 1.92 hours. A title now enters the feed with its first file that really is a short, instead of its first file of any length — the title is still kept, so nothing disappears from the feed." },
+   { "title": "The Mini TV rows stay one block",
+     "body": "The language rows keep their place together on the ShortTV tab, where the original keeps them." }
+  ],
   {
    "versionCode": 37,
    "versionName": "1.2.15",
