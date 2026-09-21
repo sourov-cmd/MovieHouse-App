@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 39,
+   "versionName": "1.2.17",
+   "date": "2026-09-21",
+   "highlights": [
+    {
+     "title": "The picture at the top keeps its whole frame",
+     "body": "A square poster is shown in a square space, so the artwork you see is the whole artwork that was made."
+    },
+    {
+     "title": "The next poster shows beside the one you are on",
+     "body": "The moving row at the top of ShortTV now shows the edge of the next picture on each side, so it is clear there is more and a swipe has somewhere to go."
+    }
+   ]
+  },
+  {
    "versionCode": 38,
    "versionName": "1.2.16",
    "date": "2026-09-21",

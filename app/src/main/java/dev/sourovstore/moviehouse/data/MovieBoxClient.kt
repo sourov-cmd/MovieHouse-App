@@ -1567,6 +1567,16 @@ object MovieBoxClient {
         val image: String,
         val name: String,
         val blur: String?,
+        /**
+         * The size of THIS picture, as their own answer states it.
+         *
+         * It is kept because the banner's shape is not the same on every tab (measured
+         * 2026-09-21: nine of ShortTV's ten slides are 1080x1080 while every other tab's
+         * measured 16:9), and a band that draws a square picture into a 16:9 slot cuts its
+         * top and bottom off — the owner's own complaint about the ShortTV tab.
+         */
+        val width: Int = 0,
+        val height: Int = 0,
     )
 
     private val tabBanners = mutableMapOf<Int, Triple<Long, List<MbBanner>, Int>>()
@@ -1590,7 +1600,10 @@ object MovieBoxClient {
                 }
                 // A banner with no title behind it can only be an advertisement for
                 // something we cannot open, so it is not drawn at all.
-                if (hit == null) null else MbBanner(hit, b.image, b.name.ifBlank { hit.title }, b.blur)
+                if (hit == null) null
+                else MbBanner(
+                    hit, b.image, b.name.ifBlank { hit.title }, b.blur, b.width, b.height,
+                )
             }
             if (made.isNotEmpty()) tabBanners[tab.srcTab] = Triple(now, made, every)
             made to every

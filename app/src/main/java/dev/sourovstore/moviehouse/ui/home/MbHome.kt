@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -475,12 +476,62 @@ private fun MbBannerHero(
      * the page the pager is ON.
      */
     val strip = pool[at]
+    /*
+     * THE BAND IS AS TALL AS THE ARTWORK THIS TAB PUBLISHES (owner, 2026-09-21)
+     * ============================================================================
+     * *“ShortTV ট্যাবের হিরো পোস্টারগুলো Moviebox এর মত হতে হবে”*, with his screenshot and a
+     * recording of theirs. Measured inside their own tab API, every tab, live:
+     *
+     *   Home / Movie / TV / Tamil / Live — every slide 1920x1080, 1280x720 or 3840x2160: 16:9
+     *   ShortTV                        — NINE of ten slides 1080x1080, one 1024x1024: square
+     *
+     * Their ShortTV tab therefore publishes SQUARE banners, and this band used to draw every
+     * tab at a hard 16:9. A square picture in a 16:9 slot keeps only 56% of its height, which
+     * is exactly the crop he kept reporting on that tab. So the shape is now read from the
+     * size their own answer carries, per band.
+     *
+     * Their ShortTV card is also a CENTRED CARD with both neighbours showing — their own
+     * recording shows the next poster at each edge as it swipes — where ours was full bleed.
+     * A square band is drawn that way; a 16:9 band is left exactly as it was.
+     */
+    val bandAr = remember(pool) {
+        HeroFrame.bandArOf(pool.mapNotNull { b ->
+            if (b.width > 0 && b.height > 0) HeroFrame.artArFrom(b.width, b.height) else null
+        })
+    }
+    val carousel = bandAr < HeroFrame.ART_AR - 0.05f
     Column(Modifier.fillMaxWidth()) {
         MbHeroStrip(strip.image, strip.blur, stripHeight)
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr)) { page ->
-            val s = pool[page]
-            val c = remember(s) { MovieBoxCards.card(s.hit!!) }
-            MbHeroArt(wide = s.image, poster = s.image, blur = s.blur, title = s.name) { onOpen(c) }
+        if (carousel) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val peek = HeroFrame.peekDp(maxWidth.value).dp
+                HorizontalPager(
+                    state = pager,
+                    pageSize = PageSize.Fixed(maxWidth - peek * 2f),
+                    contentPadding = PaddingValues(horizontal = peek),
+                    pageSpacing = 8.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { page ->
+                    val s = pool[page]
+                    val c = remember(s) { MovieBoxCards.card(s.hit!!) }
+                    MbHeroArt(
+                        wide = s.image, poster = s.image, blur = s.blur, title = s.name,
+                        artAr = bandAr,
+                    ) { onOpen(c) }
+                }
+            }
+        } else {
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxWidth().aspectRatio(bandAr),
+            ) { page ->
+                val s = pool[page]
+                val c = remember(s) { MovieBoxCards.card(s.hit!!) }
+                MbHeroArt(
+                    wide = s.image, poster = s.image, blur = s.blur, title = s.name,
+                    artAr = bandAr,
+                ) { onOpen(c) }
+            }
         }
         Spacer(Modifier.height(10.dp))
         // The name under the picture, in a row with a small poster beside it: MovieBox's own
@@ -664,10 +715,17 @@ private fun MbHeroArt(
     poster: String?,
     blur: String?,
     title: String?,
+    /**
+     * The shape to draw this picture at — the shape its own tab publishes, not always 16:9.
+     * Measured 2026-09-21: ShortTV's slides are 1080x1080 while every other tab's are 16:9,
+     * and forcing a square picture into the 16:9 slot is what cut the owner's ShortTV
+     * poster's top and bottom off.
+     */
+    artAr: Float = MbHeroArtAr,
     onOpen: () -> Unit,
 ) {
     val art = MbImg.wide(wide?.takeIf { it.isNotBlank() } ?: poster.orEmpty())
-    Box(Modifier.fillMaxWidth().aspectRatio(MbHeroArtAr).clickable { onOpen() }) {
+    Box(Modifier.fillMaxWidth().aspectRatio(artAr).clickable { onOpen() }) {
         AsyncImage(
             model = art,
             contentDescription = title,
