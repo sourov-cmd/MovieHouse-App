@@ -85,7 +85,19 @@ fun DownloadSheet(
     LaunchedEffect(type, tmdbId, season, episode) {
         Downloads.init(context)
         val cached = PlayCache.get(type, tmdbId, season, episode)
-        val sheet = cached ?: runCatching { Api.play(type, tmdbId, season, episode, full = true) }.getOrNull()
+        /*
+         * The deep call measures every server and can take longer than the client waits, and
+         * when it is dropped the sheet had nothing left to work with — measured on the
+         * owner's own screen, 2026-09-21: Neagley read "Server 2 (3 of 3)" instead of the
+         * 58 servers the gateway holds, because the deep answer never arrived and the app
+         * fell through to its own resolver. The quick call is the one the Play tap already
+         * waits on (1.1 s for this title), so it is asked for before the deep one and gives
+         * the sheet a real, measured list to work with either way.
+         */
+        val sheet = cached
+            ?: runCatching { Api.play(type, tmdbId, season, episode, full = false) }.getOrNull()
+                ?.takeIf { it.sources.isNotEmpty() }
+            ?: runCatching { Api.play(type, tmdbId, season, episode, full = true) }.getOrNull()
         var list = sheet?.sources.orEmpty()
         if (list.isEmpty()) {
             status = "Looking for a server that can be saved"
