@@ -5,9 +5,9 @@ import dev.sourovstore.moviehouse.data.PlaySource
 /**
  * Which server gets offered first, so that no language is ever lost.
  * =============================================================================
- * The owner's order, 2026-09-21: "Audio যেনো বাদ না যায় … MovieBox-এরও যে যে Audio
- * থাকবে আমাদেরও তা থাকলেই হলো". The sheet used to sort dash-first and then keep the
- * first six entries. Measured live against the gateway that same day: Neagley carries
+ * The owner's order, 2026-09-21: অডিও যেনো বাদ না যায় — যে যে অডিও ওরা দেয়, আমাদেরও
+ * থাকতে হবে. In other words: every language the source catalogue offers must survive
+ * into the sheet. The sheet used to sort dash-first and then keep the first six. Measured live against the gateway that same day: Neagley carries
  * its languages as one DASH server each, in MovieBox's own order — Kannada, English,
  * Arabic, French, Spanish, Tamil, Portuguese, Telugu, Hindi, Malayalam. A flat six
  * therefore handed the viewer six languages and quietly dropped Hindi, Telugu,

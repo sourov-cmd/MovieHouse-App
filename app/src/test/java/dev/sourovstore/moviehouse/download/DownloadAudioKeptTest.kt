@@ -80,7 +80,7 @@ class DownloadAudioKeptTest {
         val ordered = downloadOrder(irumudi)
         assertEquals(0, preferredIndex(ordered, "Irumudi [Hindi]"))
         assertEquals("Beta - Hindi", ordered[preferredIndex(ordered, "Irumudi [Hindi]")].label)
-        assertEquals(6, preferredIndex(ordered, "Irumudi [Tamil]"))
+        assertEquals("Epsilon - Tamil", ordered[preferredIndex(ordered, "Irumudi [Tamil]")].label)
     }
 
     /** Resolution and the word "dub" are not part of a language's name. */
