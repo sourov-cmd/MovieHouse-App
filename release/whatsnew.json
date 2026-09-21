@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 41,
+   "versionName": "1.2.19",
+   "date": "2026-09-21",
+   "highlights": [
+    {
+     "title": "Every language a film has, in the download list",
+     "body": "The download list now gathers the servers from every place that knows them, so a title with ten languages is not shown as two."
+    },
+    {
+     "title": "The download moves on when a server will not answer",
+     "body": "If the server you are on cannot be read, the next one is tried by itself, so a download no longer depends on the first server alone."
+    }
+   ]
+  },
+  {
    "versionCode": 40,
    "versionName": "1.2.18",
    "date": "2026-09-21",

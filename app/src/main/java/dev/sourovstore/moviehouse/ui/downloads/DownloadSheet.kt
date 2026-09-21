@@ -22,6 +22,7 @@ import androidx.media3.common.util.UnstableApi
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.PlayCache
+import dev.sourovstore.moviehouse.data.PlayResponse
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.download.AudioChoice
 import dev.sourovstore.moviehouse.download.DownloadMeta
@@ -71,6 +72,8 @@ fun DownloadSheet(
     var prepared by remember { mutableStateOf<DownloadStarter.Prepared?>(null) }
     var candidates by remember { mutableStateOf<List<PlaySource>>(emptyList()) }
     var candidateIndex by remember { mutableIntStateOf(0) }
+    // Once the viewer has picked a server by hand, a later answer must not move it.
+    var serverTouched by remember { mutableStateOf(false) }
     var quality by remember { mutableStateOf<QualityChoice?>(null) }
     var audio by remember { mutableStateOf<AudioChoice?>(null) }
     var started by remember { mutableStateOf(false) }
@@ -82,40 +85,58 @@ fun DownloadSheet(
     // The sheet resolves its own servers rather than trusting whatever the page happened to
     // have: a download is started minutes after a page was opened, and these URLs are signed
     // for minutes, not hours.
+    // The whole list, from every place that has one, and published as it grows.
+    // -------------------------------------------------------------------------
+    // The owner's report, 2026-09-21: the download sheet still offered two servers, both
+    // carrying one language, on Neagley and on most titles, and only the first would ever
+    // download. His screenshot settled which list that was — "Server 1 · Hindi" and
+    // "Server 2 · Hindi" are labels the gateway never makes, measured live: its 58 sources
+    // for this title carry ten different languages and no bare one. So the sheet had been
+    // handed whatever the player had cached, and that was two entries, which is a sheet
+    // that has lost nine languages.
+    //
+    // So nothing is now taken as the whole answer. Whatever is already cached goes up
+    // first (instant), then the quick measured call the Play tap waits on, then the deep
+    // pass, then the app's own resolver only if all of those came back empty. Each answer
+    // is merged in and republished, so the sheet fills in front of the viewer instead of
+    // hiding everything behind the slowest call.
     LaunchedEffect(type, tmdbId, season, episode) {
         Downloads.init(context)
-        val cached = PlayCache.get(type, tmdbId, season, episode)
-        /*
-         * The deep call measures every server and can take longer than the client waits, and
-         * when it is dropped the sheet had nothing left to work with — measured on the
-         * owner's own screen, 2026-09-21: Neagley read "Server 2 (3 of 3)" instead of the
-         * 58 servers the gateway holds, because the deep answer never arrived and the app
-         * fell through to its own resolver. The quick call is the one the Play tap already
-         * waits on (1.1 s for this title), so it is asked for before the deep one and gives
-         * the sheet a real, measured list to work with either way.
-         */
-        val sheet = cached
-            ?: runCatching { Api.play(type, tmdbId, season, episode, full = false) }.getOrNull()
-                ?.takeIf { it.sources.isNotEmpty() }
-            ?: runCatching { Api.play(type, tmdbId, season, episode, full = true) }.getOrNull()
-        var list = sheet?.sources.orEmpty()
-        if (list.isEmpty()) {
-            status = "Looking for a server that can be saved"
-            list = runCatching {
-                MovieBoxClient.resolve(type, title, year, season, episode, startIndex = 1)
-            }.getOrNull().orEmpty()
+        var list = PlayCache.get(type, tmdbId, season, episode)?.sources.orEmpty()
+
+        fun publish(extra: List<PlaySource>) {
+            if (extra.isEmpty()) return
+            list = mergeServerLists(list, extra)
+            candidates = downloadOrder(list)
+            if (!serverTouched) candidateIndex = preferredIndex(candidates, title)
+            runCatching {
+                PlayCache.put(type, tmdbId, season, episode, PlayResponse(sources = list))
+            }
         }
+
+        publish(emptyList())
+        if (list.isEmpty()) status = "Looking for a server that can be saved"
+
+        // The quick call is what the Play tap already waits on: measured at 1.1 s for this
+        // title against the deep pass's 13-20 s.
+        runCatching { Api.play(type, tmdbId, season, episode, full = false) }
+            .getOrNull()?.let { if (it.sources.isNotEmpty()) publish(it.sources) }
+
+        // The deep pass measures every server, and is used for what it adds.
+        runCatching { Api.play(type, tmdbId, season, episode, full = true) }
+            .getOrNull()?.let { if (it.sources.isNotEmpty()) publish(it.sources) }
+
+        // Last resort, and only when nothing above answered, because this list carries the
+        // fewest languages of the three.
+        if (list.isEmpty()) {
+            runCatching {
+                MovieBoxClient.resolve(type, title, year, season, episode, startIndex = 1)
+            }.getOrNull()?.let { publish(it) }
+        }
+
         if (list.isEmpty()) {
             failure = "No server for this title can be saved right now. Try again in a minute."
-            return@LaunchedEffect
         }
-        // Every server the title offers is kept, ordered so the ones that answered come
-        // first and the languages take turns rather than queueing. The sheet used to sort
-        // dash-first and keep six, which cost the viewer whole languages — Neagley's Hindi
-        // is its ninth server, so a six dropped it. The audio menu is the reason the count
-        // is never cut: see [downloadOrder].
-        candidates = downloadOrder(list)
-        candidateIndex = preferredIndex(candidates, title)
     }
 
     // Open candidates one after another until one really answers. A server that cannot be
@@ -197,7 +218,7 @@ fun DownloadSheet(
                         serverIndex = candidateIndex,
                         onQuality = { quality = it },
                         onAudio = { audio = it },
-                        onServer = { if (it != candidateIndex) candidateIndex = it },
+                        onServer = { if (it != candidateIndex) { candidateIndex = it; serverTouched = true } },
                     )
 
                     Spacer(Modifier.height(14.dp))

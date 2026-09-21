@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.download
 
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.ui.downloads.downloadOrder
+import dev.sourovstore.moviehouse.ui.downloads.mergeServerLists
 import dev.sourovstore.moviehouse.ui.downloads.languageKeyOf
 import dev.sourovstore.moviehouse.ui.downloads.preferredIndex
 import org.junit.Assert.assertEquals
@@ -95,5 +96,38 @@ class DownloadAudioKeptTest {
     @Test fun `an unnamed language does not move the start`() {
         val ordered = downloadOrder(neagley)
         assertEquals(0, preferredIndex(ordered, "Neagley"))
+    }
+
+    /**
+     * The owner's second report, 2026-09-21: the sheet offered two servers, both labelled
+     * with one language, and only the first would download. His list had come from one
+     * answer instead of all of them. This is his screen, replayed: two cached servers with
+     * a bare label, against the ten the gateway measured.
+     */
+    @Test fun `a short cache does not hide the languages the gateway measured`() {
+        val cached = listOf(
+            PlaySource(id = "c1", provider = "Server 1", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/a.mp4"),
+            PlaySource(id = "c2", provider = "Server 2", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/b.mp4"),
+        )
+        val merged = mergeServerLists(cached, neagley)
+        assertEquals("the union, not the last answer", cached.size + neagley.size, merged.size)
+        val langs = merged.map { languageKeyOf(it) }.toSet()
+        assertTrue("every language survives the merge, was $langs", langs.size >= 11)
+        assertTrue(langs.containsAll(listOf("hindi", "kannada", "telugu", "malayalam", "portuguese")))
+    }
+
+    /** The same server arriving from two answers is one server, not two downloads. */
+    @Test fun `the merge does not duplicate a server`() {
+        val merged = mergeServerLists(neagley, neagley.reversed())
+        assertEquals(neagley.size, merged.size)
+    }
+
+    /** And the whole merged list still reaches the sheet intact. */
+    @Test fun `nothing is lost from the merge to the sheet`() {
+        val cached = listOf(
+            PlaySource(id = "c1", provider = "Server 1", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/a.mp4"),
+        )
+        val merged = mergeServerLists(cached, neagley)
+        assertEquals(merged.size, downloadOrder(merged).size)
     }
 }

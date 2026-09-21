@@ -97,3 +97,16 @@ internal fun preferredIndex(candidates: List<PlaySource>, title: String): Int {
     val hit = candidates.indexOfFirst { languageKeyOf(it).contains(wanted) }
     return if (hit >= 0) hit else 0
 }
+
+/**
+ * Every source from every answer, none dropped, first appearance wins.
+ *
+ * The sheet used to take one answer as the whole truth: whatever the player had cached, or
+ * whatever one call returned. Measured on the owner's screen (2026-09-21) that was two
+ * servers carrying one language where the gateway holds 58 carrying ten, so nine languages
+ * were never offered. The three answers are complements — the cache is instant but short,
+ * the quick call is measured but not exhaustive, the deep call is exhaustive but slow — so
+ * they are merged by URL and the result is the union, never the last one to arrive.
+ */
+internal fun mergeServerLists(vararg answers: List<PlaySource>): List<PlaySource> =
+    answers.flatMap { it }.filter { it.url.isNotBlank() }.distinctBy { it.url }
