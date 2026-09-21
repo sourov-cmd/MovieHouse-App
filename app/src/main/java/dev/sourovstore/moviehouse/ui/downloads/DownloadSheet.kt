@@ -82,31 +82,32 @@ fun DownloadSheet(
     // The helper holds an open loader, so it is released the moment the sheet goes away.
     val close: () -> Unit = { prepared?.release(); prepared = null; onClose() }
 
-    // The sheet resolves its own servers rather than trusting whatever the page happened to
-    // have: a download is started minutes after a page was opened, and these URLs are signed
-    // for minutes, not hours.
-    // The whole list, from every place that has one, and published as it grows.
-    // -------------------------------------------------------------------------
-    // The owner's report, 2026-09-21: the download sheet still offered two servers, both
-    // carrying one language, on Neagley and on most titles, and only the first would ever
-    // download. His screenshot settled which list that was — "Server 1 · Hindi" and
-    // "Server 2 · Hindi" are labels the gateway never makes, measured live: its 58 sources
-    // for this title carry ten different languages and no bare one. So the sheet had been
-    // handed whatever the player had cached, and that was two entries, which is a sheet
-    // that has lost nine languages.
+    // The measured list is the truth; the cache is only a head start to show.
+    // ---------------------------------------------------------------------
+    // The owner's report, 2026-09-21: the sheet offered two servers, both carrying one
+    // language, on Neagley and on most titles, and only the first would download — and
+    // separately, that our app shows languages the other catalogue does not have. Both
+    // faults came from one decision: whatever was already cached was used as the whole
+    // answer. His screenshot showed what that list was — "Server 1 · Hindi" and
+    // "Server 2 · Hindi" are labels our own resolver builds from the title's bracket, not
+    // labels the measured catalogue makes (its 58 sources for this title carry ten
+    // languages and no bare one). A cached pair of those, taken as the answer, is a sheet
+    // that lost nine languages and can advertise one no catalogue measured.
     //
-    // So nothing is now taken as the whole answer. Whatever is already cached goes up
-    // first (instant), then the quick measured call the Play tap waits on, then the deep
-    // pass, then the app's own resolver only if all of those came back empty. Each answer
-    // is merged in and republished, so the sheet fills in front of the viewer instead of
-    // hiding everything behind the slowest call.
+    // So the sheet now shows the cache to fill the first moment, then replaces it with what
+    // the gateway measured — the quick call the Play tap already waits on (1.1 s for this
+    // title), then the deep pass (13-20 s) — and remembers that measured list. Our own
+    // resolver runs only when neither call answers, and its list is never mixed in, because
+    // the audio menu has to be the catalogue's own list and nothing else.
     LaunchedEffect(type, tmdbId, season, episode) {
         Downloads.init(context)
         var list = PlayCache.get(type, tmdbId, season, episode)?.sources.orEmpty()
+        candidates = downloadOrder(list)
+        candidateIndex = preferredIndex(candidates, title)
 
         fun publish(extra: List<PlaySource>) {
             if (extra.isEmpty()) return
-            list = mergeServerLists(list, extra)
+            list = extra
             candidates = downloadOrder(list)
             if (!serverTouched) candidateIndex = preferredIndex(candidates, title)
             runCatching {
@@ -114,20 +115,20 @@ fun DownloadSheet(
             }
         }
 
-        publish(emptyList())
         if (list.isEmpty()) status = "Looking for a server that can be saved"
 
-        // The quick call is what the Play tap already waits on: measured at 1.1 s for this
-        // title against the deep pass's 13-20 s.
-        runCatching { Api.play(type, tmdbId, season, episode, full = false) }
-            .getOrNull()?.let { if (it.sources.isNotEmpty()) publish(it.sources) }
+        val quick = runCatching { Api.play(type, tmdbId, season, episode, full = false) }
+            .getOrNull()?.sources.orEmpty()
+        if (quick.isNotEmpty()) publish(quick)
 
-        // The deep pass measures every server, and is used for what it adds.
-        runCatching { Api.play(type, tmdbId, season, episode, full = true) }
-            .getOrNull()?.let { if (it.sources.isNotEmpty()) publish(it.sources) }
+        val deep = runCatching { Api.play(type, tmdbId, season, episode, full = true) }
+            .getOrNull()?.sources.orEmpty()
+        // The deep pass measures every server, so it is used for what it adds to the quick
+        // one; the two together are the catalogue's own list.
+        if (deep.isNotEmpty()) publish(mergeServerLists(deep, quick))
 
-        // Last resort, and only when nothing above answered, because this list carries the
-        // fewest languages of the three.
+        // Last resort only, and never joined to a measured answer: this list names editions
+        // from the title's bracket, which is how a language no catalogue has reaches a menu.
         if (list.isEmpty()) {
             runCatching {
                 MovieBoxClient.resolve(type, title, year, season, episode, startIndex = 1)

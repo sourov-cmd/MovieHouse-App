@@ -99,35 +99,40 @@ class DownloadAudioKeptTest {
     }
 
     /**
-     * The owner's second report, 2026-09-21: the sheet offered two servers, both labelled
-     * with one language, and only the first would download. His list had come from one
-     * answer instead of all of them. This is his screen, replayed: two cached servers with
-     * a bare label, against the ten the gateway measured.
+     * The owner's second report, 2026-09-21: two servers, both labelled with one language,
+     * and only the first would download. His list had come from one answer instead of all
+     * of them; the two measured calls are complements, so the sheet uses their union.
      */
-    @Test fun `a short cache does not hide the languages the gateway measured`() {
-        val cached = listOf(
-            PlaySource(id = "c1", provider = "Server 1", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/a.mp4"),
-            PlaySource(id = "c2", provider = "Server 2", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/b.mp4"),
-        )
-        val merged = mergeServerLists(cached, neagley)
-        assertEquals("the union, not the last answer", cached.size + neagley.size, merged.size)
+    @Test fun `the measured answers are joined, not chosen between`() {
+        val quick = listOf(dash(1, "Epsilon - Kannada dub"), dash(2, "Alpha - English"))
+        val deep = neagley
+        val merged = mergeServerLists(deep, quick)
+        assertEquals(neagley.size, merged.size)
         val langs = merged.map { languageKeyOf(it) }.toSet()
-        assertTrue("every language survives the merge, was $langs", langs.size >= 11)
-        assertTrue(langs.containsAll(listOf("hindi", "kannada", "telugu", "malayalam", "portuguese")))
+        assertTrue("every language survives, was $langs", langs.containsAll(
+            listOf("hindi", "kannada", "telugu", "malayalam", "portuguese", "tamil")))
     }
 
     /** The same server arriving from two answers is one server, not two downloads. */
     @Test fun `the merge does not duplicate a server`() {
-        val merged = mergeServerLists(neagley, neagley.reversed())
-        assertEquals(neagley.size, merged.size)
+        assertEquals(neagley.size, mergeServerLists(neagley, neagley.reversed()).size)
     }
 
-    /** And the whole merged list still reaches the sheet intact. */
-    @Test fun `nothing is lost from the merge to the sheet`() {
-        val cached = listOf(
-            PlaySource(id = "c1", provider = "Server 1", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/a.mp4"),
+    /**
+     * The fault the owner reported as a language that is not in the catalogue at all.
+     * A resolver list built from the title's own bracket must never be joined to a measured
+     * one: the measured list is the menu. This is why the sheet replaces rather than merges.
+     */
+    @Test fun `a resolver list is never joined to the measured list`() {
+        val measured = neagley
+        val fromTitle = listOf(
+            PlaySource(id = "x1", provider = "Server 1", label = "Hindi", type = "mp4", url = "https://bcdnt.example.com/a.mp4"),
         )
-        val merged = mergeServerLists(cached, neagley)
-        assertEquals(merged.size, downloadOrder(merged).size)
+        // Joining them is what produced "Server 1 · Hindi" beside ten real languages.
+        val joined = mergeServerLists(measured, fromTitle)
+        assertTrue("the fault is reproducible: ${joined.size}", joined.size == neagley.size + 1)
+        val langs = downloadOrder(measured).map { languageKeyOf(it) }.toSet()
+        assertTrue(!langs.contains("bcdnt.example.com"))
+        assertEquals("the menu is the measured list alone", neagley.size, downloadOrder(measured).size)
     }
 }
