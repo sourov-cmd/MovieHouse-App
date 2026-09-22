@@ -31,16 +31,21 @@ data class DownloadEntry(
 )
 
 /**
- * `57:22`, `1:04:11` — the row's duration exactly as MovieBox shows it, from the file's own
- * seconds. Null when the catalogue states no length, so the row shows only its size rather than a
- * made-up time (the owner's rule: nothing approximate).
+ * `57:22`, `01:01:37` — the row's duration exactly as the reference app shows it, from the file's
+ * own seconds. Null when the catalogue states no length, so the row shows only its size rather than
+ * a made-up time (the owner's rule: nothing approximate).
+ *
+ * The hour is zero-padded because that is what his Game of Thrones recording shows
+ * (`167.2MB | 01:01:37`, measured off the frame on 2026-09-23); under an hour there is no hour
+ * field at all (`149.3MB | 57:22` on Neagley). This file used to print `1:04:11`, which was nobody's
+ * measurement.
  */
 fun runtimeText(durationSec: Int): String? {
     if (durationSec <= 0) return null
     val h = durationSec / 3600
     val m = (durationSec % 3600) / 60
     val s = durationSec % 60
-    return if (h > 0) String.format(java.util.Locale.ROOT, "%d:%02d:%02d", h, m, s)
+    return if (h > 0) String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", h, m, s)
     else String.format(java.util.Locale.ROOT, "%d:%02d", m, s)
 }
 
@@ -121,6 +126,22 @@ fun defaultRung(rungs: List<Int>): Int? = rungs.firstOrNull()
 fun seasonRungs(plans: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.SeasonPlan>, se: Int): List<Int> =
     plans.firstOrNull { it.se == se }?.rungs?.keys?.sorted().orEmpty()
 
+/**
+ * Every episode of one season, as the catalogue counts them — the list the sheet asks about.
+ *
+ * Deliberately not per rung: a season can publish eight episodes at 480 and six at 1080, and an
+ * answer covers every rung at once, so asking per rung would ask twice for the same episode and
+ * still miss the episodes only the other rung has (which is how the old sheet ended up with rows
+ * it never filled).
+ */
+fun seasonEpisodeKeys(
+    plans: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.SeasonPlan>, se: Int,
+): List<Pair<Int, Int>> {
+    val plan = plans.firstOrNull { it.se == se } ?: return emptyList()
+    val count = maxOf(plan.maxEp, plan.rungs.values.maxOrNull() ?: 0)
+    return (1..count).map { se to it }
+}
+
 /** Every season number MovieBox publishes for this subject, in order. */
 fun seasonNumbers(plans: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.SeasonPlan>): List<Int> =
     plans.map { it.se }.sorted()
@@ -174,3 +195,108 @@ fun fileAtRung(
 
 /** True when a row is ready to be taken: it names a real file. */
 fun isReady(entry: DownloadEntry): Boolean = entry.url.isNotBlank()
+
+/**
+ * EVERY RUNG OF AN EPISODE IS KEPT, SO A TAB IS NEVER ASKED FOR TWICE (owner, 2026-09-23)
+ * ---------------------------------------------------------------------------------------------
+ * *"ধরেন আমি Neagley ডাউনলোডের ওইখানে 1080p তে সিলেক্ট করা আছে ওই সময় যদি আমি Audio পরিবর্তন করি
+ * তাহলে ওইখানে আর কত ডিউরেশনের ভিডিও তা দেখায় না আবার অনেক সময় যদি আমি তারপরে আরেকটা অন্য
+ * Resulation এ সিলেক্ট করে আবার সেটাতে যাই তখন আবার দেখায়"*.
+ *
+ * That flicker was a rung-shaped hole in the old sheet: every answer it kept was the ONE file it
+ * had asked for at the rung that was selected, so changing the tab (or the language, which throws
+ * the whole cache away) left the row with nothing to draw until a new ask came back. An episode's
+ * answer now holds every rung the catalogue publishes ([MovieBoxMobile.episodeDownloadRungs]) and
+ * the rows are built from it, purely — so a tab change is instant, an audio change costs one round
+ * of asks and no row ever loses the numbers it had.
+ *
+ * [sizes] carries byte counts measured off the files themselves (`Content-Range`) for the entries
+ * whose own answer publishes none, keyed by the file's identity, so a measured size survives a tab
+ * change too.
+ */
+fun withAnswers(
+    rows: List<DownloadEntry>,
+    answers: Map<Pair<Int, Int>, List<dev.sourovstore.moviehouse.data.MovieBoxMobile.DownloadFile>>,
+    height: Int,
+    sizes: Map<String, Long> = emptyMap(),
+): List<DownloadEntry> = rows.map { row ->
+    val answer = answers[row.se to row.ep]
+    val pick = answer?.let { fileAtRung(it, height) } ?: return@map row
+    val measured = sizes[dev.sourovstore.moviehouse.data.MovieBoxMobile.fileIdentity(pick.url)] ?: 0L
+    row.copy(
+        height = height,
+        bytes = if (pick.bytes > 0) pick.bytes else measured,
+        url = pick.url,
+        codec = pick.codec,
+        vip = pick.vip,
+        resourceId = pick.resourceId,
+        durationSec = if (pick.durationSec > 0) pick.durationSec else row.durationSec,
+        headers = pick.headers,
+    )
+}
+
+/**
+ * The episodes whose answer has arrived and holds no copy at this rung — the only ones allowed to
+ * say "Not available at 480P". An episode still being asked about says nothing at all, because
+ * "not answered yet" and "they do not have it" are different facts (owner's rule: nothing
+ * approximate).
+ */
+fun missingAt(
+    rows: List<DownloadEntry>,
+    answers: Map<Pair<Int, Int>, List<dev.sourovstore.moviehouse.data.MovieBoxMobile.DownloadFile>>,
+    height: Int,
+): Set<Pair<Int, Int>> = rows.mapNotNull { row ->
+    val key = row.se to row.ep
+    val answer = answers[key] ?: return@mapNotNull null
+    if (fileAtRung(answer, height) == null && !isReady(row)) key else null
+}.toSet()
+
+// ---------------------------------------------------------------------------------------------
+// THE ROW, THE SEASON PICKER AND THE LINE UNDER THE TITLE (owner, 2026-09-23)
+// ---------------------------------------------------------------------------------------------
+// Measured off his two reference recordings, frame by frame:
+//
+//   Neagley (one season)      rows read `E01`,      under them `149.3MB | 57:22`
+//   Game of Thrones (eight)   rows read `S01 E01`,  under them `167.2MB | 01:01:37`,
+//                             and the card carries a second pill, `Season 01 v`, whose sheet
+//                             is titled `8 seasons` and lists `Season 01` … `Season 08`.
+//
+// So the season prefix is not decoration: it appears exactly when a title has more than one
+// season, which is also exactly when the picker appears. Kept here, pure, so the strings in the
+// sheet are the strings a test asserts.
+
+/** `E01`, or `S01 E01` on a title that has more than one season — their row, to the character. */
+fun rowTitle(se: Int, ep: Int, multiSeason: Boolean): String =
+    if (multiSeason && se > 0) String.format(java.util.Locale.ROOT, "S%02d E%02d", se, ep)
+    else String.format(java.util.Locale.ROOT, "E%02d", ep)
+
+/** `Season 01` — the pill's label and the picker's rows. */
+fun seasonLabel(se: Int): String = "Season " + se.toString().padStart(2, '0')
+
+/** `1 season` / `8 seasons` — the picker's own title, the way they title it. */
+fun seasonSheetTitle(count: Int): String = if (count == 1) "1 season" else "$count seasons"
+
+/**
+ * The line under a row's title: `149.3MB | 57:22`, their spacing exactly.
+ *
+ * Nothing is invented and nothing is filled in with a guess:
+ *  - a size is the catalogue's own byte count (or the file's measured one), or it is absent;
+ *  - a length is the file's own seconds, falling back to the episode's known runtime;
+ *  - a rung the origin turns out to have no copy of at all says so, rather than showing a row
+ *    that cannot be taken;
+ *  - while the answer for a row is still on its way the line is EMPTY, because that is what the
+ *    reference app shows for a row it has not filled in yet (his Malayalam clip: the list is
+ *    blank for a moment and then every row has its size).
+ */
+fun rowLine(
+    bytes: Long,
+    durationSec: Int,
+    fallbackDurationSec: Int,
+    height: Int,
+    unavailable: Boolean,
+): String {
+    if (unavailable) return "Not available at ${height}P"
+    val size = downloadSizeText(bytes)
+    val dur = runtimeText(durationSec) ?: runtimeText(fallbackDurationSec)
+    return listOfNotNull(size, dur).joinToString(" | ")
+}

@@ -7,6 +7,33 @@
   },
   "releases": [
     {
+      "versionCode": 45,
+      "versionName": "1.2.23",
+      "date": "2026-09-23",
+      "highlights": [
+        {
+          "title": "Every quality a series really has",
+          "body": "The Download sheet now offers each episode at every resolution the library publishes for it — 480p included — instead of only the one it happened to hand over first."
+        },
+        {
+          "title": "How big it is, on every row",
+          "body": "Each episode shows its real size and its length, like 149.3MB | 57:22, and the numbers stay put when you switch quality or audio."
+        },
+        {
+          "title": "A season dropdown",
+          "body": "A series with several seasons gets a Season picker beside the language, and its rows are numbered S01 E01 so you always know what you are saving."
+        },
+        {
+          "title": "Nothing covers the picture",
+          "body": "The audio and season sheets on the watch page now open under the video like the Download sheet, and scroll inside themselves."
+        },
+        {
+          "title": "Downloads keep their artwork offline",
+          "body": "A saved film keeps its poster on the phone, so the Downloads shelf looks right with no network — older downloads pick theirs up too."
+        }
+      ]
+    },
+    {
       "versionCode": 44,
       "versionName": "1.2.22",
       "date": "2026-09-22",

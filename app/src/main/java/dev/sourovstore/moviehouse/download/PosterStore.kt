@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -32,6 +33,9 @@ object PosterStore {
     private val io = CoroutineScope(Dispatchers.IO)
     private val client by lazy { OkHttpClient() }
 
+    /** Decoded pictures, kept so scrolling the shelf does not decode the same file again. */
+    private val decoded = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+
     private fun dir(ctx: Context): File =
         File(ctx.filesDir, "downloads/posters").apply { runCatching { mkdirs() } }
 
@@ -51,27 +55,65 @@ object PosterStore {
      * falls back to the URL while there is still a network.
      */
     fun keep(ctx: Context, id: String, url: String?) {
-        if (id.isBlank() || url.isNullOrBlank() || !url.startsWith("http")) return
+        if (!needsFetch(stored(ctx, id) != null, url)) return
+        io.launch { fetch(ctx, id, url) }
+    }
+
+    /**
+     * WHY THE POSTER WAS STILL MISSING OFFLINE (owner, 2026-09-23)
+     * -----------------------------------------------------------------------------------------
+     * *"আর ভাই এখানে অফলাইনে ডাউনলোড করা ভিডিওর ব্যানার দেখাচ্ছে না কেনো এটাও ফিক্সড করিয়েন"* — the
+     * second time he has reported it, so the first fix was not enough. Two holes were left:
+     *
+     * ১. Writing the file was FIRE AND FORGET at the moment the download started. If the fetch
+     *    lost its race with the app being closed, or the artwork's URL answered slowly, or the
+     *    download had been started by a build that had no [PosterStore] at all, the file simply
+     *    never existed — and offline there is no second chance. It is now also fetched from the
+     *    shelf, the moment a row is drawn without one ([needsFetch]), which heals every old
+     *    download the next time the owner opens Downloads with a network.
+     * ২. The picture was handed to the image loader as a `File`. It is drawn from a bitmap decoded
+     *    here instead ([decode]), so nothing about a loader's cache, its fetchers or its network
+     *    observer can come between a file on this phone and the row that draws it.
+     */
+    fun needsFetch(stored: Boolean, url: String?): Boolean =
+        !stored && !url.isNullOrBlank() && url.startsWith("http")
+
+    /** Fetches the artwork and returns the file it was written to, or null. Never throws. */
+    suspend fun fetch(ctx: Context, id: String, url: String?): File? = withContext(Dispatchers.IO) {
+        if (id.isBlank() || url.isNullOrBlank() || !url.startsWith("http")) return@withContext null
         val target = file(ctx, id)
-        if (target.exists() && target.length() > 0) return
-        io.launch {
-            runCatching {
-                client.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                    val body = r.body ?: return@use
-                    if (!r.isSuccessful) return@use
-                    val bytes = body.bytes()
-                    // A tiny body is an error page, not a poster.
-                    if (bytes.size < 512) return@use
-                    val tmp = File(target.parentFile, target.name + ".part")
-                    tmp.writeBytes(bytes)
-                    tmp.renameTo(target)
-                }
+        if (target.exists() && target.length() > 0) return@withContext target
+        // The catalogue's own resized variant: a few tens of kilobytes at the width a row draws,
+        // instead of the full-size cover (see MbImg).
+        val want = dev.sourovstore.moviehouse.data.MbImg.sized(url, 324) ?: url
+        runCatching {
+            client.newCall(Request.Builder().url(want).build()).execute().use { r ->
+                if (!r.isSuccessful) return@use null
+                val bytes = r.body.bytes()
+                // A tiny body is an error page, not a poster.
+                if (bytes.size < 512) return@use null
+                val tmp = File(target.parentFile, target.name + ".part")
+                tmp.writeBytes(bytes)
+                if (tmp.renameTo(target)) target else null
             }
-        }
+        }.getOrNull()
+    }
+
+    /** The kept picture as a bitmap, decoded once and remembered. Null when it cannot be read. */
+    fun decode(file: File): android.graphics.Bitmap? {
+        val key = file.absolutePath + ":" + file.lastModified()
+        decoded[key]?.let { return it }
+        val bmp = runCatching {
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull() ?: return null
+        decoded[key] = bmp
+        return bmp
     }
 
     /** Taken with the download it belongs to, so nothing is left behind on the phone. */
     fun forget(ctx: Context, id: String) {
         runCatching { file(ctx, id).delete() }
+        decoded.keys.filter { it.startsWith(file(ctx, id).absolutePath + ":") }
+            .forEach { decoded.remove(it) }
     }
 }

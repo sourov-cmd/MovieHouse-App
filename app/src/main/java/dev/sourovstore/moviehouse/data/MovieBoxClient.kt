@@ -1820,22 +1820,54 @@ object MovieBoxClient {
         }
 
     /**
+     * ONE EPISODE'S DOWNLOAD LIST — EVERY RUNG THE CATALOGUE PUBLISHES (owner, 2026-09-23)
+     *
+     * The sheet's own source now. Two asks (the episode-scoped file list and the resource
+     * listing), every rung they name, with the sizes and lengths the catalogue states — see
+     * [MovieBoxMobile.episodeDownloadRungs] for why the old path could only ever answer with one
+     * rung and no size. The TV door is asked only when the phone door names nothing at all.
+     */
+    suspend fun episodeRungsOf(
+        subjectId: String, se: Int, ep: Int,
+    ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val phone = runCatching { MovieBoxMobile.episodeDownloadRungs(mob, subjectId, se, ep) }
+            .getOrElse { emptyList() }
+        if (phone.isNotEmpty()) return@withContext phone
+        val tv = r.tv ?: return@withContext emptyList()
+        runCatching { MovieBoxMobile.episodeDownloadRungs(tv, subjectId, se, ep) }
+            .getOrElse { emptyList() }
+    }
+
+    /**
      * One episode's downloadable files, resolved the same way the player resolves it, for a series
      * whose subject answer carries no per-episode files (owner's Neagley, 2026-09-22).
+     *
+     * Since 2026-09-23 this is the DEEPER of the two paths: the sheet fills its rows from
+     * [episodeRungsOf] (two asks, the catalogue's own sizes) and comes here only when a rung the
+     * viewer actually chose has no file in that answer — the last thing before telling them it
+     * cannot be taken. Both answers are folded together so a rung named by either one is offered.
      */
     suspend fun episodeFilesOf(
         subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
     ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
         val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
         val mob = r.mobile ?: return@withContext emptyList()
+        val listed = runCatching { MovieBoxMobile.episodeDownloadRungs(mob, subjectId, se, ep) }
+            .getOrElse { emptyList() }
         val phone = runCatching { MovieBoxMobile.episodeDownloadFiles(mob, subjectId, se, ep, expectMin) }
             .getOrElse { emptyList() }
-        if (phone.isNotEmpty()) return@withContext phone
+        val both = MovieBoxMobile.mergeRungs(listed, phone)
+        if (both.isNotEmpty()) return@withContext both
         // The TV front door is a second, independent answer for the same episode and has carried
         // files for titles the phone door would not answer at all (see Recipe.tv).
         val tv = r.tv ?: return@withContext emptyList()
-        runCatching { MovieBoxMobile.episodeDownloadFiles(tv, subjectId, se, ep, expectMin) }
+        val tvListed = runCatching { MovieBoxMobile.episodeDownloadRungs(tv, subjectId, se, ep) }
             .getOrElse { emptyList() }
+        val tvPhone = runCatching { MovieBoxMobile.episodeDownloadFiles(tv, subjectId, se, ep, expectMin) }
+            .getOrElse { emptyList() }
+        MovieBoxMobile.mergeRungs(tvListed, tvPhone)
     }
 
     /** What a file really weighs, measured on the file itself. 0 when the CDN does not say. */

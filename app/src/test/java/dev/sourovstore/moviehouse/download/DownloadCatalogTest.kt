@@ -92,7 +92,10 @@ class DownloadCatalogTest {
     fun `duration reads mm ss from the file's own seconds, and nothing when unstated`() {
         assertEquals("57:22", runtimeText(57 * 60 + 22))
         assertEquals("41:23", runtimeText(41 * 60 + 23))
-        assertEquals("1:04:11", runtimeText(64 * 60 + 11))
+        // Their own hour format, measured off the reference app's Game of Thrones sheet on
+        // 2026-09-23: `01:01:37`, the hour zero-padded.
+        assertEquals("01:04:11", runtimeText(64 * 60 + 11))
+        assertEquals("01:01:37", runtimeText(3697))
         assertEquals(null, runtimeText(0))
         assertEquals(null, runtimeText(-5))
     }

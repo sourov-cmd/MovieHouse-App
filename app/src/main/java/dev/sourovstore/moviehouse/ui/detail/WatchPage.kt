@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -148,6 +151,18 @@ private fun PickerChip(label: String, onClick: () -> Unit) {
  * Their sheet: a title, a close cross, and the choices as full-width rows with the chosen one in
  * red. It rises over the page instead of pushing it down, which is what made the old
  * in-page dropdown feel like a form rather than a player.
+ *
+ * THE SMALL SCREEN'S PICKERS STAY UNDER THE VIDEO TOO (owner, 2026-09-23)
+ * ---------------------------------------------------------------------------------------------
+ * *"আমাদের যে ছোটো পর্দার পেজের ক্ষেত্রেও যে Audio এবং Season পরিবর্তনের অপশন আছে দেখিয়েনতো সেগুলোও
+ * কখনো ভিডিওর স্ক্রিনের উপর চলে যাবে নাকি যদি যায় তাহলে দয়া করে ফিক্সড করে দিয়েন"* — and they did:
+ * this was a full-screen box with a 55% black scrim over everything (the picture included) and a
+ * panel whose height simply grew with the number of options. Eight seasons at 64.dp a row is more
+ * than 500.dp, so on his phone it climbed straight over the playing video.
+ *
+ * Now it is docked exactly like the download sheet: [dockTop] is where the player's bottom edge
+ * really is ([dev.sourovstore.moviehouse.ui.downloads.SheetDock]), the scrim starts there — so the
+ * picture is neither covered nor dimmed — and the options scroll inside whatever room is left.
  */
 @Composable
 internal fun PickSheet(
@@ -156,9 +171,10 @@ internal fun PickSheet(
     selected: Int,
     onPick: (Int) -> Unit,
     onClose: () -> Unit,
+    dockTop: Dp = 0.dp,
 ) {
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+        Modifier.fillMaxSize().padding(top = dockTop).background(Color.Black.copy(alpha = 0.55f))
             .clickable { onClose() },
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -183,7 +199,13 @@ internal fun PickSheet(
                 ) { IconClose(15.dp, Color(0xFFBDBDBD)) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            // Scrolls inside the sheet: a series with eight seasons, or a title with ten dubs,
+            // cannot push this panel up over the video any more.
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
                 options.forEachIndexed { i, label ->
                     val on = i == selected
                     Box(
