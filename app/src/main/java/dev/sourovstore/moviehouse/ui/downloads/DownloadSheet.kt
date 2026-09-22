@@ -1,7 +1,7 @@
 package dev.sourovstore.moviehouse.ui.downloads
 
 import androidx.compose.foundation.background
-import dev.sourovstore.moviehouse.data.MbRegistry
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,44 +13,66 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import dev.sourovstore.moviehouse.ui.common.IconChevron
+import dev.sourovstore.moviehouse.ui.common.IconClose
+import dev.sourovstore.moviehouse.ui.common.IconDownload
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
-import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.MbRegistry
 import dev.sourovstore.moviehouse.data.MovieBoxClient
-import dev.sourovstore.moviehouse.data.PlayCache
-import dev.sourovstore.moviehouse.data.PlayResponse
+import dev.sourovstore.moviehouse.data.MovieBoxMobile
 import dev.sourovstore.moviehouse.data.PlaySource
-import dev.sourovstore.moviehouse.download.AudioChoice
+import dev.sourovstore.moviehouse.download.DownloadEntry
 import dev.sourovstore.moviehouse.download.DownloadMeta
-import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
-import dev.sourovstore.moviehouse.download.QualityChoice
-import dev.sourovstore.moviehouse.download.TransferRate
-import dev.sourovstore.moviehouse.download.planBytes
-import dev.sourovstore.moviehouse.download.sizeText
-import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.download.PosterStore
+import dev.sourovstore.moviehouse.download.defaultRung
+import dev.sourovstore.moviehouse.download.downloadRungs
+import dev.sourovstore.moviehouse.download.downloadSizeText
+import dev.sourovstore.moviehouse.download.episodesAtRung
+import dev.sourovstore.moviehouse.download.isMovieDownload
+import dev.sourovstore.moviehouse.download.runtimeText
 import dev.sourovstore.moviehouse.ui.theme.MhRed
-import dev.sourovstore.moviehouse.ui.theme.MhTextDim
-import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import dev.sourovstore.moviehouse.ui.theme.MhRedDark
+import dev.sourovstore.moviehouse.ui.theme.MbAccent
+import dev.sourovstore.moviehouse.ui.theme.MbSelected
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 
 /**
- * Choosing what to download, from what the film really offers.
+ * The Download sheet, laid out the way the reference catalogue's own app lays it out.
  * =============================================================================
- * Netflix asks two questions before it starts a download — how good, and in which language —
- * and every answer it offers is one the file can actually deliver. This sheet does the same,
- * and it will not offer a row it has not measured: the qualities and languages here come
- * out of the stream's own tracks, read by the same engine that will do the downloading.
+ * THE OWNER, 2026-09-22 (paraphrased; his verbatim Bengali is in the data-layer files): our
+ * Download list did not hold the right copies the reference app shows, and tapping Download took a
+ * lot of loading where the reference app takes none. His two videos showed it: the reference app
+ * opens instantly to a resolution tab, a language dropdown and a season of episodes each with its
+ * real size; ours opened onto a dump of Reading-Server-4-of-11 that probed servers one by one for
+ * twelve seconds each, showed no sizes, and failed on many titles.
  *
- * When a stream turns out to carry only one quality and one language, there is nothing to
- * ask, so the sheet says what it is and starts. Silence would be better than a menu of one.
+ * The whole difference is where the list comes from. The reference app does not probe: it reads
+ * ONE catalogue answer — every episode's per-resolution file with its real byte size, its length
+ * and whether it is premium (`MovieBoxClient.downloadFilesOf`) — and groups it into tabs
+ * ([downloadRungs]) and rows ([episodesAtRung]). The language dropdown is the same edition list the
+ * player uses ([MovieBoxClient.editionsOf]); picking one re-reads that edition's files. Sizes and
+ * lengths are the catalogue's own numbers, never estimated. Starting a download hands the exact
+ * chosen file to the same engine as before, so nothing about "what you pick is what you get"
+ * changes — only that the file is named from the list instead of found by probing.
+ *
+ * MovieHouse has no membership/purchase system (unlike the reference app's crown / "Unlock HD" /
+ * "Free downloads: N" quota), so every quality here is simply downloadable: the action is always
+ * the green Download button, nothing is locked. The layout is otherwise matched to the reference.
+ *
+ * The visible layout lives in [DownloadSheetBody], stateless, so the What's-new page can screenshot
+ * the very same UI with measured sample data — the picture cannot drift from what ships.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -64,445 +86,499 @@ fun DownloadSheet(
     season: Int?,
     episode: Int?,
     episodeTitle: String?,
+    subjectId: String?,
+    episodeRuntimeMin: Map<Int, Int> = emptyMap(),
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf("Reading what this film offers") }
-    var prepared by remember { mutableStateOf<DownloadStarter.Prepared?>(null) }
-    var candidates by remember { mutableStateOf<List<PlaySource>>(emptyList()) }
-    var candidateIndex by remember { mutableIntStateOf(0) }
-    // Once the viewer has picked a server by hand, a later answer must not move it.
-    var serverTouched by remember { mutableStateOf(false) }
-    var quality by remember { mutableStateOf<QualityChoice?>(null) }
-    var audio by remember { mutableStateOf<AudioChoice?>(null) }
-    var started by remember { mutableStateOf(false) }
+
+    var editions by remember { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
+    var currentSubjectId by remember { mutableStateOf(subjectId.orEmpty()) }
+    var files by remember { mutableStateOf<List<MovieBoxMobile.DownloadFile>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var selectedRung by remember { mutableStateOf<Int?>(null) }
+    var selectedKeys by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
+    var showLanguages by remember { mutableStateOf(false) }
+    var started by remember { mutableStateOf(false) }
 
-    // The helper holds an open loader, so it is released the moment the sheet goes away.
-    val close: () -> Unit = { prepared?.release(); prepared = null; onClose() }
+    val close: () -> Unit = { onClose() }
 
-    // The measured list is the truth; the cache is only a head start to show.
-    // ---------------------------------------------------------------------
-    // The owner's report, 2026-09-21: the sheet offered two servers, both carrying one
-    // language, on Neagley and on most titles, and only the first would download — and
-    // separately, that our app shows languages the other catalogue does not have. Both
-    // faults came from one decision: whatever was already cached was used as the whole
-    // answer. His screenshot showed what that list was — "Server 1 · Hindi" and
-    // "Server 2 · Hindi" are labels our own resolver builds from the title's bracket, not
-    // labels the measured catalogue makes (its 58 sources for this title carry ten
-    // languages and no bare one). A cached pair of those, taken as the answer, is a sheet
-    // that lost nine languages and can advertise one no catalogue measured.
-    //
-    // So the sheet now shows the cache to fill the first moment, then replaces it with what
-    // the gateway measured — the quick call the Play tap already waits on (1.1 s for this
-    // title), then the deep pass (13-20 s) — and remembers that measured list. Our own
-    // resolver runs only when neither call answers, and its list is never mixed in, because
-    // the audio menu has to be the catalogue's own list and nothing else.
-    LaunchedEffect(type, tmdbId, season, episode) {
+    // The editions this title has, once — the same list the player's language menu uses. A title
+    // with a single edition simply shows no dropdown.
+    LaunchedEffect(subjectId) {
+        val sid = subjectId
+        if (sid.isNullOrBlank()) return@LaunchedEffect
+        editions = runCatching { MovieBoxClient.editionsOf(sid) }.getOrElse { emptyList() }
+    }
+
+    // The chosen edition's files, from one read. Re-runs when the language changes, and that is the
+    // only "loading" the sheet ever shows — one quick catalogue call, not a server-by-server probe.
+    LaunchedEffect(currentSubjectId) {
+        val sid = currentSubjectId
+        if (sid.isBlank()) { loading = false; failure = "No downloads are available for this title."; return@LaunchedEffect }
+        loading = true
         Downloads.init(context)
-        var list = PlayCache.get(type, tmdbId, season, episode)?.sources.orEmpty()
-        candidates = downloadOrder(list)
-        candidateIndex = preferredIndex(candidates, title)
+        val f = runCatching { MovieBoxClient.downloadFilesOf(sid) }.getOrElse { emptyList() }
+        files = f
+        val rungs = downloadRungs(f)
+        selectedRung = selectedRung?.takeIf { it in rungs } ?: defaultRung(rungs)
+        selectedKeys = emptySet()
+        loading = false
+        failure = if (f.isEmpty()) "No downloadable files are listed for this title right now." else null
+    }
 
-        fun publish(extra: List<PlaySource>) {
-            if (extra.isEmpty()) return
-            list = extra
-            candidates = downloadOrder(list)
-            if (!serverTouched) candidateIndex = preferredIndex(candidates, title)
-            runCatching {
-                PlayCache.put(type, tmdbId, season, episode, PlayResponse(sources = list))
+    val currentEditionName = editions.firstOrNull { it.subjectId == currentSubjectId }?.name
+        ?: editions.firstOrNull { it.original }?.name
+        ?: "Original Audio"
+
+    val rungs = remember(files) { downloadRungs(files) }
+    val isMovie = remember(files) { isMovieDownload(files) }
+    val rows: List<DownloadEntry> = remember(files, selectedRung) {
+        selectedRung?.let { episodesAtRung(files, it) } ?: emptyList()
+    }
+    // A movie has nothing to choose between, so its single row is selected from the start.
+    LaunchedEffect(rows, isMovie) {
+        if (isMovie && rows.size == 1) selectedKeys = setOf(rows[0].se to rows[0].ep)
+    }
+
+    val selectedEntries = rows.filter { (it.se to it.ep) in selectedKeys }
+    val totalBytes = selectedEntries.sumOf { it.bytes }
+
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.74f)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .background(SheetBg)
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 16.dp, bottom = 12.dp)
+            ) {
+                if (showLanguages) {
+                    SelectLanguage(
+                        editions = editions,
+                        currentSubjectId = currentSubjectId,
+                        onPick = { ed ->
+                            if (ed.subjectId != currentSubjectId) currentSubjectId = ed.subjectId
+                            showLanguages = false
+                        },
+                        onClose = { showLanguages = false },
+                    )
+                } else {
+                    DownloadSheetBody(
+                        editionName = currentEditionName,
+                        hasMultipleEditions = editions.size > 1,
+                        rungs = rungs,
+                        selectedRung = selectedRung,
+                        rows = rows,
+                        isMovie = isMovie,
+                        movieTitle = title,
+                        selectedKeys = selectedKeys,
+                        episodeRuntimeMin = episodeRuntimeMin,
+                        loading = loading,
+                        failure = failure,
+                        started = started,
+                        totalBytes = totalBytes,
+                        selectedCount = selectedEntries.size,
+                        onClose = close,
+                        onOpenLanguages = { showLanguages = true },
+                        onPickRung = { selectedRung = it; selectedKeys = emptySet() },
+                        onToggle = { e ->
+                            val k = e.se to e.ep
+                            selectedKeys = if (k in selectedKeys) selectedKeys - k else selectedKeys + k
+                        },
+                        onDownload = {
+                            started = true
+                            scope.launch {
+                                startDownloads(
+                                    context = context,
+                                    entries = selectedEntries,
+                                    type = type,
+                                    tmdbId = tmdbId,
+                                    title = title,
+                                    poster = poster,
+                                    editionSubjectId = currentSubjectId,
+                                    editionCode = editions.firstOrNull { it.subjectId == currentSubjectId }?.code.orEmpty(),
+                                    editionLabel = currentEditionName,
+                                    seasonFallback = season,
+                                    episodeFallback = episode,
+                                    episodeTitle = episodeTitle,
+                                    runtimeMinFallback = runtimeMin,
+                                    episodeRuntimeMin = episodeRuntimeMin,
+                                )
+                                close()
+                            }
+                        },
+                    )
+                }
             }
         }
-
-        if (list.isEmpty()) status = "Looking for a server that can be saved"
-
-        // The catalogue only answers for its own ids. A title that arrived from the other
-        // library carries a local negative one and would come back 404, which is how this
-        // sheet ended up on two servers instead of ten in the first place.
-        val gwId = gatewayIdFor(tmdbId, title, type, year)
-        val quick = if (gwId > 0) {
-            runCatching { Api.play(type, gwId, season, episode, full = false) }
-                .getOrNull()?.sources.orEmpty()
-        } else emptyList()
-        if (quick.isNotEmpty()) publish(quick)
-
-        val deep = if (gwId > 0) {
-            runCatching { Api.play(type, gwId, season, episode, full = true) }
-                .getOrNull()?.sources.orEmpty()
-        } else emptyList()
-        // The deep pass measures every server, so it is used for what it adds to the quick
-        // one; the two together are the catalogue's own list.
-        if (deep.isNotEmpty()) publish(mergeServerLists(deep, quick))
-
-        // Last resort only, and never joined to a measured answer: this list names editions
-        // from the title's bracket, which is how a language no catalogue has reaches a menu.
-        if (list.isEmpty()) {
-            runCatching {
-                MovieBoxClient.resolve(type, title, year, season, episode, startIndex = 1)
-            }.getOrNull()?.let { publish(it) }
-        }
-
-        if (list.isEmpty()) {
-            failure = "No server for this title can be saved right now. Try again in a minute."
-        }
     }
+}
 
-    // Open candidates one after another until one really answers. A server that cannot be
-    // read is not a film that cannot be downloaded.
-    LaunchedEffect(candidates, candidateIndex) {
-        val src = candidates.getOrNull(candidateIndex) ?: return@LaunchedEffect
-        prepared?.release()
-        prepared = null
-        // The viewer is told which server is being read and how many there are, because a
-        // spinner that says nothing for half a minute reads as a broken app. Twelve seconds
-        // is the allowance per server: measured against live sources, one that has not
-        // answered by then is a server that is not going to answer, and moving on is faster
-        // than waiting on it.
-        status = "Reading " + src.provider.ifBlank { "the server" } +
-            (if (candidates.size > 1) "  (${candidateIndex + 1} of ${candidates.size})" else "")
-        val runtimeSec = (runtimeMin ?: 0) * 60
-        val p = DownloadStarter.open(context, src, runtimeSec, timeoutMs = 12_000)
-        if (p == null) {
-            if (candidateIndex + 1 < candidates.size) candidateIndex += 1
-            else failure = "None of the servers answered for a download. Try again in a minute."
-            return@LaunchedEffect
+/**
+ * The Download sheet's visible layout, with no network and no state of its own — every value is
+ * passed in. Kept apart from [DownloadSheet] so the What's-new page can render this exact UI with
+ * measured sample rows, the same way the audio menu and the shelf rows are shot.
+ */
+@Composable
+internal fun DownloadSheetBody(
+    editionName: String,
+    hasMultipleEditions: Boolean,
+    rungs: List<Int>,
+    selectedRung: Int?,
+    rows: List<DownloadEntry>,
+    isMovie: Boolean,
+    movieTitle: String,
+    selectedKeys: Set<Pair<Int, Int>>,
+    episodeRuntimeMin: Map<Int, Int>,
+    loading: Boolean,
+    failure: String?,
+    started: Boolean,
+    totalBytes: Long,
+    selectedCount: Int,
+    onClose: () -> Unit,
+    onOpenLanguages: () -> Unit,
+    onPickRung: (Int) -> Unit,
+    onToggle: (DownloadEntry) -> Unit,
+    onDownload: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        // ---- Header: Download + close
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Download", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            IconClose(size = 20.dp, tint = MhDim, modifier = Modifier.clickable { onClose() })
         }
-        prepared = p
-        quality = p.plan.qualities.firstOrNull()
-        audio = p.plan.audios.firstOrNull { it.isDefault } ?: p.plan.audios.firstOrNull()
-    }
+        Spacer(Modifier.height(14.dp))
 
-    Dialog(onDismissRequest = close) {
+        // ---- Resources card: uploader line + language dropdown + resolution tabs
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF141414))
-                .padding(18.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(CardBg)
+                .padding(14.dp)
         ) {
-            Text("Download", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                if (type == "tv" && season != null && episode != null) "$title · S$season E$episode"
-                else title,
-                color = MhTextSecondary, fontSize = 12.sp
-            )
-            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Resources", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text("Uploaded by MovieHouse", color = MhDim, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Text("?", color = MhDim, fontSize = 14.sp)
+            }
 
-            val p = prepared
-            when {
-                failure != null -> {
-                    Text(failure!!, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp)
-                    Spacer(Modifier.height(16.dp))
-                    SheetButton("Close") { close() }
+            if (hasMultipleEditions) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PillBg)
+                        .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
+                        .clickable { onOpenLanguages() }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(editionName, color = Color.White, fontSize = 13.sp)
+                    Spacer(Modifier.width(8.dp))
+                    IconChevron(size = 16.dp, tint = MhTextSec, modifier = Modifier.rotate(90f))
                 }
+            }
 
-                started -> {
-                    Text(
-                        "Saving to this phone. You can leave this page — progress is on the Downloads tab.",
-                        color = Color.White, fontSize = 13.sp, lineHeight = 19.sp
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    SheetButton("Done") { close() }
-                }
-
-                p == null -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(color = MhRed, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(status, color = MhTextSecondary, fontSize = 13.sp)
+            if (rungs.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SheetDivider()
+                Spacer(Modifier.height(12.dp))
+                Row {
+                    rungs.forEach { h ->
+                        ResolutionTab(label = "${h}P", selected = h == selectedRung) { onPickRung(h) }
+                        Spacer(Modifier.width(12.dp))
                     }
                 }
+            }
+        }
 
-                else -> {
-                    DownloadChoices(
-                        plan = p.plan,
-                        quality = quality,
-                        audio = audio,
-                        servers = candidates.mapIndexed { i, src ->
-                            src.provider.ifBlank { "Server ${i + 1}" } +
-                                (src.label.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: "")
-                        },
-                        serverIndex = candidateIndex,
-                        onQuality = { quality = it },
-                        onAudio = { audio = it },
-                        onServer = { if (it != candidateIndex) { candidateIndex = it; serverTouched = true } },
-                    )
+        Spacer(Modifier.height(14.dp))
 
-                    Spacer(Modifier.height(14.dp))
-                    /*
-                     * How big it is, and where that number comes from.
-                     * ---------------------------------------------------------------
-                     * The owner's report, 2026-09-15: a download from the origin library
-                     * does not say how many GB or MB it will be, where the older sources
-                     * did. The estimate above is bitrate × duration read out of the
-                     * stream's own tracks, and the origin's DASH manifests often declare
-                     * no bitrate at all, so it came back null and the line simply said
-                     * "Saved on this phone".
-                     *
-                     * The origin does publish the real size — `size` on its play-info
-                     * stream and on every entry of its file list (measured 2026-09-15: a
-                     * 1080p HEVC film 2,230,293,520 bytes, its 720p copy 1,487,211,349).
-                     * That number is carried on the source as `bytes`, so it is used when
-                     * the track estimate has nothing. Their own figure beats our estimate,
-                     * and neither is invented: with no size from either, the line still
-                     * says nothing rather than a guess.
-                     */
-                    val src = candidates.getOrNull(candidateIndex)
-                    val srcBytes = src?.bytes?.takeIf { it > 0 }
-                    val estimate = planBytes(p.plan, quality, audio)
-                    val bytes = estimate ?: srcBytes
-                    val sizeLine = sizeText(bytes)
-                    /*
-                     * "About" when the number is for the picture that was chosen, "Up to"
-                     * when it is the whole file's size and the chosen rung may be smaller.
-                     * An adaptive manifest carries several pictures behind one size, so
-                     * saying "about 2.2 GB" for its 480p rung would be a number we know to
-                     * be wrong. Their size is still worth showing — it is the ceiling.
-                     */
-                    val exact = estimate != null ||
-                        src?.type?.lowercase() == "mp4" ||
-                        (quality?.height ?: 0) >= (src?.height ?: 0)
-                    // What it will take, against what this phone actually has left. Read from
-                    // the volume the downloads are written to, so the number is this
-                    // download's own truth and not a figure about some other storage.
-                    val free = remember(quality, audio) { TransferRate.freeBytes(context) }
-                    val fits = TransferRate.fitsOnDisk(bytes, free)
-                    Text(
-                        buildString {
-                            append(
-                                when {
-                                    sizeLine == null -> "Saved on this phone"
-                                    exact -> "About $sizeLine on this phone"
-                                    else -> "Up to $sizeLine on this phone"
-                                }
-                            )
-                            TransferRate.freeText(free)?.let { append("  ·  ").append(it) }
-                        },
-                        color = MhTextDim, fontSize = 11.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    // Wi-Fi only stays the default, because nobody should spend their own
-                    // data by surprise. But the switch is here, next to the button that
-                    // starts the download, and not buried in Settings.
-                    DataSwitch(
-                        wifiOnly = dev.sourovstore.moviehouse.data.Settings.wifiOnlyDownloads,
-                        onChange = { wifiOnly ->
-                            dev.sourovstore.moviehouse.data.Settings.updateWifiOnlyDownloads(wifiOnly)
-                            runCatching { Downloads.applySettings() }
-                        },
-                    )
-                    if (!fits) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "There is not enough room on this phone for that. Free some space, or " +
-                                "pick a smaller size.",
-                            color = MhRed, fontSize = 11.sp, lineHeight = 16.sp
+        // ---- Episode list (or the single movie row), the part that fills the sheet
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                loading -> LoadingBadge()
+                failure != null -> Text(
+                    failure, color = MhTextSec, fontSize = 13.sp, lineHeight = 19.sp,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+                else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    rows.forEach { e ->
+                        EpisodeRow(
+                            entry = e,
+                            isMovie = isMovie,
+                            movieTitle = movieTitle,
+                            fallbackDurationSec = (episodeRuntimeMin[e.ep] ?: 0) * 60,
+                            selected = (e.se to e.ep) in selectedKeys,
+                            onToggle = { onToggle(e) },
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row {
-                        SheetButton("Cancel", primary = false) { close() }
-                        Spacer(Modifier.width(10.dp))
-                        SheetButton(
-                            "Download",
-                            enabled = (quality != null || p.plan.qualities.isEmpty()) && fits,
-                        ) {
-                            val meta = DownloadMeta(
-                                title = title,
-                                poster = poster,
-                                type = type,
-                                tmdbId = tmdbId,
-                                // Set only for a MovieBox-only title; see DownloadMeta.mbId.
-                                mbId = MbRegistry.get(tmdbId)?.subjectId.orEmpty(),
-                                season = season,
-                                episode = episode,
-                                episodeTitle = episodeTitle,
-                                sourceId = p.source.id,
-                                provider = p.source.provider,
-                                sourceType = p.source.type,
-                                chosenHeight = quality?.height ?: 0,
-                                chosenLang = audio?.lang.orEmpty(),
-                                chosenLangLabel = audio?.label.orEmpty(),
-                                estimatedBytes = bytes ?: 0,
-                                durationSec = p.plan.durationSec,
-                                headers = p.source.headers,
-                                createdAt = System.currentTimeMillis(),
-                            )
-                            val id = DownloadStarter.idFor(meta, quality?.height ?: 0, audio?.lang.orEmpty())
-                            started = true
-                            // The artwork is taken now, while there is a network, and kept
-                            // beside the video — see PosterStore.
-                            PosterStore.keep(context, id, poster)
-                            // Stamped with its owner before the first byte arrives, so the
-                            // shelf can be this account's shelf and nobody else's.
-                            DownloadShelf.claim(context, id)
-                            scope.launch { DownloadStarter.start(context, p, quality, audio, meta, id) }
-                        }
-                    }
                 }
+            }
+        }
+
+        // ---- Footer: selection summary + Download CTA
+        SheetDivider()
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val summary = when {
+                started -> "Saving to this phone…"
+                selectedCount == 0 -> if (isMovie) "Select to download" else "Select episodes"
+                else -> {
+                    val sz = downloadSizeText(totalBytes)
+                    if (isMovie) (sz ?: "")
+                    else "$selectedCount selected" + (sz?.let { "  ·  $it" } ?: "")
+                }
+            }
+            Text(summary, color = MhTextSec, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            DownloadCta(enabled = !started && selectedCount > 0, onClick = onDownload)
+        }
+    }
+}
+
+// ---- The "Select language" subsheet, one row per edition, selected row in the accent gradient.
+@Composable
+private fun SelectLanguage(
+    editions: List<MovieBoxMobile.Dub>,
+    currentSubjectId: String,
+    onPick: (MovieBoxMobile.Dub) -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Select language", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        IconClose(size = 20.dp, tint = MhDim, modifier = Modifier.clickable { onClose() })
+    }
+    Spacer(Modifier.height(12.dp))
+    SheetDivider()
+    Spacer(Modifier.height(12.dp))
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        editions.forEach { ed ->
+            val selected = ed.subjectId == currentSubjectId
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(if (selected) Modifier.background(AccentBrush) else Modifier.background(RowBg))
+                    .clickable { onPick(ed) }
+                    .padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    ed.name,
+                    color = if (selected) Accent else MhTextSec,
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RowTitle(t: String) {
-    Text(t, color = MhTextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(bottom = 4.dp))
-}
-
-@Composable
-private fun PickRow(label: String, on: Boolean, onClick: () -> Unit) {
+private fun EpisodeRow(
+    entry: DownloadEntry,
+    isMovie: Boolean,
+    movieTitle: String,
+    fallbackDurationSec: Int,
+    selected: Boolean,
+    onToggle: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Selection circle: a bordered ring when off, the accent filled with a dot when on.
         Box(
-            Modifier.size(16.dp).clip(RoundedCornerShape(8.dp))
-                .background(if (on) MhRed else Color(0xFF2E2E2E))
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+            Modifier.size(22.dp).clip(RoundedCornerShape(11.dp))
+                .then(
+                    if (selected) Modifier.background(MhRed)
+                    else Modifier.border(2.dp, MhDim, RoundedCornerShape(11.dp))
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(
+                if (isMovie) movieTitle else "E%02d".format(entry.ep),
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(3.dp))
+            // Real numbers only: the catalogue's size, and its length when it states one (else the
+            // episode's known runtime); a row with neither shows just the size.
+            val size = downloadSizeText(entry.bytes)
+            val dur = runtimeText(entry.durationSec) ?: runtimeText(fallbackDurationSec)
+            val line = listOfNotNull(size, dur).joinToString("  |  ")
+            if (line.isNotBlank()) Text(line, color = MhTextSec, fontSize = 12.sp)
+        }
     }
 }
 
-/**
- * Where the viewer decides whose data pays for this download.
- * Wi-Fi only is the default and stays the default; this is the switch, not a new rule.
- */
 @Composable
-private fun DataSwitch(wifiOnly: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        DataChip("Wi-Fi only", on = wifiOnly) { onChange(true) }
-        Spacer(Modifier.width(8.dp))
-        DataChip("Wi-Fi or mobile data", on = !wifiOnly) { onChange(false) }
-    }
-}
-
-@Composable
-private fun DataChip(label: String, on: Boolean, onClick: () -> Unit) {
+private fun ResolutionTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (on) MhRed else Color(0xFF232323))
+            .then(if (selected) Modifier.background(AccentBrush) else Modifier.background(PillBg))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 22.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Accent else MhTextSec,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
     }
 }
 
 @Composable
-private fun SheetButton(
-    label: String,
-    primary: Boolean = true,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
+private fun DownloadCta(enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                when {
-                    !enabled -> Color(0xFF2A2A2A)
-                    primary -> Color.White
-                    else -> Color(0xFF2A2A2A)
-                }
-            )
+            .clip(RoundedCornerShape(24.dp))
+            .then(if (enabled) Modifier.background(CtaBrush) else Modifier.background(Color(0xFF2A2B31)))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 26.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            color = when {
-                !enabled -> MhTextDim
-                primary -> Color.Black
-                else -> Color.White
-            },
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconDownload(size = 18.dp, tint = if (enabled) Color.White else MhDim)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Download",
+                color = if (enabled) Color.White else MhDim,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
+}
+
+@Composable
+private fun LoadingBadge() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = Accent, modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
+            Spacer(Modifier.height(10.dp))
+            Text("Loading…", color = MhTextSec, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun SheetDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF262730)))
 }
 
 /**
- * The questions themselves, kept separate from the resolving so they can be looked at — and
- * screenshotted for the What's new page — with real measured tracks and no network at all.
+ * Starts a download for each chosen file. The file URL is already known from the catalogue, so this
+ * hands it straight to the same engine the sheet always used ([DownloadStarter]) — which reads the
+ * file's real tracks and writes exactly them — rather than probing for a server first.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-internal fun DownloadChoices(
-    plan: dev.sourovstore.moviehouse.download.DownloadPlan,
-    quality: QualityChoice?,
-    audio: AudioChoice?,
-    servers: List<String>,
-    serverIndex: Int,
-    onQuality: (QualityChoice) -> Unit,
-    onAudio: (AudioChoice) -> Unit,
-    onServer: (Int) -> Unit,
+private suspend fun startDownloads(
+    context: android.content.Context,
+    entries: List<DownloadEntry>,
+    type: String,
+    tmdbId: Int,
+    title: String,
+    poster: String?,
+    editionSubjectId: String,
+    editionCode: String,
+    editionLabel: String,
+    seasonFallback: Int?,
+    episodeFallback: Int?,
+    episodeTitle: String?,
+    runtimeMinFallback: Int?,
+    episodeRuntimeMin: Map<Int, Int>,
 ) {
-    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-        if (plan.qualities.size > 1) {
-            RowTitle("Quality")
-            plan.qualities.forEach { q ->
-                val size = sizeText(q.bytes)
-                PickRow(
-                    label = q.label + if (size != null) "  ·  about $size" else "",
-                    on = quality?.height == q.height,
-                ) { onQuality(q) }
-            }
-        } else {
-            val only = plan.qualities.firstOrNull()
-            if (only != null) {
-                RowTitle("Quality")
-                val size = sizeText(only.bytes)
-                Text(
-                    buildString {
-                        append(only.label)
-                        if (size != null) append("  ·  about ").append(size)
-                        append("  ·  this server offers one size")
-                    },
-                    color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
+    for (entry in entries) {
+        val se = entry.se.takeIf { it > 0 } ?: seasonFallback
+        val ep = entry.ep.takeIf { it > 0 } ?: episodeFallback
+        val runtimeSec = when {
+            entry.durationSec > 0 -> entry.durationSec
+            (episodeRuntimeMin[entry.ep] ?: 0) > 0 -> episodeRuntimeMin[entry.ep]!! * 60
+            else -> (runtimeMinFallback ?: 0) * 60
         }
-
-        if (plan.audios.size > 1) {
-            Spacer(Modifier.height(8.dp))
-            RowTitle("Audio")
-            plan.audios.forEach { a -> PickRow(a.label, on = audio?.label == a.label) { onAudio(a) } }
-        } else {
-            val one = plan.audios.firstOrNull()
-            if (one != null) {
-                Spacer(Modifier.height(8.dp))
-                RowTitle("Audio")
-                Text(
-                    one.label + "  ·  the only track this server carries",
-                    color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-        }
-
-        if (servers.size > 1) {
-            Spacer(Modifier.height(10.dp))
-            RowTitle("Server")
-            servers.forEachIndexed { i, label ->
-                PickRow(label = label, on = i == serverIndex) { onServer(i) }
-            }
-            Text(
-                "Different servers carry different languages. Pick one to see what it has.",
-                color = MhTextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
-            )
-        }
+        val src = PlaySource(
+            id = "mb-dl:$editionSubjectId:${entry.se}:${entry.ep}:${entry.height}:" +
+                entry.url.substringBefore("?").takeLast(24),
+            provider = "",
+            label = editionLabel,
+            quality = "${entry.height}p",
+            type = "mp4",
+            url = entry.url,
+            headers = entry.headers,
+            mime = "video/mp4",
+            codec = entry.codec,
+            height = entry.height,
+            bytes = entry.bytes,
+            seconds = entry.durationSec,
+            origin = true,
+        )
+        val prepared = DownloadStarter.open(context, src, runtimeSec) ?: continue
+        val quality = prepared.plan.qualities.firstOrNull()
+        val audio = prepared.plan.audios.firstOrNull { it.isDefault } ?: prepared.plan.audios.firstOrNull()
+        val meta = DownloadMeta(
+            title = title,
+            poster = poster,
+            type = type,
+            tmdbId = tmdbId,
+            // The edition's own subject id, so an expired signed URL for this exact file/language
+            // can be re-resolved, and so the id below differs per language. Falls back to the
+            // title's registered subject when a title has no per-edition subject.
+            mbId = editionSubjectId.ifBlank { MbRegistry.get(tmdbId)?.subjectId.orEmpty() },
+            season = se,
+            episode = ep,
+            episodeTitle = episodeTitle,
+            sourceId = src.id,
+            provider = "",
+            sourceType = "mp4",
+            chosenHeight = quality?.height ?: entry.height,
+            chosenLang = editionCode,
+            chosenLangLabel = editionLabel,
+            estimatedBytes = entry.bytes,
+            durationSec = if (entry.durationSec > 0) entry.durationSec else prepared.plan.durationSec,
+            headers = entry.headers,
+            createdAt = System.currentTimeMillis(),
+        )
+        val id = DownloadStarter.idFor(meta, quality?.height ?: entry.height, editionCode)
+        PosterStore.keep(context, id, poster)
+        DownloadShelf.claim(context, id)
+        DownloadStarter.start(context, prepared, quality, audio, meta, id)
     }
 }
+
+// ---- Palette. THEIR SYSTEM, OUR COLOURS: the sheet copies the reference app's layout, but every
+// accent is MovieHouse red on MovieHouse grey — never their cyan-green (see Theme.kt / PlayerLook.kt).
+// Owner, 2026-09-22: "আমাদেরতো লাল কালার ... তাদের কালার নিলে আমাদের ব্রান্ডিং নষ্ট হয়". The selected-
+// state tokens are reused from the player so the whole app reads as one.
+private val SheetBg = Color(0xFF141519)
+private val CardBg = Color(0xFF1E1F25)
+private val RowBg = Color(0xFF23242B)
+private val PillBg = Color(0xFF2A2B31)
+private val PillBorder = Color(0xFF3A3B42)
+private val MhTextSec = Color(0xFFB3B3B3)
+private val MhDim = Color(0xFF6D6D6D)
+// The text of a selected tab / language row and the loading spinner: our red, bright enough to read.
+private val Accent = MbAccent
+// The selected tab / language row fill: the player's deep-red selection gradient.
+private val AccentBrush = MbSelected
+// The Download button: our brand red with white text, in the reference app's pill shape.
+private val CtaBrush = Brush.horizontalGradient(listOf(MhRed, MhRedDark))
