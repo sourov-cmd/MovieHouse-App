@@ -1797,6 +1797,17 @@ object MovieBoxClient {
         runCatching { MovieBoxMobile.dubs(mob, subjectId) }.getOrElse { emptyList() }
     }
 
+    /**
+     * Every downloadable file MovieBox lists for one subject (edition), all its episodes and
+     * rungs, from one read — so the download sheet can show a whole season's real per-episode
+     * sizes with no per-server probing, the way the reference app does (owner, 2026-09-22).
+     */
+    suspend fun downloadFilesOf(subjectId: String): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        runCatching { MovieBoxMobile.downloadFiles(mob, subjectId) }.getOrElse { emptyList() }
+    }
+
     /** The playable shorts of one subject, in their order. Empty on any failure. */
     suspend fun clipsOf(subjectId: String, page: Int = 1): List<MovieBoxMobile.Clip> =
         withContext(Dispatchers.IO) {
