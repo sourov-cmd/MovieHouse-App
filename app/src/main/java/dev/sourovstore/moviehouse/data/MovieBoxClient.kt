@@ -1808,6 +1808,40 @@ object MovieBoxClient {
         runCatching { MovieBoxMobile.downloadFiles(mob, subjectId) }.getOrElse { emptyList() }
     }
 
+    /**
+     * A series' seasons with the rungs and per-rung episode counts MovieBox publishes for them —
+     * the answer the download sheet lays a season out from (see [MovieBoxMobile.seasonPlansFrom]).
+     */
+    suspend fun seasonPlansOf(subjectId: String): List<MovieBoxMobile.SeasonPlan> =
+        withContext(Dispatchers.IO) {
+            val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+            val mob = r.mobile ?: return@withContext emptyList()
+            runCatching { MovieBoxMobile.seasonPlans(mob, subjectId) }.getOrElse { emptyList() }
+        }
+
+    /**
+     * One episode's downloadable files, resolved the same way the player resolves it, for a series
+     * whose subject answer carries no per-episode files (owner's Neagley, 2026-09-22).
+     */
+    suspend fun episodeFilesOf(
+        subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
+    ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        val mob = r.mobile ?: return@withContext emptyList()
+        val phone = runCatching { MovieBoxMobile.episodeDownloadFiles(mob, subjectId, se, ep, expectMin) }
+            .getOrElse { emptyList() }
+        if (phone.isNotEmpty()) return@withContext phone
+        // The TV front door is a second, independent answer for the same episode and has carried
+        // files for titles the phone door would not answer at all (see Recipe.tv).
+        val tv = r.tv ?: return@withContext emptyList()
+        runCatching { MovieBoxMobile.episodeDownloadFiles(tv, subjectId, se, ep, expectMin) }
+            .getOrElse { emptyList() }
+    }
+
+    /** What a file really weighs, measured on the file itself. 0 when the CDN does not say. */
+    suspend fun measuredBytes(url: String, headers: Map<String, String>): Long =
+        MovieBoxMobile.fileBytes(url, headers)
+
     /** The playable shorts of one subject, in their order. Empty on any failure. */
     suspend fun clipsOf(subjectId: String, page: Int = 1): List<MovieBoxMobile.Clip> =
         withContext(Dispatchers.IO) {

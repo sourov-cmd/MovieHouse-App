@@ -102,3 +102,75 @@ fun isMovieDownload(files: List<MovieBoxMobile.DownloadFile>): Boolean =
  * ready list and a size they can save without unlocking; higher rungs are one tap away.
  */
 fun defaultRung(rungs: List<Int>): Int? = rungs.firstOrNull()
+
+// ---------------------------------------------------------------------------------------------
+// A SERIES' SEASON, LAID OUT FROM MOVIEBOX'S OWN `season-info` (owner, 2026-09-22)
+// ---------------------------------------------------------------------------------------------
+// His video: the sheet said "No downloadable files are listed for this title right now." for every
+// language of a series, because the only list it read (`subject-api/get`) carries a movie's files
+// and not an episode's. `season-info` does answer for a series — measured through his own
+// Bangladeshi line, 2026-09-22: Neagley se 1 = 8 episodes at 360/480/1080; Squid Game = 9, 7 and 6
+// episodes across three seasons at the same three rungs. So the tabs and the rows come from that,
+// instantly and with no probing, and each row's FILE is resolved when it is needed.
+//
+// A row with no file yet is not a lie and not a spinner: it shows the episode and its length, its
+// size appears the moment the file answers, and a row MovieBox turns out to have no file for says
+// so rather than starting a download that cannot finish.
+
+/** The rungs one season really has, low to high — MovieBox's own `resolutions` for that season. */
+fun seasonRungs(plans: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.SeasonPlan>, se: Int): List<Int> =
+    plans.firstOrNull { it.se == se }?.rungs?.keys?.sorted().orEmpty()
+
+/** Every season number MovieBox publishes for this subject, in order. */
+fun seasonNumbers(plans: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.SeasonPlan>): List<Int> =
+    plans.map { it.se }.sorted()
+
+/**
+ * The rows of one season at one rung: one per episode MovieBox says exists at that rung, in order,
+ * carrying whatever is already known about the file (a size from the catalogue's own list, or
+ * nothing yet).
+ *
+ * `files` is the subject-level list ([MovieBoxMobile.downloadFilesAll]) — for the titles that do
+ * carry per-episode files it fills every row at once, exactly as before.
+ */
+fun seasonRows(
+    plans: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.SeasonPlan>,
+    files: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.DownloadFile>,
+    se: Int,
+    height: Int,
+): List<DownloadEntry> {
+    val plan = plans.firstOrNull { it.se == se } ?: return episodesAtRung(files, height)
+    val count = plan.rungs[height] ?: plan.maxEp
+    if (count <= 0) return episodesAtRung(files, height)
+    val known = episodesAtRung(files, height).associateBy { it.ep }
+    return (1..count).map { ep ->
+        known[ep] ?: DownloadEntry(
+            se = se, ep = ep, height = height, bytes = 0L, url = "",
+            codec = "", vip = false, resourceId = "", durationSec = 0,
+        )
+    }
+}
+
+/**
+ * The same rows with one episode's resolved file merged in — the url and the real byte size the
+ * file itself answered with. Pure, so the merge is a checked rule rather than state juggling
+ * inside a Composable.
+ */
+fun withResolved(rows: List<DownloadEntry>, resolved: DownloadEntry): List<DownloadEntry> =
+    rows.map { r ->
+        if (r.se == resolved.se && r.ep == resolved.ep && r.height == resolved.height) resolved else r
+    }
+
+/**
+ * Which file of the ones an episode really has is the one for this rung: the exact rung, never a
+ * near one. A rung the episode does not have returns null, and the row then says so — quietly
+ * giving a viewer 480p after they tapped 1080P is the one thing the owner's rule forbids
+ * ("যা ডাউনলোড দিচ্ছে ওই হিসেবে Download হচ্ছে কি না উল্টা-পাল্টা হবে নাকি").
+ */
+fun fileAtRung(
+    files: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.DownloadFile>, height: Int,
+): dev.sourovstore.moviehouse.data.MovieBoxMobile.DownloadFile? =
+    files.filter { it.height == height && it.url.isNotBlank() }.maxByOrNull { it.bytes }
+
+/** True when a row is ready to be taken: it names a real file. */
+fun isReady(entry: DownloadEntry): Boolean = entry.url.isNotBlank()

@@ -1659,6 +1659,121 @@ object MovieBoxMobile {
             filterRowsOf(r.second, subjectType)
         }
 
+    /**
+     * One season's downloadable shape as MovieBox itself publishes it: the season number, how
+     * many episodes it has, and at which picture sizes — `[{resolution:360, epNum:8}, {480, 8},
+     * {1080, 8}]`.
+     */
+    class SeasonPlan(val se: Int, val maxEp: Int, val rungs: Map<Int, Int>)
+
+    /**
+     * A SERIES' DOWNLOAD LIST COMES FROM `season-info`, WHICH IS ALWAYS THERE (owner, 2026-09-22)
+     * -----------------------------------------------------------------------------------------
+     * *"যদি ধরেন কোনো সিরিজের অনেক Episode আছে সেক্ষেত্রে ..."* — and his second video showed the
+     * sheet answering *"No downloadable files are listed for this title right now."* for Neagley in
+     * Hindi, Kannada and Malayalam alike, with the Download button dead.
+     *
+     * The sheet asked one endpoint only: `subject-api/get` → `resourceDetectors[].resolutionList[]`
+     * ([downloadFilesAll]). A comment in this file claimed a series' answer carries every episode's
+     * files there. **That claim was never measured, and the owner's video is the counter-example.**
+     *
+     * What IS measured — through his own Bangladeshi line on 2026-09-22, from this sandbox — is
+     * that `subject-api/season-info` answers for a series every time and names the rungs with a
+     * per-rung episode count:
+     *
+     *     Neagley  82258967610676552 → se 1: maxEp 8, resolutions [360 ×8, 480 ×8, 1080 ×8]
+     *     Squid Game 3089349649006742360 → se 1: 9 ×(360/480/1080), se 2: 7, se 3: 6
+     *
+     * So the tabs and the episode rows are built from this, which is MovieBox's own answer and
+     * needs no probing — that is also why the sheet opens with no loading, the thing he measured
+     * against the reference app. The per-episode FILE (url, byte size) is then resolved for the
+     * episodes he actually selects, through the same path that plays them ([sources]); nothing here
+     * invents a size or an episode that MovieBox did not publish.
+     */
+    fun seasonPlansFrom(data: JSONObject?): List<SeasonPlan> {
+        val arr = data?.optJSONArray("seasons") ?: return emptyList()
+        val out = mutableListOf<SeasonPlan>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            val se = s.optInt("se")
+            if (se <= 0) continue
+            val maxEp = s.optInt("maxEp")
+            val rungs = LinkedHashMap<Int, Int>()
+            val res = s.optJSONArray("resolutions")
+            for (k in 0 until (res?.length() ?: 0)) {
+                val r = res!!.optJSONObject(k) ?: continue
+                val h = r.optInt("resolution")
+                // An episode count MovieBox does not state is not guessed from maxEp: a rung with
+                // no count is still a real rung, and the season's own maxEp bounds it.
+                val n = r.optInt("epNum").takeIf { it > 0 } ?: maxEp
+                if (h > 0 && n > 0) rungs[h] = minOf(n, maxEp.takeIf { it > 0 } ?: n)
+            }
+            out.add(SeasonPlan(se = se, maxEp = maxEp, rungs = rungs))
+        }
+        return out.sortedBy { it.se }
+    }
+
+    /** [seasonPlansFrom] for one subject, over the network. Empty on any failure. */
+    suspend fun seasonPlans(cfg: Cfg, subjectId: String): List<SeasonPlan> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+        val p = cfg.path("seasonInfo", "/wefeed-mobile-bff/subject-api/season-info") + "?subjectId=$subjectId"
+        val r = rotate(cfg, p, "GET", null) ?: return@withContext emptyList()
+        seasonPlansFrom(r.second.optJSONObject("data"))
+    }
+
+    /**
+     * How big a file really is, asked of the file itself.
+     *
+     * Some of MovieBox's own entries publish no `size` (every `play-info` `resources[]` entry, and
+     * a few `resolutionList` ones). The owner's rule is that a number on the screen is measured or
+     * absent — never estimated — so the row shows no size until this answers, and this answers with
+     * what the CDN states: `Content-Range: bytes 0-0/<total>` on a one-byte range request, or
+     * `Content-Length` on a HEAD. Zero means "not known", and the row then shows only its length.
+     */
+    suspend fun fileBytes(url: String, headers: Map<String, String>): Long = withContext(Dispatchers.IO) {
+        if (url.isBlank() || !url.startsWith("http")) return@withContext 0L
+        runCatching {
+            val b = Request.Builder().url(url).header("Range", "bytes=0-0")
+            for ((k, v) in headers) if (!k.equals("host", true)) b.header(k, v)
+            client.newCall(b.get().build()).execute().use { res ->
+                if (res.code != 200 && res.code != 206) return@use 0L
+                val cr = res.header("Content-Range")
+                val total = cr?.substringAfter('/', "")?.trim()?.toLongOrNull()
+                total ?: res.header("Content-Length")?.toLongOrNull()?.takeIf { it > 1 } ?: 0L
+            }
+        }.getOrDefault(0L)
+    }
+
+    /**
+     * The downloadable copies of ONE episode, from the same families that play it.
+     *
+     * [sources] already collects every file MovieBox will hand over for a subject/season/episode —
+     * the signed progressive files of `subject-api/get`, `play-info`'s own `resources[]`, and the
+     * `resource` listing — so a download list built from it can hold nothing that cannot play, and
+     * misses nothing that can. DASH/HLS entries are left out: this is the list of files a download
+     * can take as they are.
+     */
+    suspend fun episodeDownloadFiles(
+        cfg: Cfg, subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
+    ): List<DownloadFile> = withContext(Dispatchers.IO) {
+        val found = runCatching { sources(cfg, subjectId, se, ep, "", 0, expectMin) }.getOrElse { emptyList() }
+        found.filter { it.type == "mp4" && it.url.isNotBlank() }
+            .map { s ->
+                DownloadFile(
+                    se = se,
+                    ep = ep,
+                    height = s.height,
+                    bytes = s.bytes,
+                    url = s.url,
+                    codec = s.codec.orEmpty().ifBlank { "h264" },
+                    vip = false,
+                    resourceId = s.id,
+                    durationSec = s.seconds,
+                    headers = s.headers.ifEmpty { mapOf("User-Agent" to cfg.userAgent) },
+                )
+            }
+    }
+
     /** Which seasons exist and how many episodes each has, straight from MovieBox. */
     suspend fun seasons(cfg: Cfg, subjectId: String): Map<Int, Int> = withContext(Dispatchers.IO) {
         val out = mutableMapOf<Int, Int>()
