@@ -127,3 +127,35 @@ sha256 `06661276dab90d07015da4029be84f9399f4ac7034e3f80426270007d798a53b`) + `SH
 বাংলাদেশি residential IP থেকেও 406 দেয়, শুধু হ্যান্ডসেটের অ্যাপ-টোকেনেই 200): মুভি ডাউনলোড →
 নোটিফিকেশন + Downloads সারি, সিরিজের E01…E08 তালিকা ও সাইজ, অডিও বদলালে `[Tamil]` ট্যাগ,
 1080P ট্যাব পড়া যাচ্ছে কি না, আর শিট ভিডিওর নিচে বসছে কি না।
+
+## 1.2.23 (versionCode 45) — 2026-09-23, **টেস্ট বিল্ড** (ইউজারদের কাছে যায়নি)
+
+PR **#31** squash-merge → কমিট `3a25dd1`, main-এর CI run **35796785131** ✅, ট্যাগ `v1.2.23+45`,
+asset `MovieHouse-1.2.23-45.apk` (**4,069,603 B**,
+sha256 `b59d81c0cc2145dac391a9bc080a99192f60bac8ae8b58c0cbdc3eca17436e1b`) + `SHA256SUMS.txt`
+(sha256 `cff2e9f001c60b5b8f30b043cf0c6e87aacd124ba88dc06e6433c5daee75ecf2`)।
+
+১.২.২২ টেস্ট করার পরে মালিকের ৬টি নালিশ — প্রতিটির মূল কারণ ও ফিক্স `docs/HANDOFF.md` §২৬-এ।
+
+নিজে যা যাচাই করা হয়েছে (রিলিজ থেকে APK নামিয়ে, 2026-09-22 23:28Z):
+
+1. `aapt2 dump badging` → `versionCode='45' versionName='1.2.23'`, minSdk 24 / targetSdk 36।
+2. `apksigner verify --print-certs` → `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577`
+   (DN: `CN=MovieHouse, OU=SourovStore, L=Dhaka, C=BD`) — আগের সব রিলিজের মতোই, তাই ইন-অ্যাপ
+   আপডেট পুরনোটার উপরেই বসবে।
+3. নামানো ফাইলের sha256 রিলিজের `SHA256SUMS.txt`-র সাথে হুবহু মিলেছে (৪,০৬৯,৬০৩ বাইট — কাকতালীয়ভাবে
+   ৪৪-এর সমান বাইট-সংখ্যা, কিন্তু **dex আলাদা**: নতুন স্ট্রিং `S%02d E%02d` ৪৫-এ আছে, ৪৪-এ নেই)।
+4. dex-এ এই রিলিজের স্ট্রিং: `S%02d E%02d` (সিজন-সহ সারি), `Season `, ` seasons`, `1 season`
+   (সিজন ড্রপডাউন ও তার তালিকা), `Not available at `, `checking size`, `Select language`।
+5. `assets/mb_recipe.json` APK-র ভিতরে আছে; `release/whatsnew.json`-এ versionCode 45-এর
+   ৫ পয়েন্টের এন্ট্রি আছে।
+6. লোকাল টেস্ট: `:app:testDebugUnitTest` → **618 টেস্ট, ০ ফেল** (৫টি নতুন ফাইল)।
+
+**ইউজারদের অবস্থা অপরিবর্তিত:** `/v1/app/latest` এখনো `versionCode 26 / 1.2.4 / minVersion 26`
+(নিজে মাপা 2026-09-22 23:30Z) — KV, `apk_parts`, `app_config` ছোঁয়া হয়নি।
+
+**ফোনে হাতে-কলমে দেখা বাকি** (এই মেশিন থেকে প্রমাণ অসম্ভব — origin-এর content-কল বাংলাদেশি
+residential IP থেকেও 406, আর তাদের web door-এর `/subject/download` এখান থেকে `hasResource:false`):
+480P-তে পর্বের সাইজ ও ডাউনলোড, প্রতিটি সারিতে `149.3MB | 57:22` ধরনের লাইন, অডিও বদলালে সাথে সাথেই
+সাইজ/দৈর্ঘ্য, সিজন ড্রপডাউন, ছোটো পর্দার Audio/Season শিট ভিডিওর নিচে থাকা, আর অফলাইনে
+Downloads-এর পোস্টার।
