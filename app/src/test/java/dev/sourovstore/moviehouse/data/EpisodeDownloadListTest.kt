@@ -164,4 +164,78 @@ class EpisodeDownloadListTest {
         )
         assertEquals(listOf(360, 480, 1080), merged.mapNotNull { it.height })
     }
+
+    // ---------------------------------------------------------------- their web door, read defensively
+
+    @Test
+    fun `the web download list is read only where it really names a file and a rung`() {
+        val answer = JSONObject(
+            """
+            {"hasResource":true,"freeNum":999,"captions":[],"downloads":[
+              {"resolution":"480","size":"156549397","duration":"3442",
+               "url":"https://bcdn.hakunaymatata.com/resource/w480.mp4?sign=a"},
+              {"resolution":"1080P","fileSize":"758327163",
+               "resourceLink":"https://bcdn.hakunaymatata.com/resource/w1080.mp4?sign=b"},
+              {"resolution":"720","size":"250000000"},
+              {"url":"https://bcdn.hakunaymatata.com/resource/nores.mp4?sign=c"}
+            ]}
+            """.trimIndent()
+        )
+        val got = MovieBoxMobile.webDownloadsFrom(
+            data = answer, se = 1, ep = 1, minBytes = 3_000_000L,
+            userAgent = "MovieBox/4.0", referer = "https://movie-box.co/detail/x?id=1",
+        )
+        assertEquals(listOf(480, 1080), got.mapNotNull { it.height })
+        assertEquals(156_549_397L, got.first { it.height == 480 }.bytes)
+        assertEquals(3442, got.first { it.height == 480 }.durationSec)
+        assertEquals(758_327_163L, got.first { it.height == 1080 }.bytes)
+        // The headers a signed web file needs travel with it, or the CDN refuses the download.
+        assertEquals("https://movie-box.co/detail/x?id=1", got.first().headers["Referer"])
+    }
+
+    @Test
+    fun `a size published in another unit is dropped rather than shown as bytes`() {
+        val answer = JSONObject(
+            """
+            {"downloads":[{"resolution":"480","size":"152880",
+              "url":"https://bcdn.hakunaymatata.com/resource/k.mp4?sign=a"}]}
+            """.trimIndent()
+        )
+        val got = MovieBoxMobile.webDownloadsFrom(
+            data = answer, se = 1, ep = 1, minBytes = 3_000_000L,
+            userAgent = "MovieBox/4.0", referer = "https://movie-box.co/",
+        )
+        assertEquals(1, got.size)
+        assertEquals(0L, got.single().bytes)
+        assertEquals(480, got.single().height)
+    }
+
+    @Test
+    fun `an empty answer from a refused egress yields nothing at all`() {
+        val refused = JSONObject("""{"downloads":[],"captions":[],"hasResource":false,"freeNum":999}""")
+        assertTrue(
+            MovieBoxMobile.webDownloadsFrom(refused, 1, 1, 3_000_000L, "MovieBox/4.0", "https://movie-box.co/")
+                .isEmpty()
+        )
+        assertTrue(
+            MovieBoxMobile.webDownloadsFrom(null, 1, 1, 3_000_000L, "MovieBox/4.0", "https://movie-box.co/")
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun `the measured decoy is refused at the web door too`() {
+        val answer = JSONObject(
+            """
+            {"downloads":[{"resolution":"480","size":"156549397",
+              "url":"https://bcdn.hakunaymatata.com/resource/b164fbfb4347792950bdfbfb563d39d9.mp4?sign=a"}]}
+            """.trimIndent()
+        )
+        assertTrue(
+            MovieBoxMobile.webDownloadsFrom(
+                answer, 1, 1, 3_000_000L, "MovieBox/4.0", "https://movie-box.co/",
+                rejectUrlParts = listOf("b164fbfb4347792950bdfbfb563d39d9"),
+            ).isEmpty()
+        )
+    }
 }

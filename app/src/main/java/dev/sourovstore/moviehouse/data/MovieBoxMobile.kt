@@ -1929,6 +1929,61 @@ object MovieBoxMobile {
     }
 
     /**
+     * THEIR WEB DOOR'S DOWNLOAD LIST, READ DEFENSIVELY (owner, 2026-09-23)
+     * -----------------------------------------------------------------------------------------
+     * `{webBase}/subject/download?subjectId=&se=&ep=` exists and answers `code:0` with
+     * `downloads[]`, `captions[]`, `freeNum`, `hasResource` — measured from this sandbox on
+     * 2026-09-23. What it could NOT show is one filled entry: the origin refuses resources to every
+     * egress except a handset, so the array came back empty (`hasResource:false`), exactly as the
+     * app door answers 406 from here.
+     *
+     * A shape that cannot be measured is not guessed at: every key they are known to carry a URL, a
+     * rung, a byte count and a length under elsewhere in their API is read, and an entry that does
+     * not yield BOTH a URL and a rung is dropped. A size is taken only when it is a plausible byte
+     * count for a film — at or above `minBytes` — so a figure published in another unit falls under
+     * the floor and the row shows no size instead of a wrong one (his rule: nothing approximate).
+     */
+    fun webDownloadsFrom(
+        data: JSONObject?,
+        se: Int,
+        ep: Int,
+        minBytes: Long,
+        userAgent: String,
+        referer: String,
+        rejectUrlParts: List<String> = emptyList(),
+    ): List<DownloadFile> {
+        val arr = data?.optJSONArray("downloads") ?: return emptyList()
+        val out = mutableListOf<DownloadFile>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val d = arr.optJSONObject(i) ?: continue
+            val url = listOf("url", "resourceLink", "downloadUrl", "link")
+                .firstNotNullOfOrNull { k -> d.optString(k).takeIf { it.startsWith("http") } } ?: continue
+            if (rejectUrlParts.any { it.isNotBlank() && url.contains(it) }) continue
+            val height = listOf("resolution", "resolutions", "quality")
+                .firstNotNullOfOrNull { k ->
+                    d.optString(k).filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
+                } ?: continue
+            if (!seen.add(fileIdentity(url) + ":" + height)) continue
+            val bytes = listOf("size", "fileSize", "bytes", "totalSize")
+                .firstNotNullOfOrNull { k -> d.optString(k).toLongOrNull()?.takeIf { it >= minBytes } } ?: 0L
+            val seconds = listOf("duration", "durationSec", "seconds")
+                .firstNotNullOfOrNull { k -> d.optString(k).toIntOrNull()?.takeIf { it > 0 } } ?: 0
+            out.add(
+                DownloadFile(
+                    se = se, ep = ep, height = height, bytes = bytes, url = url,
+                    codec = d.optString("codecName").ifBlank { "h264" },
+                    vip = d.optInt("requireMemberType") > 0,
+                    resourceId = d.optString("resourceId"),
+                    durationSec = seconds,
+                    headers = mapOf("User-Agent" to userAgent, "Referer" to referer),
+                )
+            )
+        }
+        return out
+    }
+
+    /**
      * Several answers about the same episode, folded into one list with one file per rung.
      *
      * A rung keeps the copy that STATES a size over one that states none (the row can then show

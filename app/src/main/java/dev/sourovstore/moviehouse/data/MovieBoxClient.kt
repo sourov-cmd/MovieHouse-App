@@ -78,6 +78,14 @@ object MovieBoxClient {
         val cookieName get() = json.optJSONObject("auth")?.optString("cookieName") ?: "token"
         val searchPath get() = json.optJSONObject("search")?.optString("path").orEmpty()
         val playPath get() = json.optJSONObject("play")?.optString("path").orEmpty()
+
+        /**
+         * Their web door's download list. Not in the recipe today, so the measured default is
+         * used — and the gateway can change it without an app release if they move it.
+         */
+        val downloadPath
+            get() = json.optJSONObject("download")?.optString("path")?.takeIf { it.isNotBlank() }
+                ?: "/subject/download"
         val refererTemplate get() = json.optJSONObject("play")?.optString("refererTemplate").orEmpty()
         val hdHeader get() = json.optJSONObject("hd")?.optString("header") ?: "X-MB-Token"
 
@@ -1829,15 +1837,28 @@ object MovieBoxClient {
      */
     suspend fun episodeRungsOf(
         subjectId: String, se: Int, ep: Int,
+        /** The rungs the season itself publishes, so a missing one can be looked for elsewhere. */
+        wantRungs: List<Int> = emptyList(),
+        /** Their detail-page path, for the web door's Referer. Empty when we do not know it. */
+        detailPath: String = "",
     ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
         val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
         val mob = r.mobile ?: return@withContext emptyList()
         val phone = runCatching { MovieBoxMobile.episodeDownloadRungs(mob, subjectId, se, ep) }
             .getOrElse { emptyList() }
-        if (phone.isNotEmpty()) return@withContext phone
-        val tv = r.tv ?: return@withContext emptyList()
-        runCatching { MovieBoxMobile.episodeDownloadRungs(tv, subjectId, se, ep) }
-            .getOrElse { emptyList() }
+        val tv = if (phone.isEmpty()) {
+            r.tv?.let {
+                runCatching { MovieBoxMobile.episodeDownloadRungs(it, subjectId, se, ep) }
+                    .getOrElse { emptyList() }
+            }.orEmpty()
+        } else emptyList()
+        val app = MovieBoxMobile.mergeRungs(phone, tv)
+        // Every rung the season publishes is accounted for: nothing more to ask.
+        if (wantRungs.isNotEmpty() && wantRungs.all { want -> app.any { it.height == want } }) {
+            return@withContext app
+        }
+        val web = runCatching { webDownloadRungs(subjectId, detailPath, se, ep) }.getOrElse { emptyList() }
+        MovieBoxMobile.mergeRungs(app, web)
     }
 
     /**
@@ -2126,4 +2147,45 @@ object MovieBoxClient {
         return jwt
     }
 
+    /**
+     * THE WEB DOOR'S OWN DOWNLOAD LIST — A THIRD CHANCE AT A RUNG (owner, 2026-09-23)
+     * -----------------------------------------------------------------------------------------
+     * Their web front end has a route the app side does not: `{base}/subject/download?subjectId=
+     * &se=&ep=`, which answers with `downloads[]` (plus `captions[]`, `freeNum`, `hasResource`).
+     * Verified to exist and to answer `code:0` from this sandbox on 2026-09-23 — but with
+     * `hasResource:false` and an EMPTY `downloads[]`, because the origin refuses resources to every
+     * egress except a real handset (every mobile content call answers 406 the same way, even from
+     * the owner's own Bangladeshi residential line).
+     *
+     * So this is asked only when the app door has not produced every rung the season publishes, and
+     * what it answers is read defensively: a URL from whichever of their usual keys carries it, a
+     * rung from the resolution, and a size only when it is a plausible byte count for a film
+     * (`minBytes` floor). An entry that does not yield a URL and a rung is ignored. Nothing here can
+     * invent a number: a size read in the wrong unit falls under the floor and is dropped, and the
+     * row then shows no size rather than a wrong one.
+     */
+    private suspend fun webDownloadRungs(
+        subjectId: String, detailPath: String, se: Int, ep: Int,
+    ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
+        val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+        if (r.base.isBlank() || r.downloadPath.isBlank()) return@withContext emptyList()
+        val minBytes = r.mobile?.minBytes ?: 3_000_000L
+        val jwt = guestJwt(r) ?: return@withContext emptyList()
+        val referer = if (detailPath.isBlank()) r.authReferer else r.refererTemplate
+            .replace("{detailPath}", detailPath).replace("{subjectId}", subjectId)
+        val qs = "subjectId=$subjectId&se=$se&ep=$ep"
+        val data = runCatching {
+            client.newCall(
+                Request.Builder().url(r.base + r.downloadPath + "?" + qs)
+                    .header("User-Agent", r.ua).header("Accept", "application/json")
+                    .header("Authorization", "Bearer $jwt").header("Referer", referer)
+                    .header("x-request-lang", "en").header("x-vip-restrict", "1").build()
+            ).execute().use { res -> JSONObject(res.body.string()).optJSONObject("data") }
+        }.getOrNull() ?: return@withContext emptyList()
+        MovieBoxMobile.webDownloadsFrom(
+            data = data, se = se, ep = ep, minBytes = minBytes,
+            userAgent = r.ua, referer = referer,
+            rejectUrlParts = r.mobile?.rejectUrlParts.orEmpty(),
+        )
+    }
 }

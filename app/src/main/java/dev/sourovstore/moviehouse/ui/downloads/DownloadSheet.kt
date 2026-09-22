@@ -286,8 +286,15 @@ fun DownloadSheet(
             coroutineScope {
                 batch.map { key ->
                     async {
-                        val got = runCatching { MovieBoxClient.episodeRungsOf(sid, key.first, key.second) }
-                            .getOrElse { emptyList() }
+                        val got = runCatching {
+                            MovieBoxClient.episodeRungsOf(
+                                sid, key.first, key.second,
+                                // What the season itself publishes, so a rung the app door does
+                                // not answer with is looked for at their other door as well.
+                                wantRungs = rungs,
+                                detailPath = MbRegistry.get(tmdbId)?.detailPath.orEmpty(),
+                            )
+                        }.getOrElse { emptyList() }
                         answers = answers + (key to got)
                         // A copy whose own answer states no size is measured on the file itself,
                         // once — never estimated, and never asked for twice.
