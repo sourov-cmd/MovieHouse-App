@@ -7,6 +7,33 @@
   },
   "releases": [
     {
+      "versionCode": 44,
+      "versionName": "1.2.22",
+      "date": "2026-09-22",
+      "highlights": [
+        {
+          "title": "Downloads that really start",
+          "body": "Tap Download and the film starts saving straight away, with a progress notification while it works and one line when it is done."
+        },
+        {
+          "title": "A whole season to choose from",
+          "body": "A series now opens on its own episode list at every quality the library carries, so you can pick the episodes you want and see what each one weighs."
+        },
+        {
+          "title": "The language beside the title follows your audio",
+          "body": "Switch the audio and the title says that language, on the page, in the Download sheet and on the file you saved."
+        },
+        {
+          "title": "The Download sheet sits under the picture",
+          "body": "It opens right below the video and never covers it, and a long episode list scrolls inside it. The quality tabs read cleanly, 1080P included."
+        },
+        {
+          "title": "What you pick is what you get",
+          "body": "The quality and the language you tap are the ones saved, and the Downloads shelf states both."
+        }
+      ]
+    },
+    {
       "versionCode": 43,
       "versionName": "1.2.21",
       "date": "2026-09-22",

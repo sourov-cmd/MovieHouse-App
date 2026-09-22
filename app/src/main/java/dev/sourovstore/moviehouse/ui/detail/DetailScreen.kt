@@ -17,6 +17,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -124,6 +128,15 @@ fun DetailScreen(
     var editions by remember(type, id) { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
     var editionAt by remember(type, id) { mutableStateOf(0) }
     var editionsLoading by remember(type, id) { mutableStateOf(false) }
+    /**
+     * Where the pinned picture really ends, in dp from the top of the window.
+     *
+     * Measured rather than assumed, because the download sheet docks exactly there and must never
+     * climb over the video (owner, 2026-09-22 — see [dev.sourovstore.moviehouse.ui.downloads.SheetDock]).
+     */
+    var playerBottomDp by remember(type, id) { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
 
     /*
      * NOT RELEASED YET: NO PLAY, NO DOWNLOAD, NO EPISODE LIST (owner, 2026-09-16)
@@ -394,11 +407,21 @@ fun DetailScreen(
     }
     val more = if (tmdbMore.isNotEmpty()) tmdbMore else mbMore
 
+    /*
+     * THE TAG BESIDE THE TITLE IS THE AUDIO THAT IS PLAYING (owner, 2026-09-22)
+     * -------------------------------------------------------------------------
+     * *"এখানে Audio পরিবর্তন করলেতো এখানে টাইটেলটার পাশে দেওয়া দরকার সেটা কোন ভাষায় [Hindi],
+     * [Tamil] এরকম করে কিন্তু এখানে পরিবর্তন হচ্ছে না"* — one rule, one place: [EditionTitle].
+     * The page title, the download sheet, what the player is told and what a download is filed
+     * under all read this same value, so they cannot disagree.
+     */
+    val shownTitle = EditionTitle.display(d.title, editions.getOrNull(editionAt))
+
     downloadFor?.let { t ->
         DownloadSheet(
             type = d.type,
             tmdbId = d.id,
-            title = d.title,
+            title = shownTitle,
             year = d.year,
             poster = d.poster,
             runtimeMin = t.runtimeMin ?: d.runtime,
@@ -411,6 +434,21 @@ fun DetailScreen(
             // Each episode's known runtime, a fallback for the row's duration when a file states none.
             episodeRuntimeMin = episodes?.episodes.orEmpty()
                 .mapNotNull { e -> e.runtime?.let { e.number to it } }.toMap(),
+            // Docked under the picture: measured where the picture really ends, with the layout's
+            // own 16:9 arithmetic as the first-frame fallback.
+            dockTop = (
+                if (playerBottomDp > 0f) {
+                    dev.sourovstore.moviehouse.ui.downloads.SheetDock.clampTopDp(
+                        playerBottomDp, configuration.screenHeightDp.toFloat(),
+                    )
+                } else {
+                    dev.sourovstore.moviehouse.ui.downloads.SheetDock.topDp(
+                        topInset.value,
+                        configuration.screenWidthDp.toFloat(),
+                        configuration.screenHeightDp.toFloat(),
+                    )
+                }
+                ).dp,
             onClose = { downloadFor = null },
         )
     }
@@ -524,7 +562,7 @@ fun DetailScreen(
                 season = snNow,
                 episode = epNow,
                 mbId = mbCard?.mbId,
-                titleHint = d.title,
+                titleHint = shownTitle,
                 poster = d.poster,
                 runtimeMin = episodeRuntime,
                 subjectId = subjectKey,
@@ -577,7 +615,15 @@ fun DetailScreen(
             if (comingSoon) {
                 Box(Modifier.padding(top = topInset)) { Hero(d, playable = false) { } }
             } else {
-                Box(Modifier.background(dev.sourovstore.moviehouse.ui.theme.MhPage).padding(top = topInset)) {
+                Box(
+                    Modifier
+                        .background(dev.sourovstore.moviehouse.ui.theme.MhPage)
+                        .padding(top = topInset)
+                        .onGloballyPositioned { c ->
+                            val b = c.boundsInWindow().bottom
+                            if (b > 0f) playerBottomDp = b / density.density
+                        }
+                ) {
                     if (PlaybackHost.mini && PlaybackHost.live) {
                         /*
                          * ONLY ONE SURFACE EVER HOLDS THE PICTURE (owner, 2026-09-21)
@@ -617,7 +663,7 @@ fun DetailScreen(
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(12.dp))
-                    WatchTitleRow(d.title, infoOpen) { infoOpen = !infoOpen }
+                    WatchTitleRow(shownTitle, infoOpen) { infoOpen = !infoOpen }
                     Spacer(Modifier.height(7.dp))
                     MetaRow(d)
                     Spacer(Modifier.height(13.dp))

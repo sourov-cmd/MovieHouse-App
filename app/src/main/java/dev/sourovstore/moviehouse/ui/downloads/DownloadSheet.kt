@@ -1,8 +1,11 @@
 package dev.sourovstore.moviehouse.ui.downloads
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,17 +23,20 @@ import androidx.compose.ui.text.font.FontWeight
 import dev.sourovstore.moviehouse.ui.common.IconChevron
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconDownload
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
+import dev.sourovstore.moviehouse.data.EditionTitle
 import dev.sourovstore.moviehouse.data.MbRegistry
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.download.DownloadEntry
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.DownloadNotices
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
@@ -39,37 +45,47 @@ import dev.sourovstore.moviehouse.download.defaultRung
 import dev.sourovstore.moviehouse.download.downloadRungs
 import dev.sourovstore.moviehouse.download.downloadSizeText
 import dev.sourovstore.moviehouse.download.episodesAtRung
+import dev.sourovstore.moviehouse.download.fileAtRung
 import dev.sourovstore.moviehouse.download.isMovieDownload
+import dev.sourovstore.moviehouse.download.isReady
 import dev.sourovstore.moviehouse.download.runtimeText
+import dev.sourovstore.moviehouse.download.seasonRows
+import dev.sourovstore.moviehouse.download.seasonRungs
+import dev.sourovstore.moviehouse.download.withResolved
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MbAccent
 import dev.sourovstore.moviehouse.ui.theme.MbSelected
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
  * The Download sheet, laid out the way the reference catalogue's own app lays it out.
  * =============================================================================
- * THE OWNER, 2026-09-22 (paraphrased; his verbatim Bengali is in the data-layer files): our
- * Download list did not hold the right copies the reference app shows, and tapping Download took a
- * lot of loading where the reference app takes none. His two videos showed it: the reference app
- * opens instantly to a resolution tab, a language dropdown and a season of episodes each with its
- * real size; ours opened onto a dump of Reading-Server-4-of-11 that probed servers one by one for
- * twelve seconds each, showed no sizes, and failed on many titles.
+ * THE OWNER, 2026-09-22 (his verbatim Bengali sits above each rule in the files that hold it): our
+ * Download list did not hold the right copies the reference app shows, tapping Download took a lot
+ * of loading where the reference app takes none, a series answered *"No downloadable files are
+ * listed for this title right now."*, the `1080P` tab's letters stacked on top of each other, the
+ * sheet was tall enough to climb over the video, and — worst of all — nothing actually downloaded:
+ * no notification, nothing in Downloads.
  *
- * The whole difference is where the list comes from. The reference app does not probe: it reads
- * ONE catalogue answer — every episode's per-resolution file with its real byte size, its length
- * and whether it is premium (`MovieBoxClient.downloadFilesOf`) — and groups it into tabs
- * ([downloadRungs]) and rows ([episodesAtRung]). The language dropdown is the same edition list the
- * player uses ([MovieBoxClient.editionsOf]); picking one re-reads that edition's files. Sizes and
- * lengths are the catalogue's own numbers, never estimated. Starting a download hands the exact
- * chosen file to the same engine as before, so nothing about "what you pick is what you get"
- * changes — only that the file is named from the list instead of found by probing.
+ * Every one of those has its own rule, in its own file, with a test:
+ *
+ *  - the files a season really has: [MovieBoxMobile.seasonPlansFrom] + [seasonRows]
+ *    (MovieBox's own `season-info`, so the list is there the instant the sheet opens);
+ *  - one episode's real file and its measured size: [MovieBoxClient.episodeFilesOf] +
+ *    [MovieBoxClient.measuredBytes];
+ *  - a download that actually starts: [DownloadStarter.progressiveFile] / [DownloadStarter.startFile];
+ *  - the notification and its permission: [DownloadNotices];
+ *  - the `[Hindi]`/`[Tamil]` tag that follows the chosen audio: [EditionTitle];
+ *  - the tabs that cannot break their labels: [ResolutionTab] in a scrolling row;
+ *  - the sheet docked under the player: [SheetDock].
  *
  * MovieHouse has no membership/purchase system (unlike the reference app's crown / "Unlock HD" /
  * "Free downloads: N" quota), so every quality here is simply downloadable: the action is always
- * the green Download button, nothing is locked. The layout is otherwise matched to the reference.
+ * the red Download button, nothing is locked. The layout is otherwise matched to the reference.
  *
  * The visible layout lives in [DownloadSheetBody], stateless, so the What's-new page can screenshot
  * the very same UI with measured sample data — the picture cannot drift from what ships.
@@ -88,20 +104,49 @@ fun DownloadSheet(
     episodeTitle: String?,
     subjectId: String?,
     episodeRuntimeMin: Map<Int, Int> = emptyMap(),
+    /**
+     * Where the pinned player's bottom edge is, so the sheet can dock directly under it and never
+     * cover the picture (owner, 2026-09-22). 0 when there is no player above the sheet.
+     */
+    dockTop: Dp = 0.dp,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isSeries = type == "tv"
 
     var editions by remember { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
     var currentSubjectId by remember { mutableStateOf(subjectId.orEmpty()) }
     var files by remember { mutableStateOf<List<MovieBoxMobile.DownloadFile>>(emptyList()) }
+    var plans by remember { mutableStateOf<List<MovieBoxMobile.SeasonPlan>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
     var selectedRung by remember { mutableStateOf<Int?>(null) }
     var selectedKeys by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
     var showLanguages by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(false) }
+    var rows by remember { mutableStateOf<List<DownloadEntry>>(emptyList()) }
+    /** Episodes being asked about right now, so the row can show it without a whole-sheet spinner. */
+    var resolving by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
+    /** Episodes MovieBox turned out to have no file for at this rung — said out loud, not hidden. */
+    var missing by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
+    /** What went wrong when the viewer pressed Download, per episode. Never a silent skip. */
+    var problems by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    /** Everything already asked of MovieBox for this edition, keyed season/episode. */
+    val episodeCache = remember(currentSubjectId) {
+        mutableMapOf<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>()
+    }
+
+    /*
+     * THE PERMISSION NOBODY EVER ASKED FOR (owner, 2026-09-22)
+     * -------------------------------------------------------------------------
+     * *"এখানে ডাউনলোড দিলে আগেরমতো করে নোটিফিকেশনও দেখাচ্ছে না"*. `POST_NOTIFICATIONS` was in the
+     * manifest and never requested, so on Android 13+ the progress line could not be shown at all.
+     * It is asked here, once, at the moment the viewer starts a download — and the download starts
+     * either way: a refused permission is a quieter phone, never a refused download.
+     */
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val close: () -> Unit = { onClose() }
 
@@ -113,31 +158,126 @@ fun DownloadSheet(
         editions = runCatching { MovieBoxClient.editionsOf(sid) }.getOrElse { emptyList() }
     }
 
-    // The chosen edition's files, from one read. Re-runs when the language changes, and that is the
-    // only "loading" the sheet ever shows — one quick catalogue call, not a server-by-server probe.
+    // The chosen edition's own list, from one read, plus (for a series) the season shape MovieBox
+    // publishes. Re-runs when the language changes, and that is the only "loading" the sheet shows.
     LaunchedEffect(currentSubjectId) {
         val sid = currentSubjectId
         if (sid.isBlank()) { loading = false; failure = "No downloads are available for this title."; return@LaunchedEffect }
         loading = true
+        problems = emptyList()
+        missing = emptySet()
         Downloads.init(context)
-        val f = runCatching { MovieBoxClient.downloadFilesOf(sid) }.getOrElse { emptyList() }
-        files = f
-        val rungs = downloadRungs(f)
+        val (f, p) = coroutineScope {
+            val a = async { runCatching { MovieBoxClient.downloadFilesOf(sid) }.getOrElse { emptyList() } }
+            val b = async {
+                if (isSeries) runCatching { MovieBoxClient.seasonPlansOf(sid) }.getOrElse { emptyList() }
+                else emptyList()
+            }
+            a.await() to b.await()
+        }
+        /*
+         * A FILM WHOSE SUBJECT ANSWER LISTS NOTHING IS STILL ASKED THE OTHER WAY
+         * ---------------------------------------------------------------------------------
+         * `subject-api/get` is one of three families MovieBox publishes files in, and for some
+         * titles it is empty while `play-info`'s own `resources[]` holds the whole film (measured
+         * in this codebase on 39 movies: two had files in only one of the families). The sheet
+         * used to stop at the first empty answer and tell the viewer there was nothing. It now
+         * asks the same path that PLAYS the title — so "what plays can be saved" is true rather
+         * than hoped for.
+         */
+        val film = if (f.isEmpty() && p.isEmpty() && !isSeries) {
+            runCatching { MovieBoxClient.episodeFilesOf(sid, 0, 0, runtimeMin) }.getOrElse { emptyList() }
+        } else emptyList()
+        files = f.ifEmpty { film }
+        plans = p
+        val all = files
+        val rungs = if (p.isNotEmpty()) seasonRungs(p, seasonOf(p, season)) else downloadRungs(all)
         selectedRung = selectedRung?.takeIf { it in rungs } ?: defaultRung(rungs)
         selectedKeys = emptySet()
         loading = false
-        failure = if (f.isEmpty()) "No downloadable files are listed for this title right now." else null
+        failure = if (all.isEmpty() && p.isEmpty()) {
+            "No downloadable files are listed for this title right now."
+        } else null
     }
 
-    val currentEditionName = editions.firstOrNull { it.subjectId == currentSubjectId }?.name
-        ?: editions.firstOrNull { it.original }?.name
-        ?: "Original Audio"
-
-    val rungs = remember(files) { downloadRungs(files) }
-    val isMovie = remember(files) { isMovieDownload(files) }
-    val rows: List<DownloadEntry> = remember(files, selectedRung) {
-        selectedRung?.let { episodesAtRung(files, it) } ?: emptyList()
+    val currentEdition = editions.firstOrNull { it.subjectId == currentSubjectId }
+        ?: editions.firstOrNull { it.original }
+    val currentEditionName = currentEdition?.name ?: "Original Audio"
+    /** The title with the chosen edition's language on it — `Irumudi [Tamil]` (owner, 2026-09-22). */
+    val editionTitle = remember(title, currentEdition?.subjectId) {
+        if (currentEdition == null) title else EditionTitle.display(title, currentEdition)
     }
+
+    val seasonNow = remember(plans, season) { seasonOf(plans, season) }
+    val rungs = remember(files, plans, seasonNow) {
+        if (plans.isNotEmpty()) seasonRungs(plans, seasonNow).ifEmpty { downloadRungs(files) }
+        else downloadRungs(files)
+    }
+    val isMovie = remember(files, plans) { plans.isEmpty() && isMovieDownload(files) }
+
+    // The rows: a movie's single row, or the season's episodes from MovieBox's own count, each one
+    // carrying whatever is already known about its file.
+    LaunchedEffect(files, plans, seasonNow, selectedRung) {
+        val h = selectedRung ?: run { rows = emptyList(); return@LaunchedEffect }
+        val base = if (plans.isNotEmpty()) seasonRows(plans, files, seasonNow, h) else episodesAtRung(files, h)
+        // Anything already resolved in this sheet stays resolved when the tab changes back.
+        rows = base.map { r ->
+            if (isReady(r)) r
+            else episodeCache[r.se to r.ep]?.let { got -> fileAtRung(got, h)?.let { entryOf(r, it) } } ?: r
+        }
+        missing = emptySet()
+    }
+
+    /*
+     * A SIZE ON THE ROW IS MEASURED OR ABSENT (owner's rule: "আনুমানিকভাবে কিছু করা যাবে না")
+     * -------------------------------------------------------------------------------------------
+     * For the titles whose subject answer carries per-episode files, every row already has its own
+     * byte count and this does nothing. For a series like his Neagley — where that list is empty and
+     * only `season-info` knows the season — each row's file is asked for in the background, three at
+     * a time, and its size is the file's own (`Content-Range`) when MovieBox publishes none. The
+     * rows and the tabs are on screen before any of this starts, which is why the sheet no longer
+     * waits on a spinner.
+     */
+    LaunchedEffect(currentSubjectId, seasonNow, selectedRung, rows.size) {
+        val h = selectedRung ?: return@LaunchedEffect
+        val sid = currentSubjectId.ifBlank { return@LaunchedEffect }
+        // Capped on purpose: a season of forty episodes must not open forty resolves on a phone's
+        // line (and its battery). The first dozen fill themselves; anything below that is resolved
+        // the moment the viewer selects it, on the way to starting the download.
+        val want = rows.filter { !isReady(it) }.map { it.se to it.ep }.take(12)
+        if (want.isEmpty()) return@LaunchedEffect
+        for (batch in want.chunked(3)) {
+            coroutineScope {
+                batch.map { key ->
+                    async {
+                        resolving = resolving + key
+                        val got = episodeCache[key] ?: runCatching {
+                            MovieBoxClient.episodeFilesOf(
+                                sid, key.first, key.second,
+                                episodeRuntimeMin[key.second] ?: runtimeMin,
+                            )
+                        }.getOrElse { emptyList() }
+                        episodeCache[key] = got
+                        val pick = fileAtRung(got, h)
+                        if (pick == null) {
+                            missing = missing + key
+                        } else {
+                            val bytes = if (pick.bytes > 0) pick.bytes
+                            else runCatching { MovieBoxClient.measuredBytes(pick.url, pick.headers) }
+                                .getOrDefault(0L)
+                            val row = rows.firstOrNull { it.se == key.first && it.ep == key.second }
+                            if (row != null) {
+                                rows = withResolved(rows, entryOf(row, pick).copy(bytes = bytes))
+                            }
+                        }
+                        resolving = resolving - key
+                    }
+                }.forEach { it.await() }
+            }
+            if (selectedRung != h || currentSubjectId != sid) return@LaunchedEffect
+        }
+    }
+
     // A movie has nothing to choose between, so its single row is selected from the start.
     LaunchedEffect(rows, isMovie) {
         if (isMovie && rows.size == 1) selectedKeys = setOf(rows[0].se to rows[0].ep)
@@ -151,7 +291,10 @@ fun DownloadSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.74f)
+                    .fillMaxHeight()
+                    // Docked: the sheet begins exactly where the video ends and reaches the bottom
+                    // of the screen. The list inside it scrolls; the picture is never covered.
+                    .padding(top = dockTop)
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                     .background(SheetBg)
                     .padding(horizontal = 18.dp)
@@ -175,9 +318,12 @@ fun DownloadSheet(
                         selectedRung = selectedRung,
                         rows = rows,
                         isMovie = isMovie,
-                        movieTitle = title,
+                        movieTitle = editionTitle,
                         selectedKeys = selectedKeys,
                         episodeRuntimeMin = episodeRuntimeMin,
+                        resolving = resolving,
+                        missing = missing,
+                        problems = problems,
                         loading = loading,
                         failure = failure,
                         started = started,
@@ -185,31 +331,41 @@ fun DownloadSheet(
                         selectedCount = selectedEntries.size,
                         onClose = close,
                         onOpenLanguages = { showLanguages = true },
-                        onPickRung = { selectedRung = it; selectedKeys = emptySet() },
+                        onPickRung = { selectedRung = it; selectedKeys = emptySet(); problems = emptyList() },
                         onToggle = { e ->
                             val k = e.se to e.ep
                             selectedKeys = if (k in selectedKeys) selectedKeys - k else selectedKeys + k
                         },
                         onDownload = {
                             started = true
+                            problems = emptyList()
+                            if (DownloadNotices.permissionNeeded(
+                                    android.os.Build.VERSION.SDK_INT, DownloadNotices.granted(context),
+                                )
+                            ) {
+                                runCatching { askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                            }
                             scope.launch {
-                                startDownloads(
+                                val failures = startDownloads(
                                     context = context,
                                     entries = selectedEntries,
+                                    rung = selectedRung ?: 0,
                                     type = type,
                                     tmdbId = tmdbId,
-                                    title = title,
+                                    title = editionTitle,
                                     poster = poster,
                                     editionSubjectId = currentSubjectId,
-                                    editionCode = editions.firstOrNull { it.subjectId == currentSubjectId }?.code.orEmpty(),
+                                    editionCode = currentEdition?.code.orEmpty(),
                                     editionLabel = currentEditionName,
                                     seasonFallback = season,
                                     episodeFallback = episode,
                                     episodeTitle = episodeTitle,
                                     runtimeMinFallback = runtimeMin,
                                     episodeRuntimeMin = episodeRuntimeMin,
+                                    cache = episodeCache,
                                 )
-                                close()
+                                started = false
+                                if (failures.isEmpty()) close() else problems = failures
                             }
                         },
                     )
@@ -218,6 +374,25 @@ fun DownloadSheet(
         }
     }
 }
+
+/** The season this sheet is about: the one the page asked for, clamped into what MovieBox has. */
+private fun seasonOf(plans: List<MovieBoxMobile.SeasonPlan>, asked: Int?): Int {
+    if (plans.isEmpty()) return asked ?: 0
+    val want = asked ?: plans.first().se
+    return if (plans.any { it.se == want }) want else plans.first().se
+}
+
+/** One resolved file put onto its row, keeping the row's own episode identity. */
+private fun entryOf(row: DownloadEntry, f: MovieBoxMobile.DownloadFile): DownloadEntry =
+    row.copy(
+        bytes = f.bytes,
+        url = f.url,
+        codec = f.codec,
+        vip = f.vip,
+        resourceId = f.resourceId,
+        durationSec = if (f.durationSec > 0) f.durationSec else row.durationSec,
+        headers = f.headers,
+    )
 
 /**
  * The Download sheet's visible layout, with no network and no state of its own — every value is
@@ -235,6 +410,9 @@ internal fun DownloadSheetBody(
     movieTitle: String,
     selectedKeys: Set<Pair<Int, Int>>,
     episodeRuntimeMin: Map<Int, Int>,
+    resolving: Set<Pair<Int, Int>> = emptySet(),
+    missing: Set<Pair<Int, Int>> = emptySet(),
+    problems: List<String> = emptyList(),
     loading: Boolean,
     failure: String?,
     started: Boolean,
@@ -292,10 +470,21 @@ internal fun DownloadSheetBody(
                 Spacer(Modifier.height(12.dp))
                 SheetDivider()
                 Spacer(Modifier.height(12.dp))
-                Row {
-                    rungs.forEach { h ->
+                /*
+                 * THE `1080P` TAB DOES NOT BREAK ITS LETTERS ANY MORE (owner, 2026-09-22)
+                 * -----------------------------------------------------------------------
+                 * *"আর ভাই এখানে দেখেন 1080p অপশনটা কেমন যেনো দেখাচ্ছে মানে পার্ফেক্টভাবে সিস্টেমটা
+                 * করতে পারেন না"* — his video shows `1 0 8 0 P` stacked one character per line.
+                 *
+                 * Four tabs at 22.dp of padding on each side plus 12.dp between them is wider than
+                 * a 360.dp phone, so the last tab was squeezed until its text wrapped. The row now
+                 * scrolls sideways, the padding is measured to fit, and a label is one line by
+                 * contract ([ResolutionTab]) — five rungs would scroll rather than break.
+                 */
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    rungs.forEachIndexed { i, h ->
+                        if (i > 0) Spacer(Modifier.width(10.dp))
                         ResolutionTab(label = "${h}P", selected = h == selectedRung) { onPickRung(h) }
-                        Spacer(Modifier.width(12.dp))
                     }
                 }
             }
@@ -313,12 +502,15 @@ internal fun DownloadSheetBody(
                 )
                 else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                     rows.forEach { e ->
+                        val key = e.se to e.ep
                         EpisodeRow(
                             entry = e,
                             isMovie = isMovie,
                             movieTitle = movieTitle,
                             fallbackDurationSec = (episodeRuntimeMin[e.ep] ?: 0) * 60,
-                            selected = (e.se to e.ep) in selectedKeys,
+                            selected = key in selectedKeys,
+                            asking = key in resolving,
+                            unavailable = key in missing,
                             onToggle = { onToggle(e) },
                         )
                     }
@@ -329,9 +521,21 @@ internal fun DownloadSheetBody(
         // ---- Footer: selection summary + Download CTA
         SheetDivider()
         Spacer(Modifier.height(10.dp))
+        if (problems.isNotEmpty()) {
+            // Not one silent skip: whatever did not start is named here, in the sheet, and the
+            // sheet stays open so the viewer can pick another rung or another language.
+            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                problems.take(4).forEach {
+                    Text(it, color = MhRed, fontSize = 12.sp, lineHeight = 17.sp)
+                }
+                if (problems.size > 4) {
+                    Text("+${problems.size - 4} more", color = MhRed, fontSize = 12.sp)
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val summary = when {
-                started -> "Saving to this phone…"
+                started -> "Starting…"
                 selectedCount == 0 -> if (isMovie) "Select to download" else "Select episodes"
                 else -> {
                     val sz = downloadSizeText(totalBytes)
@@ -393,10 +597,12 @@ private fun EpisodeRow(
     movieTitle: String,
     fallbackDurationSec: Int,
     selected: Boolean,
+    asking: Boolean = false,
+    unavailable: Boolean = false,
     onToggle: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 11.dp),
+        Modifier.fillMaxWidth().clickable(enabled = !unavailable, onClick = onToggle).padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Selection circle: a bordered ring when off, the accent filled with a dot when on.
@@ -414,15 +620,21 @@ private fun EpisodeRow(
         Column {
             Text(
                 if (isMovie) movieTitle else "E%02d".format(entry.ep),
-                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = if (unavailable) MhDim else Color.White,
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
             Spacer(Modifier.height(3.dp))
-            // Real numbers only: the catalogue's size, and its length when it states one (else the
-            // episode's known runtime); a row with neither shows just the size.
+            // Real numbers only: the catalogue's size or the file's own measured one, and its
+            // length when it states one (else the episode's known runtime). A row still being
+            // asked about says so; a row MovieBox has no copy of at this rung says that.
             val size = downloadSizeText(entry.bytes)
             val dur = runtimeText(entry.durationSec) ?: runtimeText(fallbackDurationSec)
-            val line = listOfNotNull(size, dur).joinToString("  |  ")
+            val line = when {
+                unavailable -> "Not available at ${entry.height}P"
+                size == null && asking -> listOfNotNull(dur, "checking size…").joinToString("  |  ")
+                else -> listOfNotNull(size, dur).joinToString("  |  ")
+            }
             if (line.isNotBlank()) Text(line, color = MhTextSec, fontSize = 12.sp)
         }
     }
@@ -435,7 +647,7 @@ private fun ResolutionTab(label: String, selected: Boolean, onClick: () -> Unit)
             .clip(RoundedCornerShape(8.dp))
             .then(if (selected) Modifier.background(AccentBrush) else Modifier.background(PillBg))
             .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -443,6 +655,9 @@ private fun ResolutionTab(label: String, selected: Boolean, onClick: () -> Unit)
             color = if (selected) Accent else MhTextSec,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            // The label is one line, by contract: this is the `1080P` bug the owner filmed.
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -487,14 +702,23 @@ private fun SheetDivider() {
 }
 
 /**
- * Starts a download for each chosen file. The file URL is already known from the catalogue, so this
- * hands it straight to the same engine the sheet always used ([DownloadStarter]) — which reads the
- * file's real tracks and writes exactly them — rather than probing for a server first.
+ * Starts a download for each chosen row, and returns what did NOT start.
+ *
+ * Three things are different from the version the owner tested, and each of them was a reason
+ * nothing appeared in Downloads:
+ *
+ * ১. A whole file is queued as a whole file ([DownloadStarter.startFile]) instead of being pushed
+ *    through [DownloadHelper], which cannot read a progressive mp4 at all in Media3 1.11.0.
+ * ২. What is written down is what the viewer tapped: `chosenHeight` is the rung of the row, never a
+ *    height read back out of an empty plan, and `chosenLang` is the edition they chose.
+ * ৩. A row whose file is not known yet is resolved here, and anything that still has no file is
+ *    RETURNED as a problem instead of being skipped in silence.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 private suspend fun startDownloads(
     context: android.content.Context,
     entries: List<DownloadEntry>,
+    rung: Int,
     type: String,
     tmdbId: Int,
     title: String,
@@ -507,42 +731,60 @@ private suspend fun startDownloads(
     episodeTitle: String?,
     runtimeMinFallback: Int?,
     episodeRuntimeMin: Map<Int, Int>,
-) {
+    cache: MutableMap<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>,
+): List<String> {
+    val problems = mutableListOf<String>()
     for (entry in entries) {
-        val se = entry.se.takeIf { it > 0 } ?: seasonFallback
-        val ep = entry.ep.takeIf { it > 0 } ?: episodeFallback
+        val name = if (entry.ep > 0) "E%02d".format(entry.ep) else title
+        // Not resolved yet (the viewer was quicker than the background fill): ask now.
+        var row = entry
+        if (!isReady(row)) {
+            val key = row.se to row.ep
+            val got = cache[key] ?: runCatching {
+                MovieBoxClient.episodeFilesOf(
+                    editionSubjectId, row.se, row.ep, episodeRuntimeMin[row.ep] ?: runtimeMinFallback,
+                )
+            }.getOrElse { emptyList() }
+            cache[key] = got
+            val pick = fileAtRung(got, row.height)
+            if (pick == null) {
+                problems.add("$name — no ${row.height}P copy is published for this episode")
+                continue
+            }
+            row = entryOf(row, pick)
+        }
+        val se = row.se.takeIf { it > 0 } ?: seasonFallback
+        val ep = row.ep.takeIf { it > 0 } ?: episodeFallback
         val runtimeSec = when {
-            entry.durationSec > 0 -> entry.durationSec
-            (episodeRuntimeMin[entry.ep] ?: 0) > 0 -> episodeRuntimeMin[entry.ep]!! * 60
+            row.durationSec > 0 -> row.durationSec
+            (episodeRuntimeMin[row.ep] ?: 0) > 0 -> episodeRuntimeMin[row.ep]!! * 60
             else -> (runtimeMinFallback ?: 0) * 60
         }
+        // The rung the viewer tapped is the rung that is taken and the rung that is recorded.
+        val height = row.height.takeIf { it > 0 } ?: rung
         val src = PlaySource(
-            id = "mb-dl:$editionSubjectId:${entry.se}:${entry.ep}:${entry.height}:" +
-                entry.url.substringBefore("?").takeLast(24),
+            id = "mb-dl:$editionSubjectId:${row.se}:${row.ep}:$height:" +
+                row.url.substringBefore("?").takeLast(24),
             provider = "",
             label = editionLabel,
-            quality = "${entry.height}p",
+            quality = "${height}p",
             type = "mp4",
-            url = entry.url,
-            headers = entry.headers,
+            url = row.url,
+            headers = row.headers,
             mime = "video/mp4",
-            codec = entry.codec,
-            height = entry.height,
-            bytes = entry.bytes,
-            seconds = entry.durationSec,
+            codec = row.codec,
+            height = height,
+            bytes = row.bytes,
+            seconds = row.durationSec,
             origin = true,
         )
-        val prepared = DownloadStarter.open(context, src, runtimeSec) ?: continue
-        val quality = prepared.plan.qualities.firstOrNull()
-        val audio = prepared.plan.audios.firstOrNull { it.isDefault } ?: prepared.plan.audios.firstOrNull()
         val meta = DownloadMeta(
             title = title,
             poster = poster,
             type = type,
             tmdbId = tmdbId,
             // The edition's own subject id, so an expired signed URL for this exact file/language
-            // can be re-resolved, and so the id below differs per language. Falls back to the
-            // title's registered subject when a title has no per-edition subject.
+            // can be re-resolved, and so the id below differs per language.
             mbId = editionSubjectId.ifBlank { MbRegistry.get(tmdbId)?.subjectId.orEmpty() },
             season = se,
             episode = ep,
@@ -550,19 +792,35 @@ private suspend fun startDownloads(
             sourceId = src.id,
             provider = "",
             sourceType = "mp4",
-            chosenHeight = quality?.height ?: entry.height,
+            chosenHeight = height,
             chosenLang = editionCode,
             chosenLangLabel = editionLabel,
-            estimatedBytes = entry.bytes,
-            durationSec = if (entry.durationSec > 0) entry.durationSec else prepared.plan.durationSec,
-            headers = entry.headers,
+            estimatedBytes = row.bytes,
+            durationSec = runtimeSec,
+            headers = row.headers,
             createdAt = System.currentTimeMillis(),
         )
-        val id = DownloadStarter.idFor(meta, quality?.height ?: entry.height, editionCode)
+        val id = DownloadStarter.idFor(meta, height, editionCode)
         PosterStore.keep(context, id, poster)
         DownloadShelf.claim(context, id)
-        DownloadStarter.start(context, prepared, quality, audio, meta, id)
+
+        val queued = if (DownloadStarter.progressiveFile(src)) {
+            // One file, no track selection to make: the whole file IS the download.
+            DownloadStarter.startFile(context, src, meta, id) != null
+        } else {
+            val prepared = DownloadStarter.open(context, src, runtimeSec)
+            if (prepared == null) false
+            else {
+                val quality = prepared.plan.qualities.firstOrNull { it.height == height }
+                    ?: prepared.plan.qualities.firstOrNull()
+                val audio = prepared.plan.audios.firstOrNull { it.isDefault }
+                    ?: prepared.plan.audios.firstOrNull()
+                DownloadStarter.start(context, prepared, quality, audio, meta, id) != null
+            }
+        }
+        if (!queued) problems.add("$name — could not be started, try another language or rung")
     }
+    return problems
 }
 
 // ---- Palette. THEIR SYSTEM, OUR COLOURS: the sheet copies the reference app's layout, but every
