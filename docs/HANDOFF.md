@@ -1,5 +1,43 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-22 (সবচেয়ে নতুন সত্য; নিচের 09-18 ব্লক তার আগের)
+>
+> - **সবার জন্য লাইভ এখনো ১.২.৪ (26)** — `account.sourovstore.dev/v1/app/latest`-এ নিজে মাপা
+>   2026-09-22 20:30Z। KV/`apk_parts`/`app_config` এই সেশনে **ছোঁয়াও হয়নি**।
+> - **টেস্ট বিল্ড = ১.২.২২ (44)**, ট্যাগ `v1.2.22+44`, PR #30 squash-merge (`c696a06`),
+>   main CI run 35779118247 ✅। APK নিজে নামিয়ে যাচাই করা (versionCode 44, cert `05ca9aac…f577`,
+>   sha256 `06661276…d798a53b`, 4,069,603 B) — বিস্তারিত `docs/RELEASES.md`-এর শেষ অংশে।
+> - ১.২.২২-এ যা আছে: PR #30-এর fullscreen অডিও ২টি ফিক্স **+** ডাউনলোডের ৭টি ফিক্স (নিচে §২৫)।
+>   **একটাই আপডেট** — মাঝখানে কোনো রিলিজ ইউজারদের কাছে যায়নি।
+> - নিয়ম আগের মতোই: মালিক আগে টেস্ট করবেন, তাঁর "হ্যাঁ"-র পরেই `ops/publish_release.py`।
+> - নতুন সরঞ্জাম: মালিকের দেওয়া **বাংলাদেশি residential proxy** কাজ করে
+>   (`brd.superproxy.io:44445`, exit 158.46.200.41 / Dhaka)। তা দিয়েও origin-এর content-কল
+>   (`search/v2`, `get`, `play-info/v2`, `resource`) **406** — শুধু `visitor-login` ও
+>   `season-info` 200। অর্থাৎ per-episode ফাইল/সাইজ **হ্যান্ডসেট ছাড়া প্রমাণ করা যায় না**;
+>   অ্যাপ এখন ফোনেই সেটা রিজলভ করে। [মাপা 2026-09-22]
+
+## ২৫. ১.২.২২ (৪৪) — ডাউনলোড পুরোপুরি ঠিক করা (2026-09-22)
+
+মালিকের নালিশ ও তার মূল কারণ — প্রতিটির ফিক্স কোডে মালিকের হুবহু বাক্য সহ doc-কমেন্টে লেখা আছে।
+
+| মালিক যা বলেছেন | মূল কারণ (মাপা) | ফিক্স |
+|---|---|---|
+| "কোনো কোনো ভিডিওতে Download করা যায় না" / "মনে হয় ডাউনলোডই হয় না" | Media3 **1.11.0**-এ `DownloadHelper.getTracks(0)` progressive mp4-এর জন্য assert ফেল করে (`DownloadHelper.java` লাইন 632-636, 1133-1137) → `open()` null → শিট চুপচাপ কিছুই শুরু করত না | `DownloadStarter.progressiveFile()/startFile()` — mp4-র জন্য সরাসরি `DownloadRequest` + স্থায়ী `customCacheKey`; DASH/HLS-এর জন্যই কেবল DownloadHelper। ব্যর্থতা এখন ফেরত আসে, চাপা পড়ে না |
+| "আগেরমতো করে নোটিফিকেশনও দেখাচ্ছে না" | `POST_NOTIFICATIONS` manifest-এ ছিল, **runtime-এ চাওয়া হতো না** (Android 13+) | `DownloadNotices.kt` (চ্যানেল `mh_downloads_done`, শেষ/থামা দুটোরই নোটিশ) + `Downloads.kt`-এ লিসেনার হুক; শিট থেকে একবারই পারমিশন চাওয়া |
+| "সিরিজের অনেক Episode… তালিকা ফাঁকা" | শিট শুধু `subject-api/get`-এর `resolutionList[]` পড়ত — ওটা মুভির ফাইল ধরে, সিরিজের পর্বের নয় | `season-info` থেকে সারি সাজানো (`seasonPlans/seasonRows`), সাইজ পেছনে ভরে (একসাথে ৩টি, সর্বোচ্চ ১২ পর্ব); মুভির তালিকা ফাঁকা হলে play-info-র resource |
+| "Audio পরিবর্তন করলে টাইটেলের পাশে \[Hindi]/\[Tamil] বদলায় না" | ট্যাগ একবারই বসত, এডিশন বদলালে বসত না | `data/EditionTitle.kt` (`untagged/tagIn/tagFor/display`) — ডিটেইল টাইটেল, শিটের হেডার, প্লেয়ারের `titleHint`, সেভ হওয়া ফাইলের নাম, সবখানে |
+| "যা ডাউনলোড দিচ্ছে ওই হিসেবে Download হচ্ছে কি না" | `chosenHeight/chosenLang` সবসময় ট্যাপ করা rung ছিল না; রিফ্রেশে অন্য rung-এ সরে যেতে পারত | `chosenHeight` = ট্যাপ করা rung, `chosenLang` = নির্বাচিত এডিশন; `DownloadRefresher.pick()` এখন কঠোর (`identityOf()` — একই ফাইল পরিচয় → একই rung, নতুন URL সেই id/cache key-তেই) |
+| "1080p অপশনটা কেমন যেনো দেখাচ্ছে" | চার rung-এ `Row` উপচে পড়ত, `1080P` লেখা প্রতি লাইনে এক অক্ষর হয়ে যেত | ট্যাব সারিতে `horizontalScroll` + `maxLines=1, softWrap=false` + 16.dp প্যাডিং |
+| "Moviebox-এর মতো — ভিডিওর স্ক্রিনের উপর কখনোই যাবে না" | শিট ছিল `Dialog` `fillMaxHeight(0.74f)` → ভিডিও ঢেকে দিত | `ui/downloads/SheetDock.kt` (`playerBottomDp/clampTopDp`, MIN_SHEET_DP 300) + DetailScreen-এ `onGloballyPositioned`/`boundsInWindow` দিয়ে প্লেয়ারের নিচের সীমা মাপা → শিট `fillMaxHeight().padding(top = dockTop)`, ভিতরে স্ক্রল |
+
+টেস্ট: ৬টি নতুন ফাইল (`SeriesSeasonSheetTest` — লাইভ season-info JSON fixture,
+`ProgressiveDownloadStartsTest`, `RefreshKeepsTheSameFileTest`, `DownloadNoticesTest`,
+`EditionTitleTest`, `SheetDockTest`)। পুরো সুট: **574 টেস্ট, ০ ফেল**।
+
+তিনটি ফাঁদ (পরের সেশনের জন্য): `org.json` ব্যবহারে `@RunWith(RobolectricTestRunner) @Config(sdk=[34])`
+লাগে; `NoSourceNameInUiTest` `ui/`-র কোনো কোটেশনে origin-অ্যাপের নাম নিতে দেয় না; সাইজের স্ট্রিং
+MiB-ভিত্তিক (fixture-ও MiB-এ মিলিয়ে লিখতে হয়)।
+
 > ## ⬛ CURRENT STATE — 2026-09-18 (সবচেয়ে নতুন সত্য; নিচের 09-16 ব্লক তার আগের)
 >
 > - **সবার জন্য লাইভ = ১.২.৪ (26)** (`account.sourovstore.dev/v1/app/latest`-এ মাপা 2026-09-18)।

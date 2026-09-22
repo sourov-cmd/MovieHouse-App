@@ -97,3 +97,33 @@ Cloudflare থেকে নামানো সম্ভব নয় (multipart,
 
 **ফোনে হাতে-কলমে দেখা বাকি:** আপডেট বসার ধাপ, Clips-এর রিঅ্যাকশন ও ব্যাক-অ্যারো, Coming Soon-এর
 Request বাটন, আর Hot Short TV-র ৪৪ পর্বের প্লেব্যাক (এই মেশিনে এমুলেটর নেই)।
+
+## 1.2.22 (versionCode 44) — 2026-09-22, **টেস্ট বিল্ড** (ইউজারদের কাছে যায়নি)
+
+PR **#30** squash-merge → কমিট `c696a06`, main-এর CI run **35779118247** ✅ (ধাপ ৬ "Unit tests"
+সফল), ট্যাগ `v1.2.22+44`, asset `MovieHouse-1.2.22-44.apk` (**4,069,603 B**,
+sha256 `06661276dab90d07015da4029be84f9399f4ac7034e3f80426270007d798a53b`) + `SHA256SUMS.txt`।
+
+নিজে যা যাচাই করা হয়েছে (রিলিজ থেকে APK নামিয়ে, 2026-09-22):
+
+1. `aapt2 dump badging` → `versionCode='44' versionName='1.2.22'`, minSdk 24 / targetSdk 36।
+2. `apksigner verify --print-certs` → `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577`
+   — আগের সব রিলিজের মতোই একই সার্ট, তাই **পুরনোটার উপরেই ইন-অ্যাপ আপডেট বসবে**।
+3. নামানো ফাইলের sha256 রিলিজের `SHA256SUMS.txt`-র সাথে হুবহু মিলেছে।
+4. dex-এর ভিতরে এই রিলিজের নতুন স্ট্রিংগুলো আছে: `Download complete`, `Download stopped`,
+   `Downloads finished`, `When a download finishes or stops` (নোটিফিকেশন চ্যানেল `mh_downloads_done`),
+   `Select episodes`, `checking size…`, `Not available at `,
+   `could not be started, try another language or rung`, `No downloadable files are listed…`।
+   (ক্লাসের নাম R8-এ ছোট হয়ে যায়, তাই ক্লাস নাম নয় — স্ট্রিংই প্রমাণ।)
+5. `assets/mb_recipe.json` APK-র ভিতরে আছে; `release/whatsnew.json`-এ versionCode 44-এর
+   ৫ পয়েন্টের এন্ট্রি আছে।
+6. লোকাল টেস্ট: `:app:testDebugUnitTest` → **574 টেস্ট, ০ ফেল**।
+
+**ইউজারদের অবস্থা অপরিবর্তিত:** `https://account.sourovstore.dev/v1/app/latest` এখনো
+`versionCode 26 / 1.2.4 / minVersion 26` (নিজে মাপা 2026-09-22 20:30Z) — KV, `apk_parts`,
+`app_config` কোনোটাই ছোঁয়া হয়নি। মালিকের "হ্যাঁ"-র পরেই `ops/publish_release.py` চলবে।
+
+**ফোনে হাতে-কলমে দেখা বাকি** (এই মেশিন থেকে প্রমাণ করা অসম্ভব — origin-এর content-কল
+বাংলাদেশি residential IP থেকেও 406 দেয়, শুধু হ্যান্ডসেটের অ্যাপ-টোকেনেই 200): মুভি ডাউনলোড →
+নোটিফিকেশন + Downloads সারি, সিরিজের E01…E08 তালিকা ও সাইজ, অডিও বদলালে `[Tamil]` ট্যাগ,
+1080P ট্যাব পড়া যাচ্ছে কি না, আর শিট ভিডিওর নিচে বসছে কি না।
