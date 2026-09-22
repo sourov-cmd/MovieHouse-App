@@ -906,10 +906,30 @@ fun PlayerScreen(
         }
     }
 
-    // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere.
+    /*
+     * THE CATALOGUE'S EDITIONS, SO THE FULL SCREEN OFFERS WHAT THE SMALL SCREEN DOES
+     * -----------------------------------------------------------------------------------
+     * The small screen's Resources picker reads the subject's own `dubs` (editionsOf) and lists
+     * every language edition; the full screen used to read only the servers measured for this
+     * episode, so on the many titles whose sibling editions were not in this sheet it had no Audio
+     * option at all (owner, 2026-09-22). Asked once here, the same way the detail page asks, and
+     * only used to fill in languages no measured server already carries — see [buildAudioMenu].
+     */
+    val playSubjectId = remember(type, id) { mbId ?: MbRegistry.get(id)?.subjectId }
+    var editions by remember(type, id) { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
+    LaunchedEffect(playSubjectId) {
+        val sid = playSubjectId
+        if (sid.isNullOrBlank() || editions.isNotEmpty() || offline != null) return@LaunchedEffect
+        val got = runCatching { MovieBoxClient.editionsOf(sid) }.getOrNull().orEmpty()
+        if (got.size > 1) editions = got
+    }
+
+    // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere,
+    // then any edition the catalogue lists that no server here carried.
     val audioRows = buildAudioMenu(
         audios, sources, shapes, chosen?.url,
         editionName = editionLanguage(chosen?.label) ?: titleEdition,
+        editions = editions,
     )
 
     /**
@@ -1579,7 +1599,8 @@ fun PlayerScreen(
                                 items(audioRows.size) { i ->
                                     val row = audioRows[i]
                                     SheetRow(
-                                        if (row.inStream) row.label else row.label + "  ·  " + row.provider,
+                                        if (row.inStream || row.provider.isBlank()) row.label
+                                        else row.label + "  ·  " + row.provider,
                                         row.selected,
                                     ) {
                                         if (row.inStream) {
@@ -1590,7 +1611,7 @@ fun PlayerScreen(
                                             flash = row.label.substringBefore(" · ")
                                             flashSide = 0
                                             flashSeq += 1
-                                        } else {
+                                        } else if (row.sourceUrl.isNotBlank()) {
                                             // The language lives in another file, so the film moves
                                             // there at the very same second — and is then checked.
                                             val target = sources.firstOrNull { it.url == row.sourceUrl }
@@ -1609,6 +1630,39 @@ fun PlayerScreen(
                                                 flash = row.label
                                                 flashSide = 0
                                                 flashSeq += 1
+                                            }
+                                        } else if (row.editionSubjectId.isNotBlank()) {
+                                            // A language edition the catalogue lists but no server here
+                                            // carried yet: resolve that subject's same episode and move
+                                            // the film there — the same switch the small screen makes.
+                                            seekTarget = player.currentPosition
+                                            audioForce = null
+                                            audioPick = row.langCode
+                                            audioAsked = row.langCode
+                                            Settings.updateAudioLanguage(row.langCode ?: "")
+                                            flash = row.label
+                                            flashSide = 0
+                                            flashSeq += 1
+                                            val sid = row.editionSubjectId
+                                            scope.launch {
+                                                val found = runCatching {
+                                                    MovieBoxClient.resolve(
+                                                        type, titleHint,
+                                                        TitleFacts.get(type, id)?.year,
+                                                        season, episode,
+                                                        startIndex = 1, knownSubjectId = sid,
+                                                    )
+                                                }.getOrNull().orEmpty()
+                                                val best = bestOf(found)
+                                                if (best != null) {
+                                                    sources = (found + sources).distinctBy { it.url }
+                                                    mirrorIndex = -1
+                                                    attempt = 0
+                                                    containerAttempt = 0
+                                                    pass = 0
+                                                    failed = false
+                                                    chosen = best
+                                                }
                                             }
                                         }
                                         sheet = Sheet.NONE
