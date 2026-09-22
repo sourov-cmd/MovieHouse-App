@@ -92,6 +92,18 @@ object Downloads {
         manager.addListener(object : DownloadManager.Listener {
             override fun onDownloadChanged(m: DownloadManager, download: Download, e: Exception?) {
                 revision += 1
+                /*
+                 * A FINISHED DOWNLOAD SAYS SO (owner, 2026-09-22)
+                 * ----------------------------------------------------------------------
+                 * The engine's own notification is the foreground service's progress line, and it
+                 * goes away with the service — so the moment a film was actually saved, the phone
+                 * said nothing. One line, once per id, and tapping it opens the shelf where the
+                 * file is. See [DownloadNotices].
+                 */
+                if (download.state == Download.STATE_COMPLETED && notified.add(download.request.id)) {
+                    val name = DownloadMeta.fromBytes(download.request.data)?.display.orEmpty()
+                    DownloadNotices.finished(ctx, download.request.id, name)
+                }
                 if (download.state != Download.STATE_FAILED) return
                 failed.add(download.request.id)
                 // These URLs are signed for minutes and a film takes longer than that, so a
@@ -119,6 +131,12 @@ object Downloads {
                                 ctx, MhDownloadService::class.java, id, STOP_REASON_GAVE_UP, false,
                             )
                         }
+                        // It has stopped trying, so the viewer is told once rather than finding a
+                        // dead row in the shelf later.
+                        if (notified.add("failed:$id")) {
+                            val name = DownloadMeta.fromBytes(download.request.data)?.display.orEmpty()
+                            DownloadNotices.failed(ctx, id, name)
+                        }
                         revision += 1
                         return@launch
                     }
@@ -141,6 +159,14 @@ object Downloads {
 
     /** Ids that failed since the app started, so the shelf can offer to retry them honestly. */
     val failed: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    /**
+     * Ids already announced, so one download is one notification.
+     *
+     * Media3 reports a download changed several times as it settles, and a phone buzzing four
+     * times for one film is the kind of thing that gets notifications turned off for good.
+     */
+    private val notified: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
     val manager: DownloadManager
         get() = managerRef ?: error("Downloads.init() has not run")

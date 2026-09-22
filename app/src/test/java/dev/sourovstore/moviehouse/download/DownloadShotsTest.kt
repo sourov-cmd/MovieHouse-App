@@ -28,7 +28,8 @@ import dev.sourovstore.moviehouse.data.StreamAudio
 import dev.sourovstore.moviehouse.data.StreamKind
 import dev.sourovstore.moviehouse.data.StreamShape
 import dev.sourovstore.moviehouse.data.StreamVideo
-import dev.sourovstore.moviehouse.ui.downloads.DownloadChoices
+import dev.sourovstore.moviehouse.download.DownloadEntry
+import dev.sourovstore.moviehouse.ui.downloads.DownloadSheetBody
 import dev.sourovstore.moviehouse.ui.downloads.DownloadRow
 import dev.sourovstore.moviehouse.ui.player.AudioOption
 import dev.sourovstore.moviehouse.ui.player.SheetPanel
@@ -107,51 +108,44 @@ class DownloadShotsTest {
     }
 
     @Test
-    fun `download menu with real qualities and languages`() {
-        val plan = DownloadPlan(
-            qualities = listOf(
-                QualityChoice(1080, "1080p", estimateBytes(813_588, 128_000, 12078), 0, 0, 813_588),
-                QualityChoice(720, "720p", estimateBytes(474_036, 128_000, 12078), 0, 1, 474_036),
-                QualityChoice(480, "480p", estimateBytes(285_329, 128_000, 12078), 0, 2, 285_329),
-            ),
-            audios = listOf(
-                AudioChoice("hin", "Hindi", 1, 0, 128_000, true),
-                AudioChoice("eng", "English", 1, 1, 128_000, false),
-            ),
-            durationSec = 12078,
-            singleFile = false,
+    fun `download sheet with real per-episode sizes, the reference layout`() {
+        // Measured on the owner's Neagley video (CsF3F9K6, 2026-09-21): 480P per-episode sizes and
+        // lengths. The picture on the update page is this UI rendered on the catalogue's own numbers.
+        fun mb(ep: Int, mb: Double, dur: Int) = DownloadEntry(
+            se = 1, ep = ep, height = 480, bytes = (mb * 1_048_576).toLong(),
+            url = "https://cdn.example/s1e$ep-480.mp4", codec = "h264", vip = false,
+            resourceId = "r$ep", durationSec = dur,
         )
-        captureRoboImage("build/screenshots/v10_download.png") {
-            Box(Modifier.size(420.dp, 560.dp).background(Color(0xFF0B0B0B)), androidx.compose.ui.Alignment.Center) {
-                Column(
-                    Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF141414)).padding(18.dp)
-                ) {
-                    Text("Download", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("Animal", color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
-                    DownloadChoices(
-                        plan = plan,
-                        quality = plan.qualities[2],
-                        audio = plan.audios[0],
-                        servers = listOf("Server 1  ·  1080p", "Server 4  ·  Hindi"),
-                        serverIndex = 0,
-                        onQuality = {},
-                        onAudio = {},
-                        onServer = {},
-                    )
-                    // The number comes from the same function the app uses, so the picture on
-                    // the update page cannot show a size the app would not show.
-                    Text(
-                        "About " + sizeText(planBytes(plan, plan.qualities[2], plan.audios[0])) +
-                            " on this phone  ·  " + TransferRate.freeText(13_314_000_000),
-                        color = MhTextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp)
-                    )
-                    // 1.0.9: the Wi-Fi line is a switch now, sitting next to the button that
-                    // starts the download, so the picture has to show a switch too.
-                    Text(
-                        "Wi-Fi only   /   Wi-Fi or mobile data",
-                        color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
+        val rows = listOf(
+            mb(1, 149.3, 57 * 60 + 22),
+            mb(2, 121.1, 47 * 60 + 23),
+            mb(3, 136.5, 53 * 60 + 20),
+            mb(4, 132.5, 52 * 60 + 11),
+            mb(5, 106.2, 41 * 60 + 23),
+        )
+        captureRoboImage("build/screenshots/v11_download.png") {
+            Box(Modifier.size(420.dp, 640.dp).background(Color(0xFF141519))) {
+                DownloadSheetBody(
+                    editionName = "Hindi dub",
+                    hasMultipleEditions = true,
+                    rungs = listOf(480, 1080),
+                    selectedRung = 480,
+                    rows = rows,
+                    isMovie = false,
+                    movieTitle = "Neagley",
+                    selectedKeys = setOf(1 to 1),
+                    episodeRuntimeMin = emptyMap(),
+                    loading = false,
+                    failure = null,
+                    started = false,
+                    totalBytes = rows[0].bytes,
+                    selectedCount = 1,
+                    onClose = {},
+                    onOpenLanguages = {},
+                    onPickRung = {},
+                    onToggle = {},
+                    onDownload = {},
+                )
             }
         }
     }

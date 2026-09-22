@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.ui.player
 
+import dev.sourovstore.moviehouse.data.MovieBoxMobile
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.data.StreamShape
 
@@ -34,6 +35,14 @@ data class AudioMenuRow(
     val sourceUrl: String = "",
     val provider: String = "",
     val selected: Boolean = false,
+    /**
+     * When this row is a language edition the catalogue lists but no server in this sheet has
+     * been measured for yet — the same editions the small screen's Resources picker shows — this
+     * is that edition's own subject id. Picking it resolves that subject's same episode and
+     * moves the film there, exactly as switching an edition on the small screen does. Empty for
+     * every in-stream track and every already-measured server row.
+     */
+    val editionSubjectId: String = "",
 )
 
 private const val MAX_ROWS = 16
@@ -55,6 +64,13 @@ fun buildAudioMenu(
      * title names one (`Lenin [Hindi]` → Hindi). See the note below.
      */
     editionName: String? = null,
+    /**
+     * The catalogue's own language editions of this title (its `dubs`), the exact list the small
+     * screen's Resources picker shows. Used to fill in languages no server in this sheet was
+     * measured for — the cause of the full screen having no Audio option where the small screen
+     * did (owner, 2026-09-22). Empty when the subject's editions are not known.
+     */
+    editions: List<MovieBoxMobile.Dub> = emptyList(),
 ): List<AudioMenuRow> {
     val rows = ArrayList<AudioMenuRow>()
     val covered = HashSet<String>()
@@ -205,6 +221,37 @@ fun buildAudioMenu(
             )
             if (rows.size >= MAX_ROWS) return rows
         }
+    }
+
+    /*
+     * THE CATALOGUE'S EDITIONS, WHEN NO SERVER HERE CARRIED THEM (owner, 2026-09-22)
+     * -----------------------------------------------------------------------------------
+     * *“কিছু কিছু ভিডিওর ক্ষেত্রে ছোটো পর্দায় Audio পরিবর্তনের সিস্টেম আসলেও বড় পর্দায় অনেক অনেক
+     * ভিডিওতে পাওয়া যায় না”* — the small screen reads the subject's own `dubs` (editionsOf) and
+     * lists every language edition; the full screen was reading only the servers measured for the
+     * running episode, so on the many titles whose sibling editions were not in this sheet it had
+     * nothing to show. These come last, after every measured server, so a language we can already
+     * reach on a known server is offered by that server (instant), and the catalogue only fills in
+     * what no server here carried. Each still names one language and is a real subject, switched to
+     * by resolving that subject's same episode — the same move the small screen makes.
+     */
+    for (dub in editions) {
+        if (dub.subjectId.isBlank()) continue
+        val name = editionLanguage(dub.name)
+            ?: dub.name.trim().takeIf { it.isNotEmpty() }
+            ?: continue
+        val key = name.lowercase()
+        if (key in covered) continue
+        covered.add(key)
+        rows.add(
+            AudioMenuRow(
+                label = name,
+                langCode = AudioLabels.code(name),
+                inStream = false,
+                editionSubjectId = dub.subjectId,
+            )
+        )
+        if (rows.size >= MAX_ROWS) return rows
     }
     return rows
 }
