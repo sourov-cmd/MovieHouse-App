@@ -31,6 +31,7 @@ import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.InlineStage
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.pageMayAutoPlay
+import dev.sourovstore.moviehouse.ui.player.adoptsRunningStream
 import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
 import dev.sourovstore.moviehouse.ui.player.TrailerSurface
 import dev.sourovstore.moviehouse.data.Settings
@@ -404,6 +405,12 @@ fun DetailScreen(
             season = t.season,
             episode = t.episode,
             episodeTitle = t.episodeTitle,
+            // MovieBox's own subject for this title, so the sheet reads the catalogue's download
+            // list (every episode's real per-resolution size) instead of probing servers.
+            subjectId = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId,
+            // Each episode's known runtime, a fallback for the row's duration when a file states none.
+            episodeRuntimeMin = episodes?.episodes.orEmpty()
+                .mapNotNull { e -> e.runtime?.let { e.number to it } }.toMap(),
             onClose = { downloadFor = null },
         )
     }
@@ -437,6 +444,13 @@ fun DetailScreen(
      * different file, so this is the only way the second can survive the change.
      */
     var editionResume by remember(type, id) { mutableLongStateOf(-1L) }
+    /**
+     * Whether this composition of the page has already decided, once, whether to adopt the
+     * running film or start its own — see [adoptsRunningStream]. Reset with the page (a fresh
+     * composition after the full screen player closes is exactly when the film must be
+     * adopted, not re-resolved), so it never blocks a later episode or edition the viewer taps.
+     */
+    var adoptChecked by remember(type, id) { mutableStateOf(false) }
 
     /*
      * EACH LANGUAGE EDITION HAS ITS OWN EPISODE COUNT (owner, 2026-09-18)
@@ -530,6 +544,22 @@ fun DetailScreen(
      */
     LaunchedEffect(d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime) {
         if (comingSoon) return@LaunchedEffect
+        // Coming forward onto a film that is already this page's — most often straight out of
+        // the full screen player — keeps the exact stream the viewer left running, audio and
+        // all, instead of re-resolving the title's opening edition and reloading (owner,
+        // 2026-09-22). Decided once per composition so a later episode/edition tap still starts.
+        if (adoptsRunningStream(
+                alreadyChecked = adoptChecked,
+                handoffMatchesTitle = Handoff.matchesTitle(d.type, d.id),
+                hostLive = PlaybackHost.live,
+                hostId = PlaybackHost.target?.id,
+                pageId = d.id,
+            )
+        ) {
+            adoptChecked = true
+            return@LaunchedEffect
+        }
+        adoptChecked = true
         if (!pageMayAutoPlay(
                 floatingLive = PlaybackHost.mini && PlaybackHost.live,
                 floatingId = PlaybackHost.target?.id,
