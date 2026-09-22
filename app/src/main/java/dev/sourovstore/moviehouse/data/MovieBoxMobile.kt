@@ -414,6 +414,86 @@ object MovieBoxMobile {
             .map { it.first }
     }
 
+    /**
+     * One downloadable copy the catalogue lists for a subject: which episode it is, which rung,
+     * how big, and where. A series subject's `subject-api/get` carries every episode's files in
+     * one answer (each `resolutionList` entry names its own `se`/`ep`), which is why the reference
+     * app can show a whole season of per-episode sizes the instant the sheet opens.
+     */
+    class DownloadFile(
+        val se: Int,
+        val ep: Int,
+        val height: Int?,
+        val bytes: Long,
+        val url: String,
+        val codec: String,
+        val vip: Boolean,
+        val resourceId: String,
+        // The file's own length in seconds, when the catalogue states it (mm:ss on the row is
+        // MovieBox's own number, never a guess). 0 when this entry does not carry one.
+        val durationSec: Int = 0,
+        // CloudFront serves these signed files only to the app's own User-Agent, so the header
+        // has to travel with the file or the download is refused — same as the play sources carry.
+        val headers: Map<String, String> = emptyMap(),
+    )
+
+    /**
+     * EVERY EPISODE'S DOWNLOADABLE FILES FROM ONE SUBJECT READ (owner, 2026-09-22)
+     * -----------------------------------------------------------------------------------
+     * *"আমাদের Download এর ওইখানে Moviebox এর মতো সঠিকগুলো নাই ... Download অপশনে চাপলে প্রচুর
+     * লোডিং নেয় আর Moviebox এ কই লোডিং নেয়"*. The reference app takes no per-server loading
+     * because it does not probe servers: it reads this one list — `resourceDetectors[]
+     * .resolutionList[]`, each entry a real file with its own `se`/`ep`, `resolution` and byte
+     * `size` (measured 2026-09-15, confirmed by a Range probe) — and lays out the season from it.
+     *
+     * This is the raw of [filesFrom] with the episode numbers KEPT instead of filtered to one, so
+     * the download sheet can group by rung into 480P/1080P tabs and show each episode's real size.
+     * The same decoy list and minimum-size floor apply; nothing is invented.
+     */
+    fun downloadFilesAll(data: JSONObject?, cfg: Cfg, subjectId: String): List<DownloadFile> {
+        val detectors = data?.optJSONArray("resourceDetectors") ?: return emptyList()
+        val out = mutableListOf<DownloadFile>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until detectors.length()) {
+            val det = detectors.optJSONObject(i) ?: continue
+            val list = det.optJSONArray("resolutionList")
+            for (k in 0 until (list?.length() ?: 0)) {
+                val r = list!!.optJSONObject(k) ?: continue
+                val url = r.optString("resourceLink")
+                if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) continue
+                val size = r.optString("size").toLongOrNull() ?: 0L
+                // A byte count that is present but far too small to be a film or an episode is a
+                // trailer or a decoy, never the copy a viewer meant to save. Zero (unstated) is
+                // kept: some real entries publish no size, and the sheet then shows the duration.
+                if (size in 1 until cfg.minBytes) continue
+                if (!seen.add(fileIdentity(url))) continue
+                out.add(
+                    DownloadFile(
+                        se = r.optInt("se"),
+                        ep = r.optInt("ep"),
+                        height = r.optInt("resolution").takeIf { it > 0 },
+                        bytes = size,
+                        url = url,
+                        codec = r.optString("codecName").ifBlank { det.optString("codecName") }.ifBlank { "h264" },
+                        vip = r.optInt("requireMemberType") > 0,
+                        resourceId = r.optString("resourceId"),
+                        durationSec = r.optInt("duration"),
+                        headers = mapOf("User-Agent" to cfg.userAgent),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    /** [downloadFilesAll] for one subject, fetched from the same detail read the editions use. */
+    suspend fun downloadFiles(cfg: Cfg, subjectId: String): List<DownloadFile> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        downloadFilesAll(data, cfg, subjectId)
+    }
+
     // ---------------------------------------------------------------- network
 
     /*
