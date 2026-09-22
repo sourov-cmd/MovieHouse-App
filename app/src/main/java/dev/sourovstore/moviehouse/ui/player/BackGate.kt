@@ -38,6 +38,38 @@ internal fun pageMayAutoPlay(
     pageId: Int,
 ): Boolean = !floatingLive || floatingId == null || floatingId == pageId
 
+/**
+ * DOES A PAGE COMING FORWARD ADOPT THE RUNNING FILM, OR RE-RESOLVE IT?
+ * =============================================================================
+ * THE OWNER, 2026-09-22: *“Audio পরিবর্তন করে … বড় পর্দা থেকে ছোটো পর্দায় ফিরত আসলে দেখি ভিডিও
+ * চালু হওয়ার সময় যে Audio টা ছিলো ঠিক সেটা দিয়েই চলতে থাকে … ছোটো পর্দায় আসলে একটু লোডিং নিয়ে
+ * চালু হয় কারন এখানে Audio পরিবর্তন হওয়ায় লোডিং নিচ্ছে … ছোটো পর্দা থেকে audio পরিবর্তন করে বড়
+ * পর্দায় ঢুকলে আবার Audio পরিবর্তন হয়ে যায় না তবে … ছোটো পর্দায় আসলেই যেটা দিয়ে ভিডিও চালু
+ * হয়েছিলো সেই Audio দিয়েই চালু হয়”*.
+ *
+ * Measured cause: the detail page is the top of a one-page-at-a-time stack, so opening the full
+ * screen player DISPOSES it and coming back RE-COMPOSES it from nothing. Every `remember` on the
+ * page — the audio edition the viewer picked, its subject — resets to what the title opened with,
+ * and the page then starts its own film again from those reset values, which re-resolves the
+ * ORIGINAL edition (a different file) and so reverts the audio with a reload. Going the other way
+ * (small → full screen) keeps the audio because entering the full screen borrows the running
+ * player rather than re-composing the page.
+ *
+ * The fix does not try to carry the reset state back — it refuses the needless re-resolve. When
+ * the page comes forward and the host is already playing THIS page's title (a hand-over is fresh),
+ * the film is already here with the audio the viewer left it on; the page adopts that stream
+ * instead of starting a new one. This runs once per composition of the page: a later episode or
+ * edition the viewer taps still starts normally, because by then the page has been checked and
+ * the tap is a real request, not the page re-entering the foreground.
+ */
+internal fun adoptsRunningStream(
+    alreadyChecked: Boolean,
+    handoffMatchesTitle: Boolean,
+    hostLive: Boolean,
+    hostId: Int?,
+    pageId: Int,
+): Boolean = !alreadyChecked && handoffMatchesTitle && hostLive && hostId != null && hostId == pageId
+
 internal fun backShrinksToWindow(
     live: Boolean,
     playingId: Int?,
