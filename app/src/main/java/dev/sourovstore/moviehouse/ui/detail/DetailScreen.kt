@@ -417,6 +417,28 @@ fun DetailScreen(
      */
     val shownTitle = EditionTitle.display(d.title, editions.getOrNull(editionAt))
 
+    /*
+     * WHERE EVERY SHEET ON THIS PAGE BEGINS (owner, 2026-09-22 and 2026-09-23)
+     * -------------------------------------------------------------------------
+     * One number, used by all three of them — the download sheet AND the two small-screen pickers
+     * (audio, season) — because his rule is about all of them: a sheet never goes over the picture.
+     * Measured where the pinned player really ends, with the layout's own 16:9 arithmetic as the
+     * first-frame fallback. See ui.downloads.SheetDock.
+     */
+    val sheetDockTop: androidx.compose.ui.unit.Dp = (
+        if (playerBottomDp > 0f) {
+            dev.sourovstore.moviehouse.ui.downloads.SheetDock.clampTopDp(
+                playerBottomDp, configuration.screenHeightDp.toFloat(),
+            )
+        } else {
+            dev.sourovstore.moviehouse.ui.downloads.SheetDock.topDp(
+                topInset.value,
+                configuration.screenWidthDp.toFloat(),
+                configuration.screenHeightDp.toFloat(),
+            )
+        }
+        ).dp
+
     downloadFor?.let { t ->
         DownloadSheet(
             type = d.type,
@@ -434,21 +456,8 @@ fun DetailScreen(
             // Each episode's known runtime, a fallback for the row's duration when a file states none.
             episodeRuntimeMin = episodes?.episodes.orEmpty()
                 .mapNotNull { e -> e.runtime?.let { e.number to it } }.toMap(),
-            // Docked under the picture: measured where the picture really ends, with the layout's
-            // own 16:9 arithmetic as the first-frame fallback.
-            dockTop = (
-                if (playerBottomDp > 0f) {
-                    dev.sourovstore.moviehouse.ui.downloads.SheetDock.clampTopDp(
-                        playerBottomDp, configuration.screenHeightDp.toFloat(),
-                    )
-                } else {
-                    dev.sourovstore.moviehouse.ui.downloads.SheetDock.topDp(
-                        topInset.value,
-                        configuration.screenWidthDp.toFloat(),
-                        configuration.screenHeightDp.toFloat(),
-                    )
-                }
-                ).dp,
+            // Docked under the picture, on the one measurement the whole page shares.
+            dockTop = sheetDockTop,
             onClose = { downloadFor = null },
         )
     }
@@ -828,6 +837,7 @@ fun DetailScreen(
                     sheet = null
                 },
                 onClose = { sheet = null },
+                dockTop = sheetDockTop,
             )
             WatchSheet.SEASON -> {
                 val list = d.seasons.map { it.number }
@@ -840,6 +850,7 @@ fun DetailScreen(
                         sheet = null
                     },
                     onClose = { sheet = null },
+                    dockTop = sheetDockTop,
                 )
             }
             null -> {}

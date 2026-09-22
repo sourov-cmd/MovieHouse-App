@@ -48,10 +48,16 @@ import dev.sourovstore.moviehouse.download.episodesAtRung
 import dev.sourovstore.moviehouse.download.fileAtRung
 import dev.sourovstore.moviehouse.download.isMovieDownload
 import dev.sourovstore.moviehouse.download.isReady
-import dev.sourovstore.moviehouse.download.runtimeText
+import dev.sourovstore.moviehouse.download.missingAt
+import dev.sourovstore.moviehouse.download.rowLine
+import dev.sourovstore.moviehouse.download.rowTitle
+import dev.sourovstore.moviehouse.download.seasonLabel
+import dev.sourovstore.moviehouse.download.seasonNumbers
+import dev.sourovstore.moviehouse.download.seasonEpisodeKeys
 import dev.sourovstore.moviehouse.download.seasonRows
 import dev.sourovstore.moviehouse.download.seasonRungs
-import dev.sourovstore.moviehouse.download.withResolved
+import dev.sourovstore.moviehouse.download.seasonSheetTitle
+import dev.sourovstore.moviehouse.download.withAnswers
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MbAccent
@@ -123,20 +129,25 @@ fun DownloadSheet(
     var failure by remember { mutableStateOf<String?>(null) }
     var selectedRung by remember { mutableStateOf<Int?>(null) }
     var selectedKeys by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
-    var showLanguages by remember { mutableStateOf(false) }
+    /** Which subsheet is open, if any: the language list or the season list. Theirs has both. */
+    var picker by remember { mutableStateOf<Picker?>(null) }
     var started by remember { mutableStateOf(false) }
-    var rows by remember { mutableStateOf<List<DownloadEntry>>(emptyList()) }
-    /** Episodes being asked about right now, so the row can show it without a whole-sheet spinner. */
-    var resolving by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
-    /** Episodes MovieBox turned out to have no file for at this rung — said out loud, not hidden. */
-    var missing by remember { mutableStateOf<Set<Pair<Int, Int>>>(emptySet()) }
+    /** The season the sheet is showing, once the viewer picks one from the season list. */
+    var chosenSeason by remember(currentSubjectId) { mutableStateOf<Int?>(null) }
     /** What went wrong when the viewer pressed Download, per episode. Never a silent skip. */
     var problems by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    /** Everything already asked of MovieBox for this edition, keyed season/episode. */
-    val episodeCache = remember(currentSubjectId) {
-        mutableMapOf<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>()
+    /**
+     * Every answer this edition has given, keyed season/episode — and each answer holds EVERY rung
+     * the catalogue publishes for that episode. State, not a plain map, because the rows are built
+     * from it: a new answer redraws the rows it belongs to, and a tab change redraws them all from
+     * what is already here, with no ask at all (owner, 2026-09-23).
+     */
+    var answers by remember(currentSubjectId) {
+        mutableStateOf<Map<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>>(emptyMap())
     }
+    /** Byte counts measured off the files themselves, for entries the catalogue publishes none for. */
+    var measured by remember(currentSubjectId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
 
     /*
      * THE PERMISSION NOBODY EVER ASKED FOR (owner, 2026-09-22)
@@ -165,7 +176,6 @@ fun DownloadSheet(
         if (sid.isBlank()) { loading = false; failure = "No downloads are available for this title."; return@LaunchedEffect }
         loading = true
         problems = emptyList()
-        missing = emptySet()
         Downloads.init(context)
         val (f, p) = coroutineScope {
             val a = async { runCatching { MovieBoxClient.downloadFilesOf(sid) }.getOrElse { emptyList() } }
@@ -208,73 +218,97 @@ fun DownloadSheet(
         if (currentEdition == null) title else EditionTitle.display(title, currentEdition)
     }
 
-    val seasonNow = remember(plans, season) { seasonOf(plans, season) }
+    /** The season on screen: the one the viewer picked, else the one the page opened with. */
+    val seasonNow = remember(plans, season, chosenSeason) { seasonOf(plans, chosenSeason ?: season) }
+    /** Every season the catalogue publishes for this edition — the season picker's own list. */
+    val seasonList = remember(plans) { seasonNumbers(plans) }
     val rungs = remember(files, plans, seasonNow) {
         if (plans.isNotEmpty()) seasonRungs(plans, seasonNow).ifEmpty { downloadRungs(files) }
         else downloadRungs(files)
     }
     val isMovie = remember(files, plans) { plans.isEmpty() && isMovieDownload(files) }
 
-    // The rows: a movie's single row, or the season's episodes from MovieBox's own count, each one
-    // carrying whatever is already known about its file.
-    LaunchedEffect(files, plans, seasonNow, selectedRung) {
-        val h = selectedRung ?: run { rows = emptyList(); return@LaunchedEffect }
-        val base = if (plans.isNotEmpty()) seasonRows(plans, files, seasonNow, h) else episodesAtRung(files, h)
-        // Anything already resolved in this sheet stays resolved when the tab changes back.
-        rows = base.map { r ->
-            if (isReady(r)) r
-            else episodeCache[r.se to r.ep]?.let { got -> fileAtRung(got, h)?.let { entryOf(r, it) } } ?: r
-        }
-        missing = emptySet()
+    // A rung that does not exist in the season now showing is not a rung: their own `season-info`
+    // gives each season its own list (a season can carry 360/480/1080 and the next only 480).
+    LaunchedEffect(rungs) {
+        if (rungs.isEmpty()) return@LaunchedEffect
+        if (selectedRung !in rungs) selectedRung = defaultRung(rungs)
     }
 
     /*
-     * A SIZE ON THE ROW IS MEASURED OR ABSENT (owner's rule: "আনুমানিকভাবে কিছু করা যাবে না")
+     * THE ROWS ARE BUILT FROM WHAT IS KNOWN, NOT FROM WHAT WAS JUST ASKED (owner, 2026-09-23)
      * -------------------------------------------------------------------------------------------
-     * For the titles whose subject answer carries per-episode files, every row already has its own
-     * byte count and this does nothing. For a series like his Neagley — where that list is empty and
-     * only `season-info` knows the season — each row's file is asked for in the background, three at
-     * a time, and its size is the file's own (`Content-Range`) when MovieBox publishes none. The
-     * rows and the tabs are on screen before any of this starts, which is why the sheet no longer
-     * waits on a spinner.
+     * One pure expression: the season's episodes as `season-info` counts them, with every answered
+     * episode's copy AT THIS RUNG merged in ([withAnswers]) and its measured size if the catalogue
+     * published none. Changing the tab re-runs only this — no network, so the size and the length
+     * are there the instant the tab changes, which is the flicker he filmed.
      */
-    LaunchedEffect(currentSubjectId, seasonNow, selectedRung, rows.size) {
-        val h = selectedRung ?: return@LaunchedEffect
+    val rows: List<DownloadEntry> = remember(files, plans, seasonNow, selectedRung, answers, measured) {
+        val h = selectedRung
+        if (h == null) emptyList() else {
+            val base = if (plans.isNotEmpty()) seasonRows(plans, files, seasonNow, h)
+            else episodesAtRung(files, h)
+            withAnswers(base, answers, h, measured)
+        }
+    }
+    /** Episodes whose answer arrived and holds no copy at this rung — said out loud, not hidden. */
+    val missing = remember(rows, answers, selectedRung) {
+        selectedRung?.let { missingAt(rows, answers, it) }.orEmpty()
+    }
+    /**
+     * Every row still waiting for its answer. Derived, not a set that a loop keeps adding to and
+     * removing from: a row is "being asked about" exactly while there is no answer for it, which is
+     * also exactly when it has no size to show.
+     */
+    val resolving = remember(rows, answers) {
+        rows.map { it.se to it.ep }.filter { it !in answers.keys }.toSet()
+    }
+
+    /*
+     * EVERY EPISODE OF THE SEASON IS ASKED ABOUT, ONCE, WITH EVERY RUNG IN THE ANSWER
+     * -------------------------------------------------------------------------------------------
+     * *"এখানে কেনো যেনো কত Size এর ডাউনলোড হবে মানে MB/GB তা দেখায় না"* — the old loop asked for one
+     * rung per episode and stopped at twelve episodes, so a tab change threw its answers away and a
+     * long season never filled at all. This asks each episode of the season exactly once, four at a
+     * time, and each answer carries every rung ([MovieBoxClient.episodeRungsOf]); a size the
+     * catalogue does not publish is measured on the file itself. Nothing here depends on which tab
+     * is selected, so switching tabs costs nothing.
+     */
+    LaunchedEffect(currentSubjectId, seasonNow, plans, files) {
         val sid = currentSubjectId.ifBlank { return@LaunchedEffect }
-        // Capped on purpose: a season of forty episodes must not open forty resolves on a phone's
-        // line (and its battery). The first dozen fill themselves; anything below that is resolved
-        // the moment the viewer selects it, on the way to starting the download.
-        val want = rows.filter { !isReady(it) }.map { it.se to it.ep }.take(12)
+        if (selectedRung == null) return@LaunchedEffect
+        val want = (if (plans.isNotEmpty()) seasonEpisodeKeys(plans, seasonNow)
+        else episodesAtRung(files, selectedRung ?: 0).map { it.se to it.ep })
+            .filter { it !in answers.keys }
         if (want.isEmpty()) return@LaunchedEffect
-        for (batch in want.chunked(3)) {
+        for (batch in want.chunked(4)) {
+            if (currentSubjectId != sid) return@LaunchedEffect
             coroutineScope {
                 batch.map { key ->
                     async {
-                        resolving = resolving + key
-                        val got = episodeCache[key] ?: runCatching {
-                            MovieBoxClient.episodeFilesOf(
+                        val got = runCatching {
+                            MovieBoxClient.episodeRungsOf(
                                 sid, key.first, key.second,
-                                episodeRuntimeMin[key.second] ?: runtimeMin,
+                                // What the season itself publishes, so a rung the app door does
+                                // not answer with is looked for at their other door as well.
+                                wantRungs = rungs,
+                                detailPath = MbRegistry.get(tmdbId)?.detailPath.orEmpty(),
                             )
                         }.getOrElse { emptyList() }
-                        episodeCache[key] = got
-                        val pick = fileAtRung(got, h)
-                        if (pick == null) {
-                            missing = missing + key
-                        } else {
-                            val bytes = if (pick.bytes > 0) pick.bytes
-                            else runCatching { MovieBoxClient.measuredBytes(pick.url, pick.headers) }
+                        answers = answers + (key to got)
+                        // A copy whose own answer states no size is measured on the file itself,
+                        // once — never estimated, and never asked for twice.
+                        for (f in got) {
+                            if (f.bytes > 0) continue
+                            val ident = MovieBoxMobile.fileIdentity(f.url)
+                            if (ident.isBlank() || measured.containsKey(ident)) continue
+                            val bytes = runCatching { MovieBoxClient.measuredBytes(f.url, f.headers) }
                                 .getOrDefault(0L)
-                            val row = rows.firstOrNull { it.se == key.first && it.ep == key.second }
-                            if (row != null) {
-                                rows = withResolved(rows, entryOf(row, pick).copy(bytes = bytes))
-                            }
+                            if (bytes > 0) measured = measured + (ident to bytes)
                         }
-                        resolving = resolving - key
                     }
                 }.forEach { it.await() }
             }
-            if (selectedRung != h || currentSubjectId != sid) return@LaunchedEffect
         }
     }
 
@@ -300,20 +334,48 @@ fun DownloadSheet(
                     .padding(horizontal = 18.dp)
                     .padding(top = 16.dp, bottom = 12.dp)
             ) {
-                if (showLanguages) {
-                    SelectLanguage(
-                        editions = editions,
-                        currentSubjectId = currentSubjectId,
-                        onPick = { ed ->
-                            if (ed.subjectId != currentSubjectId) currentSubjectId = ed.subjectId
-                            showLanguages = false
+                when (picker) {
+                    Picker.LANGUAGE -> PickList(
+                        title = "Select language",
+                        options = editions.map { it.name },
+                        selected = editions.indexOfFirst { it.subjectId == currentSubjectId },
+                        onPick = { i ->
+                            val ed = editions.getOrNull(i)
+                            if (ed != null && ed.subjectId != currentSubjectId) currentSubjectId = ed.subjectId
+                            picker = null
                         },
-                        onClose = { showLanguages = false },
+                        onClose = { picker = null },
                     )
-                } else {
-                    DownloadSheetBody(
+                    /*
+                     * THE SEASON DROPDOWN (owner, 2026-09-23)
+                     * -----------------------------------------------------------------------
+                     * *"যেগুলোর Season আছে সেগুলোর Season এর Dropdown ও থাকবে [reference app] এর মতো
+                     * করে"* — his Game of Thrones recording: a second pill beside the language,
+                     * and a list titled "8 seasons" holding `Season 01` … `Season 08`. The
+                     * seasons are the ones their own `season-info` publishes for this edition,
+                     * so a season that is not in the catalogue cannot be picked.
+                     */
+                    Picker.SEASON -> PickList(
+                        title = seasonSheetTitle(seasonList.size),
+                        options = seasonList.map { seasonLabel(it) },
+                        selected = seasonList.indexOf(seasonNow),
+                        onPick = { i ->
+                            seasonList.getOrNull(i)?.let { se ->
+                                if (se != seasonNow) {
+                                    chosenSeason = se
+                                    selectedKeys = emptySet()
+                                    problems = emptyList()
+                                }
+                            }
+                            picker = null
+                        },
+                        onClose = { picker = null },
+                    )
+                    null -> DownloadSheetBody(
                         editionName = currentEditionName,
                         hasMultipleEditions = editions.size > 1,
+                        seasonName = if (seasonList.size > 1) seasonLabel(seasonNow) else null,
+                        multiSeason = seasonList.size > 1,
                         rungs = rungs,
                         selectedRung = selectedRung,
                         rows = rows,
@@ -330,7 +392,8 @@ fun DownloadSheet(
                         totalBytes = totalBytes,
                         selectedCount = selectedEntries.size,
                         onClose = close,
-                        onOpenLanguages = { showLanguages = true },
+                        onOpenLanguages = { picker = Picker.LANGUAGE },
+                        onOpenSeasons = { picker = Picker.SEASON },
                         onPickRung = { selectedRung = it; selectedKeys = emptySet(); problems = emptyList() },
                         onToggle = { e ->
                             val k = e.se to e.ep
@@ -362,7 +425,7 @@ fun DownloadSheet(
                                     episodeTitle = episodeTitle,
                                     runtimeMinFallback = runtimeMin,
                                     episodeRuntimeMin = episodeRuntimeMin,
-                                    cache = episodeCache,
+                                    known = answers,
                                 )
                                 started = false
                                 if (failures.isEmpty()) close() else problems = failures
@@ -374,6 +437,9 @@ fun DownloadSheet(
         }
     }
 }
+
+/** Which of the sheet's two lists is open. Theirs has exactly these two (language, season). */
+private enum class Picker { LANGUAGE, SEASON }
 
 /** The season this sheet is about: the one the page asked for, clamped into what MovieBox has. */
 private fun seasonOf(plans: List<MovieBoxMobile.SeasonPlan>, asked: Int?): Int {
@@ -403,6 +469,10 @@ private fun entryOf(row: DownloadEntry, f: MovieBoxMobile.DownloadFile): Downloa
 internal fun DownloadSheetBody(
     editionName: String,
     hasMultipleEditions: Boolean,
+    /** `Season 01` beside the language, on a title that has more than one season. Null hides it. */
+    seasonName: String? = null,
+    /** Whether the rows carry their season (`S01 E01`), which is what they do on such a title. */
+    multiSeason: Boolean = false,
     rungs: List<Int>,
     selectedRung: Int?,
     rows: List<DownloadEntry>,
@@ -420,6 +490,7 @@ internal fun DownloadSheetBody(
     selectedCount: Int,
     onClose: () -> Unit,
     onOpenLanguages: () -> Unit,
+    onOpenSeasons: () -> Unit = {},
     onPickRung: (Int) -> Unit,
     onToggle: (DownloadEntry) -> Unit,
     onDownload: () -> Unit,
@@ -449,20 +520,18 @@ internal fun DownloadSheetBody(
                 Text("?", color = MhDim, fontSize = 14.sp)
             }
 
-            if (hasMultipleEditions) {
+            // The language pill and, on a title with more than one season, the season pill beside
+            // it — the two dropdowns the reference app puts on this card, in that order.
+            if (hasMultipleEditions || seasonName != null) {
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(PillBg)
-                        .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
-                        .clickable { onOpenLanguages() }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(editionName, color = Color.White, fontSize = 13.sp)
-                    Spacer(Modifier.width(8.dp))
-                    IconChevron(size = 16.dp, tint = MhTextSec, modifier = Modifier.rotate(90f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasMultipleEditions) {
+                        SheetPill(label = editionName, onClick = onOpenLanguages)
+                    }
+                    if (seasonName != null) {
+                        if (hasMultipleEditions) Spacer(Modifier.width(10.dp))
+                        SheetPill(label = seasonName, onClick = onOpenSeasons)
+                    }
                 }
             }
 
@@ -507,6 +576,7 @@ internal fun DownloadSheetBody(
                             entry = e,
                             isMovie = isMovie,
                             movieTitle = movieTitle,
+                            multiSeason = multiSeason,
                             fallbackDurationSec = (episodeRuntimeMin[e.ep] ?: 0) * 60,
                             selected = key in selectedKeys,
                             asking = key in resolving,
@@ -550,16 +620,22 @@ internal fun DownloadSheetBody(
     }
 }
 
-// ---- The "Select language" subsheet, one row per edition, selected row in the accent gradient.
+/**
+ * One of the sheet's two lists — "Select language" and "N seasons" — drawn the same way, because
+ * the reference app draws them the same way: a title, a close cross, and one full-width row per
+ * option with the chosen one in the accent gradient. It scrolls, so eight seasons or ten dubs fit
+ * on any screen while the sheet stays docked under the video.
+ */
 @Composable
-private fun SelectLanguage(
-    editions: List<MovieBoxMobile.Dub>,
-    currentSubjectId: String,
-    onPick: (MovieBoxMobile.Dub) -> Unit,
+internal fun PickList(
+    title: String,
+    options: List<String>,
+    selected: Int,
+    onPick: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Select language", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         IconClose(size = 20.dp, tint = MhDim, modifier = Modifier.clickable { onClose() })
     }
@@ -567,26 +643,45 @@ private fun SelectLanguage(
     SheetDivider()
     Spacer(Modifier.height(12.dp))
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        editions.forEach { ed ->
-            val selected = ed.subjectId == currentSubjectId
+        options.forEachIndexed { i, label ->
+            val on = i == selected
             Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .then(if (selected) Modifier.background(AccentBrush) else Modifier.background(RowBg))
-                    .clickable { onPick(ed) }
+                    .then(if (on) Modifier.background(AccentBrush) else Modifier.background(RowBg))
+                    .clickable { onPick(i) }
                     .padding(vertical = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    ed.name,
-                    color = if (selected) Accent else MhTextSec,
+                    label,
+                    color = if (on) Accent else MhTextSec,
                     fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
                 )
             }
         }
+    }
+}
+
+/** A dropdown pill on the Resources card: the language, or the season. */
+@Composable
+private fun SheetPill(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(PillBg)
+            .border(1.dp, PillBorder, RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(8.dp))
+        IconChevron(size = 16.dp, tint = MhTextSec, modifier = Modifier.rotate(90f))
     }
 }
 
@@ -595,6 +690,7 @@ private fun EpisodeRow(
     entry: DownloadEntry,
     isMovie: Boolean,
     movieTitle: String,
+    multiSeason: Boolean = false,
     fallbackDurationSec: Int,
     selected: Boolean,
     asking: Boolean = false,
@@ -619,23 +715,25 @@ private fun EpisodeRow(
         Spacer(Modifier.width(14.dp))
         Column {
             Text(
-                if (isMovie) movieTitle else "E%02d".format(entry.ep),
+                if (isMovie) movieTitle else rowTitle(entry.se, entry.ep, multiSeason),
                 color = if (unavailable) MhDim else Color.White,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
             Spacer(Modifier.height(3.dp))
-            // Real numbers only: the catalogue's size or the file's own measured one, and its
-            // length when it states one (else the episode's known runtime). A row still being
-            // asked about says so; a row MovieBox has no copy of at this rung says that.
-            val size = downloadSizeText(entry.bytes)
-            val dur = runtimeText(entry.durationSec) ?: runtimeText(fallbackDurationSec)
-            val line = when {
-                unavailable -> "Not available at ${entry.height}P"
-                size == null && asking -> listOfNotNull(dur, "checking size…").joinToString("  |  ")
-                else -> listOfNotNull(size, dur).joinToString("  |  ")
-            }
+            // Real numbers only, in their own layout: `149.3MB | 57:22` — the catalogue's size (or
+            // the file's own measured one) and the copy's length. A row still being asked about
+            // shows nothing, the way their list is blank until it is filled; a row the origin turns
+            // out to have no copy of at this rung says exactly that. See [rowLine].
+            val line = rowLine(
+                bytes = entry.bytes,
+                durationSec = entry.durationSec,
+                fallbackDurationSec = fallbackDurationSec,
+                height = entry.height,
+                unavailable = unavailable,
+            )
             if (line.isNotBlank()) Text(line, color = MhTextSec, fontSize = 12.sp)
+            else if (asking) Text("checking size…", color = MhDim, fontSize = 12.sp)
         }
     }
 }
@@ -731,22 +829,23 @@ private suspend fun startDownloads(
     episodeTitle: String?,
     runtimeMinFallback: Int?,
     episodeRuntimeMin: Map<Int, Int>,
-    cache: MutableMap<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>,
+    /** The rungs already answered for, per episode — the sheet's own answers, not asked again. */
+    known: Map<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>,
 ): List<String> {
     val problems = mutableListOf<String>()
     for (entry in entries) {
         val name = if (entry.ep > 0) "E%02d".format(entry.ep) else title
-        // Not resolved yet (the viewer was quicker than the background fill): ask now.
+        // Not resolved yet (the viewer was quicker than the background fill): ask now — and this
+        // time down the deep path, which also looks where the player looks.
         var row = entry
         if (!isReady(row)) {
             val key = row.se to row.ep
-            val got = cache[key] ?: runCatching {
+            val cached = known[key]?.let { fileAtRung(it, row.height) }
+            val pick = cached ?: runCatching {
                 MovieBoxClient.episodeFilesOf(
                     editionSubjectId, row.se, row.ep, episodeRuntimeMin[row.ep] ?: runtimeMinFallback,
                 )
-            }.getOrElse { emptyList() }
-            cache[key] = got
-            val pick = fileAtRung(got, row.height)
+            }.getOrElse { emptyList() }.let { fileAtRung(it, row.height) }
             if (pick == null) {
                 problems.add("$name — no ${row.height}P copy is published for this episode")
                 continue

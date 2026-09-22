@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -12,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -271,23 +273,49 @@ internal fun DownloadRow(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val poster = meta?.poster
-            // The kept file first: offline it is the only copy that exists, and online it
-            // is still the right one to draw (no request, no shared cache to be evicted).
-            val keptPoster = remember(download.request.id) {
-                PosterStore.stored(context, download.request.id)
+            /*
+             * THE ARTWORK OF A DOWNLOAD, OFFLINE (owner, 2026-09-23)
+             * ---------------------------------------------------------------------------------
+             * *"অফলাইনে ডাউনলোড করা ভিডিওর ব্যানার দেখাচ্ছে না"*. The kept file is drawn from a
+             * bitmap decoded by us — no image loader, no shared cache, no network — and if a
+             * download has no kept file yet (an older one, or one whose fetch never finished)
+             * it is fetched here, once, the next time this shelf is opened with a network. See
+             * [PosterStore].
+             */
+            var art by remember(download.request.id) {
+                mutableStateOf(PosterStore.stored(context, download.request.id))
             }
-            if (keptPoster != null || !poster.isNullOrBlank()) {
-                AsyncImage(
-                    model = keptPoster ?: MbImg.thumb(poster),
+            LaunchedEffect(download.request.id, poster) {
+                if (PosterStore.needsFetch(art != null, poster)) {
+                    art = PosterStore.fetch(context, download.request.id, poster)
+                }
+            }
+            val kept = remember(art?.absolutePath, art?.lastModified()) { art?.let { PosterStore.decode(it) } }
+            when {
+                kept != null -> Image(
+                    bitmap = kept.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
                 )
-            } else {
-                Box(
-                    Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1E1E1E))
+                !poster.isNullOrBlank() -> AsyncImage(
+                    model = MbImg.thumb(poster),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
                 )
+                // Never an empty grey hole: the title's own initial on our red, so a shelf of
+                // downloads can still be told apart with no picture and no network.
+                else -> Box(
+                    Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF241416)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        (meta?.display ?: download.request.id).trim().take(1).uppercase(),
+                        color = MhRed, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

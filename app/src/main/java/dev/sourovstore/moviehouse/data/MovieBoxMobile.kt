@@ -1753,6 +1753,268 @@ object MovieBoxMobile {
      * misses nothing that can. DASH/HLS entries are left out: this is the list of files a download
      * can take as they are.
      */
+    /**
+     * ONE EPISODE, EVERY RUNG, IN ONE ROUND OF ASKS (owner, 2026-09-23)
+     * -----------------------------------------------------------------------------------------
+     * *"Neagley তে [reference app] এর 480p তেও ডাউনলোডের অপশন আছে কিন্তু আমাদের এইখানে 480p তে
+     * ডাউনলোডের সিস্টেম কাজ করছে না ... আর এখানে কেনো যেনো কত Size এর ডাউনলোড হবে মানে MB/GB তা
+     * দেখায় না"* — measured the same day through his own Bangladeshi line: `season-info` for the
+     * Hindi edition of Neagley (`6710468887840180800`) publishes **480 ×8 and 1080 ×8**. So the
+     * origin does carry 480p for all eight episodes and our sheet was wrong to say it did not.
+     *
+     * Why it was wrong: the only per-episode path the sheet had was [sources], whose file family
+     * (`subject-api/get`) was asked **without `se`/`ep`** — a subject-level read, whose
+     * `resolutionList` holds a movie's files. For a series it matched nothing, so an episode's
+     * only surviving answer was `play-info`, which publishes ONE playable copy and no byte size.
+     * That is exactly what his video shows: 1080P rows with a duration and no size, 480P rows
+     * saying "Not available".
+     *
+     * This asks the two families that carry a *download list* — the episode-scoped
+     * `subject-api/get?subjectId=&se=&ep=` and the `subject-api/resource` listing — at the same
+     * time, and returns every rung they name with the size and the length the catalogue itself
+     * states. One answer therefore fills every tab of that episode, which is why switching
+     * 480P ⇄ 1080P (or coming back to an audio track) no longer blanks a row: nothing is asked
+     * again. [MovieBoxClient.episodeFilesOf] stays as the deeper, heavier path for the moment a
+     * download actually starts.
+     */
+    suspend fun episodeDownloadRungs(
+        cfg: Cfg, subjectId: String, se: Int, ep: Int,
+    ): List<DownloadFile> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+        val detail = cfg.path("detail", cfg.path("subject", "/wefeed-mobile-bff/subject-api/get"))
+        val scopedPath = buildString {
+            append(detail).append("?subjectId=").append(subjectId)
+            if (se > 0 || ep > 0) append("&se=").append(se).append("&ep=").append(ep)
+        }
+        val (scoped, listed) = coroutineScope {
+            val a = async { rotate(cfg, scopedPath, "GET", null)?.second?.optJSONObject("data") }
+            val b = async { runCatching { listedFiles(cfg, subjectId, se, ep) }.getOrElse { emptyList() } }
+            a.await() to b.await()
+        }
+        val subject = if (se > 0 || ep > 0) subjectDetail(cfg, subjectId) else null
+        mergeRungs(episodeFilesFrom(scoped, subject, cfg, se, ep), listed)
+    }
+
+    /**
+     * The subject-level `subject-api/get` answer, remembered for a minute.
+     *
+     * A season's sheet asks about every episode; each of those asks needs the subject-level answer
+     * to tell an episode's own file apart from a file the subject publishes for everything (see
+     * [episodeFilesFrom]). Fetching it once per minute instead of once per episode keeps a
+     * forty-episode season at forty asks rather than eighty.
+     */
+    private val subjectDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject?>>()
+
+    private fun subjectDetail(cfg: Cfg, subjectId: String): JSONObject? {
+        val key = cfgKey(cfg) + "|" + subjectId
+        val now = System.currentTimeMillis()
+        subjectDetails[key]?.let { (at, data) -> if (now - at < 60_000) return data }
+        val p = cfg.path("detail", cfg.path("subject", "/wefeed-mobile-bff/subject-api/get")) +
+            "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")
+        subjectDetails[key] = now to data
+        return data
+    }
+
+    /** The `subject-api/resource` listing for one episode: their own per-rung files, with sizes. */
+    private fun listedFiles(cfg: Cfg, subjectId: String, se: Int, ep: Int): List<DownloadFile> {
+        val base = cfg.path("resource")
+        if (base.isBlank()) return emptyList()
+        var rp = "$base?subjectId=$subjectId"
+        if (se > 0 || ep > 0) rp += "&se=$se&ep=$ep"
+        // 20 was the page size the player used; a season's rungs are few but a listing that holds
+        // several copies per rung can run past 20, and a page that stops early loses a rung.
+        rp += "&page=1&perPage=50"
+        val list = rotate(cfg, rp, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")
+            ?: return emptyList()
+        val out = mutableListOf<DownloadFile>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until list.length()) {
+            val f = list.optJSONObject(i) ?: continue
+            val rse = f.optInt("se")
+            val rep = f.optInt("ep")
+            // Asked for one episode, answered with whatever it holds: an entry that names another
+            // episode is not this one's. An entry that names none was scoped by the request.
+            if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
+            if (se <= 0 && ep <= 0 && (rse != 0 || rep != 0)) continue
+            val url = f.optString("resourceLink")
+            if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) continue
+            val size = f.optString("size").toLongOrNull() ?: 0L
+            if (size in 1 until cfg.minBytes) continue
+            if (!seen.add(fileIdentity(url))) continue
+            out.add(
+                DownloadFile(
+                    se = se, ep = ep,
+                    height = f.optInt("resolution").takeIf { it > 0 },
+                    bytes = size,
+                    url = url,
+                    codec = f.optString("codecName").ifBlank { "h264" },
+                    vip = f.optInt("requireMemberType") > 0,
+                    resourceId = f.optString("resourceId"),
+                    durationSec = f.optInt("duration"),
+                    headers = mapOf("User-Agent" to cfg.userAgent),
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * One episode's files out of an episode-scoped `subject-api/get` answer.
+     *
+     * Two kinds of entry can be in there, and they are not judged the same way:
+     *
+     *  - an entry that NAMES this season and episode is this episode's, full stop;
+     *  - an entry that names none was scoped by the request — unless the subject-level answer
+     *    carries the very same file, in which case it belongs to the subject and not to this
+     *    episode. That second half is what keeps "episode 2 plays episode 1" fixed: if their
+     *    endpoint ignores `se`/`ep` altogether, both answers are identical and every unlabelled
+     *    entry is dropped instead of being pinned onto every episode of the season.
+     *
+     * Pure on purpose (JSON in, files out) so both halves are a test rather than a belief.
+     */
+    fun episodeFilesFrom(
+        scoped: JSONObject?, subject: JSONObject?, cfg: Cfg, se: Int, ep: Int,
+    ): List<DownloadFile> {
+        val detectors = scoped?.optJSONArray("resourceDetectors") ?: return emptyList()
+        val subjectWide = mutableSetOf<String>()
+        val subjectDetectors = subject?.optJSONArray("resourceDetectors")
+        for (i in 0 until (subjectDetectors?.length() ?: 0)) {
+            val det = subjectDetectors!!.optJSONObject(i) ?: continue
+            val list = det.optJSONArray("resolutionList")
+            for (k in 0 until (list?.length() ?: 0)) {
+                val r = list!!.optJSONObject(k) ?: continue
+                if (r.optInt("se") != 0 || r.optInt("ep") != 0) continue
+                r.optString("resourceLink").takeIf { it.isNotBlank() }
+                    ?.let { subjectWide.add(fileIdentity(it)) }
+            }
+        }
+        val out = mutableListOf<DownloadFile>()
+        val seen = mutableSetOf<String>()
+        val asksEpisode = se > 0 || ep > 0
+        for (i in 0 until detectors.length()) {
+            val det = detectors.optJSONObject(i) ?: continue
+            val list = det.optJSONArray("resolutionList")
+            for (k in 0 until (list?.length() ?: 0)) {
+                val r = list!!.optJSONObject(k) ?: continue
+                val rse = r.optInt("se")
+                val rep = r.optInt("ep")
+                val labelled = rse != 0 || rep != 0
+                if (asksEpisode) {
+                    if (labelled && (rse != se || rep != ep)) continue
+                } else if (labelled) continue
+                val url = r.optString("resourceLink")
+                if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) continue
+                if (asksEpisode && !labelled && fileIdentity(url) in subjectWide) continue
+                val size = r.optString("size").toLongOrNull() ?: 0L
+                if (size in 1 until cfg.minBytes) continue
+                if (!seen.add(fileIdentity(url))) continue
+                out.add(
+                    DownloadFile(
+                        se = se, ep = ep,
+                        height = r.optInt("resolution").takeIf { it > 0 },
+                        bytes = size,
+                        url = url,
+                        codec = r.optString("codecName").ifBlank { det.optString("codecName") }
+                            .ifBlank { "h264" },
+                        vip = r.optInt("requireMemberType") > 0,
+                        resourceId = r.optString("resourceId"),
+                        durationSec = r.optInt("duration"),
+                        headers = mapOf("User-Agent" to cfg.userAgent),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    /**
+     * THEIR WEB DOOR'S DOWNLOAD LIST, READ DEFENSIVELY (owner, 2026-09-23)
+     * -----------------------------------------------------------------------------------------
+     * `{webBase}/subject/download?subjectId=&se=&ep=` exists and answers `code:0` with
+     * `downloads[]`, `captions[]`, `freeNum`, `hasResource` — measured from this sandbox on
+     * 2026-09-23. What it could NOT show is one filled entry: the origin refuses resources to every
+     * egress except a handset, so the array came back empty (`hasResource:false`), exactly as the
+     * app door answers 406 from here.
+     *
+     * A shape that cannot be measured is not guessed at: every key they are known to carry a URL, a
+     * rung, a byte count and a length under elsewhere in their API is read, and an entry that does
+     * not yield BOTH a URL and a rung is dropped. A size is taken only when it is a plausible byte
+     * count for a film — at or above `minBytes` — so a figure published in another unit falls under
+     * the floor and the row shows no size instead of a wrong one (his rule: nothing approximate).
+     */
+    fun webDownloadsFrom(
+        data: JSONObject?,
+        se: Int,
+        ep: Int,
+        minBytes: Long,
+        userAgent: String,
+        referer: String,
+        rejectUrlParts: List<String> = emptyList(),
+    ): List<DownloadFile> {
+        val arr = data?.optJSONArray("downloads") ?: return emptyList()
+        val out = mutableListOf<DownloadFile>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val d = arr.optJSONObject(i) ?: continue
+            val url = listOf("url", "resourceLink", "downloadUrl", "link")
+                .firstNotNullOfOrNull { k -> d.optString(k).takeIf { it.startsWith("http") } } ?: continue
+            if (rejectUrlParts.any { it.isNotBlank() && url.contains(it) }) continue
+            val height = listOf("resolution", "resolutions", "quality")
+                .firstNotNullOfOrNull { k ->
+                    d.optString(k).filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
+                } ?: continue
+            if (!seen.add(fileIdentity(url) + ":" + height)) continue
+            val bytes = listOf("size", "fileSize", "bytes", "totalSize")
+                .firstNotNullOfOrNull { k -> d.optString(k).toLongOrNull()?.takeIf { it >= minBytes } } ?: 0L
+            val seconds = listOf("duration", "durationSec", "seconds")
+                .firstNotNullOfOrNull { k -> d.optString(k).toIntOrNull()?.takeIf { it > 0 } } ?: 0
+            out.add(
+                DownloadFile(
+                    se = se, ep = ep, height = height, bytes = bytes, url = url,
+                    codec = d.optString("codecName").ifBlank { "h264" },
+                    vip = d.optInt("requireMemberType") > 0,
+                    resourceId = d.optString("resourceId"),
+                    durationSec = seconds,
+                    headers = mapOf("User-Agent" to userAgent, "Referer" to referer),
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * Several answers about the same episode, folded into one list with one file per rung.
+     *
+     * A rung keeps the copy that STATES a size over one that states none (the row can then show
+     * the catalogue's own MB instead of measuring the file), and the largest of two stated sizes —
+     * the full copy, never a partial one. A length stated anywhere is carried onto the rung, so a
+     * family that publishes a size and one that publishes a duration together make a complete row.
+     */
+    fun mergeRungs(vararg lists: List<DownloadFile>): List<DownloadFile> {
+        val best = LinkedHashMap<Int, DownloadFile>()
+        for (list in lists) {
+            for (f in list) {
+                val h = f.height ?: continue
+                if (f.url.isBlank()) continue
+                val had = best[h]
+                val duration = maxOf(f.durationSec, had?.durationSec ?: 0)
+                val take = when {
+                    had == null -> f
+                    had.bytes <= 0 && f.bytes > 0 -> f
+                    f.bytes > had.bytes -> f
+                    else -> had
+                }
+                best[h] = if (take.durationSec >= duration) take else DownloadFile(
+                    se = take.se, ep = take.ep, height = take.height, bytes = take.bytes,
+                    url = take.url, codec = take.codec, vip = take.vip,
+                    resourceId = take.resourceId, durationSec = duration, headers = take.headers,
+                )
+            }
+        }
+        return best.values.sortedBy { it.height ?: 0 }
+    }
+
     suspend fun episodeDownloadFiles(
         cfg: Cfg, subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
     ): List<DownloadFile> = withContext(Dispatchers.IO) {
