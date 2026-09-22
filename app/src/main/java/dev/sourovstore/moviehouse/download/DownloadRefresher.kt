@@ -124,25 +124,90 @@ object DownloadRefresher {
             }.onSuccess { fresh.addAll(it) }
         }
 
-        val match = pick(fresh, meta, prefix) ?: return false
+        val oldUrl = download.request.uri.toString()
+        val wholeFile = download.request.streamKeys.isEmpty() &&
+            DownloadStarter.progressiveFile("", download.request.mimeType, oldUrl)
+        val match = pick(
+            fresh, meta, prefix,
+            identity = if (wholeFile) identityOf(oldUrl) else null,
+            wantHeight = if (wholeFile) meta.chosenHeight else 0,
+        ) ?: return false
         Downloads.registerHeaders(match.url, match.headers)
         match.mirrors.forEach { Downloads.registerHeaders(it, match.headers) }
         // The old URL is what the cache is keyed on, so its prefix keeps the fresh headers too.
         Downloads.registerHeaders(prefix + "/", match.headers)
+        /*
+         * A WHOLE FILE IS SIGNED IN ITS URL, NOT IN A HEADER (2026-09-22)
+         * =========================================================================
+         * The DASH case above is fixed by re-registering headers, because CloudFront checks a
+         * COOKIE there. MovieBox's progressive files are different: the signature is in the query
+         * itself (`?sign=..&t=<expiry>`), so a fresh header changes nothing and the engine would go
+         * on asking for a URL that has already died — the download would never finish.
+         *
+         * So the request is re-added with the fresh URL under the SAME id and the SAME
+         * `customCacheKey`. Media3 merges a request of the same id and keeps the new uri
+         * (`DownloadRequest.copyWithMergedRequest`), while the bytes on disk are keyed on the cache
+         * key rather than on the URL — so the transfer carries on from the byte it reached instead
+         * of starting the film again. [pick] is what guarantees the fresh URL is the SAME FILE at
+         * the SAME rung: resuming one rung's download into another rung's bytes is exactly the
+         * "উল্টা-পাল্টা" the owner ruled out.
+         */
+        if (wholeFile && match.url != oldUrl) {
+            runCatching {
+                Downloads.add(
+                    context,
+                    androidx.media3.exoplayer.offline.DownloadRequest.Builder(
+                        id, android.net.Uri.parse(match.url),
+                    )
+                        .setMimeType(download.request.mimeType)
+                        .setData(download.request.data)
+                        .setCustomCacheKey(download.request.customCacheKey ?: id)
+                        .build(),
+                )
+            }
+        }
         Downloads.resume(context, id)
         return true
     }
+
+    /** A file's own identity: its path, without the signature that expires. */
+    internal fun identityOf(url: String): String = url.substringBefore('?')
 
     /** Same sheet entry, or failing that the same directory on the same CDN. */
     internal fun matches(src: PlaySource, meta: DownloadMeta, prefix: String): Boolean =
         (meta.sourceId.isNotBlank() && src.id == meta.sourceId) ||
             (prefix.isNotBlank() && src.url.startsWith(prefix))
 
-    internal fun pick(sources: List<PlaySource>, meta: DownloadMeta, prefix: String): PlaySource? =
-        sources.firstOrNull { it.id == meta.sourceId && it.url.isNotBlank() }
-            ?: sources.firstOrNull { prefix.isNotBlank() && it.url.startsWith(prefix) }
+    /**
+     * The entry to carry on with.
+     *
+     * `identity` and `wantHeight` are set for a whole-file download, and they make the choice
+     * strict: the same file re-signed, or failing that the same rung of the same episode — never
+     * another rung, because the viewer asked for this one and the bytes on disk are this one's.
+     * They are null/0 for DASH, where the old prefix behaviour is what works.
+     */
+    internal fun pick(
+        sources: List<PlaySource>,
+        meta: DownloadMeta,
+        prefix: String,
+        identity: String? = null,
+        wantHeight: Int = 0,
+    ): PlaySource? {
+        val sameId = sources.firstOrNull { it.id == meta.sourceId && it.url.isNotBlank() }
+        if (sameId != null) return sameId
+        if (identity != null) {
+            // The very same file, signed again — always the right answer.
+            sources.firstOrNull { identityOf(it.url) == identity }?.let { return it }
+            // Otherwise the same rung, and only the same rung.
+            if (wantHeight > 0) {
+                return sources.firstOrNull { it.height == wantHeight && it.url.isNotBlank() }
+            }
+            return null
+        }
+        return sources.firstOrNull { prefix.isNotBlank() && it.url.startsWith(prefix) }
             // Last resort: the same provider on the same title. The bytes already on disk are
             // keyed to the old URL, so this only helps a download that had barely started —
             // which is exactly when it is worth doing.
             ?: sources.firstOrNull { it.provider == meta.provider && it.url.isNotBlank() }
+    }
 }

@@ -35,6 +35,70 @@ import kotlin.coroutines.resume
 @UnstableApi
 object DownloadStarter {
 
+    /**
+     * A SINGLE FILE IS NEVER HANDED TO [DownloadHelper] AGAIN (owner, 2026-09-22)
+     * =============================================================================
+     * *"আর ভাই এখানে ডাউনলোড দিলে আগেরমতো করে নোটিফিকেশনও দেখাচ্ছে না আর Download Option এও দেখায় না
+     * মানে এককথায় মনে হয় ডাউনলোডই হয় না"* — and he was exactly right: nothing was downloading.
+     *
+     * Read in the Media3 **1.11.0** source this app builds against (`DownloadHelper.java`, the
+     * assertion at lines 632-636 and its definition at 1133-1137): `getTracks()` calls
+     * `assertPreparedWithNonProgressiveSourceAndTracksSelected()`, which throws unless the helper
+     * was prepared in `MODE_PREPARE_NON_PROGRESSIVE_SOURCE_AND_SELECT_TRACKS`. A plain `.mp4` is a
+     * `ProgressiveMediaSource`, so for every MovieBox download file that call throws — and the
+     * `runCatching` around it turned the throw into `null`, [open] returned null, the sheet's
+     * `?: continue` skipped the entry, and the result was precisely what he filmed: no foreground
+     * service, no notification, nothing in Downloads, no error either.
+     *
+     * A progressive file has no track selection to make — it is one video and one audio track in
+     * one container — so it does not need the helper at all: the whole file IS the download. It
+     * gets a `DownloadRequest` built here, with a stable `customCacheKey` (these URLs are signed
+     * and expire, and without a stable key a refreshed URL would restart the film from zero) and
+     * with its headers registered so the CDN answers the engine as well as the player.
+     * DownloadHelper stays where it belongs: DASH and HLS, where choosing a representation is real.
+     */
+    fun progressiveFile(type: String, mime: String?, url: String): Boolean {
+        val t = type.lowercase()
+        if (t == "dash" || t == "hls" || t == "mpd" || t == "m3u8") return false
+        val m = mime.orEmpty().lowercase()
+        if (m.contains("dash") || m.contains("mpegurl")) return false
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        if (path.endsWith(".mpd") || path.endsWith(".m3u8")) return false
+        if (t == "mp4" || t == "progressive" || t == "file") return true
+        if (m == "video/mp4" || m == "video/webm" || m == "video/x-matroska") return true
+        return path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mkv") || path.endsWith(".webm")
+    }
+
+    /** [progressiveFile] for a source as the sheet holds it. */
+    fun progressiveFile(src: PlaySource): Boolean = progressiveFile(src.type, src.mime, src.url)
+
+    /**
+     * Queues one whole file, and says whether the engine took it.
+     *
+     * Returns the request on success and null on failure, so the sheet can tell the viewer which
+     * episode did not start instead of closing as if everything had (his other report: the sheet
+     * closed and nothing was ever downloaded).
+     */
+    suspend fun startFile(
+        context: Context,
+        src: PlaySource,
+        meta: DownloadMeta,
+        id: String,
+    ): DownloadRequest? = withContext(Dispatchers.Main) {
+        runCatching {
+            Downloads.init(context)
+            Downloads.registerHeaders(src.url, src.headers)
+            src.mirrors.forEach { Downloads.registerHeaders(it, src.headers) }
+            val request = DownloadRequest.Builder(id, android.net.Uri.parse(src.url))
+                .setMimeType(declaredMime(src.type, src.mime) ?: androidx.media3.common.MimeTypes.VIDEO_MP4)
+                .setData(meta.toBytes())
+                .setCustomCacheKey(id)
+                .build()
+            Downloads.add(context, request)
+            request
+        }.getOrNull()
+    }
+
     class Prepared(
         val helper: DownloadHelper,
         val tracks: Tracks,
