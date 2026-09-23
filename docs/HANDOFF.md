@@ -31,6 +31,30 @@
 >   `season-info` 200। অর্থাৎ per-episode ফাইল/সাইজ **হ্যান্ডসেট ছাড়া প্রমাণ করা যায় না**;
 >   অ্যাপ এখন ফোনেই সেটা রিজলভ করে। [মাপা 2026-09-22]
 
+## ২৭. ১.২.২৪ (৪৬) — ডাউনলোড কেন একটাও শেষ হতো না (2026-09-23 রাত)
+
+মালিকের ১.২.২৩ টেস্ট: প্রতিটি পর্বের সারিতে "Not available at 480P/1080P", কিছু সারি চিরকাল
+"checking size…", আর মুভিতে ০% → **"Stopped by the server. Press Resume…"**। সব কারণ **দুই
+নেটওয়ার্ক থেকে মাপা** — এই স্যান্ডবক্স আর মালিকের কেনা বাংলাদেশি residential লাইন (Bright Data ISP,
+ঢাকা, ASN 213541) — তাই কোনোটাই datacentre-এর কারণে নয়।
+
+| মালিক যা দেখেছেন | মূল কারণ (মাপা) | ফিক্স |
+|---|---|---|
+| "Stopped by the server" — একটাও ডাউনলোড শেষ হয় না | **আমরা নিজেরাই Referer পাঠাচ্ছিলাম।** `bcdnt.hakunaymatata.com`-এ ১-বাইট Range: Referer ছাড়া **206** + আসল `Content-Range`; `Referer: moviebox.ng` বা `api6.aoneroom.com` → **429**; শুধু Origin → 206; যেকোনো User-Agent (Chrome/ExoPlayer/অ্যাপের/কিছুই না) → 206। Referer আসে gateway-এর `proxyHostHeaders()` থেকে, আর `DownloadRefresher` re-resolve করা সোর্সের হেডার **ফাইলের নিজের prefix**-এ রেজিস্ট্রিতে লিখে রাখে — যা ডিস্কে সেভ হয়। একবার revive হলেই ওই CDN ফোল্ডার ওই ফোনে স্থায়ীভাবে বিষাক্ত | `Downloads.refererFree()` — `hakunaymatata`/`aoneroom` পরিবারে Referer/Origin **লেখার সময় ও পড়ার সময়** দুই দিকেই বাদ, তাই আপডেটেই পুরনো বিষাক্ত রেজিস্ট্রি সেরে যায়। DASH-এর Cookie থাকে (মাপা: cookie থাকলে manifest 200, না থাকলে 403) |
+| "480p তে ডাউনলোডের অপশন কাজ করছে না" | TV door-এর `play-info` **একই ফাইল** `480p` আর `1080p` — দুই লেবেলে দেয় (Neagley Hindi S1E1 = `bt/de1a61bd….mp4`, **261,957,899 B = 249.8MB**, `3442 s = 57:22`, যা রেফারেন্স অ্যাপের নিজের 480P সারির হুবহু সংখ্যা)। `playFiles` প্লেয়ারের জন্য লেখা — ফাইল ধরে dedupe করে সবচেয়ে বড় লেবেল রাখে → 480P হারিয়ে যায় | নতুন `MovieBoxMobile.playRungFiles()` — প্রতিটি লেবেল রাখা হয়, একই ফাইল একাধিক লেবেলে থাকলে সে **সবচেয়ে নিচের** rung-এর, আর বাকি rung আসে DASH manifest-এর নিজের representation থেকে (`kind="dash"`, StreamKeys দিয়ে ঠিক ওই representation-ই নামে) |
+| ১.২.২৩-এ একটাও rung নেই | `subject-api/resource`-এর `perPage` সর্বোচ্চ **20**: 20 → `code 0`, কিন্তু 21/25/30/50 → **HTTP 400 `PARAMS_ERROR "exceed limit"`**, আর 400 recipe-এর `rotateOn`-এ নেই → ১.২.২৩-এর perPage=50 মানে ওই পরিবার প্রতিবারই খালি | `resourcePath()` (pure, টেস্টে assert করা) — perPage=20 |
+| কোনো কোনো টাইটেলে সব ঠিক, কোনোটায় কিছুই না | এক দরজা বাকি দরজাগুলোকে চুপ করিয়ে দিত: TV door শুধু তখনই জিজ্ঞেস হতো যখন phone door **একেবারে** খালি, আর `play-info` কখনোই জিজ্ঞেস করা হতো না — অথচ মালিকের ফোনের diagnostics: সিরিজের পর্বে app door `streams 0` (২৮৬ সারি), একই পর্বে TV door `streams 2–3` | `episodeRungsOf` এখন **দুই দরজা একসাথে**, প্রতিটিতে তিন পরিবার (scoped `get` + `resource@20` + `play-info`); যে দরজা যে rung বলে সেটাই পাওয়া যায়, কোনো দরজা অন্যের rung মুছতে পারে না। নতুন diagnostics: `step=dl`, `rungs=480mp4,720dash,1080dash phone=n tv=n` |
+| সারি চিরকাল "checking size…" | ওই লাইনটা দেখায় **যে সারির উত্তরই আসেনি** — একটি ask যদি কখনো না ফেরে, সারি অনন্তকাল ঘুরতে থাকে | প্রতিটি ask-এ ২৫ সেকেন্ডের সীমা, আর উত্তর (খালি হলেও) সবসময় লিখে রাখা হয়; manifest-এ কখনো Range-মাপা হয় না (নইলে XML-এর কয়েক KB "0.0MB" হয়ে সারিতে বসত) |
+| মুভি ডাউনলোড হয় না | subject-level রিড খালি হলে শিটে কোনো সারিই থাকত না | `rowsFromAnswers()` — যে দরজা সত্যিই উত্তর দিয়েছে তা থেকেই সারি, আর উত্তরের rung-গুলো ট্যাবও হয়। ক্যাটালগ জুড়ে মাপা: **৭৪ মুভি + ১২৫ পর্ব = 199/199** সবাই একটি করে পূর্ণ ফাইল দিয়েছে, যা **206** + আসল `Content-Length` ফেরত দিয়েছে |
+
+নতুন টেস্ট: `RefererStopsEveryDownloadTest` (হেডার-নিয়ম, দুই দিকেই), `EpisodeRungsFromPlayInfoTest`
+(**আসল** TV-door পেলোড fixture হিসেবে — `app/src/test/resources/tv_play_neagley_hindi_s1e1.json`),
+`MovieBoxNumbersMatchTest` (Neagley S1E1–E08-এর মাপা সাইজ/দৈর্ঘ্য রেফারেন্স অ্যাপের স্ট্রিংয়ের সাথে
+অক্ষরে-অক্ষরে) + `RowsFromTheOtherDoorTest`। পুরো সুট: **634 টেস্ট, ০ ফেল**।
+
+যা আগেই ছিল, নতুন করে বানানো হয়নি (শুধু যাচাই): Season dropdown, শিট ভিডিওর নিচে dock,
+অডিও বদলালে সারি না মোছা — `SheetSeasonPickerTest`, `PickSheetDockedTest`, `SheetRowsTest` পাস।
+
 ## ২৬. ১.২.২৩ (৪৫) — ১.২.২২ টেস্টের পরের ৬টি (2026-09-23)
 
 | মালিক যা বলেছেন | মূল কারণ (মাপা) | ফিক্স |
