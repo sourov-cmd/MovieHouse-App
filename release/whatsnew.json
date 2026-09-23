@@ -7,6 +7,29 @@
   },
   "releases": [
     {
+      "versionCode": 46,
+      "versionName": "1.2.24",
+      "date": "2026-09-24",
+      "highlights": [
+        {
+          "title": "Downloads finish",
+          "body": "A download now runs straight through to the end instead of stopping with a server message: the app no longer sends the one request header this video host refuses."
+        },
+        {
+          "title": "Every quality is really there",
+          "body": "Each episode and each film is offered at every quality the library holds for it, from all of its sources at once, so a row no longer says a quality is unavailable when it is."
+        },
+        {
+          "title": "Sizes and lengths, straight away",
+          "body": "Rows fill in with the real size and length — 249.8MB | 57:22 — and a row never sits on “checking size…”: if a quality carries no published size, its length is shown and nothing is invented."
+        },
+        {
+          "title": "Films download too",
+          "body": "A film whose first source answers with nothing is now offered from the others, with its real size, instead of showing an empty sheet."
+        }
+      ]
+    },
+    {
       "versionCode": 45,
       "versionName": "1.2.23",
       "date": "2026-09-23",
