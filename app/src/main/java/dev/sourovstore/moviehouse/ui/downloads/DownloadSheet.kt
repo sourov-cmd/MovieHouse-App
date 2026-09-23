@@ -50,6 +50,7 @@ import dev.sourovstore.moviehouse.download.isMovieDownload
 import dev.sourovstore.moviehouse.download.isReady
 import dev.sourovstore.moviehouse.download.missingAt
 import dev.sourovstore.moviehouse.download.rowLine
+import dev.sourovstore.moviehouse.download.rowsFromAnswers
 import dev.sourovstore.moviehouse.download.rowTitle
 import dev.sourovstore.moviehouse.download.seasonLabel
 import dev.sourovstore.moviehouse.download.seasonNumbers
@@ -65,6 +66,7 @@ import dev.sourovstore.moviehouse.ui.theme.MbSelected
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 /**
@@ -222,11 +224,25 @@ fun DownloadSheet(
     val seasonNow = remember(plans, season, chosenSeason) { seasonOf(plans, chosenSeason ?: season) }
     /** Every season the catalogue publishes for this edition — the season picker's own list. */
     val seasonList = remember(plans) { seasonNumbers(plans) }
-    val rungs = remember(files, plans, seasonNow) {
+    /*
+     * A TAB THE OTHER DOOR FOUND IS STILL A TAB (2026-09-23)
+     * ---------------------------------------------------------------------------------------------
+     * A film's tabs used to come only from the subject-level list. When that one family answers
+     * nothing — which is exactly what happens to a film whose phone-door read fails — the sheet had
+     * no tabs at all and therefore no rows, while the TV door was holding 360p/480p/1080p for the
+     * same film (measured across 74 films and 125 episodes on 2026-09-23: every one of them
+     * answered there). The rungs a per-episode answer names are therefore tabs too.
+     */
+    val rungs = remember(files, plans, seasonNow, answers) {
+        val fromAnswers = answers.values.flatten().mapNotNull { it.height?.takeIf { h -> h > 0 } }
         if (plans.isNotEmpty()) seasonRungs(plans, seasonNow).ifEmpty { downloadRungs(files) }
-        else downloadRungs(files)
+        else (downloadRungs(files) + fromAnswers).distinct().sorted()
     }
-    val isMovie = remember(files, plans) { plans.isEmpty() && isMovieDownload(files) }
+    // A film with no subject-level list at all is still a film: its single row is named after the
+    // title rather than being drawn as "E00" (see [rowsFromAnswers]).
+    val isMovie = remember(files, plans, isSeries) {
+        plans.isEmpty() && (isMovieDownload(files) || (files.isEmpty() && !isSeries))
+    }
 
     // A rung that does not exist in the season now showing is not a rung: their own `season-info`
     // gives each season its own list (a season can carry 360/480/1080 and the next only 480).
@@ -247,7 +263,7 @@ fun DownloadSheet(
         val h = selectedRung
         if (h == null) emptyList() else {
             val base = if (plans.isNotEmpty()) seasonRows(plans, files, seasonNow, h)
-            else episodesAtRung(files, h)
+            else episodesAtRung(files, h).ifEmpty { rowsFromAnswers(answers, h) }
             withAnswers(base, answers, h, measured)
         }
     }
@@ -286,20 +302,36 @@ fun DownloadSheet(
             coroutineScope {
                 batch.map { key ->
                     async {
-                        val got = runCatching {
-                            MovieBoxClient.episodeRungsOf(
-                                sid, key.first, key.second,
-                                // What the season itself publishes, so a rung the app door does
-                                // not answer with is looked for at their other door as well.
-                                wantRungs = rungs,
-                                detailPath = MbRegistry.get(tmdbId)?.detailPath.orEmpty(),
-                            )
-                        }.getOrElse { emptyList() }
+                        /*
+                         * "checking size…" NEVER LASTS FOR EVER (owner, 2026-09-23)
+                         * -------------------------------------------------------------------
+                         * His 1.2.23 recording: E01 and E03 sat on "checking size…" while the
+                         * others already said "Not available at 480P". That line is shown for a
+                         * row with no ANSWER yet, so a round of asks that never returns leaves
+                         * the row spinning silently. Every ask is bounded, and the result — even
+                         * an empty one — is always written down, so a row ends up with numbers
+                         * or with an honest "Not available", never with a permanent spinner.
+                         */
+                        val got = withTimeoutOrNull(25_000) {
+                            runCatching {
+                                MovieBoxClient.episodeRungsOf(
+                                    sid, key.first, key.second,
+                                    // What the season itself publishes, so a rung the app door
+                                    // does not answer with is looked for at their other door too.
+                                    wantRungs = rungs,
+                                    detailPath = MbRegistry.get(tmdbId)?.detailPath.orEmpty(),
+                                )
+                            }.getOrElse { emptyList() }
+                        } ?: emptyList()
                         answers = answers + (key to got)
                         // A copy whose own answer states no size is measured on the file itself,
                         // once — never estimated, and never asked for twice.
                         for (f in got) {
                             if (f.bytes > 0) continue
+                            // A manifest is not a file: a Range probe on `index.mpd` would answer
+                            // with the few kilobytes of XML and the row would read "0.0MB", which
+                            // is worse than no size at all. A dash rung shows its length only.
+                            if (f.kind == "dash") continue
                             val ident = MovieBoxMobile.fileIdentity(f.url)
                             if (ident.isBlank() || measured.containsKey(ident)) continue
                             val bytes = runCatching { MovieBoxClient.measuredBytes(f.url, f.headers) }
@@ -458,6 +490,7 @@ private fun entryOf(row: DownloadEntry, f: MovieBoxMobile.DownloadFile): Downloa
         resourceId = f.resourceId,
         durationSec = if (f.durationSec > 0) f.durationSec else row.durationSec,
         headers = f.headers,
+        kind = f.kind,
     )
 
 /**
@@ -861,16 +894,26 @@ private suspend fun startDownloads(
         }
         // The rung the viewer tapped is the rung that is taken and the rung that is recorded.
         val height = row.height.takeIf { it > 0 } ?: rung
+        /*
+         * A RUNG THAT LIVES INSIDE THE MANIFEST IS STILL A REAL DOWNLOAD (2026-09-23)
+         * -------------------------------------------------------------------------------------
+         * Neagley publishes ONE progressive copy per episode and an adaptive manifest holding
+         * 1080/720/480. Marking the manifest's rungs as "mp4" would hand `index.mpd` to the
+         * whole-file path, which cannot read it; saying they do not exist is what 1.2.23 did.
+         * A dash rung therefore goes down Media3's DownloadHelper path, where the exact
+         * representation is pinned with StreamKeys — the rung tapped is the rung stored.
+         */
+        val isDash = row.kind == "dash"
         val src = PlaySource(
             id = "mb-dl:$editionSubjectId:${row.se}:${row.ep}:$height:" +
                 row.url.substringBefore("?").takeLast(24),
             provider = "",
             label = editionLabel,
             quality = "${height}p",
-            type = "mp4",
+            type = if (isDash) "dash" else "mp4",
             url = row.url,
             headers = row.headers,
-            mime = "video/mp4",
+            mime = if (isDash) "application/dash+xml" else "video/mp4",
             codec = row.codec,
             height = height,
             bytes = row.bytes,
@@ -890,7 +933,7 @@ private suspend fun startDownloads(
             episodeTitle = episodeTitle,
             sourceId = src.id,
             provider = "",
-            sourceType = "mp4",
+            sourceType = if (isDash) "dash" else "mp4",
             chosenHeight = height,
             chosenLang = editionCode,
             chosenLangLabel = editionLabel,

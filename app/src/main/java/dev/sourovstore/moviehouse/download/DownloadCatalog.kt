@@ -28,6 +28,8 @@ data class DownloadEntry(
     val resourceId: String,
     val durationSec: Int = 0,
     val headers: Map<String, String> = emptyMap(),
+    /** `"mp4"` for a whole file, `"dash"` for one representation of a manifest. */
+    val kind: String = "mp4",
 )
 
 /**
@@ -93,6 +95,7 @@ fun episodesAtRung(files: List<MovieBoxMobile.DownloadFile>, height: Int): List<
                 resourceId = best.resourceId,
                 durationSec = group.firstOrNull { it.durationSec > 0 }?.durationSec ?: 0,
                 headers = best.headers,
+                kind = best.kind,
             )
         }
         .sortedWith(compareBy({ it.se }, { it.ep }))
@@ -232,8 +235,28 @@ fun withAnswers(
         resourceId = pick.resourceId,
         durationSec = if (pick.durationSec > 0) pick.durationSec else row.durationSec,
         headers = pick.headers,
+        kind = pick.kind,
     )
 }
+
+/**
+ * Rows built from the per-episode answers alone, for the title whose subject-level list is empty.
+ *
+ * Measured 2026-09-23: a film's `subject-api/get` read can answer with nothing while the other door
+ * holds 360p/480p/1080p for the very same film — and then the sheet had no rows at all and told the
+ * viewer there was nothing to download. What a door really answered with is a row.
+ */
+fun rowsFromAnswers(
+    answers: Map<Pair<Int, Int>, List<dev.sourovstore.moviehouse.data.MovieBoxMobile.DownloadFile>>,
+    height: Int,
+): List<DownloadEntry> = answers.entries.mapNotNull { (key, files) ->
+    val f = fileAtRung(files, height) ?: return@mapNotNull null
+    DownloadEntry(
+        se = key.first, ep = key.second, height = height, bytes = f.bytes, url = f.url,
+        codec = f.codec, vip = f.vip, resourceId = f.resourceId, durationSec = f.durationSec,
+        headers = f.headers, kind = f.kind,
+    )
+}.sortedWith(compareBy({ it.se }, { it.ep }))
 
 /**
  * The episodes whose answer has arrived and holds no copy at this rung — the only ones allowed to

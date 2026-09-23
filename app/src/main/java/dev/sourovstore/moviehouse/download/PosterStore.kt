@@ -86,17 +86,29 @@ object PosterStore {
         // The catalogue's own resized variant: a few tens of kilobytes at the width a row draws,
         // instead of the full-size cover (see MbImg).
         val want = dev.sourovstore.moviehouse.data.MbImg.sized(url, 324) ?: url
-        runCatching {
-            client.newCall(Request.Builder().url(want).build()).execute().use { r ->
-                if (!r.isSuccessful) return@use null
-                val bytes = r.body.bytes()
-                // A tiny body is an error page, not a poster.
-                if (bytes.size < 512) return@use null
-                val tmp = File(target.parentFile, target.name + ".part")
-                tmp.writeBytes(bytes)
-                if (tmp.renameTo(target)) target else null
-            }
-        }.getOrNull()
+        // Both the resized variant and the original are tried, in that order: a host that refuses
+        // the `x-oss-process` variant (or answers it with an error page) must not be the reason a
+        // download has no picture offline, which is the thing the owner reported twice.
+        for (candidate in listOf(want, url).distinct()) {
+            val got = runCatching {
+                client.newCall(
+                    Request.Builder().url(candidate)
+                        .header("User-Agent", "MovieHouse-Android")
+                        .header("Accept", "image/*")
+                        .build()
+                ).execute().use { r ->
+                    if (!r.isSuccessful) return@use null
+                    val bytes = r.body.bytes()
+                    // A tiny body is an error page, not a poster.
+                    if (bytes.size < 512) return@use null
+                    val tmp = File(target.parentFile, target.name + ".part")
+                    tmp.writeBytes(bytes)
+                    if (tmp.renameTo(target)) target else null
+                }
+            }.getOrNull()
+            if (got != null) return@withContext got
+        }
+        null
     }
 
     /** The kept picture as a bitmap, decoded once and remembered. Null when it cannot be read. */

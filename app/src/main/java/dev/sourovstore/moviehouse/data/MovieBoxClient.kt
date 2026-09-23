@@ -1833,7 +1833,8 @@ object MovieBoxClient {
      * The sheet's own source now. Two asks (the episode-scoped file list and the resource
      * listing), every rung they name, with the sizes and lengths the catalogue states — see
      * [MovieBoxMobile.episodeDownloadRungs] for why the old path could only ever answer with one
-     * rung and no size. The TV door is asked only when the phone door names nothing at all.
+     * rung and no size. Since 1.2.24 BOTH doors are asked every time, side by side, and a rung
+     * either door names is offered (see the comment in the body for what that fixed).
      */
     suspend fun episodeRungsOf(
         subjectId: String, se: Int, ep: Int,
@@ -1842,24 +1843,60 @@ object MovieBoxClient {
         /** Their detail-page path, for the web door's Referer. Empty when we do not know it. */
         detailPath: String = "",
     ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
         val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
         val mob = r.mobile ?: return@withContext emptyList()
-        val phone = runCatching { MovieBoxMobile.episodeDownloadRungs(mob, subjectId, se, ep) }
-            .getOrElse { emptyList() }
-        val tv = if (phone.isEmpty()) {
-            r.tv?.let {
-                runCatching { MovieBoxMobile.episodeDownloadRungs(it, subjectId, se, ep) }
+        /*
+         * BOTH DOORS, ALWAYS, AT THE SAME TIME (owner, 2026-09-23)
+         * -----------------------------------------------------------------------------------------
+         * The TV door used to be asked only when the phone door came back completely empty. That
+         * gate is why his 480P row read "Not available": for a series episode the phone door does
+         * answer — just with nothing this sheet could use — and one non-empty rung from it was
+         * enough to keep the door that HAS the rest of the rungs shut. Measured on his own phone
+         * (diagnostics, 286 rows, 2026-09-22/23): the app door reports `streams 0` for series
+         * episodes while the TV door reports 2 to 3 for the very same episode; measured from this
+         * sandbox and from a Dhaka residential line the TV door answers `code 0` with the whole
+         * `resources[]` family and the DASH manifest.
+         *
+         * They cost one round trip together instead of two in sequence, and a rung is offered when
+         * EITHER door names it. No door is ever allowed to remove a rung another one found.
+         */
+        val (phone, tv) = coroutineScope {
+            val a = async {
+                runCatching { MovieBoxMobile.episodeDownloadRungs(mob, subjectId, se, ep) }
                     .getOrElse { emptyList() }
-            }.orEmpty()
-        } else emptyList()
+            }
+            val b = async {
+                r.tv?.let {
+                    runCatching { MovieBoxMobile.episodeDownloadRungs(it, subjectId, se, ep) }
+                        .getOrElse { emptyList() }
+                }.orEmpty()
+            }
+            a.await() to b.await()
+        }
         val app = MovieBoxMobile.mergeRungs(phone, tv)
         // Every rung the season publishes is accounted for: nothing more to ask.
         if (wantRungs.isNotEmpty() && wantRungs.all { want -> app.any { it.height == want } }) {
+            diag(
+                "dl", "app", subjectId, "", se, ep, app.size, started,
+                "rungs=" + rungLine(app) + " phone=" + phone.size + " tv=" + tv.size,
+            )
             return@withContext app
         }
         val web = runCatching { webDownloadRungs(subjectId, detailPath, se, ep) }.getOrElse { emptyList() }
-        MovieBoxMobile.mergeRungs(app, web)
+        val all = MovieBoxMobile.mergeRungs(app, web)
+        diag(
+            if (all.isEmpty()) "dl-none" else "dl", "app", subjectId, "", se, ep, all.size, started,
+            "rungs=" + rungLine(all) + " phone=" + phone.size + " tv=" + tv.size + " web=" + web.size,
+        )
+        all
     }
+
+    /** `480mp4,720dash,1080dash` — what a download answer really holds, for the diagnostics line. */
+    private fun rungLine(files: List<MovieBoxMobile.DownloadFile>): String =
+        files.sortedBy { it.height ?: 0 }
+            .joinToString(",") { (it.height ?: 0).toString() + it.kind + (if (it.bytes > 0) "+size" else "") }
+            .ifBlank { "none" }
 
     /**
      * One episode's downloadable files, resolved the same way the player resolves it, for a series

@@ -185,12 +185,56 @@ object Downloads {
 
     // ---------- headers ----------
 
+    /**
+     * A REFERER IS WHAT WAS STOPPING EVERY DOWNLOAD (owner, 2026-09-23)
+     * =============================================================================
+     * *"Stopped by the server. Press Resume to carry on from where it got to."* — filmed on a film
+     * that had reached 0 %, and by then nothing on his phone would download at all.
+     *
+     * Measured the same day against the live CDN, from a datacentre AND through his own
+     * Bangladeshi residential line (Bright Data ISP, Dhaka, ASN 213541), on
+     * `bcdnt.hakunaymatata.com` with a one-byte Range request:
+     *
+     *     no Referer                         HTTP 206, Content-Range .../261,957,899
+     *     Referer: https://moviebox.ng/      HTTP 429
+     *     Referer: https://api6.aoneroom.com HTTP 429
+     *     Origin only, no Referer            HTTP 206
+     *     any User-Agent (Chrome, ExoPlayer, the app's, none)  HTTP 206
+     *
+     * So the progressive host answers a **Referer** with 429 and does not care about the
+     * User-Agent at all. The DASH host (`sacdn`) answers 200 either way but 403 with no Cookie —
+     * measured on the manifest and on its `init-stream0.m4s` — so dropping the Referer for this
+     * whole family costs nothing and saves every whole-file download.
+     * The Referer was not ours to begin with: the gateway attaches one to the play sources it
+     * hands back (`proxyHostHeaders`), and [DownloadRefresher] registers the headers of whatever
+     * source it re-resolved — including that Referer, under the FILE'S OWN PREFIX, in a registry
+     * that is written to disk. One refresh therefore poisons that CDN directory on that phone for
+     * good: every later attempt, and every later download under the same prefix, is answered 429,
+     * fails, is refreshed again, and after four tries says "Stopped by the server".
+     *
+     * The rule is enforced here, at the one place every download's headers pass through, rather
+     * than at each call site — and on the way OUT as well as IN, so a phone that already carries a
+     * poisoned registry is healed by the upgrade instead of needing a reinstall.
+     */
+    internal fun refererFree(url: String, headers: Map<String, String>): Map<String, String> {
+        if (!refererHostile(url)) return headers
+        return headers.filterKeys { !it.equals("Referer", true) && !it.equals("Referrer", true) && !it.equals("Origin", true) }
+    }
+
+    /** The hosts measured to answer 429 to a request that carries a Referer. */
+    internal fun refererHostile(url: String): Boolean {
+        val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("").lowercase()
+        val fromText = url.lowercase()
+        val h = host.ifBlank { fromText }
+        return h.contains("hakunaymatata") || h.contains("aoneroom")
+    }
+
     /** Remembers what a URL and everything under it needs, and persists it. */
     fun registerHeaders(url: String, headers: Map<String, String>) {
         if (url.isBlank()) return
         val prefix = url.substringBefore('?').substringBeforeLast('/', url).ifBlank { url }
         synchronized(headerRegistry) {
-            headerRegistry[prefix] = headers.filterValues { it.isNotBlank() }
+            headerRegistry[prefix] = refererFree(url, headers).filterValues { it.isNotBlank() }
             while (headerRegistry.size > 120) {
                 val oldest = headerRegistry.keys.firstOrNull() ?: break
                 headerRegistry.remove(oldest)
@@ -206,7 +250,9 @@ object Downloads {
             for ((prefix, h) in headerRegistry) {
                 if (uri.startsWith(prefix) && prefix.length > bestLen) { best = h; bestLen = prefix.length }
             }
-            return best ?: emptyMap()
+            // Read out clean as well as written clean: a registry already on disk from an older
+            // build can carry the Referer that makes this CDN answer 429 (see [refererFree]).
+            return refererFree(uri, best ?: emptyMap())
         }
     }
 
@@ -218,9 +264,11 @@ object Downloads {
                 val h = o.optJSONObject(k) ?: continue
                 val m = HashMap<String, String>()
                 for (hk in h.keys()) m[hk] = h.optString(hk)
-                headerRegistry[k] = m
+                // An upgrade heals what an older build wrote down (see [refererFree]).
+                headerRegistry[k] = refererFree(k, m)
             }
         }
+        runCatching { saveRegistry(ctx) }
     }
 
     private fun saveRegistry(ctx: Context) {

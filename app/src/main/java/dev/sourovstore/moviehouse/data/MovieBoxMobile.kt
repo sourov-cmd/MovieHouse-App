@@ -435,6 +435,16 @@ object MovieBoxMobile {
         // CloudFront serves these signed files only to the app's own User-Agent, so the header
         // has to travel with the file or the download is refused — same as the play sources carry.
         val headers: Map<String, String> = emptyMap(),
+        /**
+         * `"mp4"` for a whole progressive file, `"dash"` for one representation of a manifest.
+         *
+         * A rung that exists only inside the adaptive stream (Neagley publishes 1080/720/480 in
+         * one DASH manifest and a single progressive copy) is a real, downloadable rung — Media3
+         * pins the exact representation with its StreamKeys — so it belongs on the sheet instead
+         * of being reported as "Not available". Default `"mp4"`, so every existing caller and
+         * every test keeps its meaning.
+         */
+        val kind: String = "mp4",
     )
 
     /**
@@ -1722,6 +1732,22 @@ object MovieBoxMobile {
     }
 
     /**
+     * The headers a size probe (and a download) may carry to a given host.
+     *
+     * `bcdnt`/`sacdn.hakunaymatata.com` answer **429** to any request with a `Referer`, on every
+     * network measured (datacentre and a Dhaka residential line, 2026-09-23), and ignore the
+     * User-Agent entirely. A `Cookie` is required for DASH, so it stays. Pure, so the rule is a
+     * test rather than a belief.
+     */
+    fun sizeSafeHeaders(url: String, headers: Map<String, String>): Map<String, String> {
+        val host = url.substringAfter("://", url).substringBefore('/').lowercase()
+        if (!host.contains("hakunaymatata") && !host.contains("aoneroom")) return headers
+        return headers.filterKeys {
+            !it.equals("Referer", true) && !it.equals("Referrer", true) && !it.equals("Origin", true)
+        }
+    }
+
+    /**
      * How big a file really is, asked of the file itself.
      *
      * Some of MovieBox's own entries publish no `size` (every `play-info` `resources[]` entry, and
@@ -1734,7 +1760,10 @@ object MovieBoxMobile {
         if (url.isBlank() || !url.startsWith("http")) return@withContext 0L
         runCatching {
             val b = Request.Builder().url(url).header("Range", "bytes=0-0")
-            for ((k, v) in headers) if (!k.equals("host", true)) b.header(k, v)
+            // A Referer makes this CDN answer 429 and the row would then show no size at all —
+            // measured on 2026-09-23 from two networks, including his own Bangladeshi line. The
+            // same rule the download engine enforces (Downloads.refererFree) applies here.
+            for ((k, v) in sizeSafeHeaders(url, headers)) if (!k.equals("host", true)) b.header(k, v)
             client.newCall(b.get().build()).execute().use { res ->
                 if (res.code != 200 && res.code != 206) return@use 0L
                 val cr = res.header("Content-Range")
@@ -1778,7 +1807,7 @@ object MovieBoxMobile {
      * download actually starts.
      */
     suspend fun episodeDownloadRungs(
-        cfg: Cfg, subjectId: String, se: Int, ep: Int,
+        cfg: Cfg, subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
     ): List<DownloadFile> = withContext(Dispatchers.IO) {
         if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
         val detail = cfg.path("detail", cfg.path("subject", "/wefeed-mobile-bff/subject-api/get"))
@@ -1786,13 +1815,26 @@ object MovieBoxMobile {
             append(detail).append("?subjectId=").append(subjectId)
             if (se > 0 || ep > 0) append("&se=").append(se).append("&ep=").append(ep)
         }
-        val (scoped, listed) = coroutineScope {
+        var playPath = cfg.path("playInfo", "/wefeed-mobile-bff/subject-api/play-info/v2") +
+            "?subjectId=$subjectId"
+        if (se > 0 || ep > 0) playPath += "&se=$se&ep=$ep"
+        // THREE FAMILIES, ONE ROUND, AND NOT ONE OF THEM ALLOWED TO SPEAK FOR THE OTHERS.
+        // 1.2.23 asked two (the scoped file list and the listing) and, when they answered nothing,
+        // the sheet declared the rung unavailable. `play-info` — the family that actually answers
+        // for a series episode on his phone (2 to 3 streams where the scoped read has none,
+        // 286 diagnostics rows on 2026-09-22/23) — was never in that answer at all.
+        val (scoped, listed, play) = coroutineScope {
             val a = async { rotate(cfg, scopedPath, "GET", null)?.second?.optJSONObject("data") }
             val b = async { runCatching { listedFiles(cfg, subjectId, se, ep) }.getOrElse { emptyList() } }
-            a.await() to b.await()
+            val c = async { rotate(cfg, playPath, "GET", null)?.second?.optJSONObject("data") }
+            Triple(a.await(), b.await(), c.await())
         }
         val subject = if (se > 0 || ep > 0) subjectDetail(cfg, subjectId) else null
-        mergeRungs(episodeFilesFrom(scoped, subject, cfg, se, ep), listed)
+        mergeRungs(
+            episodeFilesFrom(scoped, subject, cfg, se, ep),
+            listed,
+            playRungFiles(play, cfg, subjectId, se, ep, expectMin),
+        )
     }
 
     /**
@@ -1816,15 +1858,27 @@ object MovieBoxMobile {
         return data
     }
 
+    /**
+     * The path of the `subject-api/resource` listing for one episode.
+     *
+     * **`perPage` is capped at 20 by the origin.** Measured 2026-09-23: 20 answers `code 0`, while
+     * 21, 25, 30 and 50 all answer **HTTP 400 `{"code":400,"reason":"PARAMS_ERROR","message":
+     * "exceed limit"}`**. 1.2.23 asked for 50 "so a long listing would not stop early", and since
+     * 400 is not in the recipe's `rotateOn` list the answer was simply an empty list every single
+     * time — which is why every rung this family carries disappeared from the sheet in that build.
+     * Pure, so the page size is asserted by a test and cannot drift again.
+     */
+    fun resourcePath(base: String, subjectId: String, se: Int, ep: Int): String {
+        var rp = "$base?subjectId=$subjectId"
+        if (se > 0 || ep > 0) rp += "&se=$se&ep=$ep"
+        return rp + "&page=1&perPage=20"
+    }
+
     /** The `subject-api/resource` listing for one episode: their own per-rung files, with sizes. */
     private fun listedFiles(cfg: Cfg, subjectId: String, se: Int, ep: Int): List<DownloadFile> {
         val base = cfg.path("resource")
         if (base.isBlank()) return emptyList()
-        var rp = "$base?subjectId=$subjectId"
-        if (se > 0 || ep > 0) rp += "&se=$se&ep=$ep"
-        // 20 was the page size the player used; a season's rungs are few but a listing that holds
-        // several copies per rung can run past 20, and a page that stops early loses a rung.
-        rp += "&page=1&perPage=50"
+        val rp = resourcePath(base, subjectId, se, ep)
         val list = rotate(cfg, rp, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")
             ?: return emptyList()
         val out = mutableListOf<DownloadFile>()
@@ -1984,6 +2038,104 @@ object MovieBoxMobile {
     }
 
     /**
+     * ONE EPISODE'S RUNGS OUT OF A `play-info` ANSWER — THE 480P THAT WENT MISSING
+     * =============================================================================================
+     * *"Moviebox এর 480p তেও ডাউনলোডের অপশন আছে কিন্তু আমাদের এইখানে 480p তে ডাউনলোডের সিস্টেম কাজ
+     * করছে না"* (owner, 2026-09-23) — and his 1.2.22 recording shows the other half of the same
+     * fault: the 1080P row had a length and no size, the 480P row said "Not available at 480P".
+     *
+     * Measured against the origin the same day (TV door, Neagley Hindi `6710468887840180800`
+     * S1E1): `resources[]` holds TWO entries, labelled `480p` and `1080p`, carrying **the same
+     * URL** (`bt/de1a61bd….mp4`, 261,957,899 B = 249.8MB, 3442 s = 57:22 — the exact figure the
+     * reference app prints on its own 480P row). The only path the sheet had, [playFiles], is
+     * built for the PLAYER: it dedupes by file and keeps the highest label, so those two entries
+     * became one 1080p source and the 480P rung vanished.
+     *
+     * This is the download reading of the same answer, and it follows three measured rules:
+     *
+     *  ১. every labelled rung is kept, so a tab the catalogue publishes cannot disappear;
+     *  ২. a file that carries several labels belongs to its LOWEST one — MovieBox's own 1080P row
+     *     is a different, bigger file (723.2MB on his recording), so handing their 480p-sized copy
+     *     over as 1080p would be exactly the "উল্টা-পাল্টা" the owner forbids;
+     *  ৩. the higher rungs are then filled from the DASH manifest's own representations
+     *     (`resolutions: "1080,720,480"`), which are real and downloadable one representation at a
+     *     time, with the signed Cookie the manifest and its segments both need.
+     *
+     * No size is invented anywhere: a progressive entry's size is measured on the file itself
+     * ([fileBytes]), and a DASH rung shows its length alone, because the manifest publishes one
+     * byte count for all representations together and splitting it would be a guess.
+     */
+    fun playRungFiles(
+        play: JSONObject?, cfg: Cfg, subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
+    ): List<DownloadFile> {
+        if (play == null) return emptyList()
+        val out = mutableListOf<DownloadFile>()
+        val takenByFile = HashMap<String, Int>()          // file identity -> the rung it belongs to
+        val arr = play.optJSONArray("resources")
+        val entries = mutableListOf<Triple<Int, Int, JSONObject>>()   // height, duration, entry
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val r = arr!!.optJSONObject(i) ?: continue
+            val url = r.optString("url").ifBlank { r.optString("resourceLink") }
+            if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) continue
+            val rse = r.optInt("se")
+            val rep = r.optInt("ep")
+            if (se > 0 || ep > 0) { if ((rse != 0 || rep != 0) && (rse != se || rep != ep)) continue }
+            val dur = r.optInt("duration")
+            if (!MbIdentity.durationOk(expectMin, dur)) continue
+            val height = r.optString("resolution").filter { it.isDigit() }.toIntOrNull() ?: continue
+            entries.add(Triple(height, dur, r))
+        }
+        // Lowest label first, so a file shared between two labels is claimed by the lower one.
+        for ((height, dur, r) in entries.sortedBy { it.first }) {
+            val url = r.optString("url").ifBlank { r.optString("resourceLink") }
+            val ident = fileIdentity(url)
+            val claimed = takenByFile[ident]
+            if (claimed != null && claimed != height) continue
+            takenByFile[ident] = height
+            if (out.any { it.height == height }) continue
+            out.add(
+                DownloadFile(
+                    se = se, ep = ep, height = height, bytes = 0L, url = url,
+                    codec = r.optString("codec").ifBlank { "h264" },
+                    vip = false,
+                    resourceId = r.optString("resourceId"),
+                    durationSec = dur,
+                    headers = mapOf("User-Agent" to cfg.userAgent),
+                    kind = "mp4",
+                )
+            )
+        }
+        // The adaptive stream's own representations: every rung it names that nothing else covers.
+        val streams = play.optJSONArray("streams")
+        for (i in 0 until (streams?.length() ?: 0)) {
+            val st = streams!!.optJSONObject(i) ?: continue
+            val cookie = st.optString("signCookie")
+            val folder = policyFolder(cookie) ?: continue
+            if (!MbIdentity.streamBelongs(folder, subjectId, se, ep)) continue
+            if (!MbIdentity.folderPlayable(folder)) continue
+            val dur = st.optInt("duration")
+            if (!MbIdentity.durationOk(expectMin, dur)) continue
+            val manifest = folder + "index.mpd"
+            for (part in st.optString("resolutions").split(',')) {
+                val h = part.filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 } ?: continue
+                if (out.any { it.height == h }) continue
+                out.add(
+                    DownloadFile(
+                        se = se, ep = ep, height = h, bytes = 0L, url = manifest,
+                        codec = st.optString("codecName").ifBlank { "hevc" },
+                        vip = false,
+                        resourceId = st.optString("resourceId"),
+                        durationSec = dur,
+                        headers = mapOf("Cookie" to cookie, "User-Agent" to cfg.userAgent),
+                        kind = "dash",
+                    )
+                )
+            }
+        }
+        return out.sortedBy { it.height ?: 0 }
+    }
+
+    /**
      * Several answers about the same episode, folded into one list with one file per rung.
      *
      * A rung keeps the copy that STATES a size over one that states none (the row can then show
@@ -2003,12 +2155,16 @@ object MovieBoxMobile {
                     had == null -> f
                     had.bytes <= 0 && f.bytes > 0 -> f
                     f.bytes > had.bytes -> f
+                    // Neither states a size: a whole file beats one representation of a manifest,
+                    // because it needs no cookie, no track pinning and answers with its own length.
+                    f.bytes == had.bytes && had.kind == "dash" && f.kind != "dash" -> f
                     else -> had
                 }
                 best[h] = if (take.durationSec >= duration) take else DownloadFile(
                     se = take.se, ep = take.ep, height = take.height, bytes = take.bytes,
                     url = take.url, codec = take.codec, vip = take.vip,
                     resourceId = take.resourceId, durationSec = duration, headers = take.headers,
+                    kind = take.kind,
                 )
             }
         }
