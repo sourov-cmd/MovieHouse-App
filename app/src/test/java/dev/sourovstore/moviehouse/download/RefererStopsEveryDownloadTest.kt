@@ -27,7 +27,9 @@ import org.robolectric.annotation.Config
  *     Origin only (no Referer)            HTTP 206
  *     User-Agent: Chrome / ExoPlayer / the app's / none   HTTP 206 every time
  *
- * So: a Referer is fatal on this CDN, and the User-Agent is irrelevant. The Referer was never
+ * So: on THIS host (`bcdnt`, where an episode's copy lives) a Referer is fatal and the
+ * User-Agent is irrelevant. CORRECTED 2026-09-24: a FILM's copy lives on `bcdn`, and that host
+ * answers a browser User-Agent with **428** — see [DownloadUserAgentTest]. The Referer was never
  * ours — the gateway attaches one to the play sources it returns, and [DownloadRefresher] registers
  * the headers of whatever source it re-resolved, keyed on the FILE'S OWN PREFIX, in a registry that
  * is saved to disk. One revival therefore poisons that CDN directory on that phone permanently.

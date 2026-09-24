@@ -20,8 +20,13 @@ import org.robolectric.annotation.Config
  *    a real signed CloudFront policy cookie;
  *  - `resources[]`: TWO entries, labelled `480p` and `1080p`, with **the same URL**
  *    (`bt/de1a61bd58456d48dfa22c08df91ce48.mp4`). A one-byte Range request on that URL answered
- *    HTTP 206 and `Content-Range: .../261,957,899` — 249.8MB, and 3442 s is 57:22, which is
- *    character for character what the reference app prints on its own 480P row for this episode.
+ *    HTTP 206 and `Content-Range: .../261,957,899` — 249.8MB, and 3442 s is 57:22.
+ *
+ * CORRECTED 2026-09-24: that 249.8MB was written here as "what the reference app prints on its
+ * own 480P row", and it is not. Their Hindi 480P row reads **149.3MB** (their listing's
+ * 156,550,284 B); 249.8MB is their KANNADA edition's number and the size of the copy this
+ * answer hands over. A row's numbers therefore come from the catalogue now — see
+ * `CatalogueNumbersTest` — while this answer stays what it always was: where the FILE comes from.
  *
  * What his 1.2.22/1.2.23 recordings showed — 480P "Not available", 1080P with a length and no size
  * — comes from reading that answer the way the PLAYER reads it ([MovieBoxMobile.playFiles], which

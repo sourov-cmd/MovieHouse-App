@@ -4,6 +4,7 @@ import android.os.Build
 import dev.sourovstore.moviehouse.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -1913,6 +1914,159 @@ object MovieBoxMobile {
         return out
     }
 
+    // =============================================================================================
+    // THE CATALOGUE'S OWN NUMBERS, PER RUNG — WHY OUR MB NEVER MATCHED THEIRS (owner, 2026-09-24)
+    // =============================================================================================
+    // *"Neagley এর Hindi Dub এর 480p এর ক্ষেত্রে [reference app] এর Hindi Dub এর 480p এর ডাউনলোড
+    // সাইজের সাথে কেনো যেনো মিল পেলাম না ... আর এখানে 720p এবং 1080p এর ক্ষেত্রে সাইজ কেনো দেখাচ্ছে না?"*
+    //
+    // Measured against the origin on 2026-09-24, Neagley Hindi (`6710468887840180800`):
+    //
+    //   `subject-api/resource?subjectId=…&page=1&perPage=20`            → the 480 list
+    //   `subject-api/resource?subjectId=…&page=1&perPage=20&resolution=1080` → the 1080 list
+    //
+    //   rung  E01          E02          E03          E04          E05          E06          E07          E08
+    //   480   156,550,284  126,981,948  143,142,695  138,946,916  111,327,093  121,180,637  120,010,011  140,574,450
+    //         = 149.3MB      121.1MB      136.5MB      132.5MB      106.2MB      115.6MB      114.5MB      134.1MB
+    //   1080  395,236,886  329,206,650  357,803,115  …            = 376.9MB      314.0MB      341.2MB …
+    //
+    // The 480 line is, to the tenth of a megabyte, the eight numbers the reference app prints on
+    // its own 480P rows in his recording — and the reason ours printed 249.8MB instead is right
+    // here in [listedFiles]: **every entry of that listing carries the decoy URL** (their 21-second
+    // trailer, `…/b164fbfb….mp4`, which is also `trailer.VideoAddress.url` on the same answer), so
+    // the whole list — sizes included — was thrown away and the row fell back to measuring the one
+    // file we could see, the TV door's h264 copy (261,957,899 B = 249.8MB, ffprobe: 960×480 h264 +
+    // aac, 3442 s — a real 480p Hindi copy, just their other, bigger one). That the two happened to
+    // be MovieBox's Kannada numbers is a coincidence of the same source: their Kannada 480 list is
+    // that very h264 encode (261,957,795 B).
+    //
+    // Across 16 titles measured the same way: **every film matched already** (8/8 titles, 26 of 26
+    // rungs, because a film's own `resourceDetectors[].resolutionList` carries real URLs whose
+    // sizes equal the listing), and **every series was wrong at every rung** (8/8 titles: the low
+    // rung ~1.6× too big, every higher rung with no size at all, because it is a DASH rung and a
+    // manifest publishes one byte count for all its representations together).
+    //
+    // So the numbers on a row come from the catalogue itself, per rung, and they are never
+    // invented: an entry publishes its own `size`, `duration` and `resolution`, and a rung the
+    // origin does not carry a list for is left alone (asking for `resolution=720` on a title with
+    // no 720 answers with the 480 list, which is why [catalogueRungsFrom] keeps only entries whose
+    // own `resolution` is the one that was asked for).
+
+    /** One rung of one episode as the catalogue publishes it: numbers only, never a file. */
+    class CatalogueRung(
+        val se: Int,
+        val ep: Int,
+        val height: Int,
+        val bytes: Long,
+        val durationSec: Int,
+        val codec: String,
+        val vip: Boolean,
+    )
+
+    /** `subject-api/resource`, one page, optionally for one rung. `perPage` is capped at 20. */
+    fun cataloguePath(base: String, subjectId: String, height: Int?, page: Int): String =
+        "$base?subjectId=$subjectId&page=${page.coerceAtLeast(1)}&perPage=20" +
+            (if (height != null && height > 0) "&resolution=$height" else "")
+
+    /** Every rung the listing names — their `collectionResolutions`, and the entries' own. */
+    fun catalogueHeightsFrom(data: JSONObject?): List<Int> {
+        if (data == null) return emptyList()
+        val out = linkedSetOf<Int>()
+        val coll = data.optJSONArray("collectionResolutions")
+        for (i in 0 until (coll?.length() ?: 0)) {
+            coll!!.optJSONObject(i)?.optInt("resolution")?.takeIf { it > 0 }?.let { out.add(it) }
+        }
+        val list = data.optJSONArray("list")
+        for (i in 0 until (list?.length() ?: 0)) {
+            list!!.optJSONObject(i)?.optInt("resolution")?.takeIf { it > 0 }?.let { out.add(it) }
+        }
+        return out.sorted()
+    }
+
+    /**
+     * The rows of one listing answer. Pure, so the numbers on a row are a test and not a belief.
+     *
+     * [onlyHeight] guards the one trap this endpoint has: a rung it does not carry is answered
+     * with another rung's list rather than with nothing, so an entry that does not state the rung
+     * that was asked for is not that rung's.
+     */
+    fun catalogueRungsFrom(data: JSONObject?, onlyHeight: Int? = null): List<CatalogueRung> {
+        val list = data?.optJSONArray("list") ?: return emptyList()
+        val out = mutableListOf<CatalogueRung>()
+        for (i in 0 until list.length()) {
+            val e = list.optJSONObject(i) ?: continue
+            val h = e.optInt("resolution")
+            if (h <= 0) continue
+            if (onlyHeight != null && h != onlyHeight) continue
+            val bytes = e.optString("size").toLongOrNull() ?: 0L
+            if (bytes <= 0) continue
+            out.add(
+                CatalogueRung(
+                    se = e.optInt("se"),
+                    ep = e.optInt("ep"),
+                    height = h,
+                    bytes = bytes,
+                    durationSec = e.optInt("duration"),
+                    codec = e.optString("codecName"),
+                    vip = e.optInt("requireMemberType") > 0,
+                )
+            )
+        }
+        return out
+    }
+
+    private fun cataloguePages(
+        cfg: Cfg, base: String, subjectId: String, height: Int?, first: JSONObject, maxPages: Int,
+    ): List<CatalogueRung> {
+        val out = mutableListOf<CatalogueRung>()
+        var data = first
+        var page = 1
+        while (data.optJSONObject("pager")?.optBoolean("hasMore") == true && page < maxPages) {
+            page += 1
+            val next = rotate(cfg, cataloguePath(base, subjectId, height, page), "GET", null)
+                ?.second?.optJSONObject("data") ?: break
+            out.addAll(catalogueRungsFrom(next, height))
+            data = next
+        }
+        return out
+    }
+
+    /**
+     * Every rung of every episode of one edition, with the catalogue's own byte count and length.
+     *
+     * One read for the rung the listing opens on (which is a whole film's rungs in one answer),
+     * then one read per rung it names and has not already answered with — so a season costs two
+     * or three asks in total, not one per episode, and switching the 480P/1080P tab costs nothing
+     * because both are already here.
+     */
+    suspend fun resourceCatalogue(cfg: Cfg, subjectId: String, maxPages: Int = 10): List<CatalogueRung> =
+        withContext(Dispatchers.IO) {
+            if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+            val base = cfg.path("resource")
+            if (base.isBlank()) return@withContext emptyList()
+            val first = rotate(cfg, cataloguePath(base, subjectId, null, 1), "GET", null)
+                ?.second?.optJSONObject("data") ?: return@withContext emptyList()
+            val opening = mutableListOf<CatalogueRung>()
+            opening.addAll(catalogueRungsFrom(first))
+            opening.addAll(cataloguePages(cfg, base, subjectId, null, first, maxPages))
+            val answered = opening.mapTo(mutableSetOf()) { it.height }
+            // The rungs are asked for AT THE SAME TIME, not one after the other: a long series
+            // carries four rungs over several pages each, and a sheet that opened one round trip
+            // at a time would be visibly slow on a phone line (owner's flicker report, 2026-09-23).
+            val rest = coroutineScope {
+                catalogueHeightsFrom(first).filter { it !in answered }.map { h ->
+                    async {
+                        val data = rotate(cfg, cataloguePath(base, subjectId, h, 1), "GET", null)
+                            ?.second?.optJSONObject("data")
+                        if (data == null) emptyList()
+                        else catalogueRungsFrom(data, h) +
+                            cataloguePages(cfg, base, subjectId, h, data, maxPages)
+                    }
+                }.awaitAll()
+            }
+            opening + rest.flatten()
+        }
+
     /**
      * One episode's files out of an episode-scoped `subject-api/get` answer.
      *
@@ -2046,17 +2200,19 @@ object MovieBoxMobile {
      *
      * Measured against the origin the same day (TV door, Neagley Hindi `6710468887840180800`
      * S1E1): `resources[]` holds TWO entries, labelled `480p` and `1080p`, carrying **the same
-     * URL** (`bt/de1a61bd….mp4`, 261,957,899 B = 249.8MB, 3442 s = 57:22 — the exact figure the
-     * reference app prints on its own 480P row). The only path the sheet had, [playFiles], is
+     * URL** (`bt/de1a61bd….mp4`, 261,957,899 B = 249.8MB, 3442 s = 57:22). The only path the
+     * sheet had, [playFiles], is
      * built for the PLAYER: it dedupes by file and keeps the highest label, so those two entries
      * became one 1080p source and the 480P rung vanished.
      *
      * This is the download reading of the same answer, and it follows three measured rules:
      *
      *  ১. every labelled rung is kept, so a tab the catalogue publishes cannot disappear;
-     *  ২. a file that carries several labels belongs to its LOWEST one — MovieBox's own 1080P row
-     *     is a different, bigger file (723.2MB on his recording), so handing their 480p-sized copy
-     *     over as 1080p would be exactly the "উল্টা-পাল্টা" the owner forbids;
+     *  ২. a file that carries several labels belongs to its LOWEST one — the origin's own 1080P
+     *     copy of this episode is a different, bigger file (their listing: 395,236,886 B), so
+     *     handing their 480p copy over as 1080p would be the "উল্টা-পাল্টা" the owner forbids.
+     *     (CORRECTED 2026-09-24: the 723.2MB once written here was read off his recording of the
+     *     reference app's MALAYALAM 1080P row, not the Hindi one.);
      *  ৩. the higher rungs are then filled from the DASH manifest's own representations
      *     (`resolutions: "1080,720,480"`), which are real and downloadable one representation at a
      *     time, with the signed Cookie the manifest and its segments both need.

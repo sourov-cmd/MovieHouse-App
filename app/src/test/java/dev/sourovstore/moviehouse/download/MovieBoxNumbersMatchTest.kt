@@ -4,40 +4,64 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * OUR ROWS PRINT THE REFERENCE APP'S OWN NUMBERS, TO THE CHARACTER (owner, 2026-09-23)
+ * OUR ROWS PRINT THE REFERENCE APP'S OWN NUMBERS, TO THE CHARACTER
  * =============================================================================================
- * The left column is what his recording of the reference app shows for Neagley season 1; the right
- * column is what this codebase measured from the origin on 2026-09-23 — every duration straight out
- * of `play-info` (`duration` in seconds) and every byte count out of a one-byte Range request on the
- * progressive file itself (`Content-Range`, no Referer):
+ * CORRECTED 2026-09-24. This test used to claim that the byte counts below — the ones a Range
+ * request measures on the copy our sheet can actually fetch — were what the reference app prints
+ * on its Hindi 480P rows. They are not. Measured against the origin on 2026-09-24, and against
+ * the owner's own side-by-side recording:
  *
- *     E01  249.8MB | 57:22      261,957,899 B   3442 s
- *     E02  204.3MB | 47:23      214,254,754 B   2843 s
- *     E03  229.8MB | 53:20      240,988,830 B   3200 s
- *     E04  224.5MB | 52:11      235,433,864 B   3131 s
- *     E05          | 41:23      186,883,647 B   2483 s
- *     E06          | 45:55      206,106,925 B   2755 s
- *     E07          | 45:46      204,130,662 B   2746 s
- *     E08          | 52:49      236,552,719 B   3169 s
+ *     Neagley S1, 480P     their Hindi list      their Kannada list / our measured copy
+ *     E01                  149.3MB (156,550,284)  249.8MB (261,957,795 listed · 261,957,899 ours)
+ *     E02                  121.1MB (126,981,948)  204.3MB (214,254,746 · 214,254,754)
+ *     E03                  136.5MB (143,142,695)  229.8MB (240,988,830)
+ *     E04                  132.5MB (138,946,916)  224.5MB (235,433,864)
+ *     E05                  106.2MB (111,327,093)  178.2MB
+ *     E06                  115.6MB (121,180,637)  196.6MB
+ *     E07                  114.5MB (120,010,011)  194.7MB
+ *     E08                  134.1MB (140,574,450)  225.6MB
  *
- * Their 480P list (E01–E04) is on screen in his video and matches byte for byte; all eight lengths
- * are on screen in the same video and match to the second. This test is that comparison, so a change
- * to the formatting or to the unit can never again make a row read differently from theirs.
+ * The right-hand column is the h264 copy every door hands over for the Hindi edition (ffprobe:
+ * 960×480, h264 + aac, 3442 s) and it happens to be the same encode their Kannada edition lists.
+ * The left-hand column — the one that has to be on screen — comes from the origin's own per-rung
+ * listing and is asserted in `CatalogueNumbersTest` against a live fixture.
+ *
+ * What is still asserted here is the FORMATTING: given a byte count and a length, the row must
+ * read the way theirs reads, to the character.
  */
 class MovieBoxNumbersMatchTest {
 
     private data class Ep(val bytes: Long, val seconds: Int, val theirSize: String?, val theirTime: String)
 
+    /** Their Hindi 480P list, as the catalogue publishes it — the row a viewer must see. */
     private val neagleySeason1 = listOf(
+        Ep(156_550_284L, 3442, "149.3MB", "57:22"),
+        Ep(126_981_948L, 2843, "121.1MB", "47:23"),
+        Ep(143_142_695L, 3200, "136.5MB", "53:20"),
+        Ep(138_946_916L, 3131, "132.5MB", "52:11"),
+        Ep(111_327_093L, 2483, "106.2MB", "41:23"),
+        Ep(121_180_637L, 2755, "115.6MB", "45:55"),
+        Ep(120_010_011L, 2746, "114.5MB", "45:46"),
+        Ep(140_574_450L, 3169, "134.1MB", "52:49"),
+    )
+
+    /** The copy our sheet can fetch, and their Kannada list: the same encode, measured. */
+    private val theOtherCopy = listOf(
         Ep(261_957_899L, 3442, "249.8MB", "57:22"),
         Ep(214_254_754L, 2843, "204.3MB", "47:23"),
         Ep(240_988_830L, 3200, "229.8MB", "53:20"),
         Ep(235_433_864L, 3131, "224.5MB", "52:11"),
-        Ep(186_883_647L, 2483, null, "41:23"),
-        Ep(206_106_925L, 2755, null, "45:55"),
-        Ep(204_130_662L, 2746, null, "45:46"),
-        Ep(236_552_719L, 3169, null, "52:49"),
     )
+
+    @Test
+    fun `the other copy of the same rung is a different number, and we no longer print it`() {
+        theOtherCopy.forEachIndexed { i, ep ->
+            assertEquals(ep.theirSize, downloadSizeText(ep.bytes))
+            org.junit.Assert.assertNotEquals(
+                downloadSizeText(neagleySeason1[i].bytes), downloadSizeText(ep.bytes),
+            )
+        }
+    }
 
     @Test
     fun `every measured episode prints exactly what the reference app prints`() {
@@ -57,8 +81,10 @@ class MovieBoxNumbersMatchTest {
     }
 
     @Test
-    fun `a rung whose size the catalogue does not publish shows its length, never a guess`() {
-        // This is the DASH rung case: real, downloadable, no byte count anywhere in the manifest.
+    fun `a rung whose size nothing publishes shows its length, never a guess`() {
+        // A DASH rung whose own listing the origin does not carry either: real, downloadable,
+        // and no byte count anywhere. Where the listing DOES carry it (Neagley 1080P = 376.9MB)
+        // the row shows it — see CatalogueRowsTest.
         assertEquals("57:22", rowLine(0L, 3442, 0, 1080, unavailable = false))
         assertEquals("Not available at 1080P", rowLine(0L, 3442, 0, 1080, unavailable = true))
     }
