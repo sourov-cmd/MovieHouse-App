@@ -41,6 +41,9 @@ import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.PosterStore
+import dev.sourovstore.moviehouse.download.catalogueIndex
+import dev.sourovstore.moviehouse.download.catalogueRungs
+import dev.sourovstore.moviehouse.download.catalogueStatesSize
 import dev.sourovstore.moviehouse.download.defaultRung
 import dev.sourovstore.moviehouse.download.downloadRungs
 import dev.sourovstore.moviehouse.download.downloadSizeText
@@ -59,6 +62,7 @@ import dev.sourovstore.moviehouse.download.seasonRows
 import dev.sourovstore.moviehouse.download.seasonRungs
 import dev.sourovstore.moviehouse.download.seasonSheetTitle
 import dev.sourovstore.moviehouse.download.withAnswers
+import dev.sourovstore.moviehouse.download.withCatalogue
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MbAccent
@@ -151,6 +155,16 @@ fun DownloadSheet(
     /** Byte counts measured off the files themselves, for entries the catalogue publishes none for. */
     var measured by remember(currentSubjectId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
 
+    /**
+     * What the origin's own per-rung listing publishes for this edition: every episode's size and
+     * length at every rung it carries. The row's numbers come from here first — see
+     * [withCatalogue] and [MovieBoxMobile.resourceCatalogue] for why ours used to differ from theirs.
+     */
+    var catalogue by remember(currentSubjectId) {
+        mutableStateOf<List<MovieBoxMobile.CatalogueRung>>(emptyList())
+    }
+    val catalogued = remember(catalogue) { catalogueIndex(catalogue) }
+
     /*
      * THE PERMISSION NOBODY EVER ASKED FOR (owner, 2026-09-22)
      * -------------------------------------------------------------------------
@@ -179,14 +193,18 @@ fun DownloadSheet(
         loading = true
         problems = emptyList()
         Downloads.init(context)
-        val (f, p) = coroutineScope {
+        val (f, p, cat) = coroutineScope {
             val a = async { runCatching { MovieBoxClient.downloadFilesOf(sid) }.getOrElse { emptyList() } }
             val b = async {
                 if (isSeries) runCatching { MovieBoxClient.seasonPlansOf(sid) }.getOrElse { emptyList() }
                 else emptyList()
             }
-            a.await() to b.await()
+            // Their own published numbers for this edition, in the same round of asks, so the
+            // rows can be right the first time they are drawn (owner, 2026-09-24).
+            val c = async { runCatching { MovieBoxClient.catalogueOf(sid) }.getOrElse { emptyList() } }
+            Triple(a.await(), b.await(), c.await())
         }
+        catalogue = cat
         /*
          * A FILM WHOSE SUBJECT ANSWER LISTS NOTHING IS STILL ASKED THE OTHER WAY
          * ---------------------------------------------------------------------------------
@@ -203,7 +221,14 @@ fun DownloadSheet(
         files = f.ifEmpty { film }
         plans = p
         val all = files
-        val rungs = if (p.isNotEmpty()) seasonRungs(p, seasonOf(p, season)) else downloadRungs(all)
+        // A tab is a rung the origin itself publishes: their listing first (it is the list the
+        // reference app's own tabs are built from), then the season's, then whatever a file names.
+        val openingSeason = seasonOf(p, season)
+        val rungs = catalogueRungs(
+            cat.filter { p.isEmpty() || it.se == openingSeason || it.se == 0 }
+        ).ifEmpty {
+            if (p.isNotEmpty()) seasonRungs(p, openingSeason) else downloadRungs(all)
+        }
         selectedRung = selectedRung?.takeIf { it in rungs } ?: defaultRung(rungs)
         selectedKeys = emptySet()
         loading = false
@@ -233,10 +258,25 @@ fun DownloadSheet(
      * same film (measured across 74 films and 125 episodes on 2026-09-23: every one of them
      * answered there). The rungs a per-episode answer names are therefore tabs too.
      */
-    val rungs = remember(files, plans, seasonNow, answers) {
+    val rungs = remember(files, plans, seasonNow, answers, catalogue) {
         val fromAnswers = answers.values.flatten().mapNotNull { it.height?.takeIf { h -> h > 0 } }
-        if (plans.isNotEmpty()) seasonRungs(plans, seasonNow).ifEmpty { downloadRungs(files) }
-        else (downloadRungs(files) + fromAnswers).distinct().sorted()
+        /*
+         * THE TABS ARE THEIR TABS (owner, 2026-09-24)
+         * -----------------------------------------------------------------------------------
+         * The catalogue names the rungs it really carries (Neagley: 480 and 1080; Irumudi:
+         * 360/480/720/1080 — both exactly the tabs his recordings show in the reference app).
+         * A DASH manifest, on the other hand, advertises every representation it happens to
+         * hold, which is how a tab with no size at all could appear where the origin lists no
+         * such rung (measured 2026-09-24 on Mandaadi 480P and Hanuman Ansh 720P). So when the
+         * catalogue answers, the catalogue decides; when it does not, nothing changes.
+         */
+        // A rung of another season is not this season's tab: their listing carries the whole
+        // subject, so it is read for the season on screen (a film's rows are se 0).
+        val here = catalogue.filter { plans.isEmpty() || it.se == seasonNow || it.se == 0 }
+        catalogueRungs(here).ifEmpty {
+            if (plans.isNotEmpty()) seasonRungs(plans, seasonNow).ifEmpty { downloadRungs(files) }
+            else (downloadRungs(files) + fromAnswers).distinct().sorted()
+        }
     }
     // A film with no subject-level list at all is still a film: its single row is named after the
     // title rather than being drawn as "E00" (see [rowsFromAnswers]).
@@ -259,12 +299,16 @@ fun DownloadSheet(
      * published none. Changing the tab re-runs only this — no network, so the size and the length
      * are there the instant the tab changes, which is the flicker he filmed.
      */
-    val rows: List<DownloadEntry> = remember(files, plans, seasonNow, selectedRung, answers, measured) {
+    val rows: List<DownloadEntry> = remember(
+        files, plans, seasonNow, selectedRung, answers, measured, catalogued,
+    ) {
         val h = selectedRung
         if (h == null) emptyList() else {
             val base = if (plans.isNotEmpty()) seasonRows(plans, files, seasonNow, h)
             else episodesAtRung(files, h).ifEmpty { rowsFromAnswers(answers, h) }
-            withAnswers(base, answers, h, measured)
+            // The file comes from whichever door answered; the NUMBERS come from the origin's own
+            // per-rung listing whenever it states them (owner, 2026-09-24).
+            withCatalogue(withAnswers(base, answers, h, measured), catalogued, h)
         }
     }
     /** Episodes whose answer arrived and holds no copy at this rung — said out loud, not hidden. */
@@ -328,6 +372,10 @@ fun DownloadSheet(
                         // once — never estimated, and never asked for twice.
                         for (f in got) {
                             if (f.bytes > 0) continue
+                            // Their listing already states this rung's size: measuring the copy we
+                            // happen to hold would put a different number on the row than the one
+                            // the origin publishes, which is the whole fault being fixed here.
+                            if (catalogueStatesSize(catalogued, key.first, key.second, f.height ?: 0)) continue
                             // A manifest is not a file: a Range probe on `index.mpd` would answer
                             // with the few kilobytes of XML and the row would read "0.0MB", which
                             // is worse than no size at all. A dash rung shows its length only.
@@ -904,6 +952,25 @@ private suspend fun startDownloads(
          * representation is pinned with StreamKeys — the rung tapped is the rung stored.
          */
         val isDash = row.kind == "dash"
+        /*
+         * THE SHELF COUNTS THE FILE IT IS ACTUALLY SAVING (owner, 2026-09-24)
+         * -------------------------------------------------------------------------------------
+         * A row now prints the size the origin's own listing publishes for that rung, which is
+         * the number the reference app prints. For a film the two are the same file and the same
+         * number. For a series episode the copy any door will hand over can be their OTHER copy
+         * of the same rung (their 480p h264, 261,957,899 B, where the listing describes their
+         * 480p h265, 156,550,284 B — measured 2026-09-24; the listed copy's own URL is published
+         * nowhere). "0% of about 149 MB" on a 262 MB transfer would be a wrong number on screen,
+         * so the shelf is given the file's real length, asked of the file itself, and only falls
+         * back to the row's number when the file will not say (a manifest never does).
+         */
+        val shelfBytes = if (isDash) {
+            row.bytes
+        } else {
+            val onTheWire = runCatching { MovieBoxClient.measuredBytes(row.url, row.headers) }
+                .getOrDefault(0L)
+            if (onTheWire > 0) onTheWire else row.bytes
+        }
         val src = PlaySource(
             id = "mb-dl:$editionSubjectId:${row.se}:${row.ep}:$height:" +
                 row.url.substringBefore("?").takeLast(24),
@@ -937,7 +1004,7 @@ private suspend fun startDownloads(
             chosenHeight = height,
             chosenLang = editionCode,
             chosenLangLabel = editionLabel,
-            estimatedBytes = row.bytes,
+            estimatedBytes = shelfBytes,
             durationSec = runtimeSec,
             headers = row.headers,
             createdAt = System.currentTimeMillis(),

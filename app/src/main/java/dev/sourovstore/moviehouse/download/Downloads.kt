@@ -60,8 +60,50 @@ object Downloads {
 
     private const val PREFS = "mh_downloads"
     private const val K_HEADERS = "headers"
-    private const val UA =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+
+    /*
+     * A BROWSER USER-AGENT IS WHAT STOPPED EVERY FILM (owner, 2026-09-24)
+     * =============================================================================
+     * *"আর Movie Download হয় না কিন্তু Series ঠিকই হয়"* — filmed on Irumudi [Hindi]: the row reads
+     * `399.2MB | 02:21:35`, the shelf reaches `0% of about 399 MB` and then says *"Stopped by the
+     * server. Press Resume to carry on from where it got to."*, while an episode of Neagley
+     * downloads at 12 MB/s on the same phone, on the same line, in the same minute.
+     *
+     * The difference is the CDN a film's file lives on, and it is measured, not reasoned:
+     * a film's own copies come from `subject-api/get`'s `resolutionList` and sit on
+     * **`bcdn.hakunaymatata.com/resource/h265/…`**, while an episode's copy comes from the TV
+     * door and sits on `bcdnt.hakunaymatata.com/bt/…`. One-byte Range request on five different
+     * films (Irumudi, Modha Rathiri, Mandaadi, Hanuman Ansh, The End of Oak Street), from this
+     * machine AND through the owner's own Bangladeshi residential line (Bright Data ISP, Dhaka,
+     * ASN 213541), 2026-09-24:
+     *
+     *     User-Agent                                            bcdn   bcdnt   sacdn(dash)
+     *     "Mozilla/5.0 (Linux; Android 14) … Chrome/126.0 …"     428     206        206
+     *     "Mozilla/5.0 (Linux; Android 13; Pixel 7) … Chrome"    428     206        206
+     *     "Mozilla/5.0 (Windows NT 10.0…) … Chrome/126"          428     206        206
+     *     the origin app's own `com.community.oneroom/…`         206     206        206
+     *     ExoPlayerLib/1.11.0 · okhttp/4.12.0 · no UA at all     206     206        206
+     *
+     * So `bcdn` answers **428** to anything that looks like a browser and 206 to everything else;
+     * with a non-browser UA the same file then transfers at 32 MiB/s, whole. 1.2.24 fixed the
+     * Referer on this family and measured the User-Agent only on `bcdnt`, where it truly does not
+     * matter — which is why films alone stayed broken.
+     *
+     * Why the registry could not save it: Media3 1.11.0's `DefaultHttpDataSource.makeConnection`
+     * writes the DataSpec's headers first and then, at the end, overwrites `User-Agent` with the
+     * factory's own (`DefaultHttpDataSource.java`, the loop at line 624 followed by line 633). So
+     * whatever a source registers, the factory's UA is what reaches the CDN — and it was this
+     * Chrome string. It is now the origin app's own UA, the same one every API call already
+     * carries, so nothing new is revealed and no host sees a browser.
+     */
+    internal const val UA =
+        "com.community.oneroom/50020126 (Linux; U; Android 13; en_US; 23078RKD5C; " +
+            "Build/TQ2A.230405.003; Cronet/135.0.7012.3)"
+
+    /** A string a CDN can read as a web browser — the one thing this family answers 428 to. */
+    internal fun browserLike(ua: String): Boolean =
+        ua.contains("Mozilla", true) || ua.contains("AppleWebKit", true) ||
+            ua.contains("Chrome/", true) || ua.contains("Safari/", true)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -221,6 +263,17 @@ object Downloads {
         return headers.filterKeys { !it.equals("Referer", true) && !it.equals("Referrer", true) && !it.equals("Origin", true) }
     }
 
+    /**
+     * A download never carries a browser User-Agent: a film's host answers one with 428 (see
+     * [UA]). A source that registered one keeps everything else it asked for; only that header
+     * is replaced by the origin app's own, which every host in the family answers 206 to.
+     */
+    internal fun browserFree(headers: Map<String, String>): Map<String, String> {
+        val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", true) } ?: return headers
+        if (!browserLike(ua.value)) return headers
+        return headers.filterKeys { !it.equals("User-Agent", true) } + ("User-Agent" to UA)
+    }
+
     /** The hosts measured to answer 429 to a request that carries a Referer. */
     internal fun refererHostile(url: String): Boolean {
         val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("").lowercase()
@@ -251,8 +304,9 @@ object Downloads {
                 if (uri.startsWith(prefix) && prefix.length > bestLen) { best = h; bestLen = prefix.length }
             }
             // Read out clean as well as written clean: a registry already on disk from an older
-            // build can carry the Referer that makes this CDN answer 429 (see [refererFree]).
-            return refererFree(uri, best ?: emptyMap())
+            // build can carry the Referer that makes this CDN answer 429 (see [refererFree]), or
+            // a browser User-Agent that makes a film's host answer 428 (see [UA]).
+            return browserFree(refererFree(uri, best ?: emptyMap()))
         }
     }
 

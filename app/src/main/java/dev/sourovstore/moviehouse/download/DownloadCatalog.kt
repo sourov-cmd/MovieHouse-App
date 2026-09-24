@@ -239,6 +239,58 @@ fun withAnswers(
     )
 }
 
+// ---------------------------------------------------------------------------------------------
+// THE CATALOGUE'S OWN NUMBERS WIN OVER A MEASURED FILE (owner, 2026-09-24)
+// ---------------------------------------------------------------------------------------------
+// *"Neagley এর Hindi Dub এর 480p এর ... সাইজের সাথে কেনো যেনো মিল পেলাম না"* — and the reference
+// app's number is not a mystery: it is the one the origin's own per-rung listing publishes
+// (`subject-api/resource`, see [MovieBoxMobile.resourceCatalogue] for the measurement). A row therefore
+// takes its size and its length from the catalogue whenever the catalogue states them, and falls
+// back to the file's own/measured size only where it does not — so a rung whose file is a DASH
+// representation (which can never state a size of its own) stops showing a length with no size.
+
+/** The rungs the catalogue itself publishes for this edition, low to high — their tabs exactly. */
+fun catalogueRungs(catalogue: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.CatalogueRung>): List<Int> =
+    catalogue.map { it.height }.filter { it > 0 }.distinct().sorted()
+
+/** The catalogue keyed the way the rows are: (season, episode) → rung → what it publishes. */
+fun catalogueIndex(
+    catalogue: List<dev.sourovstore.moviehouse.data.MovieBoxMobile.CatalogueRung>,
+): Map<Pair<Int, Int>, Map<Int, dev.sourovstore.moviehouse.data.MovieBoxMobile.CatalogueRung>> =
+    catalogue.groupBy { it.se to it.ep }
+        .mapValues { (_, rungs) -> rungs.associateBy { it.height } }
+
+/**
+ * The same rows with the catalogue's published numbers on them. The file, its headers and its kind
+ * are untouched: this only decides what the row SAYS, which is the thing that has to match.
+ */
+fun withCatalogue(
+    rows: List<DownloadEntry>,
+    catalogue: Map<Pair<Int, Int>, Map<Int, dev.sourovstore.moviehouse.data.MovieBoxMobile.CatalogueRung>>,
+    height: Int,
+): List<DownloadEntry> {
+    if (catalogue.isEmpty()) return rows
+    return rows.map { row ->
+        val stated = catalogue[row.se to row.ep]?.get(height) ?: return@map row
+        row.copy(
+            bytes = if (stated.bytes > 0) stated.bytes else row.bytes,
+            durationSec = if (stated.durationSec > 0) stated.durationSec else row.durationSec,
+        )
+    }
+}
+
+/**
+ * True when the catalogue already states this row's size, so the file itself need not be measured.
+ * One Range request per episode saved, and — more importantly — the measured number of a copy that
+ * is not the listed one never reaches the row.
+ */
+fun catalogueStatesSize(
+    catalogue: Map<Pair<Int, Int>, Map<Int, dev.sourovstore.moviehouse.data.MovieBoxMobile.CatalogueRung>>,
+    se: Int,
+    ep: Int,
+    height: Int,
+): Boolean = (catalogue[se to ep]?.get(height)?.bytes ?: 0L) > 0L
+
 /**
  * Rows built from the per-episode answers alone, for the title whose subject-level list is empty.
  *

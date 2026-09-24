@@ -1817,6 +1817,23 @@ object MovieBoxClient {
     }
 
     /**
+     * THE NUMBERS THE REFERENCE APP PRINTS, FROM THE SAME PLACE IT TAKES THEM (owner, 2026-09-24)
+     *
+     * One edition's whole download catalogue — every episode × every rung with the origin's own
+     * byte count and length ([MovieBoxMobile.resourceCatalogue]). This is what a row shows; the file a row
+     * downloads is still resolved by [episodeRungsOf], because a listing entry publishes numbers
+     * and no usable URL (measured: every entry carries their trailer's address, and no endpoint on
+     * either door or on their web door hands the listed copy's own URL out — 60+ names tried,
+     * 2026-09-24).
+     */
+    suspend fun catalogueOf(subjectId: String): List<MovieBoxMobile.CatalogueRung> =
+        withContext(Dispatchers.IO) {
+            val r = recipe()?.takeIf { it.enabled } ?: return@withContext emptyList()
+            val mob = r.mobile ?: return@withContext emptyList()
+            runCatching { MovieBoxMobile.resourceCatalogue(mob, subjectId) }.getOrElse { emptyList() }
+        }
+
+    /**
      * A series' seasons with the rungs and per-rung episode counts MovieBox publishes for them —
      * the answer the download sheet lays a season out from (see [MovieBoxMobile.seasonPlansFrom]).
      */
@@ -1883,7 +1900,19 @@ object MovieBoxClient {
             )
             return@withContext app
         }
-        val web = runCatching { webDownloadRungs(subjectId, detailPath, se, ep) }.getOrElse { emptyList() }
+        /*
+         * THE WEB DOOR IS NOT ASKED ANY MORE (owner, 2026-09-24)
+         * -------------------------------------------------------------------------------------
+         * *"আপনি web door নাকি কি যেনো web পথে যাচ্ছেন এতে করে ভুল হবে না তো"* — a fair worry, and
+         * the measurement settles it: their web catalogue is SMALLER than their app's (Game of
+         * Thrones is in the app and not on the site), and `{web}/subject/download` answered
+         * `hasResource:false` with an empty `downloads[]` for every title tried — a film that
+         * their app door hands over in full, and an episode, from a US line AND from the owner's
+         * own Bangladeshi residential line, 2026-09-24. So the web door can add nothing but a
+         * wrong-sized row, and no number in this app comes from it. Their APP door is the one
+         * source: same signature key, same client-info, same User-Agent their APK sends.
+         */
+        val web = emptyList<MovieBoxMobile.DownloadFile>()
         val all = MovieBoxMobile.mergeRungs(app, web)
         diag(
             if (all.isEmpty()) "dl-none" else "dl", "app", subjectId, "", se, ep, all.size, started,
