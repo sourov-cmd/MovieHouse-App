@@ -191,3 +191,39 @@ residential IP থেকেও 406, আর তাদের web door-এর `/sub
 480P-তে পর্বের সাইজ ও ডাউনলোড, প্রতিটি সারিতে `149.3MB | 57:22` ধরনের লাইন, অডিও বদলালে সাথে সাথেই
 সাইজ/দৈর্ঘ্য, সিজন ড্রপডাউন, ছোটো পর্দার Audio/Season শিট ভিডিওর নিচে থাকা, আর অফলাইনে
 Downloads-এর পোস্টার।
+
+## 1.2.25 (versionCode 47) — 2026-09-24, **টেস্ট বিল্ড** (ইউজারদের কাছে যায়নি)
+
+PR **#33** squash-merge → main `b998276b0f7d889a1040910006dce7c67466c86b`, PR-এর CI run
+**35984944020** ✅, main-এর CI run **35986125803** ✅, ট্যাগ `v1.2.25+47`, asset
+`MovieHouse-1.2.25-47.apk` (**4,085,987 B**,
+sha256 `1005070232d1d3fbfa93a18487fa56282f58a1e2acc811ef9f29c66059b47b3b`) + `SHA256SUMS.txt`।
+
+১.২.২৪ টেস্ট করার পরে মালিকের ৩টি নালিশ — মূল কারণ, মাপা প্রমাণ ও ফিক্স `docs/HANDOFF.md` §২৮-এ:
+সারিতে ভুল সাইজ (listing-এর প্রতিটি এন্ট্রিতে decoy URL, তাই `resource` তালিকা বাদ পড়ত),
+720P/1080P-তে সাইজ না দেখানো (DASH rung এক সাইজই বলে), আর মুভি একদমই না নামা
+(`bcdn.hakunaymatata.com` ব্রাউজার-UA দেখলে **428**; Media3 1.11.0 DataSpec-এর UA-কে
+factory-র UA দিয়ে ঢেকে দেয় — `DefaultHttpDataSource.makeConnection`)।
+
+নিজে যা যাচাই করা হয়েছে (রিলিজের **হুবহু bytes** `mirror-apk.yml` দিয়ে `ci-apk` ব্রাঞ্চে এনে,
+2026-09-24 10:30Z):
+
+1. নামানো ফাইলের sha256 = CI-র নিজের হিসাব করা sha256 = উপরেরটা (৪,০৮৫,৯৮৭ বাইট) — হুবহু মিল।
+2. AndroidManifest → `versionCode 47`, `versionName 1.2.25`, package `dev.sourovstore.moviehouse`,
+   minSdk 24 / targetSdk 36।
+3. APK Signing Block (v2) থেকে বের করা signer সার্টিফিকেটের sha256 =
+   `05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577` — আগের সব রিলিজের মতোই,
+   তাই ইন-অ্যাপ আপডেট পুরনো অ্যাপের উপরেই বসবে।
+4. dex-এ এই রিলিজের স্ট্রিং আছে: `com.community.oneroom/50020126` (ডাউনলোডের নতুন UA),
+   `subject-api/resource` ও `perPage` (catalogue কল), `hasResource`; ডাউনলোড-পথে আর কোনো
+   Chrome UA নেই (বাকি যে একটাই Chrome UA আছে সেটা প্লেয়ার/SourceRace-এর, ডাউনলোডের নয়)।
+5. CI: `:app:testDebugUnitTest` ধাপ সবুজ — `app/src/test`-এ এখন **649টি `@Test`**
+   (নতুন `CatalogueNumbersTest`, `CatalogueRowsTest`, `DownloadUserAgentTest` সহ),
+   তারপর signed release APK + signature verify ধাপও সবুজ।
+
+**ইউজারদের অবস্থা অপরিবর্তিত:** `https://account.sourovstore.dev/v1/app/latest` এখনো
+`versionCode 26 / 1.2.4 / minVersion 26` (নিজে মাপা 2026-09-24 10:31Z) — KV, `apk_parts`,
+`app_config` ছোঁয়া হয়নি, `ops/publish_release.py` চালানো হয়নি। মালিকের "হ্যাঁ"-র পরেই চলবে।
+
+**ফোনে হাতে-কলমে দেখা বাকি:** ৪৮০P/৭২০P/১০৮০P প্রতিটি সারিতে MovieBox-এর সমান সাইজ ও দৈর্ঘ্য,
+মুভি সত্যিই শেষ পর্যন্ত নামে কি না, আর ডাউনলোড শেষে ফাইলটা চলে কি না।
