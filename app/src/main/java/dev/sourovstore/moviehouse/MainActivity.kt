@@ -82,6 +82,7 @@ import dev.sourovstore.moviehouse.ui.player.PipStage
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
+import dev.sourovstore.moviehouse.ui.player.backReturnsToWatchPage
 import dev.sourovstore.moviehouse.ui.player.backShrinksToWindow
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
@@ -322,19 +323,23 @@ class MainActivity : ComponentActivity() {
                     // here meant one un-cleared flag turned every later Back into a walk back
                     // through the pages left behind, one small video at a time.
                     val playingNow = PlaybackHost.target
-                    // THE PAGE THAT HOLDS THE FILM IS `Screen.Play` (owner, 2026-09-20)
-                    // ------------------------------------------------------------------
-                    // *“কি ফিক্সড করলেন তাহলে বলেন”* — the previous round gated this on
-                    // `Screen.Detail`, which is the title's page, not the full screen
-                    // player. Tapping a card pushes Detail, Detail starts the stream by
-                    // itself, and going full screen pushes `Screen.Play` on top. So the
-                    // page the viewer actually leaves with Back was never Detail, the test
-                    // never matched, and Back walked the stack of earlier watch pages
-                    // instead of shrinking the film. Both pages hold the live stream now,
-                    // and the match is still on the film rather than on a flag.
+                    /*
+                     * BACK OUT OF THE FULL SCREEN IS NOT A FLOATING WINDOW (owner, 2026-09-24)
+                     * ------------------------------------------------------------------
+                     * *“বড় পর্দা থেকে Phone এর Back দিয়ে বের হলে মানে Back করলে PIP নয় কোনো
+                     * প্রকারে লোডিং না নিয়েই ছোটো পর্দায়েই ভিডিও চালু হবে … কিন্তু ভুলটা এইখানে বড়
+                     * পর্দা থেকে Back করলে PIP চালু হয় যা দেখতে আনপ্রফেশোনাল লাগে”*.
+                     *
+                     * The floating window belongs to ONE move: Back from the watch page, where
+                     * there is no page left to show the picture on. Leaving the full screen is
+                     * the opposite move — the watch page underneath has a picture of its own
+                     * and the same player simply draws there, which is why it costs no loading.
+                     * So `Screen.Play` is not a page that shrinks any more; it is a page that
+                     * hands the film back. Home from the full screen still opens the system's
+                     * window, because that is [onUserLeaveHint] and nothing here touches it.
+                     */
                     val held = when (leaving) {
                         is Screen.Detail -> leaving.id to leaving.type
-                        is Screen.Play -> leaving.id to leaving.type
                         else -> null
                     }
                     if (held != null && backShrinksToWindow(
@@ -345,12 +350,32 @@ class MainActivity : ComponentActivity() {
                             leavingType = held.second,
                         )
                     ) {
-                        miniFrom = when (leaving) {
-                            is Screen.Detail -> leaving
-                            is Screen.Play -> Screen.Detail(leaving.type, leaving.id)
-                            else -> miniFrom
-                        }
+                        miniFrom = leaving as? Screen.Detail ?: miniFrom
                         PlaybackHost.mini = true
+                    }
+                    /*
+                     * Leaving the full screen always lands on this title's own watch page, so
+                     * the small picture is really there to carry on with. Coming out of the
+                     * full screen onto anything else — the player opened straight from Watch
+                     * History, which pushes `Screen.Play` over the shell — used to drop the
+                     * viewer onto a page with no picture at all, and the film then had nowhere
+                     * to go but the floating window.
+                     */
+                    val below = stack.getOrNull(stack.lastIndex - 1)
+                    if (leaving is Screen.Play && backReturnsToWatchPage(
+                            live = PlaybackHost.live,
+                            playingId = playingNow?.id,
+                            playingType = playingNow?.type,
+                            leavingId = leaving.id,
+                            leavingType = leaving.type,
+                            belowIsThisTitle = below is Screen.Detail &&
+                                below.id == leaving.id && below.type == leaving.type,
+                        )
+                    ) {
+                        PlaybackHost.mini = false
+                        screenState.removeState(navKey(leaving))
+                        stack[stack.lastIndex] = Screen.Detail(leaving.type, leaving.id)
+                        return
                     }
                     if (stack.size > 1) {
                         // যে পাতাটা ছেড়ে আসা হলো তার জমানো অবস্থাও ছেড়ে দেওয়া হয়,

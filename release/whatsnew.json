@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 48,
+   "versionName": "1.2.26",
+   "date": "2026-09-24",
+   "highlights": [
+    {
+     "title": "Films start faster",
+     "body": "A title now opens on the first copy that answers, so the wait before the picture is about as short as the tap itself."
+    },
+    {
+     "title": "The audio you pick is the audio you hear",
+     "body": "Every language the library publishes for a title is offered by its own name, and choosing one plays that exact copy."
+    },
+    {
+     "title": "Back leaves the full screen properly",
+     "body": "Back from the full screen puts the film straight back into the small player, with no floating window and nothing to load. Home still opens the floating window."
+    },
+    {
+     "title": "Home keeps your place",
+     "body": "Open a title from Home and come back: the page, the shelves and how far you had swiped each one are exactly where you left them."
+    }
+   ]
+  },
+  {
    "versionCode": 47,
    "versionName": "1.2.25",
    "date": "2026-09-24",

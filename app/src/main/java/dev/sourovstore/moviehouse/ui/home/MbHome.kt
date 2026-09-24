@@ -110,6 +110,61 @@ internal object MbHomeMemory {
      * tab instead of back onto the page he was reading.
      */
     var openRail: MovieBoxClient.Rail? = null
+
+    /*
+     * WHAT THE PAGE WAS MADE OF, KEPT OUTSIDE COMPOSITION (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * *“Homepage থেকে K-Drama এর কোনো ভিডিও চালু করেছি … Back করলে দেখি Homepage এর যে
+     * যায়গায় ছিলাম সে যায়গায় না থেকে অন্য কোথাও চলে গেছে”*.
+     *
+     * The height itself was being restored correctly — `rememberLazyListState` sits inside
+     * `SaveableStateProvider("shell:HOME")`, which survives — but it was restored against a
+     * DIFFERENT page. This tab's shelves (read live from the library) and its billboard were
+     * held in `remember`, so opening a title threw them away; the page came back with only
+     * the recipe's own handful of rows, "item 14" no longer existed, and the list settled
+     * wherever it could. They are kept here now, next to the cards ([MbMemory]) and the
+     * position, so the page that comes back is the page that left. Nothing is written to
+     * disk: a fresh start still reads a fresh home.
+     */
+    val shelves = mutableStateMapOf<String, List<MovieBoxClient.Rail>>()
+    val banners = mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
+
+    /** When each tab's shelves were read, so a long-lived process still refreshes them. */
+    private val readAt = mutableMapOf<String, Long>()
+
+    /** Six hours is the recipe's own refresh window; a tab older than that is read again. */
+    private const val FRESH_MS = 6L * 60L * 60L * 1000L
+
+    fun needsShelves(tabId: String, now: Long = System.currentTimeMillis()): Boolean =
+        shelves[tabId].isNullOrEmpty() || (now - (readAt[tabId] ?: 0L)) > FRESH_MS
+
+    fun rememberShelves(tabId: String, list: List<MovieBoxClient.Rail>, now: Long = System.currentTimeMillis()) {
+        if (list.isEmpty()) return
+        shelves[tabId] = list
+        readAt[tabId] = now
+    }
+
+    /** Which sub-tab chip a shelf was left on — the same reason as everything else here. */
+    private val groups = mutableMapOf<String, Int>()
+
+    fun groupOf(shelfId: String): Int = groups[shelfId] ?: 0
+    fun rememberGroup(shelfId: String, at: Int) { groups[shelfId] = at }
+
+    private var familyMode: Boolean? = null
+
+    /** Family Mode decides what a shelf may hold, so its memory goes when the switch flips. */
+    fun syncFamilyMode(on: Boolean) {
+        if (familyMode != null && familyMode != on) clear()
+        familyMode = on
+    }
+
+    fun clear() {
+        shelves.clear()
+        banners.clear()
+        readAt.clear()
+        groups.clear()
+        openRail = null
+    }
 }
 
 @Composable
@@ -150,13 +205,13 @@ fun MbHome(
      * Kept per tab for as long as the screen lives, so coming back to a tab does not
      * re-fetch it; a shelf they have withdrawn simply stops being drawn.
      */
-    val liveShelves = remember { mutableStateMapOf<String, List<MovieBoxClient.Rail>>() }
+    val liveShelves = MbHomeMemory.shelves
     val openTab = tabs.firstOrNull { it.id == tabId }
     LaunchedEffect(tabId, openTab?.srcTab) {
         val t = openTab ?: return@LaunchedEffect
-        if (t.srcTab <= 0 || liveShelves.containsKey(t.id)) return@LaunchedEffect
+        if (t.srcTab <= 0 || !MbHomeMemory.needsShelves(t.id)) return@LaunchedEffect
         runCatching { MovieBoxClient.shelfRails(t) }
-            .onSuccess { if (it.isNotEmpty()) liveShelves[t.id] = it }
+            .onSuccess { MbHomeMemory.rememberShelves(t.id, it) }
     }
     /*
      * THEIR BILLBOARD FOR THIS TAB (owner, 2026-09-16)
@@ -166,9 +221,7 @@ fun MbHome(
      * into that slot instead — which is his *"পোস্টার ভালোমতো বুঝা যায় না ... কেটে যায়"*.
      * Read once per tab, kept for as long as the screen lives.
      */
-    val heroes = remember {
-        mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
-    }
+    val heroes = MbHomeMemory.banners
     LaunchedEffect(tabId, openTab?.srcTab) {
         val t = openTab ?: return@LaunchedEffect
         if (t.srcTab <= 0 || heroes.containsKey(t.id)) return@LaunchedEffect
@@ -197,7 +250,10 @@ fun MbHome(
     val gridState = rememberLazyListState()
     val active = if (openRail == null) listState else gridState
     LaunchedEffect(active.isScrollInProgress) { onScrolling(active.isScrollInProgress) }
-    LaunchedEffect(Settings.familyMode) { MbMemory.syncFamilyMode(Settings.familyMode) }
+    LaunchedEffect(Settings.familyMode) {
+        MbMemory.syncFamilyMode(Settings.familyMode)
+        MbHomeMemory.syncFamilyMode(Settings.familyMode)
+    }
 
     Box(Modifier.fillMaxSize().background(MhBg)) {
         val rail = openRail
@@ -923,7 +979,10 @@ private fun MbRail(
      * answer; see MovieBoxMobile.tabShelvesOf). Each chip is its own category with its own
      * pageable id, so picking one changes the row and the page behind it.
      */
-    var group by remember(shelf.id) { mutableIntStateOf(0) }
+    // The chip a shelf was left on survives leaving the page, like everything else the
+    // page is made of — see MbHomeMemory.
+    var group by remember(shelf.id) { mutableIntStateOf(MbHomeMemory.groupOf(shelf.id)) }
+    LaunchedEffect(shelf.id, group) { MbHomeMemory.rememberGroup(shelf.id, group) }
     val groups = shelf.groups
     val rail = remember(shelf.id, group) {
         val g = groups.getOrNull(group) ?: return@remember shelf
@@ -959,7 +1018,19 @@ private fun MbRail(
      *    row starts where that chip was left, and a new chip starts at the beginning.
      */
     val chipsState = rememberLazyListState()
-    val state = remember(rail.id) { LazyListState() }
+    /*
+     * HOW FAR THIS SHELF WAS SWIPED (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * *“K-Drama ক্যাটাগরির Poster গুলো Swipe করে করে কিছুদূর গিয়ে কোনো ভিডিও চালু করার পরে Back
+     * করলে … অন্য কোথাও চলে গেছে”*. A `LazyListState` made with `remember` is gone the moment
+     * the page is, so every shelf snapped back to its first poster while the column tried to
+     * restore a height measured against shelves that had moved. The cards themselves are
+     * already kept ([MbMemory]); the place in them is kept beside them now.
+     */
+    val state = remember(rail.id) {
+        val at = MbMemory.rowAt(rail.id)
+        LazyListState(at.first, at.second)
+    }
 
     suspend fun loadNext() {
         if (loading || !more) return
@@ -997,6 +1068,13 @@ private fun MbRail(
     LaunchedEffect(rail.id) {
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (more && !loading && last >= cards.size - 5) loadNext() }
+    }
+    // Written down only once this shelf really has its posters: a row with nothing in it
+    // reports position zero, and recording that would erase the place being restored.
+    LaunchedEffect(rail.id, cards.isNotEmpty()) {
+        if (cards.isEmpty()) return@LaunchedEffect
+        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> MbMemory.rememberRow(rail.id, i, o) }
     }
 
     // A shelf with nothing in it is not drawn at all, rather than left as a blank heading.

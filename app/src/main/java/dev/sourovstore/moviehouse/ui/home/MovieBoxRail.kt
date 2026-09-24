@@ -420,6 +420,23 @@ internal object MbMemory {
     fun orderOf(id: String, fallback: String): String = chipOrder[id] ?: fallback
     fun rememberOrder(id: String, order: String) { chipOrder[id] = order }
 
+    /*
+     * WHERE A SHELF WAS SWIPED TO (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * The posters a shelf had loaded were already kept here; the place the finger left in
+     * them was not, so coming back from a title put every shelf back on its first poster —
+     * and, with the shelves around it changing height, put the whole page somewhere else.
+     * First visible poster and its offset, nothing more, by shelf id (the id already
+     * carries the sub-tab chip, so each chip keeps its own place).
+     */
+    private val rowPos = mutableMapOf<String, Pair<Int, Int>>()
+
+    fun rowAt(id: String): Pair<Int, Int> = rowPos[id] ?: (0 to 0)
+
+    fun rememberRow(id: String, index: Int, offset: Int) {
+        if (index <= 0 && offset <= 0) rowPos.remove(id) else rowPos[id] = index to offset
+    }
+
     fun cardsOf(id: String): List<Card> = cards[id] ?: emptyList()
     fun pageOf(id: String): Int = pages[id] ?: 0
     fun moreOf(id: String): Boolean = hasMore[id] ?: true
@@ -441,5 +458,6 @@ internal object MbMemory {
         pages.clear()
         hasMore.clear()
         home.clear()
+        rowPos.clear()
     }
 }

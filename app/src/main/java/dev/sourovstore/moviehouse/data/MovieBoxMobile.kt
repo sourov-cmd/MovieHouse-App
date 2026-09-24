@@ -2389,6 +2389,17 @@ object MovieBoxMobile {
          * appearing under another's.
          */
         expectMin: Int? = null,
+        /**
+         * Skip the listing call at the end of this function.
+         *
+         * The listing (`subject-api/resource`) is a third round trip whose every
+         * `resourceLink` is the catalogue's decoy placeholder — measured again 2026-09-24
+         * on four subjects, 40 rows, all of them the same `b164fbfb…mp4` — so it adds no
+         * playable copy to a first tap; it is read for the resource id the caption call
+         * needs, and for the rare title that does publish a real link. With `quick` it is
+         * left out of the path in front of the picture and done on the pass behind it.
+         */
+        quick: Boolean = false,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val out = mutableListOf<PlaySource>()
         if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext out
@@ -2461,6 +2472,7 @@ object MovieBoxMobile {
         }
 
         // The listing endpoint only exists on the phone door.
+        if (quick) return@withContext out
         val resourcePath = cfg.path("resource")
         if (resourcePath.isBlank()) return@withContext out
         var rp = resourcePath + "?subjectId=$subjectId"

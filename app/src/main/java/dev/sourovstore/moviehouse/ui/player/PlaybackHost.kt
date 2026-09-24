@@ -504,13 +504,44 @@ object PlaybackHost {
           * edition plays, the best of the rest is used.
           */
         val edition = wantedEditionName(want.editionName, editionOfTitle(want.titleHint))
+        /*
+         * WHICH COPY IS THIS EDITION, BEYOND ARGUMENT (owner, 2026-09-24)
+         * -----------------------------------------------------------------------------
+         * *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”*. The edition the page
+         * asked for is a subject in their catalogue, and every copy carries its subject in
+         * its own id — so the choice is made on that first and on the label's wording only
+         * where there is no subject to compare. Two editions the catalogue names by their
+         * code alone (`esla dub`, `ptbr dub`) have no readable label at all, and those were
+         * exactly the ones that used to fall back to the title's own language.
+         */
+        val wantSubject = want.subjectId
         val warm = PlayCache.get(want.type, want.id, want.season, want.episode)?.sources.orEmpty()
         if (warm.isNotEmpty()) {
             sources = warm
-            bestOfEdition(warm, edition)?.let { use(it) }
+            bestOfEditionOf(warm, wantSubject, edition)?.let { use(it) }
         }
         val mbEntry = MbRegistry.get(want.id)
         val mbOnly = mbEntry != null
+        /*
+         * THE FIRST FRAME DOES NOT WAIT FOR THE WHOLE CATALOGUE (owner, 2026-09-24)
+         * -----------------------------------------------------------------------------
+         * *“Moviebox এর চেয়ে বেশি লোডিং নিয়ে ভিডিও চালু হওয়া”*. The edition that was opened
+         * comes back on its own, one call deep, and starts here; its sibling editions and
+         * the server race go on behind the picture. Guarded on the playback still being
+         * this one, so an answer for a title the viewer has already left cannot start.
+         */
+        val startEarly: (List<PlaySource>) -> Unit = { quick ->
+            scope.launch {
+                if (want.sameStream(target) && quick.isNotEmpty()) {
+                    sources = (quick + sources).distinctBy { it.url }
+                    if (chosen == null) {
+                        val pick = bestOfEditionOf(quick, wantSubject, edition)
+                            ?: quick.firstOrNull { it.usable }
+                        if (pick != null) use(pick)
+                    }
+                }
+            }
+        }
         val mbJob = scope.async(Dispatchers.IO) {
             runCatching {
                 val mb = mbEntry
@@ -518,6 +549,7 @@ object PlaybackHost {
                     want.type, mb.title, mb.year, want.season, want.episode, startIndex = 1,
                     knownSubjectId = mb.subjectId, knownDetailPath = mb.detailPath,
                     expectMin = want.runtimeMin,
+                    onPartial = startEarly,
                 ) else if (want.titleHint.isNotBlank()) {
                     var facts = TitleFacts.get(want.type, want.id)
                     if (facts == null && want.id > 0) {
@@ -531,6 +563,7 @@ object PlaybackHost {
                         startIndex = 900,
                         expectMin = want.runtimeMin ?: facts?.runtimeMin,
                         originalTitle = facts?.originalTitle,
+                        onPartial = startEarly,
                     )
                 } else emptyList()
             }.getOrNull().orEmpty()
@@ -540,7 +573,9 @@ object PlaybackHost {
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
-                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition))
+                        if (it.sources.any { s -> s.ok == true }) {
+                            use(bestOfEditionOf(it.sources, wantSubject, edition))
+                        }
                     }
                 }
         }
@@ -549,22 +584,42 @@ object PlaybackHost {
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(want.type, want.id, want.season, want.episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, edition)
-                    if (best != null && (chosen == null || !ready)) use(best)
+                    val best = bestOfEditionOf(full.sources, wantSubject, edition)
+                    // Only while nothing has been started. Swapping the source under a
+                    // picture that is already opening is a reload the viewer sees, and
+                    // since the edition it asked for now starts within one call, there is
+                    // always something opening by the time this answer lands.
+                    if (best != null && chosen == null) use(best)
                 }
             }
         val found = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (found.isNotEmpty()) {
             val merged = (found + sources).distinctBy { it.url }
+            sources = merged
+            // Start on the edition that was asked for as soon as it is here. The race
+            // below settles the ORDER the failover walks; it is no longer something the
+            // viewer waits behind, because a race that takes up to three and a half
+            // seconds in front of the picture is most of the gap he measured against the
+            // reference app.
+            if (chosen == null) {
+                val first = bestOfEditionOf(merged, wantSubject, edition)
+                    ?: merged.firstOrNull { it.ok != false }
+                    ?: merged.firstOrNull { it.usable }
+                if (first != null) use(first)
+            }
             val ordered = runCatching {
-                SourceRace.order(merged, want = SourceRace.wantedEdition(want.titleHint))
+                SourceRace.order(
+                    merged,
+                    want = SourceRace.wantedEditionOf(want.editionName, want.titleHint),
+                    wantSubject = wantSubject,
+                )
             }.getOrNull() ?: merged
             PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = ordered))
             sources = ordered
-            val pick = bestOfEdition(ordered, edition)
+            val pick = bestOfEditionOf(ordered, wantSubject, edition)
                 ?: ordered.firstOrNull { it.ok != false }
                 ?: ordered.firstOrNull { it.usable }
-            if (pick != null && (chosen == null || !ready)) use(pick) else if (chosen != null) {
+            if (pick != null && chosen == null) use(pick) else if (chosen != null) {
                 failed = false; status = ""
             }
         }

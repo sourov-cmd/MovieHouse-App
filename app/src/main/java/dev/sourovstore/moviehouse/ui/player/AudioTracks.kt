@@ -64,6 +64,19 @@ object AudioLabels {
         "fa" to "Persian", "fas" to "Persian",
         "ne" to "Nepali", "nep" to "Nepali",
         "si" to "Sinhala", "sin" to "Sinhala",
+        /*
+         * THE ORIGIN'S OWN TWO NON-STANDARD CODES (measured 2026-09-24)
+         * -------------------------------------------------------------------------
+         * Harvested from 160 of their subjects: every edition they publish carries a
+         * plain ISO code except two — `esla` and `ptbr`, whose `lanName` is the code
+         * itself (“esla dub”, “ptbr dub”), on 20 and 11 of those titles. Nothing in this
+         * app could read them, so those editions were dropped from the full screen audio
+         * list and shown as raw codes on the small screen, and picking one fell back to
+         * the title's own language — the owner's *“মনগড়া আনুমানিকভাবে Audio দেখানো”*
+         * (2026-09-24). They are the two the catalogue really uses; nothing is invented.
+         */
+        "esla" to "Spanish (Latin America)",
+        "ptbr" to "Portuguese (Brazil)",
     )
 
     /** Settings offers names; a track carries a code. This is the bridge between them. */
@@ -75,6 +88,7 @@ object AudioLabels {
         "chinese" to "zh", "arabic" to "ar", "turkish" to "tr", "russian" to "ru",
         "indonesian" to "id", "thai" to "th", "vietnamese" to "vi", "persian" to "fa",
         "nepali" to "ne", "sinhala" to "si",
+        "spanish (latin america)" to "esla", "portuguese (brazil)" to "ptbr",
     )
 
     /** `bn-BD` → Bengali, `und`/`mul`/blank → Original, `xx` → XX. Never blank. */
@@ -91,6 +105,17 @@ object AudioLabels {
     /** True when this is a language name the app knows by name — not a code, not a guess. */
     fun nameKnown(name: String?): Boolean =
         !name.isNullOrBlank() && name.trim().lowercase(Locale.ROOT) in CODES
+
+    /**
+     * True when this is a language CODE the app knows — `hi`, `ben`, and the catalogue's
+     * own `esla`/`ptbr`. The catalogue names some editions by their code rather than by a
+     * language (“esla dub”), so a code has to be as readable to the app as a name is.
+     */
+    fun codeKnown(code: String?): Boolean {
+        val base = code?.trim()?.substringBefore('-')?.substringBefore('_')
+            ?.lowercase(Locale.ROOT).orEmpty()
+        return base.isNotEmpty() && base in NAMES
+    }
 
     /** "Bangla" → bn. Returns null for Original, so nothing gets forced. */
     fun code(name: String?): String? {

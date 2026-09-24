@@ -604,6 +604,11 @@ fun DetailScreen(
             )
         ) {
             adoptChecked = true
+            // This page is in front of the viewer with the film on its own picture, so the
+            // floating window has no reason to be over it. Without this, coming back onto a
+            // page that adopts the running stream (out of the full screen, or by tapping the
+            // window itself) left the window floating over the very picture it duplicates.
+            PlaybackHost.mini = false
             return@LaunchedEffect
         }
         adoptChecked = true
@@ -817,6 +822,16 @@ fun DetailScreen(
         when (sheet) {
             WatchSheet.AUDIO -> PickSheet(
                 title = "Select language",
+                /*
+                 * THEIR SHEET, THEIR WORDING (owner's parity rule; measured 2026-09-24)
+                 * ---------------------------------------------------------------------
+                 * This sheet is the reference app's own “Select language” list, so it says
+                 * exactly what the catalogue says — including the two editions they name by
+                 * their code (`esla dub`, `ptbr dub`), which their app writes the same way.
+                 * Nothing is renamed here; what changed is that picking one now really plays
+                 * that edition, because the switch is made on its subject and not on whether
+                 * this app can read its name (see bestOfSubject).
+                 */
                 options = editions.map { it.name },
                 selected = editionAt,
                 onPick = { i ->

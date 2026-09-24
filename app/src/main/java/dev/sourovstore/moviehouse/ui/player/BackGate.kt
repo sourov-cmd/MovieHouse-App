@@ -70,6 +70,32 @@ internal fun adoptsRunningStream(
     pageId: Int,
 ): Boolean = !alreadyChecked && handoffMatchesTitle && hostLive && hostId != null && hostId == pageId
 
+/**
+ * LEAVING THE FULL SCREEN LANDS ON THE TITLE'S OWN WATCH PAGE
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“বড় পর্দা থেকে Phone এর Back দিয়ে বের হলে … PIP নয় কোনো প্রকারে
+ * লোডিং না নিয়েই ছোটো পর্দায়েই ভিডিও চালু হবে … কিন্তু ভুলটা এইখানে বড় পর্দা থেকে Back করলে PIP
+ * চালু হয় যা দেখতে আনপ্রফেশোনাল লাগে”*.
+ *
+ * Back out of the full screen must give the picture back to the small player, and the
+ * small player lives on the title's watch page. When that page is already underneath —
+ * the usual route, poster → watch page → full screen — an ordinary pop is enough and the
+ * page adopts the running stream (see [adoptsRunningStream]), which is why it costs no
+ * loading. When it is NOT underneath, because the full screen was opened straight from
+ * Watch History over the shell, popping would land on a page with no picture at all and
+ * the film had nowhere to go but the floating window. True here means: put this title's
+ * watch page in the full screen's place instead of popping.
+ */
+internal fun backReturnsToWatchPage(
+    live: Boolean,
+    playingId: Int?,
+    playingType: String?,
+    leavingId: Int?,
+    leavingType: String?,
+    belowIsThisTitle: Boolean,
+): Boolean = !belowIsThisTitle &&
+    backShrinksToWindow(live, playingId, playingType, leavingId, leavingType)
+
 internal fun backShrinksToWindow(
     live: Boolean,
     playingId: Int?,

@@ -249,6 +249,15 @@ fun PlayerScreen(
      * edition's copy and to label the audio pill honestly. Null for an untagged title.
      */
     val titleEdition = remember(titleHint) { editionOfTitle(titleHint) }
+    /**
+     * The catalogue's own subject for the copy this screen is meant to play — the edition
+     * the small screen was left on. Matching a source on this instead of on its label is
+     * what keeps “the audio it shows is the audio it plays” true for the two editions the
+     * catalogue names only by a code (owner, 2026-09-24).
+     */
+    var wantSubject by remember(type, id) {
+        mutableStateOf(mbId?.takeIf { it.isNotBlank() } ?: MbRegistry.get(id)?.subjectId)
+    }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
     var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
@@ -405,7 +414,8 @@ fun PlayerScreen(
             // on 2026-08-22, 79 that the edge recorded as dead served real video from an
             // ordinary network. Starting on the first usable one and letting failover walk
             // the rest is always better than refusing to start.
-            chosen = bestOfEdition(sources, titleEdition) ?: sources.firstOrNull { it.usable }
+            chosen = bestOfEditionOf(sources, wantSubject, titleEdition)
+                ?: sources.firstOrNull { it.usable }
             status = ""
         }
         // The extra library is now asked for EVERY title and EVERY episode, at the same
@@ -490,13 +500,18 @@ fun PlayerScreen(
                     // phone settles the top of that order for itself, because these CDNs
                     // treat a datacentre and a handset on a mobile network very
                     // differently, and because a signed URL can expire between the two.
-                    val ordered = runCatching { SourceRace.order(it.sources, want = SourceRace.wantedEdition(titleHint)) }.getOrDefault(it.sources)
+                    val ordered = runCatching {
+                        SourceRace.order(
+                            it.sources, want = SourceRace.wantedEdition(titleHint),
+                            wantSubject = wantSubject,
+                        )
+                    }.getOrDefault(it.sources)
                     sources = ordered
                     // The race has just told us which of these this phone can really open,
                     // so the first survivor is started even when the gateway proved none of
                     // them: from Cloudflare's datacentre most of these answer 429 or refuse
                     // the connection outright, and from a handset they play.
-                    val pick = bestOfEdition(ordered, titleEdition)
+                    val pick = bestOfEditionOf(ordered, wantSubject, titleEdition)
                         ?: ordered.firstOrNull { s -> s.ok != false }
                         ?: ordered.firstOrNull { s -> s.usable }
                     if (pick != null) { chosen = pick; status = "" }
@@ -508,7 +523,7 @@ fun PlayerScreen(
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, titleEdition)
+                    val best = bestOfEditionOf(full.sources, wantSubject, titleEdition)
                         ?: full.sources.firstOrNull { it.ok != false }
                         ?: full.sources.firstOrNull { it.usable }
                     // Upgrade to the genuinely best server only while nothing has started
@@ -536,10 +551,14 @@ fun PlayerScreen(
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (mbFound.isNotEmpty()) {
             val merged = (mbFound + sources).distinctBy { it.url }
-            val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
+            val ordered = runCatching {
+                SourceRace.order(
+                    merged, want = SourceRace.wantedEdition(titleHint), wantSubject = wantSubject,
+                )
+            }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
-            val pick = bestOfEdition(ordered, titleEdition)
+            val pick = bestOfEditionOf(ordered, wantSubject, titleEdition)
                 ?: ordered.firstOrNull { s -> s.ok != false }
                 ?: ordered.firstOrNull { s -> s.usable }
             // A film already running is never yanked out from under the viewer; the
@@ -1616,6 +1635,11 @@ fun PlayerScreen(
                                             // there at the very same second — and is then checked.
                                             val target = sources.firstOrNull { it.url == row.sourceUrl }
                                             if (target != null) {
+                                                // A measured server is a copy of one edition;
+                                                // moving to it moves the whole screen's idea of
+                                                // which edition is playing, so a later re-pick
+                                                // cannot quietly walk back to the old language.
+                                                originSubjectOf(target)?.let { wantSubject = it }
                                                 seekTarget = player.currentPosition
                                                 audioForce = null
                                                 audioPick = row.langCode
@@ -1644,6 +1668,7 @@ fun PlayerScreen(
                                             flashSide = 0
                                             flashSeq += 1
                                             val sid = row.editionSubjectId
+                                            wantSubject = sid
                                             scope.launch {
                                                 val found = runCatching {
                                                     MovieBoxClient.resolve(
@@ -1653,7 +1678,21 @@ fun PlayerScreen(
                                                         startIndex = 1, knownSubjectId = sid,
                                                     )
                                                 }.getOrNull().orEmpty()
-                                                val best = bestOf(found)
+                                                /*
+                                                 * THE EDITION THAT WAS TAPPED, NOT ITS SIBLINGS
+                                                 * (owner, 2026-09-24)
+                                                 * -----------------------------------------------
+                                                 * A resolve of one subject brings back every
+                                                 * language edition of the title (that is what
+                                                 * fills this very menu), and the pick used to be
+                                                 * the best of ALL of them — so tapping Telugu
+                                                 * could hand back the Hindi file and the film
+                                                 * went on playing in the language the viewer was
+                                                 * trying to leave. The subject is matched
+                                                 * exactly; only if that edition has nothing
+                                                 * playable is anything else used.
+                                                 */
+                                                val best = bestOfSubject(found, sid) ?: bestOf(found)
                                                 if (best != null) {
                                                     sources = (found + sources).distinctBy { it.url }
                                                     mirrorIndex = -1
@@ -1949,11 +1988,40 @@ internal fun editionOfTitle(title: String?): String? =
         .firstOrNull()
 
 fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
-    val want = editionLanguage(wantLanguage)
-    if (want == null || want.equals("Original", true)) return bestOf(list)
+    val want = editionLanguage(wantLanguage) ?: return bestOf(list)
+    /*
+     * “ORIGINAL” IS AN EDITION TOO (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * Until now a wanted edition of “Original” fell straight through to [bestOf], which
+     * is the best of EVERY edition resolved for this title — so a plain, untagged title
+     * could open on its Hindi dub simply because that copy answered first. The original
+     * audio is one of the catalogue's own editions (`lanName: “Original Audio”`), so it
+     * is matched like any other, and “something rather than nothing” still applies: when
+     * no copy of the wanted edition plays, the best of the rest is used.
+     */
     val mine = list.filter { editionLanguage(it.label)?.equals(want, true) == true }
     return bestOf(mine) ?: bestOf(list)
 }
+
+/**
+ * The best copy that is REALLY this edition — matched on the catalogue's own subject id.
+ *
+ * THE OWNER, 2026-09-24: *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”*.
+ *
+ * A label can be unreadable (“esla dub”), missing, or shared by two copies; the subject id
+ * inside a source's own id cannot be any of those. So when the page knows which subject the
+ * viewer asked for, that is what decides, and the language name is only the fallback for
+ * sources that carry no subject of theirs at all.
+ */
+fun bestOfSubject(list: List<PlaySource>, subjectId: String?): PlaySource? {
+    if (subjectId.isNullOrBlank()) return null
+    return bestOf(list.filter { originSubjectOf(it) == subjectId })
+}
+
+/** Subject first, then the language name, then whatever plays. */
+fun bestOfEditionOf(
+    list: List<PlaySource>, subjectId: String?, wantLanguage: String?,
+): PlaySource? = bestOfSubject(list, subjectId) ?: bestOfEdition(list, wantLanguage)
 
 /** What the running stream really offers, read from its own tracks. */
 @androidx.annotation.OptIn(UnstableApi::class)

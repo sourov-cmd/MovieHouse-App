@@ -418,6 +418,20 @@ object MovieBoxClient {
         expectMin: Int? = null,
         /** TMDB's original-language title, which is often the name MovieBox files under. */
         originalTitle: String? = null,
+        /**
+         * THE FIRST COPY, THE MOMENT IT EXISTS (owner, 2026-09-24)
+         * -------------------------------------------------------------------------
+         * *“Moviebox এর চেয়ে বেশি লোডিং নিয়ে ভিডিও চালু হওয়া”*.
+         *
+         * Measured the same day against their own API: one call answers in about 110 ms,
+         * and the reference app makes exactly one before it plays. This app resolved EVERY
+         * language edition of the title — eight of them on Neagley, twelve allowed by the
+         * recipe — and waited for the slowest before the first frame, because the audio
+         * menu wanted them all. The editions are still all resolved; they are simply no
+         * longer in front of the picture. This hands the caller the edition it asked for as
+         * soon as that one alone is ready, and the rest arrive in the returned list.
+         */
+        onPartial: ((List<PlaySource>) -> Unit)? = null,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext emptyList()
         if (!r.enabled) return@withContext emptyList()
@@ -432,7 +446,7 @@ object MovieBoxClient {
             val viaApp = runCatching {
                 resolveViaAppApi(
                     mob, type, title, year, season, episode, startIndex, knownSubjectId,
-                    expectMin, originalTitle,
+                    expectMin, originalTitle, onPartial,
                 )
             }.getOrElse { emptyList() }
             if (viaApp.isNotEmpty()) return@withContext viaApp
@@ -511,6 +525,7 @@ object MovieBoxClient {
         cfg: MovieBoxMobile.Cfg, type: String, title: String, year: String?,
         season: Int?, episode: Int?, startIndex: Int, knownSubjectId: String?,
         expectMin: Int? = null, originalTitle: String? = null,
+        onPartial: ((List<PlaySource>) -> Unit)? = null,
     ): List<PlaySource> {
         val started = System.currentTimeMillis()
         val out = mutableListOf<PlaySource>()
@@ -550,15 +565,42 @@ object MovieBoxClient {
         // original audio first, so nothing about what the viewer gets changes.
         val out2 = coroutineScope {
             val primary = targets.first().first
-            // One subject read, awaited BEFORE any play-info goes out: it carries the
-            // editions AND the length the decoy gate needs. This used to run beside the
-            // first play-info, which meant a dubbed edition that states no length of its
-            // own (Toxic [Hindi]: durationSeconds 0 where plain Toxic says 11520 s,
-            // measured 2026-09-16) resolved with NO length gate at all — the exact door
-            // a wrong-length decoy walks through, and "one title's video playing inside
-            // another title is the biggest sin".
-            val ed = runCatching { MovieBoxMobile.editions(cfg, primary) }
-                .getOrElse { MovieBoxMobile.Editions(emptyList(), null) }
+            val primaryLabel = targets.first().second
+            /*
+             * THE PICTURE DOES NOT WAIT FOR THE OTHER LANGUAGES (owner, 2026-09-24)
+             * -----------------------------------------------------------------------
+             * The edition the viewer actually opened is resolved on its own and handed
+             * over the moment it answers (see `onPartial`), which is one call deep — the
+             * same depth the reference app plays at. Every other edition goes on being
+             * resolved below for the audio menu, behind the picture instead of in front
+             * of it. The length gate is the one thing that may not be skipped: a film
+             * whose runtime our own catalogue does not know still waits for the subject
+             * read, because that is what stops one title's video playing under another's
+             * name. A series is ungated here as it always was, and a film we know the
+             * runtime of carries its gate already.
+             */
+            val edCall = async {
+                runCatching { MovieBoxMobile.editions(cfg, primary) }
+                    .getOrElse { MovieBoxMobile.Editions(emptyList(), null) }
+            }
+            if (onPartial != null && (isSeries || expectMin != null)) {
+                val quick = runCatching {
+                    MovieBoxMobile.sources(
+                        cfg, primary, se, ep, primaryLabel, startIndex, expectMin, quick = true,
+                    )
+                }.getOrElse { emptyList() }
+                if (quick.isNotEmpty()) {
+                    var q = startIndex
+                    onPartial(quick.map { it.copy(provider = "Server ${q++}") })
+                }
+            }
+            // One subject read, awaited BEFORE the remaining play-info calls go out: it
+            // carries the editions AND the length the decoy gate needs. A dubbed edition
+            // that states no length of its own (Toxic [Hindi]: durationSeconds 0 where
+            // plain Toxic says 11520 s, measured 2026-09-16) would otherwise resolve with
+            // NO length gate at all — the exact door a wrong-length decoy walks through,
+            // and "one title's video playing inside another title is the biggest sin".
+            val ed = edCall.await()
             val dubs = ed.dubs
             for (d in dubs) {
                 if (targets.none { it.first == d.subjectId }) targets.add(d.subjectId to d.name)

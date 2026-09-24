@@ -237,16 +237,19 @@ fun buildAudioMenu(
      */
     for (dub in editions) {
         if (dub.subjectId.isBlank()) continue
-        val name = editionLanguage(dub.name)
-            ?: dub.name.trim().takeIf { it.isNotEmpty() }
-            ?: continue
+        // A language when the catalogue's own name or code reads as one, and otherwise
+        // their word exactly as they wrote it (“English sub”) — an edition they publish is
+        // never dropped from this list, and one they do not publish is never added.
+        val lang = editionLanguage(dub.name)
+        val name = lang ?: dubDisplayName(dub.name, dub.code)
+        if (name.isBlank()) continue
         val key = name.lowercase()
         if (key in covered) continue
         covered.add(key)
         rows.add(
             AudioMenuRow(
                 label = name,
-                langCode = AudioLabels.code(name),
+                langCode = lang?.let { AudioLabels.code(it) } ?: dub.code.takeIf { it.isNotBlank() },
                 inStream = false,
                 editionSubjectId = dub.subjectId,
             )
@@ -301,8 +304,58 @@ internal fun editionLanguage(label: String?): String? {
     if (raw.isEmpty()) return null
     if (raw.equals("Original", true) || raw.equals("Original Audio", true)) return "Original"
     val base = raw.removeSuffix(" dub").removeSuffix(" Dub").trim()
-    if (!AudioLabels.nameKnown(base)) return null
-    return AudioLabels.display(AudioLabels.code(base))
+    if (AudioLabels.nameKnown(base)) return AudioLabels.display(AudioLabels.code(base))
+    // The catalogue names two of its editions by their code — “esla dub”, “ptbr dub”
+    // (measured 2026-09-24) — so a known code reads as its language instead of as nothing.
+    // Anything still unknown stays nothing: a guessed language is worse than none (R-P1).
+    if (AudioLabels.codeKnown(base)) return AudioLabels.display(base)
+    return null
+}
+
+/**
+ * What one of the ORIGIN's own editions is called on screen.
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“Moviebox এ যেগুলো আছে সেগুলো না থেকে মনগড়া আনুমানিকভাবে Audio দেখানো …
+ * Moviebox এ যে টাইটেলে যেভাবে যা যা আছে সেভাবেই আছে তো?”*
+ *
+ * The rule this implements: their list, their wording, nothing added and nothing dropped.
+ *  - “Hindi dub”, “Original Audio”, “English sub” — their own words, untouched.
+ *  - “esla dub”, “ptbr dub” — their word with the raw code read out as the language it is
+ *    (measured 2026-09-24; those two codes are the only non-standard ones they publish).
+ *  - a blank name falls back to the edition's code, never to an empty row.
+ */
+fun dubDisplayName(name: String?, code: String? = null): String {
+    val raw = name?.trim().orEmpty()
+    if (raw.isEmpty()) return AudioLabels.display(code)
+    val word = raw.substringBefore(" dub").substringBefore(" Dub").trim()
+    // Their word already names a language: keep it exactly as they wrote it.
+    if (AudioLabels.nameKnown(word)) return raw
+    val named = when {
+        AudioLabels.codeKnown(word) -> AudioLabels.display(word)
+        AudioLabels.codeKnown(code) && !word.contains(' ') -> AudioLabels.display(code)
+        else -> null
+    } ?: return raw
+    return if (raw.endsWith("dub", true)) "$named dub" else named
+}
+
+/**
+ * Which of the origin's subjects a source came from — the only unambiguous way to know
+ * which language edition a file IS.
+ * =============================================================================
+ * Every source the origin produces carries the subject in its own id
+ * (`moviebox-mb:<subjectId>:<se>:<ep>:…`, and `moviebox:<subjectId>:…` from the gateway).
+ * Matching on that instead of on the label's text is what makes “the audio it shows is
+ * the audio it plays” true for an edition whose NAME the app cannot read — the catalogue's
+ * `esla`/`ptbr` — and for two editions whose labels happen to look alike.
+ */
+fun originSubjectOf(source: PlaySource): String? {
+    val id = source.id
+    val rest = when {
+        id.startsWith("moviebox-mb:") -> id.removePrefix("moviebox-mb:")
+        id.startsWith("moviebox:") -> id.removePrefix("moviebox:")
+        else -> return null
+    }
+    return rest.substringBefore(':').takeIf { it.isNotBlank() }
 }
 
 /**

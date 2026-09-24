@@ -85,6 +85,26 @@ object SourceRace {
         return tag ?: "original"
     }
 
+    /**
+     * The edition to prefer: the one the viewer picked by name, and only failing that the
+     * one the row's own title brackets.
+     *
+     * Picking “Telugu” on a row called `Neagley [Hindi]` used to leave the ordering
+     * preferring Hindi, because this was read from the title alone — so the copy the
+     * viewer asked for could be ranked behind the one they were trying to leave.
+     * The catalogue's own wording (“Telugu dub”, “Original Audio”, “esla dub”) is what
+     * arrives here, and the label on every copy is written the same way.
+     */
+    fun wantedEditionOf(editionName: String?, title: String): String {
+        val raw = editionName?.trim()?.lowercase().orEmpty()
+        if (raw.isNotEmpty()) {
+            val base = raw.removeSuffix(" dub").removeSuffix(" sub").trim()
+            if (base.startsWith("original")) return "original"
+            if (base.isNotEmpty()) return base
+        }
+        return wantedEdition(title)
+    }
+
     /** Print-quality markers describe the copy, not the audience: never an edition. */
     private val FORMAT_TAGS = setOf("cam", "hdcam", "ts", "hdts", "tc", "hdtc", "hq", "sd", "hd", "4k")
 
@@ -106,10 +126,32 @@ object SourceRace {
         return if (label.contains(want)) 0 else 1
     }
 
+    /**
+     * 0 for a copy that really IS the subject the viewer asked for.
+     *
+     * The owner, 2026-09-24: *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”*. A
+     * label can be unreadable — the catalogue publishes two editions named only by their
+     * code (`esla dub`, `ptbr dub`) — so the edition the viewer picked is carried here as
+     * the subject id that every origin source writes into its own id. It ranks ahead of the
+     * label, and behind reachability, for the same reason [editionRank] does.
+     */
+    fun subjectRank(s: PlaySource, wantSubject: String?): Int {
+        if (wantSubject.isNullOrBlank()) return 0
+        val id = s.id
+        val rest = when {
+            id.startsWith("moviebox-mb:") -> id.removePrefix("moviebox-mb:")
+            id.startsWith("moviebox:") -> id.removePrefix("moviebox:")
+            else -> return 1
+        }
+        return if (rest.substringBefore(':') == wantSubject) 0 else 1
+    }
+
     suspend fun order(
         sources: List<PlaySource>, limit: Int = 24, budgetMs: Long = 3500,
         /** The edition the viewer asked for, from [wantedEdition]. Null means no preference. */
         want: String? = null,
+        /** That edition's own subject in the origin's catalogue, when the page knows it. */
+        wantSubject: String? = null,
     ): List<PlaySource> {
         if (sources.size < 2) return sources
         val head = sources.take(limit)
@@ -118,6 +160,7 @@ object SourceRace {
         // preference and not a measurement, and it is all there is to go on here.
         if (found.isEmpty()) return sources.sortedWith(
             compareBy(
+                { subjectRank(it, wantSubject) },
                 { want?.let { w -> editionRank(it, w) } ?: 0 },
                 { originRank(it) }, { shapeRank(it) }, { -(it.height ?: 0) },
             )
@@ -141,6 +184,7 @@ object SourceRace {
         return sources.sortedWith(
             compareBy(
                 { rank(it) },
+                { subjectRank(it, wantSubject) },
                 { want?.let { w -> editionRank(it, w) } ?: 0 },
                 { originRank(it) },
                 { shapeRank(it) },
