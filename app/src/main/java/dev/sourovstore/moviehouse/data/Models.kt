@@ -426,3 +426,28 @@ data class TopSearches(
 
 @Serializable
 data class TopSearch(val q: String = "", val n: Int = 0)
+/**
+ * Which of the origin's subjects a source came from — the only unambiguous way to know
+ * which language edition a file IS.
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”*.
+ *
+ * Every source the origin produces writes its subject into its own id
+ * (`…-mb:<subjectId>:<se>:<ep>:…` from the handset, `…:<subjectId>:…` from the gateway).
+ * Matching on that instead of on the label's text is what makes “the audio it shows is the
+ * audio it plays” true for an edition whose NAME the app cannot read — the catalogue names
+ * two of them by a bare code (measured 2026-09-24 over 160 subjects) — and for two copies
+ * whose labels happen to look alike. Null for anything that is not one of theirs.
+ */
+fun originSubjectOf(source: PlaySource): String? = originSubjectOfId(source.id)
+
+/** How the resolver writes an origin source's id: the handset's door, and the gateway's. */
+const val SOURCE_ID_HANDSET = "moviebox-mb:"
+const val SOURCE_ID_GATEWAY = "moviebox:"
+
+/** [originSubjectOf] for a bare source id. */
+fun originSubjectOfId(id: String): String? {
+    val prefixes = listOf(SOURCE_ID_HANDSET, SOURCE_ID_GATEWAY)
+    val rest = prefixes.firstOrNull { id.startsWith(it) }?.let { id.removePrefix(it) } ?: return null
+    return rest.substringBefore(':').takeIf { it.isNotBlank() }
+}

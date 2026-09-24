@@ -14,7 +14,7 @@ import dev.sourovstore.moviehouse.ui.player.buildAudioMenu
 import dev.sourovstore.moviehouse.ui.player.dubDisplayName
 import dev.sourovstore.moviehouse.ui.player.editionLanguage
 import dev.sourovstore.moviehouse.ui.player.editionOfTitle
-import dev.sourovstore.moviehouse.ui.player.originSubjectOf
+import dev.sourovstore.moviehouse.data.originSubjectOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

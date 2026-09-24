@@ -339,26 +339,6 @@ fun dubDisplayName(name: String?, code: String? = null): String {
 }
 
 /**
- * Which of the origin's subjects a source came from — the only unambiguous way to know
- * which language edition a file IS.
- * =============================================================================
- * Every source the origin produces carries the subject in its own id
- * (`moviebox-mb:<subjectId>:<se>:<ep>:…`, and `moviebox:<subjectId>:…` from the gateway).
- * Matching on that instead of on the label's text is what makes “the audio it shows is
- * the audio it plays” true for an edition whose NAME the app cannot read — the catalogue's
- * `esla`/`ptbr` — and for two editions whose labels happen to look alike.
- */
-fun originSubjectOf(source: PlaySource): String? {
-    val id = source.id
-    val rest = when {
-        id.startsWith("moviebox-mb:") -> id.removePrefix("moviebox-mb:")
-        id.startsWith("moviebox:") -> id.removePrefix("moviebox:")
-        else -> return null
-    }
-    return rest.substringBefore(':').takeIf { it.isNotBlank() }
-}
-
-/**
  * The pill's text: the language that is really playing, never the one that was asked for.
  *
  * WHEN THE LIBRARY'S OWN TAG IS WRONG (owner's report, 2026-09-17)

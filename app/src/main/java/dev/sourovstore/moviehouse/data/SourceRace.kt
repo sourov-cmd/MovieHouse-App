@@ -137,13 +137,7 @@ object SourceRace {
      */
     fun subjectRank(s: PlaySource, wantSubject: String?): Int {
         if (wantSubject.isNullOrBlank()) return 0
-        val id = s.id
-        val rest = when {
-            id.startsWith("moviebox-mb:") -> id.removePrefix("moviebox-mb:")
-            id.startsWith("moviebox:") -> id.removePrefix("moviebox:")
-            else -> return 1
-        }
-        return if (rest.substringBefore(':') == wantSubject) 0 else 1
+        return if (originSubjectOf(s) == wantSubject) 0 else 1
     }
 
     suspend fun order(
