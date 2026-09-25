@@ -27,6 +27,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # প্রথম চেষ্টায় এমুলেটর বুট হয়নি: রানারের ডিস্কে জায়গা ছিল না —
+      # "FATAL | Not enough space to create userdata partition. Available:
+      # 5778.85 MB, need 7372.80 MB"। তাই যেসব টুলচেইন আমরা ব্যবহার করি না
+      # (dotnet, ghc, swift, CodeQL, NDK) সেগুলো আগে মুছে জায়গা বের করি।
+      - name: Free disk space
+        run: |
+          echo "--- before ---"; df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk \
+                      /opt/ghc /usr/local/.ghcup /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/powershell \
+                      /usr/local/share/chromium /usr/local/lib/node_modules || true
+          sudo apt-get clean || true
+          docker image prune -af || true
+          echo "--- after ---"; df -h /
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -57,29 +72,6 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Gradle AVD cache
-        uses: actions/cache@v4
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-${{ matrix.api-level }}
-
-      - name: Create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api-level }}
-          target: google_apis
-          arch: x86_64
-          profile: pixel_5
-          ram-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          disable-animations: false
-          script: echo "AVD created."
-
       - name: Run the on-device probe
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -88,6 +80,8 @@ jobs:
           arch: x86_64
           profile: pixel_5
           ram-size: 4096M
+          # ডিফল্ট userdata পার্টিশন ৭.২ GB চায়, রানারে অত জায়গা থাকে না।
+          disk-size: 4096M
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           # অ্যানিমেশন বন্ধ করলে PIP/Back-এর আচরণ আসলের মতো থাকে না, তাই চালু।
