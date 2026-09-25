@@ -1,0 +1,120 @@
+name: Emulator lab (screen proof)
+
+# এই ওয়ার্কফ্লো অ্যাপটাকে GitHub-এর রানারে একটা সত্যিকারের Android এমুলেটরে
+# চালায়, স্ক্রিন রেকর্ড করে, স্ক্রিনশট নেয় এবং window/activity-র অবস্থা ডাম্প
+# করে — যাতে "Back চাপলে কী হয়", "PIP-এ গেল কি না" ধরনের দাবি অনুমান নয়,
+# প্রমাণ হয়। main-এ এর কিছুই নেই; শুধু ci/emulator-lab ব্রাঞ্চে চলে।
+#
+# ফল কোথায় যায়: artifact storage কোটা ভরা, তাই সব প্রমাণ (mp4 + png + txt)
+# force-push হয় ci-emulator-proof ব্রাঞ্চে, ঠিক যেভাবে mirror-apk.yml করে।
+
+on:
+  push:
+    branches: [ ci/emulator-lab ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [ 34 ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.1.0"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
+
+      # হার্ডওয়্যার একসিলারেশন ছাড়া এমুলেটর কচ্ছপের গতিতে চলে। GitHub-এর
+      # ubuntu রানারে /dev/kvm আছে, কিন্তু পারমিশন খুলে দিতে হয়।
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          egrep -c '(vmx|svm)' /proc/cpuinfo
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Gradle AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ matrix.api-level }}
+
+      - name: Create AVD and generate snapshot for caching
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: false
+          script: echo "AVD created."
+
+      - name: Run the on-device probe
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          # অ্যানিমেশন বন্ধ করলে PIP/Back-এর আচরণ আসলের মতো থাকে না, তাই চালু।
+          disable-animations: false
+          script: bash ci/emulator/probe.sh
+
+      - name: Publish the proof to the ci-emulator-proof branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -d proof-out || { echo "no proof-out directory"; exit 0; }
+          du -sh proof-out || true
+          cd proof-out
+          git init -q
+          git checkout -qb ci-emulator-proof
+          git config user.email "ci@moviehouse.local"
+          git config user.name "MovieHouse CI"
+          printf '%s\n' \
+            "এই ব্রাঞ্চটা ইতিহাস নয়, প্রমাণ রাখার জায়গা।" \
+            "" \
+            "emulator-lab.yml প্রতিবার এখানে force-push করে: স্ক্রিন রেকর্ডিং," \
+            "স্ক্রিনশট, logcat এবং window/activity ডাম্প। যেকোনো সময় মুছে ফেলা যায়।" \
+            "" \
+            "run ${GITHUB_RUN_ID} · commit ${GITHUB_SHA}" > README.md
+          git add -A
+          git commit -qm "Emulator proof from run ${GITHUB_RUN_ID} (${GITHUB_SHA})"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-emulator-proof
+          echo "pushed proof to branch ci-emulator-proof"
