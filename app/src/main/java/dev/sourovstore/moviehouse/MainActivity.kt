@@ -82,6 +82,7 @@ import dev.sourovstore.moviehouse.ui.player.PipStage
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
+import dev.sourovstore.moviehouse.ui.player.backFromFullscreenReturnsToPage
 import dev.sourovstore.moviehouse.ui.player.backShrinksToWindow
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
@@ -149,7 +150,9 @@ class MainActivity : ComponentActivity() {
          * screen one.
          */
         val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
-        if (Settings.pip && front.live && front.playing && pip.supported(this)) {
+        // Not before the first frame: a window over a black rectangle, with the film then
+        // starting behind it, is what the owner reported on 2026-09-25.
+        if (Settings.pip && front.live && front.started && front.playing && pip.supported(this)) {
             pip.enter(this, front.aspect)
         }
     }
@@ -315,34 +318,60 @@ class MainActivity : ComponentActivity() {
                  */
                 fun pop() {
                     val leaving = stack.lastOrNull()
+                    val playingNow = PlaybackHost.target
+                    /*
+                     * BACK FROM THE FULL SCREEN LANDS ON THE SMALL PLAYER (owner, 2026-09-25)
+                     * ------------------------------------------------------------------
+                     * Not the floating window — see [backFromFullscreenReturnsToPage]. The
+                     * title's own page is underneath, it draws the same running player on its
+                     * own surface, so this is a plain Back with nothing to load. When the
+                     * viewer arrived at the full screen by another route (the History shelf,
+                     * a widget) there is no page underneath, so the title's page takes the
+                     * full screen player's place in the stack rather than being pushed on top
+                     * of it — either way Back leaves the viewer on the small player.
+                     */
+                    if (leaving is Screen.Play && backFromFullscreenReturnsToPage(
+                            live = PlaybackHost.live,
+                            playingId = playingNow?.id,
+                            playingType = playingNow?.type,
+                            leavingId = leaving.id,
+                            leavingType = leaving.type,
+                        )
+                    ) {
+                        PlaybackHost.mini = false
+                        PlaybackHost.claimPage()
+                        val below = stack.getOrNull(stack.lastIndex - 1)
+                        val landing = below is Screen.Detail &&
+                            below.type == leaving.type && below.id == leaving.id
+                        screenState.removeState(navKey(leaving))
+                        if (landing && stack.size > 1) {
+                            stack.removeAt(stack.lastIndex)
+                        } else {
+                            stack[stack.lastIndex] = Screen.Detail(leaving.type, leaving.id)
+                        }
+                        return
+                    }
                     // Back on a watch page shrinks ITS film into the floating window, and the
                     // test is the page rather than a flag: the film shrinks when the page in
                     // front was showing the stream that is live, whichever screen came before
                     // it (owner, 2026-09-20). Reading the full screen player's hand-over flag
                     // here meant one un-cleared flag turned every later Back into a walk back
                     // through the pages left behind, one small video at a time.
-                    val playingNow = PlaybackHost.target
-                    // THE PAGE THAT HOLDS THE FILM IS `Screen.Play` (owner, 2026-09-20)
-                    // ------------------------------------------------------------------
-                    // *“কি ফিক্সড করলেন তাহলে বলেন”* — the previous round gated this on
-                    // `Screen.Detail`, which is the title's page, not the full screen
-                    // player. Tapping a card pushes Detail, Detail starts the stream by
-                    // itself, and going full screen pushes `Screen.Play` on top. So the
-                    // page the viewer actually leaves with Back was never Detail, the test
-                    // never matched, and Back walked the stack of earlier watch pages
-                    // instead of shrinking the film. Both pages hold the live stream now,
-                    // and the match is still on the film rather than on a flag.
                     val held = when (leaving) {
                         is Screen.Detail -> leaving.id to leaving.type
                         is Screen.Play -> leaving.id to leaving.type
                         else -> null
                     }
+                    val holdsTheFilm = held != null && PlaybackHost.live &&
+                        playingNow?.id == held.first && playingNow.type == held.second
                     if (held != null && backShrinksToWindow(
                             live = PlaybackHost.live,
                             playingId = playingNow?.id,
                             playingType = playingNow?.type,
                             leavingId = held.first,
                             leavingType = held.second,
+                            // Nothing shrinks into a window before the first frame.
+                            started = PlaybackHost.started,
                         )
                     ) {
                         miniFrom = when (leaving) {
@@ -351,6 +380,17 @@ class MainActivity : ComponentActivity() {
                             else -> miniFrom
                         }
                         PlaybackHost.mini = true
+                    } else if (holdsTheFilm && !PlaybackHost.started) {
+                        /*
+                         * LEFT BEFORE IT STARTED (owner, 2026-09-25)
+                         * --------------------------------------------------------------
+                         * *“ভিডিও চালু করতে গিয়ে ভিডিও চালু না হয়ে বের হয়ে গেলেও … একটু অপেক্ষা
+                         * করলে ভিডিও ভিতরে ভিতরে চালু হয়ে ভিডিওর সাউন্ড পাওয়া যায়”* — and he is
+                         * right: the resolve carried on and the player started with no surface
+                         * anywhere, so the film was heard and not seen. Nobody is watching it
+                         * and no window is holding it, so the playback ends here.
+                         */
+                        PlaybackHost.close()
                     }
                     if (stack.size > 1) {
                         // যে পাতাটা ছেড়ে আসা হলো তার জমানো অবস্থাও ছেড়ে দেওয়া হয়,
@@ -822,8 +862,35 @@ class MainActivity : ComponentActivity() {
                 if (PlaybackHost.mini && PlaybackHost.live) {
                     MiniWindow(
                         onOpen = {
+                            /*
+                             * THE WINDOW REOPENS THE PAGE IT CAME FROM, NOT A COPY OF IT
+                             * (owner, 2026-09-25: the window expands and the film restarts
+                             * from 0:00 with a spinner.)
+                             * ------------------------------------------------------------
+                             * The page was rebuilt from the title's type and id alone, without
+                             * the card it was opened with, so it was a DIFFERENT `Screen.Detail`
+                             * — Compose pushed a second page, the fresh page did not know the
+                             * subject the film is playing from, and asking for “this title” with
+                             * an unknown subject is not the running stream, so the host stopped
+                             * it and started again at zero. That is the 0:00/0:00 in his
+                             * recording. The page the window belongs to is kept whole, and when
+                             * it is still in the stack the viewer is taken back to it instead of
+                             * a copy being laid on top.
+                             */
                             val back = miniFrom
-                            if (back != null && stack.lastOrNull() != back) push(back)
+                            if (back != null) {
+                                val at = stack.indexOfLast {
+                                    it is Screen.Detail && it.type == back.type && it.id == back.id
+                                }
+                                if (at >= 0) {
+                                    while (stack.lastIndex > at) {
+                                        screenState.removeState(navKey(stack.last()))
+                                        stack.removeAt(stack.lastIndex)
+                                    }
+                                } else {
+                                    push(back)
+                                }
+                            }
                         },
                     )
                 }

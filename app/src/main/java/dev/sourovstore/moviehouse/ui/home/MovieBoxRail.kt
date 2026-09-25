@@ -420,6 +420,21 @@ internal object MbMemory {
     fun orderOf(id: String, fallback: String): String = chipOrder[id] ?: fallback
     fun rememberOrder(id: String, order: String) { chipOrder[id] = order }
 
+    /*
+     * WHERE EACH SHELF WAS LEFT SIDEWAYS (owner, 2026-09-25)
+     * -------------------------------------------------------------------------
+     * A rail's `LazyListState` was created with `remember(rail.id)`, which a page loses the
+     * moment it leaves the composition — so every shelf came back at its first poster even
+     * though its cards were still here. The position belongs with the cards, so it is kept
+     * here: the first visible poster and how far it is scrolled past, per shelf.
+     */
+    private val railAt = mutableMapOf<String, Pair<Int, Int>>()
+
+    fun railPosition(id: String): Pair<Int, Int> = railAt[id] ?: (0 to 0)
+    fun rememberRailPosition(id: String, index: Int, offset: Int) {
+        railAt[id] = index to offset
+    }
+
     fun cardsOf(id: String): List<Card> = cards[id] ?: emptyList()
     fun pageOf(id: String): Int = pages[id] ?: 0
     fun moreOf(id: String): Boolean = hasMore[id] ?: true
@@ -441,5 +456,8 @@ internal object MbMemory {
         pages.clear()
         hasMore.clear()
         home.clear()
+        railAt.clear()
+        // The fetched shelves and billboards belong to the same page and the same rule.
+        MbHomeMemory.clear()
     }
 }

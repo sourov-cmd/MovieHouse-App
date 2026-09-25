@@ -367,11 +367,19 @@ fun MiniWindow(onOpen: () -> Unit) {
         // ---------------------------------------------------------------------------------
         // *“আমাদের শোর্টসের কোনো PIP নাই এখনো শর্টসের সাইজ অনুযায়ী”* — and his screenshot of
         // their window on a short is a TALL window, not a letterboxed 16:9 one. So a
-        // landscape film gets a 196 dp-wide window and a portrait one a 232 dp-tall window,
-        // exactly as the system's own window is asked to be shaped (see Pip.enter).
-        val portrait = aspect < 1f
-        val w = if (portrait) (232.dp * aspect) else 196.dp
-        val h = if (portrait) 232.dp else (196.dp * 9f / 16f)
+        // landscape film gets a 196 dp-wide window and a portrait one a 232 dp-tall window.
+        //
+        // ONE SHAPE FOR BOTH WINDOWS (owner, 2026-09-25)
+        // ---------------------------------------------------------------------------------
+        // *“PIP দুই রকম বা ২ টা না রেখে App এর বাইরেরটাই app এর ভিতরে রাখা যায় না”* — the
+        // outside window's shape is [Pip.windowAspect], measured off theirs, and this one is
+        // built from the very same number, so a film cannot be one shape inside the app and
+        // another outside it. The picture is fitted inside, so a scope film shows its bars
+        // rather than the window flattening to match them.
+        val shape = Pip.windowAspect(aspect)
+        val portrait = shape < 1f
+        val w = if (portrait) (232.dp * shape) else 196.dp
+        val h = if (portrait) 232.dp else (196.dp / shape)
         val maxX = with(density) { (maxWidth - w - 12.dp).toPx() }.coerceAtLeast(0f)
         val maxY = with(density) { (maxHeight - h - 90.dp).toPx() }.coerceAtLeast(0f)
         LaunchedEffect(controls) { if (controls) { delay(2600); controls = false } }
