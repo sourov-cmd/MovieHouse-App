@@ -3,6 +3,9 @@ package dev.sourovstore.moviehouse.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -57,6 +60,24 @@ import kotlinx.coroutines.delay
  *
  *  • **A page remembers itself**, so coming back from a film lands where the finger left it.
  */
+
+/**
+ * A poster row's scroll, kept in [MbMemory] so it survives the page leaving composition.
+ *
+ * THE OWNER, 2026-09-24: *“Homepage এর যে যায়গায় ছিলাম সে যায়গায় না থেকে অন্য কথাও চলে গেছে”*.
+ * `rememberSaveable` is not enough here: opening a title disposes the home page, and a row
+ * whose state Compose has thrown away comes back at poster one. The two numbers are written
+ * back on every settle, so the row is restored to the poster his finger left under it.
+ */
+@Composable
+internal fun rememberRailScroll(id: String): LazyListState {
+    val state = remember(id) { MbMemory.scrollOf(id).let { (i, o) -> LazyListState(i, o) } }
+    LaunchedEffect(state, id) {
+        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> MbMemory.rememberScroll(id, i, o) }
+    }
+    return state
+}
 
 /** What Family Mode allows on a page. Adult and unrated extra rows are held back. */
 private fun visible(cards: List<Card>): List<Card> =
@@ -117,7 +138,8 @@ fun MovieBoxHomeRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
             color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
         )
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+        val row = rememberRailScroll(rail.id)
+        LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp)) {
             items(cards) { c ->
                 Box(Modifier.padding(horizontal = 4.dp)) {
                     PosterCard(c, null, onOpen, modifier = Modifier.width(108.dp))
@@ -420,6 +442,29 @@ internal object MbMemory {
     fun orderOf(id: String, fallback: String): String = chipOrder[id] ?: fallback
     fun rememberOrder(id: String, order: String) { chipOrder[id] = order }
 
+    /*
+     * WHERE EACH POSTER ROW WAS LEFT (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * *“K-Drama ক্যাটাগরির Poster গুলো Swipe করে করে কিছুদূর গিয়ে কোনো ভিডিও চালু করার পরে Back
+     * করলে দেখি Homepage এর যে যায়গায় ছিলাম সে যায়গায় না থেকে অন্য কথাও চলে গেছে”*.
+     *
+     * A row's scroll lived in a `LazyListState` that composition owned, and opening a title
+     * takes the home page out of composition altogether — so every row came back at its
+     * first poster. Keeping it here, next to the cards it belongs to, is what makes a row
+     * come back where his finger left it. Two numbers per row: which poster is first and how
+     * far into it the row is scrolled, which together are exactly what a `LazyListState` is.
+     */
+    private val scrollIndex = mutableMapOf<String, Int>()
+    private val scrollOffset = mutableMapOf<String, Int>()
+
+    fun scrollOf(id: String): Pair<Int, Int> = (scrollIndex[id] ?: 0) to (scrollOffset[id] ?: 0)
+
+    fun rememberScroll(id: String, index: Int, offset: Int) {
+        if (index < 0 || offset < 0) return
+        scrollIndex[id] = index
+        scrollOffset[id] = offset
+    }
+
     fun cardsOf(id: String): List<Card> = cards[id] ?: emptyList()
     fun pageOf(id: String): Int = pages[id] ?: 0
     fun moreOf(id: String): Boolean = hasMore[id] ?: true
@@ -441,5 +486,7 @@ internal object MbMemory {
         pages.clear()
         hasMore.clear()
         home.clear()
+        scrollIndex.clear()
+        scrollOffset.clear()
     }
 }

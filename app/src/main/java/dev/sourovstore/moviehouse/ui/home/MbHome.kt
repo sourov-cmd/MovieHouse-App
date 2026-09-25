@@ -110,6 +110,18 @@ internal object MbHomeMemory {
      * tab instead of back onto the page he was reading.
      */
     var openRail: MovieBoxClient.Rail? = null
+    /*
+     * THE SHELVES AND THE BILLBOARD A TAB CAME BACK WITH (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * *“Homepage এর যে যায়গায় ছিলাম সে যায়গায় না থেকে অন্য কথাও চলে গেছে”* — the second half of
+     * that, next to the poster rows themselves. Both of these lived in a `remember`, and
+     * opening a title takes the home page out of composition: coming back, the tab had no
+     * live shelves and no billboard, so the page was drawn SHORTER, the saved scroll landed
+     * somewhere else entirely, and then the re-fetch pushed everything down again a second
+     * later. Kept here, the page comes back with exactly the shape it left with.
+     */
+    val shelves = mutableMapOf<String, List<MovieBoxClient.Rail>>()
+    val banners = mutableMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
 }
 
 @Composable
@@ -150,13 +162,20 @@ fun MbHome(
      * Kept per tab for as long as the screen lives, so coming back to a tab does not
      * re-fetch it; a shelf they have withdrawn simply stops being drawn.
      */
-    val liveShelves = remember { mutableStateMapOf<String, List<MovieBoxClient.Rail>>() }
+    val liveShelves = remember {
+        mutableStateMapOf<String, List<MovieBoxClient.Rail>>().apply { putAll(MbHomeMemory.shelves) }
+    }
     val openTab = tabs.firstOrNull { it.id == tabId }
     LaunchedEffect(tabId, openTab?.srcTab) {
         val t = openTab ?: return@LaunchedEffect
         if (t.srcTab <= 0 || liveShelves.containsKey(t.id)) return@LaunchedEffect
         runCatching { MovieBoxClient.shelfRails(t) }
-            .onSuccess { if (it.isNotEmpty()) liveShelves[t.id] = it }
+            .onSuccess {
+                if (it.isNotEmpty()) {
+                    liveShelves[t.id] = it
+                    MbHomeMemory.shelves[t.id] = it
+                }
+            }
     }
     /*
      * THEIR BILLBOARD FOR THIS TAB (owner, 2026-09-16)
@@ -168,12 +187,18 @@ fun MbHome(
      */
     val heroes = remember {
         mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
+            .apply { putAll(MbHomeMemory.banners) }
     }
     LaunchedEffect(tabId, openTab?.srcTab) {
         val t = openTab ?: return@LaunchedEffect
         if (t.srcTab <= 0 || heroes.containsKey(t.id)) return@LaunchedEffect
         runCatching { MovieBoxClient.bannersOf(t) }
-            .onSuccess { got -> if (got.first.isNotEmpty()) heroes[t.id] = got }
+            .onSuccess { got ->
+                if (got.first.isNotEmpty()) {
+                    heroes[t.id] = got
+                    MbHomeMemory.banners[t.id] = got
+                }
+            }
     }
     val ours = layout.rails.filter { it.tab == tabId && (!it.adult || Settings.adultOnHome()) }
     val theirs = (liveShelves[tabId] ?: emptyList())
@@ -959,7 +984,15 @@ private fun MbRail(
      *    row starts where that chip was left, and a new chip starts at the beginning.
      */
     val chipsState = rememberLazyListState()
-    val state = remember(rail.id) { LazyListState() }
+    /*
+     * …AND IT SURVIVES THE PAGE BEING DISPOSED (owner, 2026-09-24)
+     * -------------------------------------------------------------------------
+     * *“কোনো ভিডিও চালু করার পরে Back করলে … সে যায়গায় না থেকে অন্য কথাও চলে গেছে”*. Keyed on
+     * `rail.id` was right for telling one chip's row from another's, but a plain `remember`
+     * is thrown away when a title is opened over this page. [rememberRailScroll] keeps the
+     * two numbers in MbMemory, so each chip's row comes back exactly where it was left.
+     */
+    val state = rememberRailScroll(rail.id)
 
     suspend fun loadNext() {
         if (loading || !more) return
