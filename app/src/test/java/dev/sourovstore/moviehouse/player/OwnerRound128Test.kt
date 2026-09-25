@@ -137,21 +137,28 @@ class OwnerRound128Test {
     @Test
     fun `the pill reports the picture that is really on the screen`() {
         val list = listOf(QualityOption(1080, "1080p", 0), QualityOption(720, "720p", 0))
-        assertEquals("720p", qualityLabel(list, cap = 0, playingHeight = 720))
+        assertEquals("720p", qualityLabel(list, playingWidth = 1280, playingHeight = 720))
         // The point of the fix is that 1080p can now BE what is playing on a 720p panel:
         // the label was always honest, the track selector's own viewport limit was not.
-        assertEquals("1080p", qualityLabel(list, cap = 0, playingHeight = 1080))
+        assertEquals("1080p", qualityLabel(list, playingWidth = 1920, playingHeight = 1080))
     }
 
+    /**
+     * A CEILING IS NO LONGER REPORTED AS THOUGH IT WERE THE PICTURE (owner, 2026-09-25)
+     * -------------------------------------------------------------------------
+     * *“চলতেছে এক কোয়ালিটিতে আর দেখাচ্ছে আরেক কোয়ালিটিতে”*. This test used to assert the
+     * opposite — a 1080 ceiling printed “1080p” over a 720p picture — which is exactly the
+     * mismatch he filmed. The pill is the picture, always; see QualityRungTest.
+     */
     @Test
-    fun `a chosen ceiling is reported as the ceiling`() {
+    fun `a chosen ceiling is never printed over the picture`() {
         val list = listOf(QualityOption(1080, "1080p", 0))
-        assertEquals("1080p", qualityLabel(list, cap = 1080, playingHeight = 720))
+        assertEquals("720p", qualityLabel(list, playingWidth = 1280, playingHeight = 720))
     }
 
     @Test
     fun `nothing measured yet says neither a number nor a promise`() {
-        assertEquals("Quality", qualityLabel(emptyList(), cap = 0, playingHeight = 0))
+        assertEquals("Quality", qualityLabel(emptyList(), playingWidth = 0, playingHeight = 0))
         assertEquals("Auto", qualityLabel(listOf(QualityOption(720, "720p", 0)), 0, 0))
     }
 

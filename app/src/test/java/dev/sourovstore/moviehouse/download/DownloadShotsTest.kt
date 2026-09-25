@@ -95,13 +95,10 @@ class DownloadShotsTest {
                 SheetPanel(onClose = {}) {
                     SheetTitle("Audio")
                     rows.forEach { r ->
-                        SheetRow(if (r.inStream) r.label else r.label + "  ·  " + r.provider, r.selected) {}
+                        // A row is the language and nothing else (owner, 2026-09-25): no
+                        // server name, no claimed height, and no footnote about our plumbing.
+                        SheetRow(r.label, r.selected) {}
                     }
-                    Text(
-                        "Read from the files themselves. A language marked with a server plays from " +
-                            "that server, from the same second you are on.",
-                        color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
-                    )
                 }
             }
         }
