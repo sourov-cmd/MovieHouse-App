@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# MovieHouse on-device probe v3 — v2-এর সবকিছু, আর ১.২.২৬-এর জন্য তিনটা নতুন
-# প্রমাণ: (১) Quality মেনুতে সত্যিই rung আছে কি না ও বদলালে ভিডিও চলতে থাকে
-# কি না, (২) ফুলস্ক্রিন থেকে Back করলে PIP নয় — টাইটেলের পাতা, (৩) হোমের
-# স্ক্রল ও সারির জায়গা ফিরে আসে কি না। প্রতিটা ধাপের স্ক্রিনশট, UI ডাম্প ও ভিডিও থাকে।
+# MovieHouse on-device probe v4 — ১.২.২৬-এর দাবিগুলোর প্রমাণ।
+#
+# v3 কেন কিছুই প্রমাণ করতে পারেনি (run 36197685014): অ্যাপ চালু হওয়ার সময়
+# এমুলেটরের নেটওয়ার্ক তখনো VALIDATED হয়নি, তাই Connectivity.online=false →
+# অ্যাপ নিজেই Downloads ট্যাবে চলে গিয়েছিল এবং পুরো রান ওখানেই আটকে ছিল।
+# তাই v4-এ: (ক) নেটওয়ার্ক সত্যি সত্যি VALIDATED হওয়া পর্যন্ত অপেক্ষা,
+# (খ) পোস্টারে অন্ধ ট্যাপ নয় — উইজেটের ইনটেন্ট দিয়ে সরাসরি টাইটেলের পাতা,
+# (গ) “ভিডিও চলছে” বলতে অনুমান নয়, dumpsys audio-র state:started,
+# (ঘ) PlayerScreen নিজেই ফুলস্ক্রিন (landscape), তাই আলাদা “expand” খোঁজা বাদ।
 set -uo pipefail
 
 OUT=proof-out
@@ -11,36 +16,39 @@ log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/probe.log"; }
 
 PKG=dev.sourovstore.moviehouse.test
 ACT="$PKG/dev.sourovstore.moviehouse.MainActivity"
+TITLE_EXTRA="${TITLE_EXTRA:-movie:550}"   # Fight Club — লাইভ প্রোবে এর DASH স্ট্রিম আছে
 
 dump() {  # dump <label>
   {
     echo "=================== $1 @ $(date -u +%H:%M:%S) ==================="
-    echo "--- focus ---";        adb shell dumpsys window 2>/dev/null | grep -Ei 'mCurrentFocus|mFocusedApp|mPinned|pinned'
-    echo "--- top activity ---"; adb shell dumpsys activity activities 2>/dev/null | grep -Ei 'topResumedActivity|ResumedActivity|mResumed=|pictureInPicture|PinnedTask|WindowingMode|supportsPip'
+    echo "--- focus ---";        adb shell dumpsys window 2>/dev/null | grep -Ei 'mCurrentFocus|mFocusedApp|mRotation'
+    echo "--- pinned/pip ---";   adb shell dumpsys activity activities 2>/dev/null | grep -Ei 'PinnedTask|windowingMode=pinned|WINDOWING_MODE_PINNED|inPip|pictureInPicture'
+    echo "--- top activity ---"; adb shell dumpsys activity activities 2>/dev/null | grep -Ei 'topResumedActivity|ResumedActivity|mResumed='
   } >> "$OUT/window-states.txt" 2>&1
   log "state dumped: $1"
 }
 
-shot() {  # shot <name>
-  adb exec-out screencap -p > "$OUT/shot-$1.png" 2>/dev/null
-  log "screenshot: $1 ($(wc -c < "$OUT/shot-$1.png" 2>/dev/null || echo 0) bytes)"
-}
+shot() { adb exec-out screencap -p > "$OUT/shot-$1.png" 2>/dev/null; log "screenshot: $1 ($(wc -c < "$OUT/shot-$1.png" 2>/dev/null || echo 0) bytes)"; }
 
-uidump() {  # uidump <name> — স্ক্রিনে আসলে কী আছে তার প্রমাণ
+uidump() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb shell cat /sdcard/ui.xml > "$OUT/ui-$1.xml" 2>/dev/null
   log "ui dumped: $1 ($(wc -c < "$OUT/ui-$1.xml" 2>/dev/null || echo 0) bytes)"
 }
 
-# tap_text <substring> — স্ক্রিনে ওই লেখাটা খুঁজে তার মাঝখানে ট্যাপ করে
+fetch_ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null; }
+
+screen_text() {
+  fetch_ui
+  tr '>' '\n' < /tmp/ui.xml 2>/dev/null | grep -o 'text="[^"]*"' | sed -E 's/text="([^"]*)"/\1/' | grep -v '^$'
+}
+
+# tap_text <substring> — পর্দায় ওই লেখাটা খুঁজে তার মাঝখানে ট্যাপ
 tap_text() {
   local needle="$1" line b x1 y1 x2 y2
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null
+  fetch_ui
   line=$(tr '>' '\n' < /tmp/ui.xml | grep -i "text=\"[^\"]*${needle}[^\"]*\"" | head -1)
-  if [ -z "$line" ]; then
-    line=$(tr '>' '\n' < /tmp/ui.xml | grep -i "content-desc=\"[^\"]*${needle}[^\"]*\"" | head -1)
-  fi
+  [ -z "$line" ] && line=$(tr '>' '\n' < /tmp/ui.xml | grep -i "content-desc=\"[^\"]*${needle}[^\"]*\"" | head -1)
   if [ -z "$line" ]; then log "tap_text: NOT FOUND -> $needle"; return 1; fi
   b=$(echo "$line" | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | head -1 \
       | sed -E 's/bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/')
@@ -51,23 +59,31 @@ tap_text() {
   return 0
 }
 
-claim() {  # claim <name> <PASS|FAIL|INFO> <detail>
-  printf '%-44s %-5s %s\n' "$1" "$2" "${3:-}" >> "$OUT/claims.txt"
-  log "CLAIM $1 = $2 ${3:-}"
+has_text() { screen_text | grep -qiF "$1"; }
+
+dismiss() {  # যেসব ডায়লগ পথ আটকায় সেগুলো সরিয়ে দেয় (Close app-এ কখনো নয়)
+  local t
+  for t in "Not now" "Later" "Maybe later" "Got it" "Skip" "Wait" "Allow" "Continue"; do
+    if tap_text "$t" >/dev/null 2>&1; then log "dismissed: $t"; sleep 2; fi
+  done
 }
 
-# the text of every node on screen right now, one per line
-screen_text() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -o 'text="[^"]*"' \
-    | sed -E 's/text="([^"]*)"/\1/' | grep -v '^$'
-}
+rotation() { adb shell dumpsys window 2>/dev/null | grep -m1 -oE 'mRotation=[A-Z0-9_]+' | head -1; }
 
-in_pip() {  # PIP-এ আছে কি না — হ্যাঁ/না লগে
-  local p
-  p=$(adb shell dumpsys activity activities 2>/dev/null | grep -Eic 'PinnedTask|windowingMode=pinned|WINDOWING_MODE_PINNED')
-  log "PIP check ($1): pinned-matches=$p"
-  echo "[$1] pinned-matches=$p" >> "$OUT/pip-report.txt"
+pinned_lines() { adb shell dumpsys activity activities 2>/dev/null | grep -Ei 'windowingMode=pinned|WINDOWING_MODE_PINNED|PinnedTaskController: *[^ ]|mPinnedTask'; }
+
+audio_started() { adb shell dumpsys audio 2>/dev/null | grep -c 'state:started'; }
+
+claim() { printf '%-46s %-5s %s\n' "$1" "$2" "${3:-}" >> "$OUT/claims.txt"; log "CLAIM $1 = $2 ${3:-}"; }
+
+# in_pip <label> — রিপোর্টে লাইনসহ লিখে রাখে, আর গণনাটা $PIN-এ রাখে
+# (stdout দিয়ে ফেরত দিলে log-এর লেখাও সাথে চলে আসতো, v3-এ সেই ভুলই হয়েছিল)
+PIN=0
+in_pip() {
+  pinned_lines > /tmp/pinned.txt 2>/dev/null
+  PIN=$(grep -c . /tmp/pinned.txt)
+  { echo "[$1] pinned-lines=$PIN"; cat /tmp/pinned.txt; echo; } >> "$OUT/pip-report.txt"
+  log "PIP check ($1): pinned-lines=$PIN"
 }
 
 log "==== device ===="
@@ -76,7 +92,19 @@ adb shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
 log "android $(adb shell getprop ro.build.version.release | tr -d '\r') · api $(adb shell getprop ro.build.version.sdk | tr -d '\r') · $(adb shell wm size | tr -d '\r')"
 adb shell getprop > "$OUT/device-props.txt" 2>&1
 adb shell pm list features | grep -i picture > "$OUT/pip-feature.txt" 2>&1 || true
-adb shell getprop | grep -i -E 'drm|widevine' > "$OUT/widevine.txt" 2>&1 || true
+
+log "==== নেটওয়ার্ক VALIDATED হওয়া পর্যন্ত অপেক্ষা (v3 এখানেই হেরেছিল) ===="
+ONLINE=0
+for i in $(seq 1 60); do
+  if adb shell dumpsys connectivity 2>/dev/null | grep -q 'VALIDATED'; then ONLINE=1; break; fi
+  sleep 5
+done
+{
+  echo "waited $((i*5))s · validated=$ONLINE"
+  echo "--- ping 8.8.8.8 ---"; adb shell ping -c 2 -W 3 8.8.8.8 2>&1 | tail -4
+  echo "--- capabilities ---"; adb shell dumpsys connectivity 2>/dev/null | grep -m3 -E 'NetworkCapabilities|VALIDATED'
+} > "$OUT/net.txt" 2>&1
+log "network validated=$ONLINE after $((i*5))s"
 
 log "==== install ===="
 APK=$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
@@ -84,168 +112,197 @@ if [ -z "$APK" ]; then log "FATAL: no debug APK found"; exit 1; fi
 log "apk: $APK ($(wc -c < "$APK") bytes)"
 adb install -r -t "$APK" 2>&1 | tee -a "$OUT/probe.log"
 adb shell dumpsys package "$PKG" 2>/dev/null | grep -E 'versionName|versionCode|firstInstallTime' | tee -a "$OUT/probe.log"
-adb shell settings put global window_animation_scale 1 >/dev/null 2>&1
-adb shell curl -s -m 8 -o /dev/null -w 'backend:%{http_code}\n' https://account.sourovstore.dev/ > "$OUT/net.txt" 2>&1 || echo "curl unavailable on device" > "$OUT/net.txt"
 
-log "==== record + launch ===="
+log "==== record + launch (সরাসরি টাইটেলের পাতায়) ===="
 adb logcat -c
 ( for i in 1 2 3; do adb shell screenrecord --bit-rate 4000000 --time-limit 180 /sdcard/seg$i.mp4; done ) &
 REC_LOOP=$!
 sleep 2
 
-adb shell am start -W -n "$ACT" 2>&1 | tee -a "$OUT/probe.log"
-sleep 14
-shot 01-launch
-uidump 01-launch
-dump "after launch"
-
-log "==== onboarding পার করা ===="
-for t in "Get Started" "GET STARTED" "Continue" "Skip" "Start"; do
-  if tap_text "$t"; then sleep 6; break; fi
-done
-shot 02-after-onboarding
-uidump 02-after-onboarding
-dump "after onboarding tap"
-# যদি sign-in দেয়াল আসে, স্কিপ করার চেষ্টা
-for t in "Later" "Skip" "Maybe later" "Not now" "Browse"; do tap_text "$t" && { sleep 5; break; }; done
-shot 03-home
-uidump 03-home
-dump "home"
-
-log "==== হোমে স্ক্রল + সারি swipe (স্ক্রল-পজিশনের প্রমাণ) ===="
-adb shell input swipe 540 1800 540 700 350; sleep 2
-adb shell input swipe 540 1800 540 700 350; sleep 3
-shot 04-home-scrolled
-uidump 04-home-scrolled          # <= BACK-এর পরে এটার সাথে মিলিয়ে দেখবো
-adb shell input swipe 900 1300 200 1300 350; sleep 2
-adb shell input swipe 900 1300 200 1300 350; sleep 3
-shot 05-row-swiped
-uidump 05-row-swiped
-dump "home scrolled + row swiped"
-
-log "==== একটা পোস্টারে ট্যাপ করে টাইটেল খোলা ===="
-adb shell input tap 300 1300     # সারির প্রথম দৃশ্যমান পোস্টার
-sleep 8
-shot 06-detail
-uidump 06-detail
-dump "title detail"
-
-log "==== ভিডিও চালানো ===="
-PLAYED=0
-for t in "Play" "PLAY" "Watch" "Resume"; do
-  if tap_text "$t"; then PLAYED=1; sleep 20; break; fi
-done
-if [ "$PLAYED" = "0" ]; then
-  log "Play বাটন পাওয়া যায়নি — স্ক্রিনের উপরের অংশে ট্যাপ করে দেখছি"
-  adb shell input tap 540 900; sleep 15
+adb shell am start -W -n "$ACT" --es mh_open_title "$TITLE_EXTRA" 2>&1 | tee -a "$OUT/probe.log"
+sleep 12
+dismiss
+sleep 3
+shot 01-detail
+uidump 01-detail
+screen_text > "$OUT/text-01-detail.txt"
+dump "title page (via widget intent)"
+if grep -qiE 'Play|Download|Add to list|Share' "$OUT/text-01-detail.txt"; then
+  claim "widget intent opens the title page" PASS "$(head -3 "$OUT/text-01-detail.txt" | tr '\n' '|')"
+else
+  claim "widget intent opens the title page" FAIL "see shot 01"
 fi
-shot 07-player
-uidump 07-player
-dump "player (small screen)"
-adb shell input tap 540 700      # কন্ট্রোল বার দেখানোর জন্য
-sleep 2
-shot 08-player-controls
-uidump 08-player-controls        # <= Audio/Subtitle/Quality কী কী আছে তার প্রমাণ
-dump "player controls visible"
 
-log "==== ফুলস্ক্রিনে যাওয়া ===="
-for t in "Fullscreen" "fullscreen" "Full screen" "Expand"; do tap_text "$t" && { sleep 6; break; }; done
-shot 09-fullscreen
-uidump 09-fullscreen
-dump "fullscreen"
-adb shell input tap 1170 540 2>/dev/null; sleep 2   # ল্যান্ডস্কেপে কন্ট্রোল
-shot 10-fullscreen-controls
-uidump 10-fullscreen-controls
+# ---------------------------------------------------------------------------
+# দাবি ১: ভিডিও শুরু হওয়ার আগেই Back করলে কিছুই চলবে না, PIP-ও নয়
+# ---------------------------------------------------------------------------
+log "==== দাবি ১: শুরু হওয়ার আগে BACK ===="
+BEFORE=$(audio_started)
+if tap_text "Play"; then
+  sleep 1
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+  in_pip "BACK before playback started"; P1=$PIN
+  shot 02-back-before-start
+  uidump 02-back-before-start
+  sleep 8                      # “ভিতরে ভিতরে” চালু হয় কি না — ৮ সেকেন্ড অপেক্ষা
+  AFTER=$(audio_started)
+  shot 03-eight-seconds-later
+  if [ "${P1:-1}" -eq 0 ]; then
+    claim "no floating window before playback starts" PASS "pinned-lines=0"
+  else
+    claim "no floating window before playback starts" FAIL "pinned-lines=$P1"
+  fi
+  if [ "${AFTER:-0}" -le "${BEFORE:-0}" ]; then
+    claim "no sound keeps playing after that BACK" PASS "audio started-players ${BEFORE:-?} -> ${AFTER:-?}"
+  else
+    claim "no sound keeps playing after that BACK" FAIL "audio started-players ${BEFORE:-?} -> ${AFTER:-?}"
+  fi
+  dump "after BACK before playback"
+else
+  claim "Play button found on the title page" FAIL "see shot 01"
+fi
+
+# ---------------------------------------------------------------------------
+# দাবি ২: ভিডিও সত্যিই চলে — কত সেকেন্ডে প্রথম শব্দ
+# ---------------------------------------------------------------------------
+log "==== দাবি ২: ভিডিও চালু ===="
+dismiss
+tap_text "Play" || adb shell input tap 540 1208
+T0=$(date +%s)
+STARTED=0
+for i in $(seq 1 60); do
+  if [ "$(audio_started)" -ge 1 ]; then STARTED=1; break; fi
+  sleep 1
+done
+T1=$(date +%s)
+if [ "$STARTED" = "1" ]; then
+  claim "the film actually plays on the device" PASS "first sound $((T1-T0))s after the tap"
+else
+  claim "the film actually plays on the device" FAIL "no audio player after 60s"
+fi
+adb shell dumpsys audio > "$OUT/audio-playing.txt" 2>&1
+adb logcat -d 2>/dev/null | grep -Ei 'MediaCodec|c2\.android|OMX|decoder|Video size|DefaultTrackSelector' | tail -200 > "$OUT/codec.txt" 2>&1 || true
+if [ "$STARTED" != "1" ] && grep -qiE 'c2\.android\.(hevc|avc)\.decoder|video decoder' "$OUT/codec.txt"; then
+  claim "a video decoder was started even so" INFO "see codec.txt"
+fi
+sleep 5
+shot 04-fullscreen
+uidump 04-fullscreen
+dump "fullscreen player"
+log "rotation: $(rotation)"
+adb shell input tap 1170 540; sleep 2        # কন্ট্রোল বার
+shot 05-fullscreen-controls
+uidump 05-fullscreen-controls
+screen_text > "$OUT/text-05-controls.txt"
 dump "fullscreen controls"
 
-log "==== Quality মেনু (১.২.২৬) ===="
+# ---------------------------------------------------------------------------
+# দাবি ৩: Quality মেনুতে সত্যিকারের rung আছে, বদলালে ভিডিও চলতেই থাকে
+# ---------------------------------------------------------------------------
+log "==== দাবি ৩: Quality ===="
 QPILL=""
-for t in "1080P" "720P" "480P" "2160P" "Quality"; do
-  if screen_text | grep -qx "$t"; then QPILL="$t"; break; fi
+for t in "2160P" "1440P" "1080P" "720P" "576P" "480P" "360P" "240P" "Auto"; do
+  if grep -qx "$t" "$OUT/text-05-controls.txt"; then QPILL="$t"; break; fi
 done
 if [ -n "$QPILL" ]; then
   claim "quality pill on the control bar" PASS "reads $QPILL"
-  screen_text > "$OUT/text-before-quality.txt"
   tap_text "$QPILL"; sleep 3
-  shot 10b-quality-sheet
-  uidump 10b-quality-sheet
-  screen_text > "$OUT/text-quality-sheet.txt"
-  ROWS=$(grep -cE '^(2160|1440|1080|720|576|480|360|240)P$' "$OUT/text-quality-sheet.txt" || true)
+  shot 06-quality-sheet
+  uidump 06-quality-sheet
+  screen_text > "$OUT/text-06-quality-sheet.txt"
+  ROWS=$(grep -cE '^(2160|1440|1080|720|576|480|360|240)P$' "$OUT/text-06-quality-sheet.txt" || true)
   if [ "${ROWS:-0}" -ge 2 ]; then
-    claim "quality sheet offers more than one rung" PASS "$ROWS rungs"
+    claim "the sheet offers more than one rung" PASS "$ROWS rungs"
   else
-    claim "quality sheet offers more than one rung" FAIL "$ROWS rungs"
+    claim "the sheet offers more than one rung" FAIL "$ROWS rungs"
   fi
-  POS_BEFORE=$(grep -oE '[0-9]+:[0-9]{2}(:[0-9]{2})?/' "$OUT/text-before-quality.txt" | head -1)
   PICK=""
-  for t in "720P" "480P" "1080P"; do
-    if grep -qx "$t" "$OUT/text-quality-sheet.txt" && [ "$t" != "$QPILL" ]; then PICK="$t"; break; fi
+  for t in "480P" "720P" "360P" "1080P"; do
+    if grep -qx "$t" "$OUT/text-06-quality-sheet.txt" && [ "$t" != "$QPILL" ]; then PICK="$t"; break; fi
   done
   if [ -n "$PICK" ]; then
-    tap_text "$PICK"; sleep 8
-    shot 10c-after-quality-switch
-    uidump 10c-after-quality-switch
-    screen_text > "$OUT/text-after-quality.txt"
-    if grep -qx "$PICK" "$OUT/text-after-quality.txt"; then
+    A_BEFORE=$(audio_started)
+    tap_text "$PICK"; sleep 10
+    A_AFTER=$(audio_started)
+    shot 07-after-quality-switch
+    uidump 07-after-quality-switch
+    screen_text > "$OUT/text-07-after-quality.txt"
+    if [ "${A_AFTER:-0}" -ge 1 ]; then
+      claim "sound survives the quality switch" PASS "$QPILL -> $PICK · started-players $A_BEFORE -> $A_AFTER"
+    else
+      claim "sound survives the quality switch" FAIL "$QPILL -> $PICK · started-players $A_BEFORE -> $A_AFTER"
+    fi
+    if grep -qx "$PICK" "$OUT/text-07-after-quality.txt"; then
       claim "the pill follows the rung chosen" PASS "$QPILL -> $PICK"
     else
-      claim "the pill follows the rung chosen" INFO "controls may have faded; see shot 10c"
+      claim "the pill follows the rung chosen" INFO "controls may have faded; see shot 07"
     fi
-    POS_AFTER=$(grep -oE '[0-9]+:[0-9]{2}(:[0-9]{2})?/' "$OUT/text-after-quality.txt" | head -1)
-    claim "clock across the quality switch" INFO "before=${POS_BEFORE:-?} after=${POS_AFTER:-?}"
   else
     claim "a second rung to switch to" FAIL "only $QPILL offered"
   fi
-  adb shell input keyevent KEYCODE_BACK; sleep 2      # close the sheet
 else
   claim "quality pill on the control bar" FAIL "no rung text on screen"
 fi
 
-log "==== ফুলস্ক্রিন থেকে BACK (PIP হওয়া উচিত নয়) ===="
+# ---------------------------------------------------------------------------
+# দাবি ৪: ফুলস্ক্রিন থেকে BACK = ছোটো পর্দা, PIP নয়
+# ---------------------------------------------------------------------------
+log "==== দাবি ৪: ফুলস্ক্রিন থেকে BACK ===="
 adb shell input keyevent KEYCODE_BACK
 sleep 5
-shot 11-after-back-from-fullscreen
-uidump 11-after-back-from-fullscreen
+in_pip "after BACK from fullscreen"; P2=$PIN
+shot 08-after-back-from-fullscreen
+uidump 08-after-back-from-fullscreen
+screen_text > "$OUT/text-08-after-back.txt"
 dump "after BACK from fullscreen"
-in_pip "after BACK from fullscreen"
-PINNED=$(adb shell dumpsys activity activities 2>/dev/null | grep -Eic 'PinnedTask|windowingMode=pinned|WINDOWING_MODE_PINNED')
-if [ "${PINNED:-0}" -eq 0 ]; then
-  claim "BACK from full screen does not float" PASS "pinned-matches=0"
+log "rotation after back: $(rotation)"
+if [ "${P2:-1}" -eq 0 ]; then
+  claim "BACK from full screen does not float" PASS "pinned-lines=0"
 else
-  claim "BACK from full screen does not float" FAIL "pinned-matches=$PINNED"
+  claim "BACK from full screen does not float" FAIL "pinned-lines=$P2"
 fi
-screen_text > "$OUT/text-after-back.txt"
-if grep -qiE 'Add to list|Download|Share' "$OUT/text-after-back.txt"; then
-  claim "BACK from full screen lands on the title page" PASS "page controls on screen"
+if grep -qiE 'Download|Add to list|Share|Episodes' "$OUT/text-08-after-back.txt"; then
+  claim "BACK lands on the title page" PASS "page controls on screen"
 else
-  claim "BACK from full screen lands on the title page" FAIL "see shot 11"
+  claim "BACK lands on the title page" FAIL "see shot 08"
+fi
+A_BACK=$(audio_started)
+if [ "${A_BACK:-0}" -ge 1 ]; then
+  claim "the film keeps playing after that BACK" PASS "started-players=$A_BACK"
+else
+  claim "the film keeps playing after that BACK" FAIL "started-players=$A_BACK"
 fi
 
-log "==== ফুলস্ক্রিনে ফিরে HOME (PIP হওয়া উচিত) ===="
-for t in "Fullscreen" "fullscreen" "Full screen" "Expand"; do tap_text "$t" && { sleep 5; break; }; done
+# ---------------------------------------------------------------------------
+# দাবি ৫: HOME চাপলে বাইরে ভাসমান জানালা (PIP) — এটাই হওয়া উচিত
+# ---------------------------------------------------------------------------
+log "==== দাবি ৫: HOME চাপলে PIP ===="
+tap_text "Play" >/dev/null 2>&1 || adb shell input tap 540 600
+sleep 8
 adb shell input keyevent KEYCODE_HOME
 sleep 6
-shot 12-after-home-key
+in_pip "after HOME key"; P3=$PIN
+shot 09-after-home-key
 dump "after HOME key"
-in_pip "after HOME key"
+if [ "${P3:-0}" -ge 1 ]; then
+  claim "HOME does float the window" PASS "pinned-lines=$P3"
+else
+  claim "HOME does float the window" INFO "pinned-lines=0 — see shot 09"
+fi
+adb shell dumpsys window > "$OUT/window-pip.txt" 2>&1
 
-log "==== অ্যাপে ফিরে আসা + হোমে BACK (স্ক্রল-পজিশন পরীক্ষা) ===="
+log "==== হোমে ফেরা + স্ক্রল ===="
 adb shell am start -W -n "$ACT" 2>&1 | tee -a "$OUT/probe.log"
 sleep 8
+shot 10-back-in-app
+uidump 10-back-in-app
 adb shell input keyevent KEYCODE_BACK; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 5
-shot 13-back-to-home
-uidump 13-back-to-home           # <= 04/05-এর সাথে মিলিয়ে স্ক্রল-পজিশন যাচাই
-dump "back to home (scroll position?)"
-screen_text > "$OUT/text-13-home.txt"
-if [ -f "$OUT/ui-05-row-swiped.xml" ]; then
-  tr '>' '\n' < "$OUT/ui-05-row-swiped.xml" | grep -o 'text="[^"]*"' | sed -E 's/text="([^"]*)"/\1/' \
-    | grep -v '^$' | sort -u > "$OUT/text-05-sorted.txt"
-  sort -u "$OUT/text-13-home.txt" > "$OUT/text-13-sorted.txt"
-  SAME=$(comm -12 "$OUT/text-05-sorted.txt" "$OUT/text-13-sorted.txt" | wc -l)
-  TOTAL=$(wc -l < "$OUT/text-05-sorted.txt")
-  claim "home shows what it showed before the title" INFO "$SAME of $TOTAL labels back"
-fi
+shot 11-home
+uidump 11-home
+screen_text > "$OUT/text-11-home.txt"
+dump "home"
 
 log "==== stop recording ===="
 adb shell pkill -INT screenrecord 2>/dev/null || true
@@ -255,16 +312,14 @@ for i in 1 2 3; do adb pull /sdcard/seg$i.mp4 "$OUT/session-$i.mp4" >/dev/null 2
 
 log "==== logs ===="
 adb logcat -d > "$OUT/logcat-full.txt" 2>&1
-grep -Ei 'moviehouse|exoplayer|media3|AndroidRuntime|FATAL|pictureInPicture|Audio|Subtitle|track' "$OUT/logcat-full.txt" \
+grep -Ei 'moviehouse|exoplayer|media3|AndroidRuntime|FATAL|pictureInPicture|track|MediaCodec' "$OUT/logcat-full.txt" \
   > "$OUT/logcat-app.txt" 2>/dev/null || true
 adb shell dumpsys activity activities > "$OUT/activities-final.txt" 2>&1
-adb shell dumpsys window > "$OUT/window-final.txt" 2>&1
-if [ -f "$OUT/logcat-full.txt" ] && [ "$(wc -c < "$OUT/logcat-full.txt")" -gt 3000000 ]; then
-  tail -c 3000000 "$OUT/logcat-full.txt" > "$OUT/logcat-tail.txt" && rm -f "$OUT/logcat-full.txt"
+if [ -f "$OUT/logcat-full.txt" ] && [ "$(wc -c < "$OUT/logcat-full.txt")" -gt 2000000 ]; then
+  tail -c 2000000 "$OUT/logcat-full.txt" > "$OUT/logcat-tail.txt" && rm -f "$OUT/logcat-full.txt"
 fi
 
 log "==== claims ===="
-if [ -f "$OUT/claims.txt" ]; then cat "$OUT/claims.txt" | tee -a "$OUT/probe.log"; fi
-
+[ -f "$OUT/claims.txt" ] && cat "$OUT/claims.txt" | tee -a "$OUT/probe.log"
 log "==== done ===="
 ls -la "$OUT" | tee -a "$OUT/probe.log"
