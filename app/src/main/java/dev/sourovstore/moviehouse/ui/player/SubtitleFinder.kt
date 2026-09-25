@@ -128,6 +128,71 @@ fun subtitleLanguages(list: List<SubtitleTrack>): List<String> =
         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         .map { it.key }
 
+/**
+ * ONE ROW PER LANGUAGE, IN THAT LANGUAGE'S OWN WRITING
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“Moviebox এ যা যা আছে ওই অনুযায়ী না করলেতো কাজ করবে না”*, about the
+ * subtitle list among the rest.
+ *
+ * His recording of 2026-09-25 shows both lists side by side. The reference app: one row per
+ * language, written the way that language writes itself — `English`, `العربية`, `বাংলা`,
+ * `Français`, `Português`, `Русский`, `中文` — with a download arrow on each. This app: one row
+ * per FILE, doubled and tripled (`English · English` twice, `Czech · Czech` twice, `Norwegian`
+ * twice), because the gateway answers with every file it can find. Measured the same day for
+ * Fight Club: 40 files across 15 languages, twelve of them Czech.
+ *
+ * So the list a viewer chooses from is languages, and the files stay where files belong — behind
+ * “Download subtitle”, which is where the reference app keeps them too. The name is not invented:
+ * it is the language's own display name for itself, from the JDK's own CLDR data.
+ */
+data class SubtitleLanguageRow(
+    /** The language in its own writing: `বাংলা`, `العربية`, `English`. */
+    val name: String,
+    /** Which caption in the list this row plays — the first file of that language. */
+    val index: Int,
+    /** How many files of this language there are, for the finder behind the list. */
+    val files: Int,
+)
+
+/** A language's own name for itself, falling back to [subtitleLanguageName]. */
+fun subtitleLanguageNative(raw: String): String {
+    val plain = subtitleLanguageName(raw)
+    val base = langBase(raw.trim())
+    if (base.isBlank()) return plain
+    val native = runCatching {
+        val l = java.util.Locale.forLanguageTag(base)
+        l.getDisplayLanguage(l)
+    }.getOrNull()?.trim().orEmpty()
+    // An unknown tag makes the JDK echo the tag back; that is not a name.
+    if (native.isBlank() || native.equals(base, true)) return plain
+    return native.replaceFirstChar { if (it.isLowerCase()) it.titlecaseChar() else it }
+}
+
+/**
+ * The caption list as the viewer picks from it: one row per language, commonest first, each
+ * pointing at the first file of that language.
+ */
+fun subtitleLanguageRows(list: List<SubtitleTrack>): List<SubtitleLanguageRow> {
+    val order = ArrayList<String>()
+    val first = HashMap<String, Int>()
+    val count = HashMap<String, Int>()
+    list.forEachIndexed { i, t ->
+        val key = subtitleLanguageName(t.language)
+        if (key.isBlank()) return@forEachIndexed
+        if (!first.containsKey(key)) { first[key] = i; order.add(key) }
+        count[key] = (count[key] ?: 0) + 1
+    }
+    return order
+        .sortedWith(compareByDescending<String> { count[it] ?: 0 }.thenBy { first[it] ?: 0 })
+        .map {
+            SubtitleLanguageRow(
+                name = subtitleLanguageNative(list[first.getValue(it)].language),
+                index = first.getValue(it),
+                files = count[it] ?: 1,
+            )
+        }
+}
+
 /** Whether a row belongs under the chosen chip. An empty [language] means every row. */
 fun subtitleMatchesLanguage(track: SubtitleTrack, language: String): Boolean {
     if (language.isBlank()) return true

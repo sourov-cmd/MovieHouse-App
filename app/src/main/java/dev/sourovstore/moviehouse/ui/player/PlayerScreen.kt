@@ -1758,11 +1758,24 @@ fun PlayerScreen(
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
                         SheetRow("Off", subIndex < 0) { subIndex = -1; sheet = Sheet.NONE }
+                        /*
+                         * ONE ROW PER LANGUAGE, IN ITS OWN WRITING (owner, 2026-09-24)
+                         * -----------------------------------------------------------------
+                         * His recording of 2026-09-25 has this list reading `English · English`
+                         * twice, `Czech · Czech` twice, `Norwegian` twice — one row per FILE —
+                         * against the reference app's one row per language. Measured the same
+                         * day: 40 files, 15 languages, twelve of them Czech. The files are not
+                         * lost; they are behind “Download subtitle”, which is where that app
+                         * keeps them too. See [subtitleLanguageRows].
+                         */
+                        val subLangRows = remember(subs) { subtitleLanguageRows(subs) }
+                        val onLanguage = subs.getOrNull(subIndex)?.language
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
-                            items(subs.size) { i ->
-                                SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
-                                    subIndex = i; sheet = Sheet.NONE
-                                }
+                            items(subLangRows.size) { i ->
+                                val row = subLangRows[i]
+                                val on = subIndex >= 0 && onLanguage != null &&
+                                    subtitleMatchesLanguage(subs[row.index], onLanguage)
+                                SheetRow(row.name, on) { subIndex = row.index; sheet = Sheet.NONE }
                             }
                         }
                         if (subs.isEmpty()) {
