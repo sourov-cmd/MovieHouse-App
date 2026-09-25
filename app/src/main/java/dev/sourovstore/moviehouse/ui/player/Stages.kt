@@ -232,7 +232,7 @@ fun InlineStage(
             Box(Modifier.matchParentSize().padding(horizontal = 24.dp), Alignment.Center) {
                 Text(
                     PlaybackHost.status.ifBlank {
-                        "We tried every server and none of them would play this. " +
+                        "This would not play. " +
                             "Please tell us at support@sourovstore.dev"
                     },
                     color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center,

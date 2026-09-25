@@ -70,7 +70,10 @@ class AudioMenuTest {
         assertFalse(rows[1].inStream)
         assertEquals("hi", rows[1].langCode)
         assertEquals(b.url, rows[1].sourceUrl)
-        assertTrue(rows[1].provider.startsWith("Server 4"))
+        // A ROW IS THE LANGUAGE AND NOTHING ELSE (owner, 2026-09-25): *“শুধু কোয়ালিটি দেখাবো
+        // সার্ভার নয়”*. `AudioMenuRow.provider` carried the server's name and its claimed height
+        // for the sheet to print; both are gone, so the row's whole visible text is its label.
+        assertEquals("Hindi", rows[1].label)
     }
 
     /**
@@ -162,7 +165,9 @@ class AudioMenuTest {
         assertEquals("te", rows[1].langCode)
         assertFalse(rows[1].inStream)
         assertEquals(telugu.url, rows[1].sourceUrl)
-        assertTrue(rows[1].provider.contains("720p"))
+        // No claimed height on the row either (owner, 2026-09-25): 720 here was the server's
+        // own claim, and claims measured that day were wrong as often as right.
+        assertEquals("Telugu", rows[1].label)
         assertTrue(audioMenuWorthShowing(rows))
     }
 

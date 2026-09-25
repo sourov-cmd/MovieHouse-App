@@ -329,7 +329,8 @@ internal fun DownloadRow(
                         val bits = ArrayList<String>(3)
                         meta?.chosenHeight?.takeIf { it > 0 }?.let { bits.add("${it}p") }
                         meta?.chosenLangLabel?.takeIf { it.isNotBlank() }?.let { bits.add(it) }
-                        meta?.provider?.takeIf { it.isNotBlank() }?.let { bits.add(it) }
+                        // No server is named to a viewer (owner, 2026-09-25). The height and
+                        // the language are the film; the machine it came from is not.
                         append(bits.joinToString("  ·  "))
                     },
                     color = MhTextSecondary, fontSize = 11.sp
@@ -416,7 +417,7 @@ internal fun stateLine(
         } else {
             listOfNotNull("Paused", onDisk?.let { "$it saved" }).joinToString("  ·  ")
         }
-    Download.STATE_FAILED -> "Stopped by the server. Press Resume to carry on from where it got to."
+    Download.STATE_FAILED -> "The download stopped. Press Resume to carry on from where it got to."
     Download.STATE_REMOVING -> "Deleting"
     Download.STATE_RESTARTING -> "Restarting"
     else -> ""

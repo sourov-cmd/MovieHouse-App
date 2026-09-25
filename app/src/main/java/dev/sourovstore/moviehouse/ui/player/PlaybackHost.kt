@@ -227,7 +227,7 @@ object PlaybackHost {
         containerAttempt = 0
         position = 0L
         duration = 0L
-        status = "Finding the best server"
+        status = "Getting it ready"
         seekTarget = resumeFrom
         p.stop()
         p.clearMediaItems()
@@ -597,7 +597,7 @@ object PlaybackHost {
                 seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
                 mbOnly -> "Could not reach MovieHouse"
-                else -> "No server has this yet"
+                else -> "This is not playable yet"
             }
         }
     }

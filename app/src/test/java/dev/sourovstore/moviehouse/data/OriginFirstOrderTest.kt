@@ -1,7 +1,6 @@
 package dev.sourovstore.moviehouse.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,24 +48,12 @@ class OriginFirstOrderTest {
         assertTrue(sorted.map { it.url }.containsAll(listOf("a", "b", "c")))
     }
 
-    // ------------------------------------------------------------------ the badge
-
-    @Test
-    fun `the badge is the word VIP and only on an origin server`() {
-        assertEquals("VIP", src("x", origin = true).vipLabel)
-        assertNull(src("x").vipLabel)
-    }
-
-    /**
-     * The owner banned emoji in the UI, and the repo already enforces it — the player's
-     * skip and speed arrows are drawn shapes for the same reason (commit c4c6ebb). A badge
-     * is the easiest place to break that rule by accident, so it is checked here.
+    /*
+     * THE BADGE THAT USED TO BE TESTED HERE IS GONE (owner, 2026-09-25)
+     * -------------------------------------------------------------------------
+     * *“Moviebox এওতো সার্ভার দেখায় না আমরাও না দেখাই কি বলেন?”* — so `PlaySource.vipLabel` was
+     * removed along with the Servers sheet and the server pill. What replaced these two tests
+     * is `ui.NoServerNameInUiTest`, which reads the whole UI tree and fails if any string a
+     * viewer can see names a server or badges one.
      */
-    @Test
-    fun `the badge carries no emoji and does not name the library`() {
-        val label = src("x", origin = true).vipLabel.orEmpty()
-        assertTrue("badge must be plain ASCII text", label.all { it.code in 32..126 })
-        assertTrue(label.none { Character.getType(it) == Character.OTHER_SYMBOL.toInt() })
-        assertTrue(!label.contains("movie", true) && !label.contains("box", true))
-    }
 }

@@ -262,7 +262,7 @@ private fun FamilyModeCard(on: Boolean, onChange: (Boolean) -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "When it is on, the server stops sending anything rated R, NC-17, TV-MA or 18+, " +
+            "When it is on, nothing rated R, NC-17, TV-MA or 18+ is sent to this phone, " +
                 "and any such title reached another way stays blurred and locked.",
             color = MhTextDim,
             fontSize = 11.sp,

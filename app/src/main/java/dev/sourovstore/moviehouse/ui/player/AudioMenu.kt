@@ -33,7 +33,6 @@ data class AudioMenuRow(
     val group: Int = -1,
     val track: Int = -1,
     val sourceUrl: String = "",
-    val provider: String = "",
     val selected: Boolean = false,
     /**
      * When this row is a language edition the catalogue lists but no server in this sheet has
@@ -133,15 +132,12 @@ fun buildAudioMenu(
         val key = name.lowercase()
         if (key in covered) continue
         covered.add(key)
-        val height = shapes[src.url]?.heights?.firstOrNull() ?: src.height
         rows.add(
             AudioMenuRow(
                 label = name,
                 langCode = AudioLabels.code(name),
                 inStream = false,
                 sourceUrl = src.url,
-                provider = src.provider.ifBlank { "another server" } +
-                    (if (height != null) " · ${height}p" else ""),
             )
         )
         if (rows.size >= MAX_ROWS) return rows
@@ -176,15 +172,12 @@ fun buildAudioMenu(
         val key = name.lowercase()
         if (key in covered) continue
         covered.add(key)
-        val height = shapes[src.url]?.heights?.firstOrNull() ?: src.height
         rows.add(
             AudioMenuRow(
                 label = name,
                 langCode = AudioLabels.code(name),
                 inStream = false,
                 sourceUrl = src.url,
-                provider = src.provider.ifBlank { "another server" } +
-                    (if (height != null) " · ${height}p" else ""),
             )
         )
         if (rows.size >= MAX_ROWS) return rows
@@ -208,15 +201,12 @@ fun buildAudioMenu(
             val key = name.lowercase()
             if (key in covered) continue
             covered.add(key)
-            val height = shape.heights.firstOrNull()
             rows.add(
                 AudioMenuRow(
                     label = name,
                     langCode = AudioLabels.code(name),
                     inStream = false,
                     sourceUrl = src.url,
-                    provider = src.provider.ifBlank { "another server" } +
-                        (if (height != null) " · ${height}p" else ""),
                 )
             )
             if (rows.size >= MAX_ROWS) return rows
@@ -358,8 +348,8 @@ fun audioSwitchNote(wanted: String?, audios: List<AudioOption>): String? {
     if (audios.any { AudioLabels.matches(it.language, wanted) }) return null
     val playing = audios.firstOrNull { it.selected }?.label?.substringBefore(" · ")
     return if (playing.isNullOrBlank()) {
-        "This server does not carry " + AudioLabels.display(wanted) + " audio."
+        "This copy does not carry " + AudioLabels.display(wanted) + " audio."
     } else {
-        "This server plays " + playing + ", not " + AudioLabels.display(wanted) + "."
+        "This copy plays " + playing + ", not " + AudioLabels.display(wanted) + "."
     }
 }

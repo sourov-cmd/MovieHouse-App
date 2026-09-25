@@ -313,23 +313,19 @@ data class PlaySource(
      * a 1080p copy of every one of them.
      *
      * The viewer never sees where it came from — the name of that library appears nowhere
-     * in the app, which is the owner's standing rule. What they see is the label the
-     * server sheet gives it (see [vipLabel]).
+     * in the app, which is the owner's standing rule, and since 2026-09-25 no badge marks it
+     * either: *“Moviebox এওতো সার্ভার দেখায় না আমরাও না দেখাই”*.
      */
     val origin: Boolean = false,
 ) {
-    /**
-     * The word the server sheet puts on an origin server, and the only marker of it the
-     * viewer ever sees.
-     *
-     * Text, never a symbol: the app draws no emoji anywhere — the player's own skip and
-     * speed arrows are drawn shapes for the same reason — and a badge made of one would
-     * be the only emoji in the product. "VIP" is what the owner chose on 2026-09-14. It
-     * describes the server, not a purchase: should a paid tier ever exist it must be
-     * given a different name, or a viewer will read this free badge as something they
-     * are being charged for.
+    /*
+     * THE VIP BADGE IS GONE (owner, 2026-09-25)
+     * -------------------------------------------------------------------------
+     * *“Moviebox এওতো সার্ভার দেখায় না আমরাও না দেখাই”*. The badge marked a source as the
+     * catalogue's own, which is a fact about our plumbing and not about the film, and the
+     * reference app shows nothing of the kind. [origin] is still read everywhere it matters
+     * — ordering, captions, editions — it is simply never printed.
      */
-    val vipLabel: String? get() = if (origin) "VIP" else null
 
     /** Proven all the way down to real video bytes, not merely answered. */
     val proven: Boolean get() = ok == true && (depth == "segment" || depth == "media")

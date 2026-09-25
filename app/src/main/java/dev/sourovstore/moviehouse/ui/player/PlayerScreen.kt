@@ -83,7 +83,19 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, EPISODES }
+/**
+ * NO SERVER IS EVER NAMED TO A VIEWER (owner, 2026-09-25)
+ * =============================================================================
+ * *“Moviebox এওতো সার্ভার দেখায় না আমরাও না দেখাই কি বলেন?”* and *“চলেন তাহলে আমরাও Moviebox এর
+ * মতো শুধু কোয়ালিটি দেখাবো সার্ভার নয়”*.
+ *
+ * So there is no `SERVERS` sheet any more, and no pill leading to one. Choosing between copies
+ * of a film is the app's own job and it happens silently: the race orders them, and
+ * `onPlayerError` walks to the next one without saying a word. It was also never information a
+ * viewer could act on — measured 2026-09-25, the same title answered with 26 sources one hour
+ * and 12 the next, and “Server 1” was a different machine each time.
+ */
+private enum class Sheet { NONE, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, EPISODES }
 
 /**
  * One picture quality the running stream genuinely carries.
@@ -180,7 +192,7 @@ fun PlayerScreen(
     var pass by remember(type, id, season, episode) { mutableIntStateOf(0) }
     var mirrorIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
     var containerAttempt by remember(type, id, season, episode) { mutableIntStateOf(0) }
-    var status by remember(type, id, season, episode) { mutableStateOf(if (chosen == null) "Finding the best server" else "") }
+    var status by remember(type, id, season, episode) { mutableStateOf(if (chosen == null) "Getting it ready" else "") }
     // Audio measured in the other servers of this same title, so the audio list can offer a
     // language that lives in another file — and only ever a language a manifest really stated.
     var shapes by remember(type, id, season, episode) { mutableStateOf<Map<String, StreamShape>>(emptyMap()) }
@@ -494,7 +506,7 @@ fun PlayerScreen(
             }.getOrNull().orEmpty()
         }
         if (chosen == null && !mbOnly) {
-            status = "Finding the best server"
+            status = "Getting it ready"
             runCatching { Api.play(type, id, season, episode) }.onSuccess {
                 // The last gate before an adult title reaches the screen.
                 //
@@ -593,7 +605,7 @@ fun PlayerScreen(
                 have.isNotEmpty() && type == "tv" ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
                 mbOnly -> "Could not reach MovieHouse"
-                else -> "No server has this yet"
+                else -> "This is not playable yet"
             }
         }
         // A MovieBox-only title has a negative placeholder id, which no subtitle route
@@ -853,7 +865,7 @@ fun PlayerScreen(
                         // 2026-08-24. A second and a half costs the viewer nothing and gives a
                         // rate-limited or briefly unhappy CDN time to answer differently.
                         pass += 1
-                        status = "Trying every server once more"
+                        status = "Trying once more"
                         scope.launch {
                             kotlinx.coroutines.delay(1500)
                             chosen = playable.first(); mirrorIndex = -1; attempt = 0; containerAttempt = 0
@@ -861,7 +873,7 @@ fun PlayerScreen(
                     }
                     else -> {
                         failed = true
-                        status = "We tried every server twice and none of them would play this.\n" +
+                        status = "This would not play, even after a second try.\n" +
                             "Please tell us at support@sourovstore.dev"
                     }
                 }
@@ -1420,7 +1432,7 @@ fun PlayerScreen(
                             .clickable {
                                 failed = false; pass = 0; attempt = 0; mirrorIndex = -1; containerAttempt = 0
                                 chosen = bestOfEdition(sources, titleEdition)
-                                status = "Finding the best server"
+                                status = "Getting it ready"
                             }
                             .padding(horizontal = 22.dp, vertical = 8.dp)
                     )
@@ -1571,12 +1583,6 @@ fun PlayerScreen(
                             ) { sheet = Sheet.AUDIO }
                         }
                         Pill(qualityLabel(qualities, playingWidth, playingHeight)) { sheet = Sheet.QUALITY }
-                        Pill(
-                            chosen?.let { c ->
-                                val n = c.provider.ifBlank { "Servers" }
-                                c.vipLabel?.let { "$n · $it" } ?: n
-                            } ?: "Servers"
-                        ) { sheet = Sheet.SERVERS }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -1586,34 +1592,6 @@ fun PlayerScreen(
         if (sheet != Sheet.NONE) {
             SheetPanel(onClose = { sheet = Sheet.NONE }) {
                 when (sheet) {
-                    Sheet.SERVERS -> {
-                        SheetTitle("Servers, best first")
-                        LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                            items(sources) { s ->
-                                val mark = when {
-                                    s.depth == "segment" || s.depth == "media" -> "video verified"
-                                    s.ok == true -> "answered"
-                                    s.ok == null -> "checking"
-                                    else -> "unreachable"
-                                }
-                                SheetRow(
-                                    // The origin badge, and the only place it is ever
-                                    // shown. Plain text, no symbol: this app draws no
-                                    // emoji anywhere — even the skip and speed arrows are
-                                    // drawn shapes — and the library's own name must not
-                                    // appear on screen at all, which is why the badge says
-                                    // VIP and not where the server came from.
-                                    "${s.provider}" + (s.vipLabel?.let { " · $it" } ?: "") +
-                                        " · ${s.quality} · ${s.type.uppercase()}" +
-                                        (s.ttfbMs?.let { " · ${it}ms" } ?: "") + " · $mark",
-                                    s.url == chosen?.url
-                                ) {
-                                    chosen = s; mirrorIndex = -1; attempt = 0; containerAttempt = 0
-                                    pass = 1; failed = false; sheet = Sheet.NONE
-                                }
-                            }
-                        }
-                    }
                     Sheet.QUALITY -> {
                         SheetTitle("Quality")
                         /*
@@ -1652,11 +1630,10 @@ fun PlayerScreen(
                             LazyColumn(Modifier.heightIn(max = 300.dp)) {
                                 items(audioRows.size) { i ->
                                     val row = audioRows[i]
-                                    SheetRow(
-                                        if (row.inStream || row.provider.isBlank()) row.label
-                                        else row.label + "  ·  " + row.provider,
-                                        row.selected,
-                                    ) {
+                                    // The row is the language and nothing else: no server
+                                    // name, no claimed height (owner, 2026-09-25 — *“শুধু
+                                    // কোয়ালিটি দেখাবো সার্ভার নয়”*).
+                                    SheetRow(row.label, row.selected) {
                                         if (row.inStream) {
                                             // Inside this file: a track change, instant, nothing reloads.
                                             audioForce = row.group to row.track
@@ -1725,18 +1702,16 @@ fun PlayerScreen(
                             }
                             val checking = sources.count { StreamProbe.readable(it) && it.url != chosen?.url } >
                                 shapes.size
+                            // STILL LOOKING IS WORTH SAYING; OUR PLUMBING IS NOT
+                            // (owner, 2026-09-25) — *“শুধু কোয়ালিটি দেখাবো সার্ভার নয়”*. The
+                            // note that explained which machine a language came from is gone.
                             if (checking) {
                                 Text(
-                                    "Still checking the other servers for more languages.",
+                                    "Still looking for more languages.",
                                     color = MhTextSecondary, fontSize = 11.sp,
                                     modifier = Modifier.padding(top = 8.dp)
                                 )
                             }
-                            Text(
-                                "Read from the files themselves. A language marked with a server plays from " +
-                                    "that server, from the same second you are on.",
-                                color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
-                            )
                         }
                     }
                     Sheet.SPEED -> {
