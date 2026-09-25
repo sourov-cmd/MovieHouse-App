@@ -61,7 +61,9 @@ class FullscreenBackInlineTest {
         )
         assertTrue(
             "the floating window is lowered when the picture goes back inline",
-            src.contains("if (inlineBack) PlaybackHost.mini = false"),
+            Regex("""if \(inlineBack\) \{?\s*PlaybackHost\.mini = false""").containsMatchIn(src),
         )
+        // …and the platform's window, which since 1.2.26 is the in-app window too (PipHost).
+        assertTrue("the floating window is dismissed too", src.contains("PipHost.stop()"))
     }
 }
