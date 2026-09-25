@@ -969,10 +969,19 @@ fun PlayerScreen(
 
     // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere,
     // then any edition the catalogue lists that no server here carried.
-    val audioRows = buildAudioMenu(
-        audios, sources, shapes, chosen?.url,
-        editionName = editionLanguage(chosen?.label) ?: titleEdition,
-        editions = editions,
+    // The list, and then the one row that is really playing (see [markPlayingRow]): his
+    // recording of 2026-09-25 shows five languages with no tick on any of them.
+    val audioRows = markPlayingRow(
+        buildAudioMenu(
+            audios, sources, shapes, chosen?.url,
+            editionName = editionLanguage(chosen?.label) ?: titleEdition,
+            editions = editions,
+        ),
+        currentUrl = chosen?.url,
+        playingLanguage = audios.firstOrNull { it.selected }
+            ?.let { AudioLabels.display(it.language) }
+            ?.takeIf { !it.equals("Original", true) }
+            ?: editionLanguage(chosen?.label) ?: titleEdition,
     )
 
     /**

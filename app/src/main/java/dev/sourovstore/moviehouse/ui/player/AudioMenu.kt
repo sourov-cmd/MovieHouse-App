@@ -247,6 +247,37 @@ fun buildAudioMenu(
 }
 
 /**
+ * EXACTLY ONE ROW CARRIES THE TICK, AND IT IS THE ONE PLAYING
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”* — and his own
+ * recording of 2026-09-25 shows the rest of it: the Audio panel lists five languages with **no
+ * tick on any of them**, while the reference app's panel in the same second reads
+ * `Original Audio ✓`. A list where nothing is ticked cannot tell a viewer what he is hearing.
+ *
+ * The rows a file's own tracks produce already know whether they are selected. The rows that
+ * stand for another file never could: the playing file is skipped while the menu is built (it
+ * is not something to switch TO), so on a title whose languages all live in separate files —
+ * which is most of them here — not one row was marked. This marks the row that is playing:
+ * the file it names, or failing that the language that is really coming out of the speaker.
+ * Nothing is invented; when neither is known, no row is ticked.
+ */
+internal fun markPlayingRow(
+    rows: List<AudioMenuRow>,
+    currentUrl: String?,
+    playingLanguage: String?,
+): List<AudioMenuRow> {
+    if (rows.any { it.selected }) return rows
+    val url = currentUrl?.takeIf { it.isNotBlank() }
+    val byFile = url?.let { u -> rows.indexOfFirst { it.sourceUrl == u } }?.takeIf { it >= 0 }
+    val lang = playingLanguage?.trim()?.takeIf { it.isNotEmpty() }
+    val byLanguage = lang?.let { l ->
+        rows.indexOfFirst { it.label.equals(l, true) || (it.langCode != null && it.langCode == AudioLabels.code(l)) }
+    }?.takeIf { it >= 0 }
+    val at = byFile ?: byLanguage ?: return rows
+    return rows.mapIndexed { i, r -> if (i == at) r.copy(selected = true) else r }
+}
+
+/**
  * The edition the page asked for, over the one its title happens to bracket.
  *
  * The small screen's Resources chip is the viewer choosing an EDITION, and an edition is a
