@@ -39,6 +39,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- ভাসমান (PIP) উইন্ডোর নিজের অ্যাক্টিভিটি।
+             taskAffinity="" একেবারে জরুরি: Android তার PIP উইন্ডো *অন্য* টাস্কের উপরে ভাসায়,
+             তাই প্লেয়ার নিজের টাস্কে থাকলে সেই একই সিস্টেম উইন্ডোটাই অ্যাপের ভিতরেও ভাসে —
+             মালিকের ২০২৬-০৯-২৫ এর কথা: "দুইটা PIP একই ১০০% থাকতে হবে মানে একটাই হতেই হবে"।
+             excludeFromRecents না দিলে Recents এ দুইটা MovieHouse কার্ড দেখা যেতো। -->
+        <activity
+            android:name=".ui.player.PipHostActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:noHistory="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.MovieHouse.Pip" />
+
         <!-- ডাউনলোডের ইঞ্জিন। foregroundServiceType="dataSync" ছাড়া Android 14+ এ
              startForeground নিজেই ক্র্যাশ করে, তাই এটা বাদ দেওয়া যাবে না। -->
         <service

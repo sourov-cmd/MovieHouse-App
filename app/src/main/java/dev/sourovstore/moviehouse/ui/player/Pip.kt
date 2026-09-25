@@ -39,8 +39,21 @@ import dev.sourovstore.moviehouse.R
  */
 object Pip {
 
-    /** True while the app is showing in the floating window. */
+    /**
+     * True while SOMETHING of ours is showing in the platform's floating window — the app
+     * itself (Home from a watch page) or the window-only activity ([PipHostActivity]).
+     */
     var active by mutableStateOf(false)
+        internal set
+
+    /**
+     * True only while the SHELL is the thing in the window, i.e. the whole app was shrunk.
+     *
+     * Kept apart from [active] because since 1.2.26 the in-app window is the platform's too
+     * ([PipHost]): then the shell is still full size on screen, with the window floating over
+     * it, and it must keep drawing its pages instead of replacing them with a bare picture.
+     */
+    var shellActive by mutableStateOf(false)
         internal set
 
     /** Whether this device offers PiP at all (a TV box or an old handset may not). */

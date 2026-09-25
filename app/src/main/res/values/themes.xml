@@ -9,4 +9,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
     <style name="Theme.MovieHouse.Splash" parent="Theme.MovieHouse" />
+    <!-- ভাসমান উইন্ডোর অ্যাক্টিভিটি: এটি PIP তে ঢোকার আগে এক পলকের জন্য সামনে আসে,
+         তাই কোনো অ্যানিমেশন নেই আর ব্যাকগ্রাউন্ড কালো — যেন ঝিলিক না দেয়। -->
+    <style name="Theme.MovieHouse.Pip" parent="Theme.MovieHouse">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">@color/mh_black</item>
+    </style>
 </resources>

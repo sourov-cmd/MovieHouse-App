@@ -78,6 +78,7 @@ import dev.sourovstore.moviehouse.ui.nav.gatedStack
 import dev.sourovstore.moviehouse.ui.nav.navKey
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
 import dev.sourovstore.moviehouse.ui.player.MiniWindow
+import dev.sourovstore.moviehouse.ui.player.PipHost
 import dev.sourovstore.moviehouse.ui.player.PipStage
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
@@ -111,6 +112,9 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
+        // THIS activity in the window means the whole app was shrunk; the window that floats
+        // over the app is a different activity in its own task (see PipHost).
+        dev.sourovstore.moviehouse.ui.player.Pip.shellActive = inPip
     }
 
     /**
@@ -125,7 +129,9 @@ class MainActivity : ComponentActivity() {
     private fun refreshPipActions() {
         val pip = dev.sourovstore.moviehouse.ui.player.Pip
         val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
-        if (!pip.active) return
+        // Only the shell's own window is this activity's to update; the window that floats over
+        // the app belongs to PipHostActivity and keeps itself in step (see PipHost).
+        if (!pip.shellActive) return
         pip.update(this, front.aspect, front.playing)
     }
 
@@ -348,7 +354,12 @@ class MainActivity : ComponentActivity() {
                         belowId = (below as? Screen.Detail)?.id,
                         belowType = (below as? Screen.Detail)?.type,
                     )
-                    if (inlineBack) PlaybackHost.mini = false
+                    if (inlineBack) {
+                        PlaybackHost.mini = false
+                        // The page under the full screen takes the picture back inline, so the
+                        // floating window — ours or the platform's — is no longer wanted.
+                        PipHost.stop()
+                    }
                     val held = when {
                         inlineBack -> null
                         leaving is Screen.Detail -> leaving.id to leaving.type
@@ -363,12 +374,24 @@ class MainActivity : ComponentActivity() {
                             leavingType = held.second,
                         )
                     ) {
-                        miniFrom = when (leaving) {
+                        val back = when (leaving) {
                             is Screen.Detail -> leaving
                             is Screen.Play -> Screen.Detail(leaving.type, leaving.id)
                             else -> miniFrom
                         }
-                        PlaybackHost.mini = true
+                        miniFrom = back
+                        /*
+                         * ONE FLOATING WINDOW, AND IT IS THE PLATFORM'S (owner, 2026-09-25)
+                         * ------------------------------------------------------------------
+                         * *“দুইটা PIP একই ১০০% থাকতে হবে মানে একটাই হতেই হবে”*. The picture
+                         * moves into its own task and asks Android for its window, which then
+                         * floats over this task — the very window he calls perfect, now inside
+                         * the app as well. Our own Compose window is kept only for a phone that
+                         * cannot do this at all. See [PipHost].
+                         */
+                        val asked = back != null &&
+                            PipHost.start(this@MainActivity, back.type, back.id)
+                        PlaybackHost.mini = !asked
                     }
                     if (stack.size > 1) {
                         // যে পাতাটা ছেড়ে আসা হলো তার জমানো অবস্থাও ছেড়ে দেওয়া হয়,
@@ -560,7 +583,23 @@ class MainActivity : ComponentActivity() {
                 // paused surface in the window instead of the film.
                 // The window's play/pause button follows the watch page's player too.
                 LaunchedEffect(PlaybackHost.playing, Pip.active) { refreshPipActions() }
-                if (Pip.active && PlaybackHost.live && !PlaybackHost.handedOver) {
+                /*
+                 * The viewer tapping the floating window open. The window lives in its own task
+                 * (see [PipHost]), which brings this one forward and finishes itself; all that
+                 * is left to do here is put that title's page back in front. The film has never
+                 * stopped, so the page adopts it rather than starting anything.
+                 */
+                LaunchedEffect(PipHost.expand) {
+                    if (!PipHost.expand) return@LaunchedEffect
+                    PipHost.expand = false
+                    val type = PipHost.fromType
+                    val id = PipHost.fromId
+                    if (type != null && id != 0) {
+                        val page = Screen.Detail(type, id)
+                        if (stack.lastOrNull() != page) push(page)
+                    }
+                }
+                if (Pip.shellActive && PlaybackHost.live && !PlaybackHost.handedOver) {
                     PipStage()
                 } else {
                 val cur = stack.last()
