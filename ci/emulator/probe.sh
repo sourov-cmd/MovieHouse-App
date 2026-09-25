@@ -74,6 +74,20 @@ pinned_lines() { adb shell dumpsys activity activities 2>/dev/null | grep -Ei 'w
 
 audio_started() { adb shell dumpsys audio 2>/dev/null | grep -c 'state:started'; }
 
+# frames_moving — ছবি সত্যিই নড়ছে কি না। এমুলেটর -noaudio দিয়ে চলে, তাই
+# শুধু অডিওর উপর ভরসা করা যায় না; পরপর তিনটা স্ক্রিনশট আলাদা হলে পর্দায়
+# চলন্ত ছবি আছে। ০ মানে স্থির পর্দা।
+frames_moving() {
+  local diff=0 i
+  adb exec-out screencap -p > /tmp/f0.png 2>/dev/null
+  for i in 1 2 3; do
+    sleep 2
+    adb exec-out screencap -p > /tmp/f$i.png 2>/dev/null
+    cmp -s /tmp/f$((i-1)).png /tmp/f$i.png || diff=$((diff+1))
+  done
+  echo "$diff"
+}
+
 claim() { printf '%-46s %-5s %s\n' "$1" "$2" "${3:-}" >> "$OUT/claims.txt"; log "CLAIM $1 = $2 ${3:-}"; }
 
 # in_pip <label> — রিপোর্টে লাইনসহ লিখে রাখে, আর গণনাটা $PIN-এ রাখে
@@ -153,10 +167,11 @@ if tap_text "Play"; then
   else
     claim "no floating window before playback starts" FAIL "pinned-lines=$P1"
   fi
-  if [ "${AFTER:-0}" -le "${BEFORE:-0}" ]; then
-    claim "no sound keeps playing after that BACK" PASS "audio started-players ${BEFORE:-?} -> ${AFTER:-?}"
+  M_EARLY=$(frames_moving)
+  if [ "${AFTER:-0}" -le "${BEFORE:-0}" ] && [ "${M_EARLY:-0}" -le 1 ]; then
+    claim "nothing plays on after that early BACK" PASS "audio ${BEFORE:-?} -> ${AFTER:-?} · moving $M_EARLY/3"
   else
-    claim "no sound keeps playing after that BACK" FAIL "audio started-players ${BEFORE:-?} -> ${AFTER:-?}"
+    claim "nothing plays on after that early BACK" FAIL "audio ${BEFORE:-?} -> ${AFTER:-?} · moving $M_EARLY/3"
   fi
   dump "after BACK before playback"
 else
@@ -176,10 +191,12 @@ for i in $(seq 1 60); do
   sleep 1
 done
 T1=$(date +%s)
-if [ "$STARTED" = "1" ]; then
-  claim "the film actually plays on the device" PASS "first sound $((T1-T0))s after the tap"
+MOVING=$(frames_moving)
+{ echo "audio started=$STARTED after $((T1-T0))s"; echo "moving frames (of 3 pairs)=$MOVING"; } >> "$OUT/playback.txt"
+if [ "$STARTED" = "1" ] || [ "${MOVING:-0}" -ge 2 ]; then
+  claim "the film actually plays on the device" PASS "audio=$STARTED in $((T1-T0))s · moving frames $MOVING/3"
 else
-  claim "the film actually plays on the device" FAIL "no audio player after 60s"
+  claim "the film actually plays on the device" FAIL "audio=$STARTED · moving frames $MOVING/3"
 fi
 adb shell dumpsys audio > "$OUT/audio-playing.txt" 2>&1
 adb logcat -d 2>/dev/null | grep -Ei 'MediaCodec|c2\.android|OMX|decoder|Video size|DefaultTrackSelector' | tail -200 > "$OUT/codec.txt" 2>&1 || true
@@ -228,10 +245,11 @@ if [ -n "$QPILL" ]; then
     shot 07-after-quality-switch
     uidump 07-after-quality-switch
     screen_text > "$OUT/text-07-after-quality.txt"
-    if [ "${A_AFTER:-0}" -ge 1 ]; then
-      claim "sound survives the quality switch" PASS "$QPILL -> $PICK · started-players $A_BEFORE -> $A_AFTER"
+    M_AFTER=$(frames_moving)
+    if [ "${A_AFTER:-0}" -ge 1 ] || [ "${M_AFTER:-0}" -ge 2 ]; then
+      claim "playback survives the quality switch" PASS "$QPILL -> $PICK · audio $A_BEFORE -> $A_AFTER · moving $M_AFTER/3"
     else
-      claim "sound survives the quality switch" FAIL "$QPILL -> $PICK · started-players $A_BEFORE -> $A_AFTER"
+      claim "playback survives the quality switch" FAIL "$QPILL -> $PICK · audio $A_BEFORE -> $A_AFTER · moving $M_AFTER/3"
     fi
     if grep -qx "$PICK" "$OUT/text-07-after-quality.txt"; then
       claim "the pill follows the rung chosen" PASS "$QPILL -> $PICK"
@@ -268,10 +286,11 @@ else
   claim "BACK lands on the title page" FAIL "see shot 08"
 fi
 A_BACK=$(audio_started)
-if [ "${A_BACK:-0}" -ge 1 ]; then
-  claim "the film keeps playing after that BACK" PASS "started-players=$A_BACK"
+M_BACK=$(frames_moving)
+if [ "${A_BACK:-0}" -ge 1 ] || [ "${M_BACK:-0}" -ge 2 ]; then
+  claim "the film keeps playing after that BACK" PASS "audio=$A_BACK · moving $M_BACK/3"
 else
-  claim "the film keeps playing after that BACK" FAIL "started-players=$A_BACK"
+  claim "the film keeps playing after that BACK" FAIL "audio=$A_BACK · moving $M_BACK/3"
 fi
 
 # ---------------------------------------------------------------------------

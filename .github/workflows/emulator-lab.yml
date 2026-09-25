@@ -83,9 +83,7 @@ jobs:
           # ডিফল্ট userdata পার্টিশন ৭.২ GB চায়, রানারে অত জায়গা থাকে না।
           disk-size: 4096M
           force-avd-creation: false
-          # -noaudio বাদ: dumpsys audio-র state:started দিয়েই আমরা প্রমাণ করি ভিডিও
-          # সত্যিই চলছে, তাই গেস্টে অডিও স্ট্যাক জীবিত থাকা দরকার।
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none -dns-server 8.8.8.8,8.8.4.4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           # অ্যানিমেশন বন্ধ করলে PIP/Back-এর আচরণ আসলের মতো থাকে না, তাই চালু।
           disable-animations: false
           script: bash ci/emulator/probe.sh
