@@ -95,7 +95,18 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Roborazzi writes the read-out images out when recording is on.
-        unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
+        unitTests.all {
+            it.systemProperty("roborazzi.test.record", "true")
+            // A failure on a CI runner has to be readable from the log alone: the
+            // test-report HTML is not kept anywhere, and "IllegalArgumentException at
+            // InlineClassHelper.kt:36" with no stack (run 36201743202) cost an hour of
+            // guessing. Full stack, every time.
+            it.testLogging {
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                events("failed")
+                showStackTraces = true
+            }
+        }
     }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
