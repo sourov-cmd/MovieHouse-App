@@ -75,9 +75,22 @@ object PlaybackHost {
         /** The edition the page asked for by name (`Hindi dub`), when it asked for one. */
         val editionName: String? = null,
     ) {
+        /**
+         * The same playback, allowing for a page that does not know everything yet.
+         *
+         * A page coming forward out of the floating window is composed from nothing: its
+         * subject and its edition are read from the network and are null for the first
+         * frames of its life. Comparing those nulls as differences is what made the host
+         * stop the running film and start it again at 0:00 when the window was expanded
+         * (owner, 2026-09-25). An unknown on either side means “this title, as it is
+         * playing”; an explicit edition switch always states its subject, so it still
+         * counts as a different stream.
+         */
         fun sameStream(o: Target?): Boolean =
             o != null && o.type == type && o.id == id && o.season == season &&
-                o.episode == episode && o.subjectId == subjectId && o.editionName == editionName
+                o.episode == episode &&
+                (subjectId == null || o.subjectId == null || o.subjectId == subjectId) &&
+                (editionName == null || o.editionName == null || o.editionName == editionName)
     }
 
     var target by mutableStateOf<Target?>(null)
@@ -92,7 +105,12 @@ object PlaybackHost {
         private set
     var failed by mutableStateOf(false)
         private set
-    var playing by mutableStateOf(true)
+    /**
+     * False until the player really is playing. It used to start life as `true`, which is
+     * how Home pressed during the wait before the first frame opened a floating window over
+     * a black rectangle (owner, 2026-09-25).
+     */
+    var playing by mutableStateOf(false)
         private set
     var position by mutableLongStateOf(0L)
         private set
@@ -101,6 +119,15 @@ object PlaybackHost {
     /** The picture's own shape, so the floating windows are never the wrong size. */
     var aspect by mutableStateOf(16f / 9f)
         private set
+    /**
+     * True once this playback has really begun — the player reached READY and there is a
+     * picture. Everything that follows the viewer out of the page (both floating windows)
+     * is gated on it: *“ভিডিও শুরু না হওয়া অবধি যেনো কখনোই Back করলে PIP ও চালু না হয়”*
+     * (owner, 2026-09-25). Cleared whenever a new stream is opened.
+     */
+    var started by mutableStateOf(false)
+        private set
+
     /** True while the floating window inside the app is showing (see [MiniWindow]). */
     var mini by mutableStateOf(false)
     /** Paused by the full screen player, which plays the same title on its own surface. */
@@ -163,6 +190,7 @@ object PlaybackHost {
         override fun onPlaybackStateChanged(state: Int) {
             ready = state == Player.STATE_READY
             if (state == Player.STATE_READY) {
+                started = true
                 duration = (exo?.duration ?: 0L).coerceAtLeast(0)
                 status = ""
             }
@@ -220,6 +248,7 @@ object PlaybackHost {
         sources = emptyList()
         chosen = null
         ready = false
+        started = false
         failed = false
         handedOver = false
         mini = false
@@ -387,7 +416,7 @@ object PlaybackHost {
         handedOver = false
         target = null
         sources = emptyList(); chosen = null
-        ready = false; failed = false; status = ""
+        ready = false; started = false; failed = false; status = ""
         position = 0L; duration = 0L
         attached = null
         exo?.let { it.stop(); it.clearVideoSurface(); it.clearMediaItems() }
