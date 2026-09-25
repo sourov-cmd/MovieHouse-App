@@ -70,6 +70,36 @@ internal fun adoptsRunningStream(
     pageId: Int,
 ): Boolean = !alreadyChecked && handoffMatchesTitle && hostLive && hostId != null && hostId == pageId
 
+/**
+ * BACK OUT OF THE FULL SCREEN GIVES THE PICTURE BACK TO THE PAGE, NOT TO A FLOATING WINDOW
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“বড় পর্দা থেকে Phone এর Back দিয়ে বের হলে … PIP নয় কোনো প্রকারে লোডিং
+ * না নিয়েই ছোটো পর্দায়েই ভিডিও চালু হবে … কিন্তু ভুলটা এইখানে বড় পর্দা থেকে Back করলে PIP চালু হয়
+ * যা দেখতে আনপ্রফেশোনাল লাগে”*.
+ *
+ * Measured cause (MainActivity.pop, before this): the page leaving the top of the stack was
+ * matched on `Screen.Detail` **or** `Screen.Play`, so leaving the full screen player counted as
+ * leaving a watch page and the film was shrunk into the floating window — on top of the title's
+ * own page, which draws the same film in its hero. Two pictures, one of them floating over the
+ * bottom bar, for an action that should simply undo the full screen.
+ *
+ * The rule: the full screen player is a layer ON a watch page. Backing out of it returns the
+ * picture to the page underneath when that page is the same title's page — inline, no floating
+ * window, and no reload, because the page adopts the running stream (see [adoptsRunningStream]).
+ * Backing out of the watch page itself is the case that shrinks the film into the window, and
+ * a full screen player that somehow has no page of its own underneath shrinks as before rather
+ * than losing its picture.
+ */
+internal fun fullscreenBackGoesInline(
+    leavingFullscreen: Boolean,
+    leavingId: Int?,
+    leavingType: String?,
+    belowId: Int?,
+    belowType: String?,
+): Boolean = leavingFullscreen &&
+    leavingId != null && belowId != null &&
+    leavingId == belowId && leavingType == belowType
+
 internal fun backShrinksToWindow(
     live: Boolean,
     playingId: Int?,

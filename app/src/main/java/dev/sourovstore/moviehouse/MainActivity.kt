@@ -83,6 +83,7 @@ import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.backShrinksToWindow
+import dev.sourovstore.moviehouse.ui.player.fullscreenBackGoesInline
 import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
@@ -332,9 +333,26 @@ class MainActivity : ComponentActivity() {
                     // never matched, and Back walked the stack of earlier watch pages
                     // instead of shrinking the film. Both pages hold the live stream now,
                     // and the match is still on the film rather than on a flag.
-                    val held = when (leaving) {
-                        is Screen.Detail -> leaving.id to leaving.type
-                        is Screen.Play -> leaving.id to leaving.type
+                    // BACK OUT OF THE FULL SCREEN IS NOT LEAVING THE FILM (owner, 2026-09-24)
+                    // ------------------------------------------------------------------
+                    // *“বড় পর্দা থেকে Back করলে PIP চালু হয় যা দেখতে আনপ্রফেশোনাল লাগে”* — the
+                    // full screen player is a layer on top of the title's own page, so
+                    // backing out of it hands the picture back to that page inline. Only
+                    // leaving the watch page itself shrinks the film into the window. See
+                    // [fullscreenBackGoesInline].
+                    val below = stack.getOrNull(stack.lastIndex - 1)
+                    val inlineBack = fullscreenBackGoesInline(
+                        leavingFullscreen = leaving is Screen.Play,
+                        leavingId = (leaving as? Screen.Play)?.id,
+                        leavingType = (leaving as? Screen.Play)?.type,
+                        belowId = (below as? Screen.Detail)?.id,
+                        belowType = (below as? Screen.Detail)?.type,
+                    )
+                    if (inlineBack) PlaybackHost.mini = false
+                    val held = when {
+                        inlineBack -> null
+                        leaving is Screen.Detail -> leaving.id to leaving.type
+                        leaving is Screen.Play -> leaving.id to leaving.type
                         else -> null
                     }
                     if (held != null && backShrinksToWindow(
