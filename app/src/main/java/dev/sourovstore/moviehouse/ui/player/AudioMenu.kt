@@ -252,7 +252,8 @@ fun buildAudioMenu(
  * THE OWNER, 2026-09-24: *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”* — and his own
  * recording of 2026-09-25 shows the rest of it: the Audio panel lists five languages with **no
  * tick on any of them**, while the reference app's panel in the same second reads
- * `Original Audio ✓`. A list where nothing is ticked cannot tell a viewer what he is hearing.
+ * `Original Audio` with a tick on it. A list where nothing is ticked cannot tell a viewer
+ * what he is hearing.
  *
  * The rows a file's own tracks produce already know whether they are selected. The rows that
  * stand for another file never could: the playing file is skipped while the menu is built (it

@@ -7,6 +7,41 @@
  },
  "releases": [
   {
+   "versionCode": 48,
+   "versionName": "1.2.26",
+   "date": "2026-09-25",
+   "highlights": [
+    {
+     "title": "One floating window",
+     "body": "The small window that keeps a film playing is now the same window everywhere — over the app and over your home screen, with the same controls and the same smooth feel."
+    },
+    {
+     "title": "Back leaves the big screen, not the film",
+     "body": "Coming out of full screen hands the picture straight back to the small player on the page, with nothing to load again."
+    },
+    {
+     "title": "Quality reads the way it should",
+     "body": "A wide film now shows 1080P instead of an odd number, and the list offers the sizes the film really carries. Changing it touches the picture only — never the audio, the subtitles or your place in the film."
+    },
+    {
+     "title": "Your place on the home page is kept",
+     "body": "Scroll a row of posters, open a title, come back: the row is exactly where you left it."
+    },
+    {
+     "title": "Audio shows what is playing",
+     "body": "The language you are listening to is ticked in the list, and the list is languages — nothing else."
+    },
+    {
+     "title": "Subtitles by language",
+     "body": "One row per language, written in that language, with every file still available under Download subtitle."
+    },
+    {
+     "title": "Films start sooner",
+     "body": "Playback begins as soon as the library's own copy is in hand instead of waiting for every other copy to be checked."
+    }
+   ]
+  },
+  {
    "versionCode": 47,
    "versionName": "1.2.25",
    "date": "2026-09-24",
