@@ -556,6 +556,13 @@ object PlaybackHost {
         val found = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (found.isNotEmpty()) {
             val merged = (found + sources).distinctBy { it.url }
+            // The picture first, the measuring after (owner, 2026-09-24: *“Moviebox এর চেয়ে বেশি
+            // লোডিং নিয়ে ভিডিও চালু হওয়া”*). The catalogue's own copy is the one the reference app
+            // plays, so it does not have to be proven before it is started — see [instantStart].
+            if (chosen == null) {
+                sources = merged
+                instantStart(merged, edition)?.let { use(it) }
+            }
             val ordered = runCatching {
                 SourceRace.order(merged, want = SourceRace.wantedEdition(want.titleHint))
             }.getOrNull() ?: merged

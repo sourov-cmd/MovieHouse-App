@@ -522,6 +522,12 @@ fun PlayerScreen(
                     return@onSuccess
                 }
                 if (it.sources.isNotEmpty() && chosen == null) {
+                    // The catalogue's own copy needs no measuring: start on it now and let
+                    // the race below run behind the picture (see [instantStart]).
+                    instantStart(it.sources, titleEdition)?.let { quick ->
+                        sources = it.sources
+                        chosen = quick; status = ""
+                    }
                     // The gateway has ordered these from Cloudflare's datacentre. The
                     // phone settles the top of that order for itself, because these CDNs
                     // treat a datacentre and a handset on a mobile network very
@@ -535,7 +541,10 @@ fun PlayerScreen(
                     val pick = bestOfEdition(ordered, titleEdition)
                         ?: ordered.firstOrNull { s -> s.ok != false }
                         ?: ordered.firstOrNull { s -> s.usable }
-                    if (pick != null) { chosen = pick; status = "" }
+                    // A picture that is already up is never taken away from the viewer: when
+                    // [instantStart] started the catalogue's own copy above, the race's answer
+                    // only orders the copies kept for failover.
+                    if (pick != null && chosen == null) { chosen = pick; status = "" }
                 }
             }
         }
@@ -572,6 +581,12 @@ fun PlayerScreen(
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
         if (mbFound.isNotEmpty()) {
             val merged = (mbFound + sources).distinctBy { it.url }
+            // Start on the catalogue's own copy before the 3,500 ms race, never after it
+            // (owner, 2026-09-24: *“Moviebox এর চেয়ে বেশি লোডিং নিয়ে ভিডিও চালু হওয়া”*).
+            if (chosen == null) {
+                sources = merged
+                instantStart(merged, titleEdition)?.let { quick -> chosen = quick; failed = false; status = "" }
+            }
             val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
@@ -1985,6 +2000,32 @@ internal fun editionOfTitle(title: String?): String? =
     Regex("\\[([^\\]]+)\\]").findAll(title.orEmpty())
         .mapNotNull { editionLanguage(it.groupValues[1].trim()) }
         .firstOrNull()
+
+/**
+ * A COPY WORTH STARTING ON BEFORE ANYTHING IS MEASURED
+ * =============================================================================
+ * THE OWNER, 2026-09-24: *“Moviebox এর চেয়ে বেশি লোডিং নিয়ে ভিডিও চালু হওয়া”*.
+ *
+ * Measured 2026-09-25: the reference app reaches first bytes in 0.5–0.9 s, and its whole trick
+ * is that it has one file and asks for it. This app, before starting anything, waited for
+ * `SourceRace.order` — a 3,500 ms budget spent contacting up to 24 candidates from the handset
+ * — because the gateway's own `ok` flags are measured from a datacentre where most of those
+ * hosts answer 429 while the same hosts play from a phone. That race is worth running; it is
+ * not worth waiting for when the list already contains the catalogue's own file, which needs no
+ * measuring because it is the file the reference app itself plays.
+ *
+ * So: if the catalogue's own copy of the asked edition is in the list, the film starts on it at
+ * once and the race keeps running behind it, purely to order the copies used for failover.
+ * Returns null for everything else — a third-party copy is still never started unmeasured, and
+ * no other language is ever substituted here.
+ */
+fun instantStart(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
+    val origins = list.filter { it.origin && it.ok != false && !it.brokenUpstream }
+    if (origins.isEmpty()) return null
+    val want = editionLanguage(wantLanguage)
+    if (want == null || want.equals("Original", true)) return bestOf(origins)
+    return bestOf(origins.filter { editionLanguage(it.label)?.equals(want, true) == true })
+}
 
 fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
     val want = editionLanguage(wantLanguage)
