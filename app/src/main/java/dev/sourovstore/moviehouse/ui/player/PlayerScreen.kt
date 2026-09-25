@@ -85,8 +85,15 @@ import kotlin.math.abs
 private typealias Fit = PictureFit
 private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, EPISODES }
 
-/** One picture quality the running stream genuinely carries. */
-data class QualityOption(val height: Int, val label: String, val bitrate: Int)
+/**
+ * One picture quality the running stream genuinely carries.
+ *
+ * [height] and [width] are the REAL pixels of that rung, and [label] is the name the rung
+ * goes by — see [rungLabel]. The two are not the same number for anything wider than 16:9,
+ * which is why both are kept: the label is what the viewer reads, the height is what the
+ * track selector is given.
+ */
+data class QualityOption(val height: Int, val label: String, val bitrate: Int, val width: Int = 0)
 
 /**
  * The player.
@@ -240,9 +247,26 @@ fun PlayerScreen(
     var speedHeld by remember { mutableStateOf(false) }
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
     var qualities by remember(type, id, season, episode) { mutableStateOf<List<QualityOption>>(emptyList()) }
-    var qualityCap by remember { mutableIntStateOf(settingsHeightCap(screenPictureHeight(context))) }
-    /** The picture height Media3 reports for the running stream. 0 until the first frame. */
+    /**
+     * The viewer's own choice in the quality sheet: -1 until they make one (the Settings
+     * ceiling is followed), 0 for Auto, otherwise the real height of the rung they tapped.
+     */
+    var qualityPick by remember(type, id, season, episode) { mutableIntStateOf(-1) }
+    /** The ceiling written in Settings, in rung names. Read once; Settings is not live here. */
+    val settingRung = remember { settingsHeightCap(screenPictureHeight(context)) }
+    /**
+     * The real pixel ceiling handed to the track selector: the viewer's pick when they made
+     * one, otherwise the Settings ceiling resolved against the rungs this stream really has
+     * (see [capForSetting]). 0 means no ceiling at all.
+     */
+    val qualityCap = when {
+        qualityPick > 0 -> qualityPick
+        qualityPick == 0 -> 0
+        else -> capForSetting(qualities, settingRung)
+    }
+    /** The picture size Media3 reports for the running stream. 0 until the first frame. */
     var playingHeight by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    var playingWidth by remember(type, id, season, episode) { mutableIntStateOf(0) }
     /**
      * The language this row names, if it names one: MovieBox files each dub as its own
      * title and puts the language in the name (”... [Bengali]”). Used to open on that
@@ -687,7 +711,11 @@ fun PlayerScreen(
                 position = player.currentPosition.coerceAtLeast(0L)
                 playing = player.isPlaying || player.playWhenReady
                 player.videoSize.let { s ->
-                    if (s.width > 0 && s.height > 0) videoAspect = s.width.toFloat() / s.height
+                    if (s.width > 0 && s.height > 0) {
+                        videoAspect = s.width.toFloat() / s.height
+                        playingWidth = s.width
+                        playingHeight = s.height
+                    }
                 }
                 player.play()
                 return@LaunchedEffect
@@ -759,8 +787,11 @@ fun PlayerScreen(
             override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
                 if (size.width > 0 && size.height > 0) {
                     videoAspect = size.width * size.pixelWidthHeightRatio / size.height
-                    // The one number that cannot be argued with: what is being decoded.
+                    // The one thing that cannot be argued with: what is being decoded. Both
+                    // sides are kept because the rung's NAME comes from the shape, not the
+                    // height alone (see [rungHeight]).
                     playingHeight = size.height
+                    playingWidth = size.width
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {
@@ -1024,9 +1055,26 @@ fun PlayerScreen(
      * So the viewport limit is lifted whenever there is no explicit choice, and an explicit
      * choice is applied as a real ceiling on both sides.
      */
-    LaunchedEffect(qualityCap, qualities) {
+    /*
+     * A RUNG THE VIEWER TAPPED IS PINNED, AND ONLY THE VIDEO IS TOUCHED (owner, 2026-09-25)
+     * -------------------------------------------------------------------------
+     * *“Quality পরিবর্তনে Audio ইত্যাদি থেকে শুরু করে কোনোকিছুর উপরেই প্রভাব পরা চলবে না শুধু
+     * ভিডিওর কোয়ালিটি বাদে”*.
+     *
+     * This is a track-selection change and nothing else: no media source is rebuilt, so the
+     * film does not reload, the position does not move, and the audio and text tracks are
+     * not re-chosen. Measured 2026-09-25 on a real manifest of theirs: the video rungs are
+     * three representations of one AdaptationSet while the audio is a separate set with one
+     * track, so a height limit cannot reach the audio even in principle.
+     *
+     * A ceiling that comes from Settings stays a ceiling — the line may still adapt below it.
+     * A rung the viewer tapped is pinned from both sides, because tapping 720p is a request
+     * for 720p and not for “up to 720p”.
+     */
+    LaunchedEffect(qualityCap, qualityPick, qualities) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, if (qualityCap <= 0) Int.MAX_VALUE else qualityCap)
+            .setMinVideoSize(0, if (qualityPick > 0) qualityPick else 0)
             .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
             .build()
     }
@@ -1522,7 +1570,7 @@ fun PlayerScreen(
                                 )
                             ) { sheet = Sheet.AUDIO }
                         }
-                        Pill(qualityLabel(qualities, qualityCap, playingHeight)) { sheet = Sheet.QUALITY }
+                        Pill(qualityLabel(qualities, playingWidth, playingHeight)) { sheet = Sheet.QUALITY }
                         Pill(
                             chosen?.let { c ->
                                 val n = c.provider.ifBlank { "Servers" }
@@ -1568,23 +1616,29 @@ fun PlayerScreen(
                     }
                     Sheet.QUALITY -> {
                         SheetTitle("Quality")
-                        if (qualities.isEmpty()) {
-                            Text(
-                                "This server sends one fixed picture size, so there is nothing to switch between.",
-                                color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        } else {
-                            SheetRow(
-                                if (playingHeight > 0) "Auto (now ${playingHeight}p)" else "Auto",
-                                qualityCap <= 0,
-                            ) { qualityCap = 0; sheet = Sheet.NONE }
-                            qualities.forEach { q ->
-                                SheetRow(q.label, qualityCap == q.height) { qualityCap = q.height; sheet = Sheet.NONE }
+                        /*
+                         * THE LIST IS RUNGS AND NOTHING ELSE (owner, 2026-09-25)
+                         * -----------------------------------------------------------------
+                         * *“চলেন তাহলে আমরাও Moviebox এর মতো শুধু কোয়ালিটি দেখাবো সার্ভার নয়”*.
+                         * So: Auto, then one row per rung the running stream really carries,
+                         * named the way every catalogue names it, with no sentence explaining
+                         * our plumbing. A stream that carries one rung shows that one rung
+                         * rather than a paragraph about why there is nothing to tap.
+                         */
+                        val rows = qualities.ifEmpty {
+                            val name = rungLabel(playingWidth, playingHeight)
+                            if (name.isEmpty()) emptyList()
+                            else listOf(QualityOption(playingHeight, name, 0, playingWidth))
+                        }
+                        SheetRow(
+                            rungLabel(playingWidth, playingHeight)
+                                .let { if (it.isEmpty()) "Auto" else "Auto  ·  $it" },
+                            qualityCap <= 0,
+                        ) { qualityPick = 0; sheet = Sheet.NONE }
+                        rows.forEach { q ->
+                            SheetRow(q.label, qualityCap == q.height) {
+                                qualityPick = q.height; sheet = Sheet.NONE
                             }
-                            Text(
-                                "Read from the running stream, so every choice here is one the server really carries.",
-                                color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
-                            )
                         }
                     }
                     Sheet.AUDIO -> {
@@ -1955,7 +2009,14 @@ fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
     return bestOf(mine) ?: bestOf(list)
 }
 
-/** What the running stream really offers, read from its own tracks. */
+/**
+ * What the running stream really offers, read from its own tracks, named the way the
+ * reference app names it (see [rungLabel]).
+ *
+ * Two tracks that belong to the same rung — the same film at 1920x800 twice, once per codec —
+ * are one row, the richer of the two, because a viewer choosing “1080p” is choosing a picture
+ * and not a codec.
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 fun readQualities(tracks: Tracks): List<QualityOption> {
     val out = ArrayList<QualityOption>()
@@ -1966,29 +2027,89 @@ fun readQualities(tracks: Tracks): List<QualityOption> {
             val f = group.getTrackFormat(i)
             val h = f.height
             if (h <= 0) continue
-            out.add(QualityOption(h, h.toString() + "p", if (f.bitrate > 0) f.bitrate else 0))
+            out.add(
+                QualityOption(
+                    height = h,
+                    label = rungLabel(f.width, h),
+                    bitrate = if (f.bitrate > 0) f.bitrate else 0,
+                    width = if (f.width > 0) f.width else 0,
+                )
+            )
         }
     }
-    return out.distinctBy { it.height }.sortedByDescending { it.height }
+    return out.sortedWith(compareByDescending<QualityOption> { it.height }.thenByDescending { it.bitrate })
+        .distinctBy { it.label }
 }
 
 /**
- * What the button says, and it now says what is actually on the screen.
+ * THE NAME OF A PICTURE SIZE, AND WHY IT IS NOT ITS HEIGHT
+ * =============================================================================
+ * THE OWNER, 2026-09-25: *“কিছু কিছু টাইটেলের ভিডিও চলতেছে এক কোয়ালিটিতে আর এখানে আরেক
+ * কোয়ালিটিতে চলতেছে দেখাচ্ছে মানে মিল নাই”* — filmed on Fight Club, where his own recording of
+ * this app reads **800p** on the pill while the reference app calls the very same file 1080p.
  *
- * THE OWNER'S REPORT, 2026-09-17: *“Quality System টা মনে হয় কাজই করে না আর যদি Video
- * Quality আলাদা হয় তারপরেও সবসময় শুধু 720p এই দেখায়”*. Both halves had the same cause.
- * The label used to be the CAP, and on Auto the cap was this phone's screen height — 720
- * on his CPH1937 — so every title, whatever it carried, was labelled “720p”, and it was
- * also really being limited to 720. The cap no longer comes from the screen (see
- * [settingsHeightCap]) and the label no longer comes from the cap: with no explicit
- * choice it reports [playingHeight], the height Media3 says it is decoding right now.
+ * Measured, 2026-09-25, straight from the manifests: Fight Club is a 2.40:1 film, so a 1080p
+ * master is encoded 1920x800 and its rungs are 800 / 534 / 266 — the exact ladder our gateway
+ * reports for that title. Nothing was wrong with the file or with Media3; the app was printing
+ * the raw decoded height of a scope film, and no catalogue anywhere names a rung that way.
+ *
+ * A rung is named by the picture it is a version OF: the full 16:9 frame its long side belongs
+ * to (1920 wide → 1080p), never below the short side (a 4:3 1440x1080 master is 1080p too). The
+ * result is snapped to the standard ladder, so the names are the ones every viewer already
+ * knows and the ones the reference app prints.
  */
-fun qualityLabel(list: List<QualityOption>, cap: Int, playingHeight: Int = 0): String = when {
-    cap > 0 -> cap.toString() + "p"
-    // The number is the picture that is really on the screen this second, which is also how
-    // the reference player words it (his screenshot of theirs: a plain 720P). What was wrong
-    // was never the wording but the number: see the lifted viewport limit above.
-    playingHeight > 0 -> playingHeight.toString() + "p"
+fun rungHeight(width: Int, height: Int): Int {
+    if (height <= 0 && width <= 0) return 0
+    val long = maxOf(width, height)
+    val short = if (width > 0 && height > 0) minOf(width, height) else long
+    val frame = maxOf(Math.round(long * 9f / 16f), short)
+    val ladder = intArrayOf(4320, 2160, 1440, 1080, 720, 576, 480, 360, 240, 144)
+    // The nearest standard rung at or below the frame, with a little room above it so an
+    // encode a few lines short of the mark (1916x798, 1278x532) is still called by its name.
+    return ladder.firstOrNull { frame >= it * 0.92f } ?: ladder.last()
+}
+
+/** [rungHeight] as the viewer reads it: `1080p`. Empty when nothing is known yet. */
+fun rungLabel(width: Int, height: Int): String =
+    rungHeight(width, height).let { if (it <= 0) "" else it.toString() + "p" }
+
+/**
+ * The real pixel ceiling that carries out a Settings choice.
+ *
+ * The Settings ceiling is written in rung names (480 / 720 / 1080), and a scope file's rungs are
+ * shorter than their names — capping a 2.40:1 film at “720” by raw height would hand it the
+ * 534-line picture, which IS its 720p rung, but capping the same film at “1080” by raw height
+ * would also allow 800, which is its 1080p rung. Rather than rely on that arithmetic holding for
+ * every aspect ratio, the choice is resolved against the rungs the stream actually has: the best
+ * rung whose NAME is within the ceiling, expressed as that rung's own height.
+ *
+ * 0 means no ceiling. A stream with no rung inside the ceiling keeps its smallest rung rather
+ * than being refused, which is what “as little data as possible” means when nothing fits.
+ */
+fun capForSetting(list: List<QualityOption>, settingRung: Int): Int {
+    if (settingRung <= 0) return 0
+    if (list.isEmpty()) return settingRung
+    val allowed = list.filter { rungHeight(it.width, it.height) <= settingRung }
+    return (allowed.maxByOrNull { it.height } ?: list.minByOrNull { it.height })?.height ?: settingRung
+}
+
+/**
+ * What the button says: the picture that is on the screen this second, by its proper name.
+ *
+ * THE OWNER, 2026-09-17: *“সবসময় শুধু 720p এই দেখায়”* — the label used to be the CAP, and on
+ * Auto the cap was the phone's screen height, so every title said 720p.
+ *
+ * THE OWNER, 2026-09-25: *“চলতেছে এক কোয়ালিটিতে আর দেখাচ্ছে আরেক কোয়ালিটিতে”* — after that, the
+ * label was the raw decoded height, which reads 800p on any 2.40:1 film. Both faults are gone:
+ * the ceiling is never printed (it is a ceiling, not a picture) and the running size is printed
+ * by the name of its rung (see [rungHeight]).
+ */
+fun qualityLabel(
+    list: List<QualityOption>,
+    playingWidth: Int = 0,
+    playingHeight: Int = 0,
+): String = when {
+    playingHeight > 0 || playingWidth > 0 -> rungLabel(playingWidth, playingHeight)
     list.isEmpty() -> "Quality"
     else -> "Auto"
 }

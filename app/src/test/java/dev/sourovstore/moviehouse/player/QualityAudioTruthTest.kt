@@ -74,12 +74,14 @@ class QualityAudioTruthTest {
     @Test
     fun `the button says what is being decoded`() {
         val list = listOf(q(1080), q(720), q(480))
-        assertEquals("1080p", qualityLabel(list, cap = 0, playingHeight = 1080))
-        assertEquals("480p", qualityLabel(list, cap = 0, playingHeight = 480))
-        // An explicit choice still shows the choice.
-        assertEquals("720p", qualityLabel(list, cap = 720, playingHeight = 1080))
+        assertEquals("1080p", qualityLabel(list, playingWidth = 1920, playingHeight = 1080))
+        assertEquals("480p", qualityLabel(list, playingWidth = 854, playingHeight = 480))
+        // A CEILING IS NO LONGER PRINTED (owner, 2026-09-25): the pill is the picture on the
+        // screen, so an explicit 720 ceiling with a 720 picture reads 720p because of the
+        // picture, and never because of the ceiling. See QualityRungTest for the rest.
+        assertEquals("720p", qualityLabel(list, playingWidth = 1280, playingHeight = 720))
         // Before the first frame there is nothing to report.
-        assertEquals("Auto", qualityLabel(list, cap = 0, playingHeight = 0))
+        assertEquals("Auto", qualityLabel(list, playingWidth = 0, playingHeight = 0))
     }
 
     @Test
