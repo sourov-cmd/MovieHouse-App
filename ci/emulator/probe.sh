@@ -61,12 +61,35 @@ tap_text() {
 
 has_text() { screen_text | grep -qiF "$1"; }
 
-dismiss() {  # যেসব ডায়লগ পথ আটকায় সেগুলো সরিয়ে দেয় (Close app-এ কখনো নয়)
-  local t
-  for t in "Not now" "Later" "Maybe later" "Got it" "Skip" "Wait" "Allow" "Continue"; do
-    if tap_text "$t" >/dev/null 2>&1; then log "dismissed: $t"; sleep 2; fi
-  done
+# tap_in_dump <needle> — /tmp/ui.xml-এ আগে থেকেই থাকা ডাম্পের উপর ট্যাপ,
+# নতুন ডাম্প নেয় না (এই এমুলেটরে প্রতি ডাম্পে ৫-১০ সেকেন্ড যায়)
+tap_in_dump() {
+  local needle="$1" line b x1 y1 x2 y2
+  line=$(tr '>' '\n' < /tmp/ui.xml 2>/dev/null | grep -i "text=\"[^\"]*${needle}[^\"]*\"" | head -1)
+  [ -z "$line" ] && return 1
+  b=$(echo "$line" | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | head -1 \
+      | sed -E 's/bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/')
+  [ -z "$b" ] && return 1
+  set -- $b
+  adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
+  log "tapped '$needle' at $(( ($1+$3)/2 )),$(( ($2+$4)/2 ))"
+  return 0
 }
+
+# nudge — পথ আটকানো ডায়লগ সরায়। এই এমুলেটর ধীর বলে SystemUI-র
+# "isn't responding" ডায়লগ বারবার আসে; ওটা অ্যাপের দোষ নয়, কিন্তু
+# ট্যাপ খেয়ে ফেলে, তাই প্রতিটা ধাপের আগে একবার সরানো হয়।
+nudge() {
+  local t hit=0
+  fetch_ui
+  for t in "Wait" "Not now" "Maybe later" "Got it" "Allow" "Later"; do
+    if tap_in_dump "$t"; then hit=1; sleep 2; fi
+  done
+  [ "$hit" = "1" ] && sleep 2
+  return 0
+}
+
+dismiss() { nudge; }
 
 rotation() { adb shell dumpsys window 2>/dev/null | grep -m1 -oE 'mRotation=[A-Z0-9_]+' | head -1; }
 
@@ -133,10 +156,37 @@ adb logcat -c
 REC_LOOP=$!
 sleep 2
 
-adb shell am start -W -n "$ACT" --es mh_open_title "$TITLE_EXTRA" 2>&1 | tee -a "$OUT/probe.log"
+adb shell am start -W -n "$ACT" 2>&1 | tee -a "$OUT/probe.log"
+sleep 14
+shot 00a-launch
+uidump 00a-launch
+
+log "==== onboarding পার করা ===="
+# v4-এ এখানেই আটকে গিয়েছিল: অনবোর্ডিং ক্যারাউসেল চলছিল (তাই “ছবি নড়ছে”
+# মিথ্যা PASS দিয়েছিল) আর তার উপর SystemUI-র ANR ডায়লগ সব ট্যাপ খেয়ে নিচ্ছিল।
+ONBOARDED=0
+for round in 1 2 3 4; do
+  nudge
+  if tap_in_dump "Get Started"; then sleep 8; fi
+  nudge
+  if tap_in_dump "Sign In" >/dev/null 2>&1; then :; fi   # ছোঁয়া হয় না, শুধু লগের জন্য
+  fetch_ui
+  if grep -q 'text="Home"' /tmp/ui.xml && grep -q 'text="Downloads"' /tmp/ui.xml; then ONBOARDED=1; break; fi
+  sleep 4
+done
+shot 00b-after-onboarding
+uidump 00b-after-onboarding
+if [ "$ONBOARDED" = "1" ]; then
+  claim "onboarding is past, the app shell is up" PASS "bottom bar on screen"
+else
+  claim "onboarding is past, the app shell is up" FAIL "see shot 00b"
+fi
+
+log "==== টাইটেলের পাতা (উইজেট ইনটেন্ট) ===="
+adb shell am start -n "$ACT" --es mh_open_title "$TITLE_EXTRA" 2>&1 | tee -a "$OUT/probe.log"
 sleep 12
-dismiss
-sleep 3
+nudge
+sleep 2
 shot 01-detail
 uidump 01-detail
 screen_text > "$OUT/text-01-detail.txt"
@@ -183,7 +233,8 @@ fi
 # ---------------------------------------------------------------------------
 log "==== দাবি ২: ভিডিও চালু ===="
 dismiss
-tap_text "Play" || adb shell input tap 540 1208
+nudge
+tap_text "Play" || tap_text "Watch" || adb shell input tap 540 1208
 T0=$(date +%s)
 STARTED=0
 for i in $(seq 1 60); do
@@ -192,11 +243,17 @@ for i in $(seq 1 60); do
 done
 T1=$(date +%s)
 MOVING=$(frames_moving)
-{ echo "audio started=$STARTED after $((T1-T0))s"; echo "moving frames (of 3 pairs)=$MOVING"; } >> "$OUT/playback.txt"
-if [ "$STARTED" = "1" ] || [ "${MOVING:-0}" -ge 2 ]; then
-  claim "the film actually plays on the device" PASS "audio=$STARTED in $((T1-T0))s · moving frames $MOVING/3"
+ROT=$(rotation)
+LAND=0; case "$ROT" in *ROTATION_90*|*ROTATION_270*) LAND=1;; esac
+{ echo "audio started=$STARTED after $((T1-T0))s"; echo "moving frames (of 3 pairs)=$MOVING"; echo "rotation=$ROT"; } >> "$OUT/playback.txt"
+# ছবি নড়ছে — কিন্তু সেটা প্লেয়ারের ছবি কি না তার শর্ত: পর্দা ল্যান্ডস্কেপে,
+# কারণ PlayerScreen নিজেই SCREEN_ORIENTATION_SENSOR_LANDSCAPE চায়।
+if [ "$LAND" = "1" ] && { [ "$STARTED" = "1" ] || [ "${MOVING:-0}" -ge 2 ]; }; then
+  claim "the film actually plays on the device" PASS "landscape · audio=$STARTED in $((T1-T0))s · moving $MOVING/3"
+elif [ "$LAND" = "1" ]; then
+  claim "the film actually plays on the device" FAIL "landscape but still · audio=$STARTED · moving $MOVING/3"
 else
-  claim "the film actually plays on the device" FAIL "audio=$STARTED · moving frames $MOVING/3"
+  claim "the film actually plays on the device" FAIL "player never opened ($ROT)"
 fi
 adb shell dumpsys audio > "$OUT/audio-playing.txt" 2>&1
 adb logcat -d 2>/dev/null | grep -Ei 'MediaCodec|c2\.android|OMX|decoder|Video size|DefaultTrackSelector' | tail -200 > "$OUT/codec.txt" 2>&1 || true
