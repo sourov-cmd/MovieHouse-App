@@ -70,12 +70,55 @@ internal fun adoptsRunningStream(
     pageId: Int,
 ): Boolean = !alreadyChecked && handoffMatchesTitle && hostLive && hostId != null && hostId == pageId
 
+/**
+ * NOTHING FOLLOWS THE VIEWER OUT BEFORE IT HAS STARTED (owner, 2026-09-25)
+ * =============================================================================
+ * *“Moviebox এর মতো ভিডিও শুরু না হওয়া অবধি যেনো কখনোই Back করলে PIP ও চালু না হয় এবংকি ভিতরে
+ * ভিতরে ভিডিও না চলে … বের হয়ে গেলেও … একটু অপেক্ষা করলে ভিডিও ভিতরে ভিতরে চালু হয়ে ভিডিওর সাউন্ড
+ * পাওয়া যায়”*.
+ *
+ * He is right on both halves, and they are one fault. A film became [live] the moment a
+ * server was CHOSEN — before a single frame had been decoded — so Back at that moment
+ * opened a floating window over a black rectangle, and the playback the window was holding
+ * went on resolving and then started playing with no picture anywhere: sound out of a page
+ * the viewer had already left.
+ *
+ * A window is for a film that is running. [started] is the player reaching READY — the first
+ * frame — and until then Back is an ordinary Back, and the shell ends the playback rather
+ * than leaving it to start behind the viewer's back (see MainActivity.pop).
+ */
 internal fun backShrinksToWindow(
     live: Boolean,
     playingId: Int?,
     playingType: String?,
     leavingId: Int?,
     leavingType: String?,
-): Boolean = live &&
+    started: Boolean = true,
+): Boolean = live && started &&
     playingId != null && leavingId != null &&
+    playingId == leavingId && playingType == leavingType
+
+/**
+ * BACK FROM THE FULL SCREEN IS NOT A FLOATING WINDOW (owner, 2026-09-25)
+ * =============================================================================
+ * *“বড় পর্দা থেকে Phone এর Back দিয়ে বের হলে … PIP নয় কোনো প্রকারে লোডিং না নিয়েই ছোটো পর্দায়েই
+ * ভিডিও চালু হবে আর বড় পর্দা থেকে Home দিয়ে বের হলে বাইরেই PIP চালু হবে … কিন্তু ভুলটা এইখানে বড়
+ * পর্দা থেকে Back করলে PIP চালু হয় যা দেখতে আনপ্রফেশোনাল লাগে”*.
+ *
+ * Measured in his own recording of 1.2.25: full screen at 30:59, Back, and the film is in
+ * the small floating window over the title page. The shell treated `Screen.Play` exactly
+ * like `Screen.Detail` — both “hold the live stream”, so both shrank into the window.
+ *
+ * They are not the same page. `Screen.Detail` is the title's page and Back leaves the title
+ * altogether, which is where a window belongs. `Screen.Play` sits ON TOP of that page, so
+ * Back from it lands on the page the film is already playing in: the small player, with the
+ * same player and the same surface, so there is nothing to load and nothing to shrink.
+ */
+internal fun backFromFullscreenReturnsToPage(
+    live: Boolean,
+    playingId: Int?,
+    playingType: String?,
+    leavingId: Int?,
+    leavingType: String?,
+): Boolean = live && playingId != null && leavingId != null &&
     playingId == leavingId && playingType == leavingType

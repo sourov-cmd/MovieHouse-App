@@ -244,6 +244,12 @@ fun PlayerScreen(
     /** The picture height Media3 reports for the running stream. 0 until the first frame. */
     var playingHeight by remember(type, id, season, episode) { mutableIntStateOf(0) }
     /**
+     * And its width, which is what tells a 1080P scope film (1920×816) apart from a 816-line
+     * picture. Without it the pill reported the shape of the film instead of its rung —
+     * the owner's “816p” of 2026-09-25. See [snapToRung].
+     */
+    var playingWidth by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    /**
      * The language this row names, if it names one: MovieBox files each dub as its own
      * title and puts the language in the name (”... [Bengali]”). Used to open on that
      * edition's copy and to label the audio pill honestly. Null for an untagged title.
@@ -761,6 +767,7 @@ fun PlayerScreen(
                     videoAspect = size.width * size.pixelWidthHeightRatio / size.height
                     // The one number that cannot be argued with: what is being decoded.
                     playingHeight = size.height
+                    playingWidth = size.width
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {
@@ -924,6 +931,18 @@ fun PlayerScreen(
         if (got.size > 1) editions = got
     }
 
+    /*
+     * The quality list a viewer sees: the Representations the running stream carries, and
+     * the sibling per-rung files of the same subject, season, episode and language edition —
+     * see QualityMenu.kt for what was measured on MovieBox's own answer.
+     */
+    val qualityRows = buildQualityMenu(
+        inStreamHeights = qualities.map { it.height },
+        sources = sources,
+        current = chosen,
+        cap = qualityCap,
+    )
+
     // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere,
     // then any edition the catalogue lists that no server here carried.
     val audioRows = buildAudioMenu(
@@ -994,6 +1013,8 @@ fun PlayerScreen(
         Pip.Frontmost.fullscreen = object : Pip.Frontmost.Controls {
             override val playing: Boolean get() = player.isPlaying
             override val aspect: Float get() = videoAspect
+            // Nothing floats before the first frame (owner, 2026-09-25).
+            override val started: Boolean get() = startedOnce
             override fun playPause() { if (player.isPlaying) player.pause() else player.play() }
             override fun nudge(ms: Long) {
                 player.seekTo((player.currentPosition + ms).coerceIn(0, player.duration.coerceAtLeast(0)))
@@ -1522,7 +1543,11 @@ fun PlayerScreen(
                                 )
                             ) { sheet = Sheet.AUDIO }
                         }
-                        Pill(qualityLabel(qualities, qualityCap, playingHeight)) { sheet = Sheet.QUALITY }
+                        Pill(
+                            qualityPillLabel(
+                                qualityRows, qualityCap, chosen?.height, playingWidth, playingHeight,
+                            )
+                        ) { sheet = Sheet.QUALITY }
                         Pill(
                             chosen?.let { c ->
                                 val n = c.provider.ifBlank { "Servers" }
@@ -1568,21 +1593,60 @@ fun PlayerScreen(
                     }
                     Sheet.QUALITY -> {
                         SheetTitle("Quality")
-                        if (qualities.isEmpty()) {
+                        if (qualityRows.isEmpty()) {
                             Text(
-                                "This server sends one fixed picture size, so there is nothing to switch between.",
+                                "This copy is published at one picture size, so there is nothing to switch between.",
                                 color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
                             )
                         } else {
+                            val nowRung = advertisedRung(
+                                chosen?.height, playingWidth, playingHeight,
+                                adaptive = qualityRows.any { it.inStream },
+                            )
                             SheetRow(
-                                if (playingHeight > 0) "Auto (now ${playingHeight}p)" else "Auto",
+                                if (nowRung > 0) "Auto (now " + rungLabel(nowRung) + ")" else "Auto",
                                 qualityCap <= 0,
                             ) { qualityCap = 0; sheet = Sheet.NONE }
-                            qualities.forEach { q ->
-                                SheetRow(q.label, qualityCap == q.height) { qualityCap = q.height; sheet = Sheet.NONE }
+                            qualityRows.forEach { q ->
+                                SheetRow(q.label, q.selected || qualityCap == q.height) {
+                                    /*
+                                     * NOTHING BUT THE PICTURE CHANGES (owner, 2026-09-25)
+                                     * -----------------------------------------------------
+                                     * A rung inside the running stream is a track-selection
+                                     * ceiling: the audio track, the position, the subtitles and
+                                     * the speed are not touched at all, which is why theirs
+                                     * switches with no reload and no silence.
+                                     *
+                                     * A rung that is its own file is moved to at the very second
+                                     * the viewer is on ([seekTarget]); the language they chose,
+                                     * their subtitles and their speed are re-applied to the new
+                                     * file by this screen's own effects, so only the picture
+                                     * changes there too.
+                                     */
+                                    if (q.inStream || q.sourceUrl.isBlank()) {
+                                        qualityCap = q.height
+                                    } else {
+                                        val target = sources.firstOrNull { it.url == q.sourceUrl }
+                                        if (target != null) {
+                                            seekTarget = player.currentPosition
+                                            qualityCap = 0
+                                            chosen = target
+                                            mirrorIndex = -1
+                                            attempt = 0
+                                            containerAttempt = 0
+                                            pass = 0
+                                            failed = false
+                                        }
+                                    }
+                                    flash = q.label
+                                    flashSide = 0
+                                    flashSeq += 1
+                                    sheet = Sheet.NONE
+                                }
                             }
                             Text(
-                                "Read from the running stream, so every choice here is one the server really carries.",
+                                "Read from the stream itself and from the library's own copies of this " +
+                                    "title, so every choice here is one that really exists.",
                                 color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                             )
                         }

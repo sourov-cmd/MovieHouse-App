@@ -7,6 +7,37 @@
  },
  "releases": [
   {
+   "versionCode": 48,
+   "versionName": "1.2.26",
+   "date": "2026-09-25",
+   "highlights": [
+    {
+     "title": "Pick your picture quality",
+     "body": "Tap the quality button while a film is playing and choose 480P, 720P or 1080P. The film keeps playing from the same second, in the same language, with your subtitles and your speed untouched."
+    },
+    {
+     "title": "Films open faster",
+     "body": "Titles now open on the library's own adaptive stream, so the picture arrives in a moment and climbs to the best quality your line can carry."
+    },
+    {
+     "title": "Back leaves you on the title, still watching",
+     "body": "Coming out of full screen puts the film straight back into the player on the title page, playing on. Leaving by the phone's Home button still floats it over everything else."
+    },
+    {
+     "title": "One floating window",
+     "body": "The window inside the app is the same shape and carries the same three controls as the one over your home screen, and tapping it opens the film exactly where you left it."
+    },
+    {
+     "title": "The main page keeps your place",
+     "body": "Open a title from any shelf and come back: the page is where you were, and every shelf is still scrolled to the poster you had reached."
+    },
+    {
+     "title": "Nothing plays behind you",
+     "body": "Leave a title before the picture appears and it stops there, with no sound following you out of the page."
+    }
+   ]
+  },
+  {
    "versionCode": 47,
    "versionName": "1.2.25",
    "date": "2026-09-24",

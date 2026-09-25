@@ -76,6 +76,8 @@ object Pip {
         interface Controls {
             val playing: Boolean
             val aspect: Float
+            /** True once this player has a picture: nothing floats before the first frame. */
+            val started: Boolean get() = true
             fun playPause()
             fun nudge(ms: Long)
         }
@@ -89,6 +91,8 @@ object Pip {
 
         val playing: Boolean get() = current?.playing ?: PlaybackHost.playing
         val aspect: Float get() = current?.aspect ?: PlaybackHost.aspect
+        /** Whether whoever is frontmost has really started (owner, 2026-09-25). */
+        val started: Boolean get() = current?.started ?: PlaybackHost.started
         fun playPause() {
             val f = current
             if (f != null) f.playPause() else PlaybackHost.playPause()
@@ -101,6 +105,34 @@ object Pip {
         val live: Boolean get() = current != null || (PlaybackHost.live && !PlaybackHost.handedOver)
     }
 
+    /**
+     * THE SHAPE OF THE FLOATING WINDOW — MEASURED OFF THEIRS (owner, 2026-09-25)
+     * =========================================================================
+     * *“একই টাইটেলের কিন্তু Moviebox এর বাইরের PIP টার চেয়ে আমাদের বাইরের PIP টা একটু বেশি
+     * চ্যাপ্টা মনে হচ্ছে কি না আপনার এটা কি ঠিকই আছে নাকি ভুল?”*
+     *
+     * It is not his eyes. Measured off his two recordings of the SAME title on the SAME
+     * launcher, both windows resting on the same bottom edge and the same right edge:
+     *
+     *     MovieBox   362 × 183 px   aspect ≈ 1.98
+     *     MovieHouse 362 × 155 px   aspect ≈ 2.34
+     *
+     * The platform caps how wide the window may be, so the shape decides the height, and
+     * ours came out 28 px shorter. The film is `Don't Be Shy [Hindi]`, whose picture is
+     * 2542×1080 (2.353:1), and this file asked for exactly that — [PictureInPictureParams]
+     * was handed the film's own ratio, clamped only at Android's own 2.35 limit. Theirs
+     * stops at about 2:1 and lets the bars fall inside the window: 362 / 2.0 = 181 px,
+     * their window to within the two pixels the measurement can resolve.
+     *
+     * So the window is asked for at the film's shape, never flatter than 2:1 and never
+     * taller than 1:2, and the picture is fitted inside it ([FittedPicture]) so a scope
+     * film keeps its black bars instead of the window losing its height. Both windows use
+     * this one rule — the in-app one sizes itself from it too — which is the whole of
+     * *“PIP দুই রকম বা ২ টা না রেখে … একটাই”*.
+     */
+    fun windowAspect(videoAspect: Float): Float =
+        (videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)).coerceIn(0.5f, 2.0f)
+
     private fun action(context: Context, what: String, iconRes: Int, title: String): RemoteAction {
         val intent = Intent(ACTION).setPackage(context.packageName).putExtra(EXTRA, what)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -109,11 +141,7 @@ object Pip {
     }
 
     private fun params(context: Context, aspect: Float, playing: Boolean): PictureInPictureParams {
-        // Android refuses anything outside about 0.42..2.39, and a refusal is an exception,
-        // so the video's shape is clamped into what the platform will accept. A 9:16 short
-        // (0.5625) is inside that range, which is why a short now gets a tall window.
-        val safe = aspect.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.5f, 2.35f) ?: (16f / 9f)
-        val num = (safe * 1000f).toInt().coerceAtLeast(1)
+        val num = (windowAspect(aspect) * 1000f).toInt().coerceAtLeast(1)
         val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(num, 1000))
         runCatching {
             builder.setActions(

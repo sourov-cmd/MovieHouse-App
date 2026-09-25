@@ -87,6 +87,9 @@ object MovieBoxMobile {
     // -------------------------------------------------- pure, testable pieces
 
     /** Base64 without android.util or java.util.Base64: minSdk is 24 and tests run on the JVM. */
+    /** The head of every source id this file builds; see [rungFamily]. */
+    const val SOURCE_ID_PREFIX = "moviebox-mb:"
+
     object B64 {
         private const val A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -196,16 +199,61 @@ object MovieBoxMobile {
     )
 
     /**
-     * The folder the real stream lives in, read out of the CloudFront policy.
-     * Returns null for anything that is not a signed policy we understand.
+     * MovieBox's OTHER signature, and the one they use today.
+     * =========================================================================
+     * THE OWNER, 2026-09-25: *“Moviebox এর কোয়ালিটি পরিবর্তন করা যায় কিন্তু আমাদের কোয়ালিটি
+     * পরিবর্তন করা যায় না”*.
+     *
+     * Measured live on 2026-09-25 against `play-info/v2`: not one subject answers with a
+     * `CloudFront-Policy` any more. Every one of them answers with
+     *
+     *     Edge-Cache-Cookie=urlprefix=<base64url of the folder>:sign=<md5>:t=<expiry>
+     *
+     * for example `urlprefix=aHR0cHM6Ly9zYmNkbjUuaGFrdW5heW1hdGF0YS5jb20vZGFzaC84MzU0ODMx…`
+     * → `https://sbcdn5.hakunaymatata.com/dash/8354831442492420328_0_0_1080_h265_248/`,
+     * whose `index.mpd` answers 200 with three video representations (1080/720/480) and a
+     * separate audio set, and whose segments answer 200 with this cookie and 403 without.
+     *
+     * [policyFolder] read the CloudFront name alone, so the whole adaptive family was
+     * dropped (`continue`) for every title — sampled over 20 titles the same day: 18 have a
+     * real DASH folder today and 1.2.25 could read **none** of them. That is why the Quality
+     * sheet had nothing to offer, and why a film opened on a multi-gigabyte progressive file
+     * instead (whose 7 MB index has to be fetched before the first frame — the same fault is
+     * behind *“আমাদের ভিডিও চালু হতে … বেশি সময় নেয়”*).
+     *
+     * The base64 here is the URL-safe alphabet with the padding left off, which is NOT the
+     * alphabet CloudFront uses for its policies; both are tried and the one that yields an
+     * http(s) URL wins, so a server that goes back to the old signature keeps working.
+     */
+    fun edgeCachePrefix(raw: String): String? {
+        val value = raw.split(':').firstOrNull { it.startsWith("urlprefix=") }
+            ?.substringAfter("urlprefix=")?.trim()
+            ?: return null
+        if (value.isEmpty()) return null
+        // B64.decode already reads the URL-safe alphabet and tolerates missing padding.
+        val fromUrlSafe = runCatching { String(B64.decode(value)) }.getOrNull()
+        if (fromUrlSafe != null && fromUrlSafe.startsWith("http")) return fromUrlSafe
+        val fromCloudFront = runCatching { String(cloudFrontDecode(value)) }.getOrNull()
+        if (fromCloudFront != null && fromCloudFront.startsWith("http")) return fromCloudFront
+        return null
+    }
+
+    /**
+     * The folder the real stream lives in, read out of whichever signature this answer
+     * carries: MovieBox's current `Edge-Cache-Cookie`, or the older CloudFront policy.
+     * Returns null for anything that is not a signed folder we understand.
      */
     fun policyFolder(signCookie: String): String? = runCatching {
-        val raw = signCookie.split(";")
+        val parts = signCookie.split(";")
             .mapNotNull { part ->
                 val i = part.indexOf('=')
                 if (i <= 0) null else part.substring(0, i).trim() to part.substring(i + 1)
             }
-            .firstOrNull { it.first == "CloudFront-Policy" }?.second ?: return null
+        parts.firstOrNull { it.first.equals("Edge-Cache-Cookie", true) }?.second?.let { raw ->
+            val folder = edgeCachePrefix(raw)
+            if (folder != null) return@runCatching folder.trimEnd('*')
+        }
+        val raw = parts.firstOrNull { it.first == "CloudFront-Policy" }?.second ?: return null
         val text = String(cloudFrontDecode(raw))
         val res = runCatching {
             JSONObject(text).getJSONArray("Statement").getJSONObject(0).getString("Resource")
@@ -225,6 +273,23 @@ object MovieBoxMobile {
 
     /** Two links to the same copy differ only in their signature, so compare the path. */
     fun fileIdentity(url: String): String = url.substringBefore('?')
+
+    /**
+     * Which episode a source belongs to, from the id this file writes.
+     *
+     * Every source built here is identified `<origin>:<subjectId>:<se>:<ep>:<family>:<rest>`,
+     * so the first four fields are the episode and everything after them is which copy of it.
+     * Two sources sharing this prefix are two rungs of the same thing — which is what the
+     * Quality menu offers when the copy playing is one whole file per rung rather than one
+     * adaptive stream (see ui/player/QualityMenu.kt). Null for anything not built here, so a
+     * third-party source never joins a rung family.
+     */
+    fun rungFamily(id: String): String? {
+        if (!id.startsWith(SOURCE_ID_PREFIX)) return null
+        val parts = id.split(":")
+        if (parts.size < 4) return null
+        return parts.take(4).joinToString(":")
+    }
 
     /**
      * The third family: `play-info`'s own `resources[]`, which nothing in this app read

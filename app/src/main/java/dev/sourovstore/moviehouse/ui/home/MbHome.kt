@@ -101,6 +101,37 @@ private fun allowed(cards: List<Card>): List<Card> =
  */
 internal object MbHomeMemory {
     var tab: String? = null
+
+    /*
+     * THE PAGE COMES BACK THE SIZE IT WAS (owner, 2026-09-25)
+     * =========================================================================
+     * *“Homepage থেকে K-Drama এর কোনো ভিডিও চালু করেছি বা ... Poster গুলো Swipe করে করে কিছুদূর
+     * গিয়ে কোনো ভিডিও চালু করার পরে Back করলে দেখি Homepage এর যে যায়গায় ছিলাম সে যায়গায় না
+     * থেকে অন্য কথাও চলে গেছে”*.
+     *
+     * Two things were lost when the page left the composition, and together they produce
+     * exactly that: landing somewhere else rather than at the beginning.
+     *
+     *  ১. The shelves this tab had FETCHED (their own live shelf list, and their billboard)
+     *     were held in `remember { mutableStateMapOf() }`. Leaving the page dropped them,
+     *     so on the way back the page was briefly a much shorter page — and the vertical
+     *     position the shell restores (“item 14, offset 260”) is an index into a list that
+     *     no longer has fourteen items, which lands the viewer on a different shelf.
+     *  ২. Each shelf's sideways position was a `LazyListState` created with
+     *     `remember(rail.id)`, which is not saveable either, so every rail also snapped
+     *     back to its first poster (see MbRail).
+     *
+     * Both now live outside composition, next to everything else the page has already
+     * loaded, and are thrown away only when Family Mode changes what a shelf may hold.
+     */
+    val liveShelves = androidx.compose.runtime.mutableStateMapOf<String, List<MovieBoxClient.Rail>>()
+    val heroes =
+        androidx.compose.runtime.mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
+
+    fun clear() {
+        liveShelves.clear()
+        heroes.clear()
+    }
     /**
      * The shelf page that was open, kept whole rather than by id.
      *
@@ -150,7 +181,7 @@ fun MbHome(
      * Kept per tab for as long as the screen lives, so coming back to a tab does not
      * re-fetch it; a shelf they have withdrawn simply stops being drawn.
      */
-    val liveShelves = remember { mutableStateMapOf<String, List<MovieBoxClient.Rail>>() }
+    val liveShelves = MbHomeMemory.liveShelves
     val openTab = tabs.firstOrNull { it.id == tabId }
     LaunchedEffect(tabId, openTab?.srcTab) {
         val t = openTab ?: return@LaunchedEffect
@@ -166,9 +197,7 @@ fun MbHome(
      * into that slot instead — which is his *"পোস্টার ভালোমতো বুঝা যায় না ... কেটে যায়"*.
      * Read once per tab, kept for as long as the screen lives.
      */
-    val heroes = remember {
-        mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
-    }
+    val heroes = MbHomeMemory.heroes
     LaunchedEffect(tabId, openTab?.srcTab) {
         val t = openTab ?: return@LaunchedEffect
         if (t.srcTab <= 0 || heroes.containsKey(t.id)) return@LaunchedEffect
@@ -959,7 +988,20 @@ private fun MbRail(
      *    row starts where that chip was left, and a new chip starts at the beginning.
      */
     val chipsState = rememberLazyListState()
-    val state = remember(rail.id) { LazyListState() }
+    /*
+     * And the shelf opens where the viewer left it (owner, 2026-09-25) — the position is
+     * kept next to this shelf's cards in [MbMemory], because a state created here is lost
+     * with the page while the cards are not, and restoring cards without their position is
+     * what put him "অন্য কথাও" on the way back.
+     */
+    val state = remember(rail.id) {
+        val at = MbMemory.railPosition(rail.id)
+        LazyListState(at.first, at.second)
+    }
+    LaunchedEffect(rail.id) {
+        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+            .collect { (index, offset) -> MbMemory.rememberRailPosition(rail.id, index, offset) }
+    }
 
     suspend fun loadNext() {
         if (loading || !more) return
