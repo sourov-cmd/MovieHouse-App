@@ -223,7 +223,7 @@ class AudioMenuTest {
         assertNull(audioSwitchNote("te", listOf(track("", "Original", 0, selected = true))))
         // A file that plainly states another language still gets named.
         assertEquals(
-            "This server plays English, not Telugu.",
+            "This copy plays English, not Telugu.",
             audioSwitchNote("te", listOf(track("eng", "English", 0, selected = true))),
         )
     }
@@ -234,7 +234,7 @@ class AudioMenuTest {
         assertNull(audioSwitchNote("hi", listOf(track("hin", "Hindi", 0, selected = true))))
         // Asked for Hindi and the file turned out to be English: say so, name the truth.
         val note = audioSwitchNote("hi", listOf(track("eng", "English", 0, selected = true)))
-        assertEquals("This server plays English, not Hindi.", note)
+        assertEquals("This copy plays English, not Hindi.", note)
         // Nothing asked, nothing claimed.
         assertNull(audioSwitchNote(null, listOf(track("eng", "English", 0, selected = true))))
         // Tracks not read yet: stay quiet rather than accuse a server.
