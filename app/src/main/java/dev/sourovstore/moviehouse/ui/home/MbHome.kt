@@ -995,8 +995,13 @@ private fun MbRail(
      * what put him "অন্য কথাও" on the way back.
      */
     val state = remember(rail.id) {
+        // Where this shelf was left — but never past where it can go. A shelf that came
+        // back shorter than it was (Family Mode flipped, a refresh dropped a title) would
+        // otherwise be asked to open at a poster that no longer exists.
         val at = MbMemory.railPosition(rail.id)
-        LazyListState(at.first, at.second)
+        val last = (MbMemory.cardsOf(rail.id).size - 1).coerceAtLeast(0)
+        val index = at.first.coerceIn(0, last)
+        LazyListState(index, if (index == at.first) at.second.coerceAtLeast(0) else 0)
     }
     LaunchedEffect(rail.id) {
         snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
