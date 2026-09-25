@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# MovieHouse on-device probe v2 — এমুলেটরে অ্যাপ ইনস্টল করে, onboarding পার
-# করে, হোমে স্ক্রল করে, একটা টাইটেল খুলে ভিডিও চালায়, তারপর Back/Home দিয়ে
-# PIP ও স্ক্রল-পজিশন যাচাই করে। প্রতিটা ধাপের স্ক্রিনশট, UI ডাম্প ও ভিডিও থাকে।
+# MovieHouse on-device probe v3 — v2-এর সবকিছু, আর ১.২.২৬-এর জন্য তিনটা নতুন
+# প্রমাণ: (১) Quality মেনুতে সত্যিই rung আছে কি না ও বদলালে ভিডিও চলতে থাকে
+# কি না, (২) ফুলস্ক্রিন থেকে Back করলে PIP নয় — টাইটেলের পাতা, (৩) হোমের
+# স্ক্রল ও সারির জায়গা ফিরে আসে কি না। প্রতিটা ধাপের স্ক্রিনশট, UI ডাম্প ও ভিডিও থাকে।
 set -uo pipefail
 
 OUT=proof-out
@@ -48,6 +49,18 @@ tap_text() {
   adb shell input tap $(( (x1+x2)/2 )) $(( (y1+y2)/2 ))
   log "tap_text: '$needle' at $(( (x1+x2)/2 )),$(( (y1+y2)/2 ))"
   return 0
+}
+
+claim() {  # claim <name> <PASS|FAIL|INFO> <detail>
+  printf '%-44s %-5s %s\n' "$1" "$2" "${3:-}" >> "$OUT/claims.txt"
+  log "CLAIM $1 = $2 ${3:-}"
+}
+
+# the text of every node on screen right now, one per line
+screen_text() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -o 'text="[^"]*"' \
+    | sed -E 's/text="([^"]*)"/\1/' | grep -v '^$'
 }
 
 in_pip() {  # PIP-এ আছে কি না — হ্যাঁ/না লগে
@@ -145,6 +158,49 @@ shot 10-fullscreen-controls
 uidump 10-fullscreen-controls
 dump "fullscreen controls"
 
+log "==== Quality মেনু (১.২.২৬) ===="
+QPILL=""
+for t in "1080P" "720P" "480P" "2160P" "Quality"; do
+  if screen_text | grep -qx "$t"; then QPILL="$t"; break; fi
+done
+if [ -n "$QPILL" ]; then
+  claim "quality pill on the control bar" PASS "reads $QPILL"
+  screen_text > "$OUT/text-before-quality.txt"
+  tap_text "$QPILL"; sleep 3
+  shot 10b-quality-sheet
+  uidump 10b-quality-sheet
+  screen_text > "$OUT/text-quality-sheet.txt"
+  ROWS=$(grep -cE '^(2160|1440|1080|720|576|480|360|240)P$' "$OUT/text-quality-sheet.txt" || true)
+  if [ "${ROWS:-0}" -ge 2 ]; then
+    claim "quality sheet offers more than one rung" PASS "$ROWS rungs"
+  else
+    claim "quality sheet offers more than one rung" FAIL "$ROWS rungs"
+  fi
+  POS_BEFORE=$(grep -oE '[0-9]+:[0-9]{2}(:[0-9]{2})?/' "$OUT/text-before-quality.txt" | head -1)
+  PICK=""
+  for t in "720P" "480P" "1080P"; do
+    if grep -qx "$t" "$OUT/text-quality-sheet.txt" && [ "$t" != "$QPILL" ]; then PICK="$t"; break; fi
+  done
+  if [ -n "$PICK" ]; then
+    tap_text "$PICK"; sleep 8
+    shot 10c-after-quality-switch
+    uidump 10c-after-quality-switch
+    screen_text > "$OUT/text-after-quality.txt"
+    if grep -qx "$PICK" "$OUT/text-after-quality.txt"; then
+      claim "the pill follows the rung chosen" PASS "$QPILL -> $PICK"
+    else
+      claim "the pill follows the rung chosen" INFO "controls may have faded; see shot 10c"
+    fi
+    POS_AFTER=$(grep -oE '[0-9]+:[0-9]{2}(:[0-9]{2})?/' "$OUT/text-after-quality.txt" | head -1)
+    claim "clock across the quality switch" INFO "before=${POS_BEFORE:-?} after=${POS_AFTER:-?}"
+  else
+    claim "a second rung to switch to" FAIL "only $QPILL offered"
+  fi
+  adb shell input keyevent KEYCODE_BACK; sleep 2      # close the sheet
+else
+  claim "quality pill on the control bar" FAIL "no rung text on screen"
+fi
+
 log "==== ফুলস্ক্রিন থেকে BACK (PIP হওয়া উচিত নয়) ===="
 adb shell input keyevent KEYCODE_BACK
 sleep 5
@@ -152,6 +208,18 @@ shot 11-after-back-from-fullscreen
 uidump 11-after-back-from-fullscreen
 dump "after BACK from fullscreen"
 in_pip "after BACK from fullscreen"
+PINNED=$(adb shell dumpsys activity activities 2>/dev/null | grep -Eic 'PinnedTask|windowingMode=pinned|WINDOWING_MODE_PINNED')
+if [ "${PINNED:-0}" -eq 0 ]; then
+  claim "BACK from full screen does not float" PASS "pinned-matches=0"
+else
+  claim "BACK from full screen does not float" FAIL "pinned-matches=$PINNED"
+fi
+screen_text > "$OUT/text-after-back.txt"
+if grep -qiE 'Add to list|Download|Share' "$OUT/text-after-back.txt"; then
+  claim "BACK from full screen lands on the title page" PASS "page controls on screen"
+else
+  claim "BACK from full screen lands on the title page" FAIL "see shot 11"
+fi
 
 log "==== ফুলস্ক্রিনে ফিরে HOME (PIP হওয়া উচিত) ===="
 for t in "Fullscreen" "fullscreen" "Full screen" "Expand"; do tap_text "$t" && { sleep 5; break; }; done
@@ -169,6 +237,15 @@ adb shell input keyevent KEYCODE_BACK; sleep 5
 shot 13-back-to-home
 uidump 13-back-to-home           # <= 04/05-এর সাথে মিলিয়ে স্ক্রল-পজিশন যাচাই
 dump "back to home (scroll position?)"
+screen_text > "$OUT/text-13-home.txt"
+if [ -f "$OUT/ui-05-row-swiped.xml" ]; then
+  tr '>' '\n' < "$OUT/ui-05-row-swiped.xml" | grep -o 'text="[^"]*"' | sed -E 's/text="([^"]*)"/\1/' \
+    | grep -v '^$' | sort -u > "$OUT/text-05-sorted.txt"
+  sort -u "$OUT/text-13-home.txt" > "$OUT/text-13-sorted.txt"
+  SAME=$(comm -12 "$OUT/text-05-sorted.txt" "$OUT/text-13-sorted.txt" | wc -l)
+  TOTAL=$(wc -l < "$OUT/text-05-sorted.txt")
+  claim "home shows what it showed before the title" INFO "$SAME of $TOTAL labels back"
+fi
 
 log "==== stop recording ===="
 adb shell pkill -INT screenrecord 2>/dev/null || true
@@ -185,6 +262,9 @@ adb shell dumpsys window > "$OUT/window-final.txt" 2>&1
 if [ -f "$OUT/logcat-full.txt" ] && [ "$(wc -c < "$OUT/logcat-full.txt")" -gt 3000000 ]; then
   tail -c 3000000 "$OUT/logcat-full.txt" > "$OUT/logcat-tail.txt" && rm -f "$OUT/logcat-full.txt"
 fi
+
+log "==== claims ===="
+if [ -f "$OUT/claims.txt" ]; then cat "$OUT/claims.txt" | tee -a "$OUT/probe.log"; fi
 
 log "==== done ===="
 ls -la "$OUT" | tee -a "$OUT/probe.log"
