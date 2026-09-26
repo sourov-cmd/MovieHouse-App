@@ -31,6 +31,32 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 enum class Tab { HOME, CLIPS, MUSIC, SEARCH, DOWNLOADS, PROFILE }
 
 /**
+ * WHERE THE APP GOES WHEN THE CONNECTION COMES BACK (owner, 2026-09-26: *“আর যেটা আপনার চোখে
+ * পরলো ওইটাও ঠিক করেন”*)
+ * ---------------------------------------------------------------------------------------
+ * Opening the app with no connection parks it on Downloads, which is right — nothing else
+ * can be shown. What was wrong is that it stayed there after the line came back: the viewer
+ * was left looking at their own files with a working connection behind them.
+ *
+ * So the tab it was parked FROM is remembered, and when the connection returns the app goes
+ * back to it — but only if the viewer has not moved in the meantime. If they chose a tab
+ * themselves, or opened a page on top of the shell, nothing is taken away from them.
+ *
+ * @param parkedFrom the tab that was showing when the connection dropped, null when the app
+ *                   was not parked by the connection at all
+ * @param now        the tab showing right now
+ * @param stackDepth how many screens are open; 1 is the shell alone
+ * @return the tab to move to, or null for "leave it alone"
+ */
+fun tabAfterReconnect(parkedFrom: Tab?, now: Tab, stackDepth: Int): Tab? {
+    if (parkedFrom == null) return null            // never parked: not ours to move
+    if (now != Tab.DOWNLOADS) return null          // they picked a tab themselves
+    if (stackDepth > 1) return null                // they are reading a page on top of it
+    if (parkedFrom == Tab.DOWNLOADS) return null   // they were on Downloads anyway
+    return parkedFrom
+}
+
+/**
  * A floating pill that clears the system navigation bar, the way Netflix does it, so the
  * last rail is never trapped underneath it. It slides away while the list is moving and
  * animates back the moment scrolling stops.

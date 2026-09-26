@@ -482,7 +482,7 @@ object PlaybackHost {
     private fun startChosen() {
         val p = exo ?: return
         val s = chosen ?: return
-        val http = httpFactory(s.headers)
+        val http = streamFactory(s.headers)
         val ladder = containerLadder(s.type, s.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()

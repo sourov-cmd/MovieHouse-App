@@ -345,7 +345,11 @@ object Downloads {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(25_000)
-        return ResolvingDataSource.Factory(http, ResolvingDataSource.Resolver { spec: DataSpec ->
+        // Their DASH CDN paces one request at ~512 kbps (measured 2026-09-26), so a download
+        // that reads through one socket crawls exactly like playback did. Same cure: each read
+        // is split across several range requests.
+        val fast = dev.sourovstore.moviehouse.data.ParallelHttpDataSource.Factory(http)
+        return ResolvingDataSource.Factory(fast, ResolvingDataSource.Resolver { spec: DataSpec ->
             val extra = headersFor(spec.uri.toString())
             if (extra.isEmpty()) spec else spec.withAdditionalHeaders(extra)
         })

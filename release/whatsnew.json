@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 49,
+   "versionName": "1.2.27",
+   "date": "2026-09-26",
+   "highlights": [
+    {
+     "title": "Films start quickly again",
+     "body": "The player now pulls a stream through several connections at once, so the picture arrives without the wait some titles had, and stays at the quality your line can carry."
+    },
+    {
+     "title": "1080P that actually runs",
+     "body": "The top rung of the adaptive stream now has the bandwidth it needs, so choosing 1080P gives you 1080P instead of a spinner."
+    },
+    {
+     "title": "Downloads pull harder",
+     "body": "The same change is behind every download, so files come in several times faster on the servers that hold one connection back."
+    },
+    {
+     "title": "Back on the line, back where you were",
+     "body": "Opening the app with no connection still takes you to your downloads, and the moment the connection returns you are back on the page you came from."
+    }
+   ]
+  },
+  {
    "versionCode": 48,
    "versionName": "1.2.26",
    "date": "2026-09-25",

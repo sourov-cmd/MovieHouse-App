@@ -700,7 +700,7 @@ fun PlayerScreen(
             }
         }
         status = ""
-        val http = httpFactory(src.headers)
+        val http = streamFactory(src.headers)
         val ladder = containerLadder(src.type, src.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val builder = MediaItem.Builder().setUri(url)

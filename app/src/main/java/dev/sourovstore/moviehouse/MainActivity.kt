@@ -74,6 +74,7 @@ import dev.sourovstore.moviehouse.ui.music.MusicScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Screen
 import dev.sourovstore.moviehouse.ui.nav.Tab
+import dev.sourovstore.moviehouse.ui.nav.tabAfterReconnect
 import dev.sourovstore.moviehouse.ui.nav.gatedStack
 import dev.sourovstore.moviehouse.ui.nav.navKey
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
@@ -275,13 +276,21 @@ class MainActivity : ComponentActivity() {
                 // No connection means nothing can be streamed, so the app goes where the
                 // viewer's own downloads are. When it comes back, the feed is refetched
                 // once, by itself.
+                // Which tab the connection took them away from, so it can be given back.
+                var parkedFrom by remember { mutableStateOf<Tab?>(null) }
                 LaunchedEffect(Connectivity.online) {
                     if (!Connectivity.online) {
+                        if (parkedFrom == null) parkedFrom = tab
                         stack.clear(); stack.add(Screen.Shell)
                         tab = Tab.DOWNLOADS
-                    } else if (Connectivity.wasOffline) {
-                        Connectivity.acknowledgeReturn()
-                        if (feed == null) reload += 1
+                    } else {
+                        if (Connectivity.wasOffline) {
+                            Connectivity.acknowledgeReturn()
+                            if (feed == null) reload += 1
+                        }
+                        // Back where they were before the line dropped — see [tabAfterReconnect].
+                        tabAfterReconnect(parkedFrom, tab, stack.size)?.let { tab = it }
+                        parkedFrom = null
                     }
                 }
 

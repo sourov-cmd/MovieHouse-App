@@ -1,7 +1,9 @@
 package dev.sourovstore.moviehouse.ui.player
 
 import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import dev.sourovstore.moviehouse.data.ParallelHttpDataSource
 import kotlin.math.abs
 
 /**
@@ -75,6 +77,17 @@ internal fun httpFactory(headers: Map<String, String>): DefaultHttpDataSource.Fa
         .setReadTimeoutMs(20_000)
         .apply { if (rest.isNotEmpty()) setDefaultRequestProperties(rest) }
 }
+
+/**
+ * The factory the players read film bytes through.
+ *
+ * It is [httpFactory] with one thing added: a read big enough to be worth it is served by
+ * several range requests at once ([ParallelHttpDataSource]). Their DASH CDN paces ONE
+ * request at about 512 kbps — measured 2026-09-26 — which is less than their own 1080p
+ * rung needs, so a single connection can never keep that stream fed. Several can.
+ */
+internal fun streamFactory(headers: Map<String, String>): DataSource.Factory =
+    ParallelHttpDataSource.Factory(httpFactory(headers))
 
 /** True when the failure is the container being read the wrong way, not the server dying. */
 internal fun isContainerProblem(code: Int): Boolean = code in 3001..3004
