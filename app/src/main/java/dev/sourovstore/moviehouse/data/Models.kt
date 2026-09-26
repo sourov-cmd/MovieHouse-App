@@ -317,7 +317,35 @@ data class PlaySource(
      * server sheet gives it (see [vipLabel]).
      */
     val origin: Boolean = false,
+    /**
+     * Every picture size this one copy can deliver, when the copy itself says so.
+     *
+     * An origin DASH folder publishes its whole ladder in one field (`resolutions`
+     * "1080,720,480"), and until now only the first number survived — which is why the
+     * Quality sheet of a title MovieBox lists as 480P/720P/1080P could offer no 720P at
+     * all (owner, 2026-09-26). Empty for anything that publishes a single size.
+     */
+    val rungs: List<Int> = emptyList(),
 ) {
+
+    /**
+     * WHICH LANGUAGE EDITION THIS COPY IS (owner, 2026-09-26)
+     * -------------------------------------------------------------------------------
+     * *“যেই অডিও দেখায় সেই অনুযায়ী অডিও না চলে অন্য ভাষায় চলা”*.
+     *
+     * Measured on his own title the same day: `Don't Be Shy [Hindi]` was asked for, the
+     * Hindi copy would not start on this device, and failover walked straight out of the
+     * Hindi edition into `Server 8 · English dub` — which then played, in English, under a
+     * page still reading “Hindi dub”. The server list holds every language edition of the
+     * film side by side, so "the next server" is very often another language.
+     *
+     * An origin copy belongs to the subject it was resolved from; that subject IS the
+     * edition. Anything else falls back to the label it was published under.
+     */
+    val editionKey: String get() =
+        if (id.startsWith("moviebox:") || id.startsWith("moviebox-mb:"))
+            id.split(":").getOrNull(1).orEmpty()
+        else label.trim().lowercase()
     /**
      * The word the server sheet puts on an origin server, and the only marker of it the
      * viewer ever sees.
@@ -353,6 +381,17 @@ data class PlaySource(
         remux -> 30
         is4k && hardAudio -> 14
         is4k -> 25
+        /*
+         * A DASH copy is given longer than a single file, because it legitimately needs
+         * longer: the manifest, then an initialisation segment per track, then the first
+         * media segments — and when the viewer is resuming an hour and a half in, all of
+         * that happens after a seek. Measured on 2026-09-26, the origin's 1080p HEVC DASH
+         * of `Don't Be Shy [Hindi]` was still filling its buffer at nine seconds and the
+         * watchdog dropped it; what the viewer saw was “the DASH ones do not play”
+         * (owner, same day). Fourteen seconds is enough for that start and still short
+         * enough that a genuinely dead server is left behind quickly.
+         */
+        type == "dash" -> 14
         else -> 9
     }
 }

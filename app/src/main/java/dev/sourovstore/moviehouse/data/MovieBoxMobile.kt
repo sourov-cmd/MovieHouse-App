@@ -2490,7 +2490,9 @@ object MovieBoxMobile {
             if (!MbIdentity.folderPlayable(folder)) continue
             val dur = st.optInt("duration")
             if (!MbIdentity.durationOk(expectMin, dur)) continue
-            val height = bestHeight(st.optString("resolutions").ifBlank { display })
+            val ladder = (st.optString("resolutions").ifBlank { display })
+                .split(",").mapNotNull { it.trim().toIntOrNull() }.distinct().sortedDescending()
+            val height = ladder.maxOrNull()
             out.add(
                 PlaySource(
                     id = "moviebox-mb:$subjectId:$se:$ep:dash",
@@ -2508,6 +2510,7 @@ object MovieBoxMobile {
                     bytes = st.optString("size").toLongOrNull() ?: 0L,
                     edgeBlind = true,
                     origin = true,
+                    rungs = ladder,
                 )
             )
         }

@@ -139,6 +139,10 @@ object PlaybackHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var resolveJob: Job? = null
     private var watchdog: Job? = null
+    /** Copies that raised a real player error this playback: a stall is not one of these. */
+    private val errored = HashSet<String>()
+    /** Set once failover has run out, so the last hope is left alone to finish loading. */
+    private var lastHope = false
     private var ticker: Job? = null
     private var attempt = 0
     private var containerAttempt = 0
@@ -188,8 +192,13 @@ object PlaybackHost {
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
+            Perf.mark("host.state=" + when (state) {
+                Player.STATE_IDLE -> "IDLE"; Player.STATE_BUFFERING -> "BUFFERING"
+                Player.STATE_READY -> "READY"; else -> "ENDED"
+            } + " pos=" + (exo?.currentPosition ?: -1) + " buf=" + (exo?.bufferedPosition ?: -1))
             ready = state == Player.STATE_READY
             if (state == Player.STATE_READY) {
+                if (!started) Perf.mark("host.READY " + (chosen?.let { c -> c.provider + " " + c.type + " " + c.height + "p “" + c.label + "”" } ?: ""))
                 started = true
                 duration = (exo?.duration ?: 0L).coerceAtLeast(0)
                 status = ""
@@ -205,10 +214,13 @@ object PlaybackHost {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Perf.mark("host.ERROR code=${error.errorCode} ${error.errorCodeName} ${error.message}")
+            chosen?.url?.let { errored.add(it) }
             // While the full screen has borrowed this player ([lend]) that screen owns the
             // failover: two of them walking the server list on one player would fight.
             if (lent) return
-            val playable = sources.filter { it.ok != false }
+            // Only this language edition's own copies — see EditionLock.
+            val playable = EditionLock.siblingsOf(sources.filter { it.ok != false }, chosen)
             val at = playable.indexOfFirst { it.url == chosen?.url }
             val ladder = containerLadder(chosen?.type, chosen?.mime)
             when {
@@ -219,7 +231,28 @@ object PlaybackHost {
                 at >= 0 && at + 1 < playable.size -> {
                     chosen = playable[at + 1]; attempt = 0; containerAttempt = 0; startChosen()
                 }
-                else -> { failed = true; status = "" }
+                else -> {
+                    /*
+                     * THE COPY THAT WAS LOADING, NOT THE ONE THAT BROKE (owner, 2026-09-26)
+                     * ---------------------------------------------------------------
+                     * *“এখানে DASH গুলো কেনো যেনো চলে না”*. Measured the same day: the
+                     * origin's DASH copy never raised an error at all — it was filling
+                     * its buffer when the stall watchdog moved on, and by the time the
+                     * single files had each failed to decode there was nothing left to
+                     * go back to. A copy that only ever stalled is still a candidate,
+                     * and it is the last one tried, with nothing left to interrupt it.
+                     */
+                    val hope = playable.firstOrNull { it.url !in errored && it.url != chosen?.url }
+                    if (hope != null) {
+                        Perf.mark("host.lastHope “${hope.provider} ${hope.type}”")
+                        lastHope = true
+                        chosen = hope; attempt = 0; containerAttempt = 0; startChosen()
+                    } else {
+                        Perf.mark("host.edition.exhausted “${chosen?.label}” tried=${playable.size}")
+                        failed = true
+                        status = if (EditionLock.multiEdition(sources)) EditionLock.exhaustedMessage(chosen) else ""
+                    }
+                }
             }
         }
     }
@@ -241,6 +274,7 @@ object PlaybackHost {
             if (!p.isPlaying) p.play()
             return
         }
+        Perf.begin("host ${want.type}/${want.id} s=${want.season} e=${want.episode} “${want.titleHint}” edition=${want.editionName}")
         saveProgress()
         resolveJob?.cancel()
         watchdog?.cancel()
@@ -254,6 +288,8 @@ object PlaybackHost {
         mini = false
         attempt = 0
         containerAttempt = 0
+        errored.clear()
+        lastHope = false
         position = 0L
         duration = 0L
         status = "Finding the best server"
@@ -485,6 +521,7 @@ object PlaybackHost {
         val http = httpFactory(s.headers)
         val ladder = containerLadder(s.type, s.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
+        Perf.mark("host.prepare ${s.provider} ${s.type} ${s.height}p “${s.label}” " + runCatching { java.net.URI(s.url).host }.getOrDefault("?"))
         val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
         val keep = p.currentPosition
         p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
@@ -534,12 +571,14 @@ object PlaybackHost {
           */
         val edition = wantedEditionName(want.editionName, editionOfTitle(want.titleHint))
         val warm = PlayCache.get(want.type, want.id, want.season, want.episode)?.sources.orEmpty()
+        Perf.mark("host.resolve.begin edition=$edition warm=${warm.size}")
         if (warm.isNotEmpty()) {
             sources = warm
             bestOfEdition(warm, edition)?.let { use(it) }
         }
         val mbEntry = MbRegistry.get(want.id)
         val mbOnly = mbEntry != null
+        Perf.mark("host.route mbOnly=$mbOnly subject=${mbEntry?.subjectId.orEmpty()}")
         val mbJob = scope.async(Dispatchers.IO) {
             runCatching {
                 val mb = mbEntry
@@ -583,6 +622,7 @@ object PlaybackHost {
                 }
             }
         val found = runCatching { mbJob.await() }.getOrNull().orEmpty()
+        Perf.list("host.origin.resolve", found.map { "${it.provider} | ${it.label} | ${it.type} | ${it.height}p | " + (MovieBoxClient.originKey(it.id)?.subjectId.orEmpty()) })
         if (found.isNotEmpty()) {
             val merged = (found + sources).distinctBy { it.url }
             val ordered = runCatching {
@@ -639,17 +679,34 @@ object PlaybackHost {
         watchdog?.cancel()
         watchdog = scope.launch {
             var stalledFor = 0
+            var lastBuffered = -1L
             while (true) {
                 delay(1000)
                 val p = exo ?: continue
-                val stuck = !ready && p.playWhenReady && !failed && chosen != null && !handedOver
+                /*
+                 * A COPY THAT IS STILL ARRIVING IS NOT A COPY THAT HAS STALLED.
+                 * ---------------------------------------------------------------------
+                 * The old rule was a stopwatch: nine seconds of buffering and the server
+                 * was abandoned, whatever it was doing. An origin DASH resumed an hour and
+                 * a half into a film spends those nine seconds fetching a manifest, an
+                 * initialisation segment per track and then media — measured 2026-09-26,
+                 * its buffer was growing the whole time and it was dropped anyway, which
+                 * is the whole of *“DASH গুলো চলে না”*. Progress now resets the count: only
+                 * a buffer that stops filling counts as a stall.
+                 */
+                val buffered = p.bufferedPosition
+                val moving = buffered > lastBuffered
+                lastBuffered = buffered
+                val stuck = !ready && p.playWhenReady && !failed && chosen != null &&
+                    !handedOver && !lastHope && !moving
                 stalledFor = if (stuck) stalledFor + 1 else 0
                 val grace = chosen?.stallGraceSec ?: 9
                 if (stalledFor < grace) continue
                 stalledFor = 0
-                val playable = sources.filter { it.ok != false }
+                val playable = EditionLock.siblingsOf(sources.filter { it.ok != false }, chosen)
                 val at = playable.indexOfFirst { it.url == chosen?.url }
                 if (at >= 0 && at + 1 < playable.size) {
+                    Perf.mark("host.watchdog.swap grace=$grace from=“${chosen?.provider} ${chosen?.type}” to=“${playable[at + 1].provider} ${playable[at + 1].type}” at=${p.currentPosition}ms buffered=${p.bufferedPosition}ms")
                     seekTarget = p.currentPosition
                     chosen = playable[at + 1]
                     attempt = 0; containerAttempt = 0

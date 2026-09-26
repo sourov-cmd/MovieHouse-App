@@ -163,7 +163,11 @@ class OwnerRound1225Test {
             current = current,
             cap = 0,
         )
-        assertEquals(listOf("1080P", "720P", "480P"), rows.map { it.label })
+        // Order: smallest rung first. Read frame by frame from the owner's own recording of the
+        // other app (2026-09-26, "Don't Be Shy [Hindi]"): its quality panel lists 480P, 720P, 1080P
+        // top to bottom. Parity with that panel is the owner's standing instruction, so the
+        // earlier largest-first expectation from round 12/25 is superseded here.
+        assertEquals(listOf("480P", "720P", "1080P"), rows.map { it.label })
         assertTrue(rows.none { it.inStream })
         assertTrue(rows.all { it.sourceUrl.isNotBlank() })
         assertTrue(rows.first { it.height == 1080 }.selected)
@@ -173,7 +177,11 @@ class OwnerRound1225Test {
     fun `a rung the stream already carries is never repeated as a second file`() {
         val current = file(1080)
         val rows = buildQualityMenu(listOf(1080, 720), listOf(current, file(720), file(480)), current, 0)
-        assertEquals(listOf("1080P", "720P", "480P"), rows.map { it.label })
+        // Order: smallest rung first. Read frame by frame from the owner's own recording of the
+        // other app (2026-09-26, "Don't Be Shy [Hindi]"): its quality panel lists 480P, 720P, 1080P
+        // top to bottom. Parity with that panel is the owner's standing instruction, so the
+        // earlier largest-first expectation from round 12/25 is superseded here.
+        assertEquals(listOf("480P", "720P", "1080P"), rows.map { it.label })
         assertEquals(2, rows.count { it.inStream })
         assertEquals(1, rows.count { !it.inStream })
     }

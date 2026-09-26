@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 49,
+   "versionName": "1.2.27",
+   "date": "2026-09-26",
+   "highlights": [
+    {
+     "title": "Your language stays your language",
+     "body": "Pick Hindi, Tamil, Telugu or the original audio and the film stays there. If one copy will not play, the next copy of the same language takes over, and the title tells you plainly when a language has nothing left to try."
+    },
+    {
+     "title": "Films start sooner",
+     "body": "A title is now looked up once and the answer is shared by the page, the small player and full screen, so the picture arrives noticeably faster on a slow line."
+    },
+    {
+     "title": "The sharp stream is given time to start",
+     "body": "The adaptive stream is no longer dropped while it is still filling, so more films open on the sharpest copy and stay there."
+    },
+    {
+     "title": "A cleaner quality list",
+     "body": "The quality list shows 480P, 720P and 1080P as the film really carries them, with one of them marked as the one you are watching."
+    }
+   ]
+  },
+  {
    "versionCode": 48,
    "versionName": "1.2.26",
    "date": "2026-09-25",

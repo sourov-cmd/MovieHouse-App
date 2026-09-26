@@ -256,6 +256,21 @@ internal fun ResourcesBlock(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text("Resources", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            /*
+             * WHO PUT THIS COPY HERE (owner, 2026-09-26)
+             * ---------------------------------------------------------------------
+             * *“আমাদের Uploaded by Moviehouse এটাই থাকবে অন্যকিছু নয়”*. The reference app
+             * prints the uploader's own name beside this heading; the download sheet has
+             * said “Uploaded by MovieHouse” since 1.2.x and this page said nothing at all.
+             * It is our name on every copy, never the name the library happens to carry.
+             */
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Uploaded by MovieHouse",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
             if (loading) {
                 Spacer(Modifier.width(8.dp))
                 CircularProgressIndicator(

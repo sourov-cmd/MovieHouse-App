@@ -106,13 +106,31 @@ fun buildQualityMenu(
     sources: List<PlaySource>,
     current: PlaySource?,
     cap: Int,
+    /** The rung the picture on screen really is, when it is known. Used only to mark a
+     *  row when the viewer has made no explicit choice, so the mark is never a guess. */
+    playingRung: Int = 0,
 ): List<QualityMenuRow> {
     val rows = ArrayList<QualityMenuRow>()
     val seen = HashSet<Int>()
-    for (h in inStreamHeights.filter { it > 0 }.distinct().sortedDescending()) {
+
+    /*
+     * THE RUNGS THE RUNNING COPY REALLY CARRIES.
+     *
+     * Two sources for the same fact, because either can be the one that is ready: the
+     * stream's own Representations once its manifest is parsed, and the ladder the
+     * catalogue published with the copy (`resolutions: "1080,720,480"`). The second is
+     * why 720P was missing from a title the reference app lists as 480P/720P/1080P — only
+     * the first number of that field used to survive the resolve (owner, 2026-09-26).
+     */
+    val ownLadder = (inStreamHeights + current?.rungs.orEmpty())
+        .filter { it > 0 }.distinct().sortedDescending()
+    for (h in ownLadder) {
         seen.add(h)
-        rows.add(QualityMenuRow(rungLabel(h), h, inStream = true, selected = cap == h))
+        rows.add(QualityMenuRow(rungLabel(h), h, inStream = true))
     }
+
+    // Sibling files of the SAME subject, season, episode and language edition — one per
+    // rung for the titles the library publishes as whole files instead of one ladder.
     val family = current?.id?.let { MovieBoxMobile.rungFamily(it) }
     val edition = current?.label?.trim()?.lowercase()
     if (family != null) {
@@ -120,21 +138,44 @@ fun buildQualityMenu(
             s.url.isNotBlank() && s.ok != false && MovieBoxMobile.rungFamily(s.id) == family &&
                 s.label.trim().lowercase() == edition && (s.height ?: 0) > 0
         }
-        for (s in siblings.sortedByDescending { s -> s.height ?: 0 }) {
-            val h = s.height ?: continue
-            if (!seen.add(h)) continue
-            rows.add(
-                QualityMenuRow(
-                    label = rungLabel(h),
-                    height = h,
-                    inStream = false,
-                    sourceUrl = s.url,
-                    selected = s.url == current.url && cap <= 0,
-                )
-            )
+        for (s in siblings.sortedByDescending { it.height ?: 0 }) {
+            for (h in (s.rungs.ifEmpty { listOfNotNull(s.height) })) {
+                if (h <= 0 || !seen.add(h)) continue
+                rows.add(QualityMenuRow(rungLabel(h), h, inStream = false, sourceUrl = s.url))
+            }
         }
     }
-    return rows.sortedByDescending { it.height }
+
+    /*
+     * EXACTLY ONE ROW IS THE ONE ON — AND THERE IS NO “AUTO” (owner, 2026-09-26)
+     * ---------------------------------------------------------------------------------
+     * *“কোয়ালিটি সিলেক্ট করলে দেখতেছি একসাথে ২ টা কোয়ালিটি সিলেক্টও দেখাচ্ছে … আর Moviebox
+     * এ তো Auto নামে কোনো কোয়ালিটি নাই দেখেন নিজেই”*.
+     *
+     * Both were true. The sheet drew an `Auto` row highlighted whenever no explicit choice
+     * had been made, and a rung row highlighted because it was the file that was playing,
+     * so two rows lit up at once. And their own sheet — measured off his recording of it —
+     * is three rows, `480P / 720P / 1080P`, with one of them marked and no `Auto` anywhere.
+     *
+     * So the rung that IS playing is the rung that is marked, whether the viewer chose it
+     * or the player did, and it is marked on exactly one row.
+     */
+    // Their own sheet reads 480P, 720P, 1080P from the top down — smallest first — and
+    // ours read the other way round (measured off his recording of theirs, 2026-09-26).
+    val ordered = rows.sortedBy { it.height }
+    // With no explicit choice the marked row is the rung that is actually playing: the
+    // measured rung of the picture when the player knows it, otherwise the rung the
+    // catalogue published the running copy as. The smallest row is a last resort only —
+    // marking it while a 1080P copy plays would be a guess, and a wrong one.
+    val want = when {
+        cap > 0 -> cap
+        playingRung > 0 -> ordered.minByOrNull { kotlin.math.abs(it.height - playingRung) }?.height ?: 0
+        (current?.height ?: 0) > 0 ->
+            ordered.minByOrNull { kotlin.math.abs(it.height - (current?.height ?: 0)) }?.height ?: 0
+        else -> ordered.lastOrNull()?.height ?: 0
+    }
+    val onIndex = ordered.indexOfFirst { it.height == want }.takeIf { it >= 0 } ?: 0
+    return ordered.mapIndexed { i, r -> r.copy(selected = i == onIndex) }
 }
 
 /**
@@ -150,5 +191,6 @@ fun qualityPillLabel(
     if (cap > 0) return rungLabel(cap)
     val now = advertisedRung(sourceHeight, width, height, adaptive = rows.any { it.inStream })
     if (now > 0) return rungLabel(now)
-    return if (rows.isEmpty()) "Quality" else "Auto"
+    // Never the word "Auto": their bar carries a rung or nothing at all.
+    return (rows.firstOrNull { it.selected } ?: rows.lastOrNull())?.label ?: "Quality"
 }

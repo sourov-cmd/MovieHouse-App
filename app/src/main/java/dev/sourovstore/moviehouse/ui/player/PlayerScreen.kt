@@ -402,6 +402,7 @@ fun PlayerScreen(
     // Resolve. A measured list is used the moment it exists; otherwise the full measured
     // list is asked for, because that is the one that is ordered best first.
     LaunchedEffect(type, id, season, episode) {
+        Perf.begin("$type/$id s=$season e=$episode “$titleHint” edition=$titleEdition")
         Settings.recordHistory(type, id, titleHint, posterHint, season, episode, mbId)
         // A download needs nothing resolved: it is already here.
         if (offline != null) return@LaunchedEffect
@@ -440,6 +441,7 @@ fun PlayerScreen(
                 MbRegistry.Entry(it, "", titleHint, null)
             }
         val mbOnly = mbEntry != null
+        Perf.mark("route mbOnly=$mbOnly subject=${mbEntry?.subjectId.orEmpty()} cached=${sources.size}")
         // What our own catalogue says this runs for, in minutes: a film's runtime, or this
         // episode's. Used only to refuse an answer of grossly the wrong length, so one
         // title's video can never be played under another title's name.
@@ -510,6 +512,7 @@ fun PlayerScreen(
             }
         }
         if (!mbOnly) runCatching { Api.play(type, id, season, episode, full = true) }
+            .also { Perf.mark("gateway.play.full n=" + (it.getOrNull()?.sources?.size ?: -1)) }
             .onSuccess { full ->
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
@@ -540,6 +543,10 @@ fun PlayerScreen(
         // SourceRace.originRank), which is the owner's “VIP plays first” with automatic
         // fallback, and both halves of that are one mechanism rather than two.
         val mbFound = runCatching { mbJob.await() }.getOrNull().orEmpty()
+        Perf.list(
+            "origin.resolve",
+            mbFound.map { "${it.provider} | ${it.label} | ${it.type} | ${it.height}p | " + (MovieBoxClient.originKey(it.id)?.subjectId.orEmpty()) },
+        )
         if (mbFound.isNotEmpty()) {
             val merged = (mbFound + sources).distinctBy { it.url }
             val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
@@ -609,8 +616,10 @@ fun PlayerScreen(
                 if (isNotEmpty() || tried.size >= 3) break
             }
         }.distinctBy { it.url }
+        Perf.list("subs.origin", originSubs.map { it.language + " | " + it.label })
         if (originSubs.isNotEmpty()) subs = (subs + originSubs).distinctBy { it.url }
         if (subsId > 0) runCatching { Api.subtitles(type, subsId, season, episode) }.onSuccess { list ->
+            Perf.list("subs.gateway", list.subtitles.map { it.language + " | " + it.label })
             subs = (subs + originSubs + list.subtitles).distinctBy { it.url }
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded
@@ -720,6 +729,7 @@ fun PlayerScreen(
         // hand over from the small player. It is never restarted from the beginning.
         val keep = player.currentPosition
         preparedAt = System.currentTimeMillis()
+        Perf.mark("prepare ${src.provider} ${src.type} ${src.height}p “${src.label}” ${java.net.URI(url).host}")
         reportedUrl = null
         // DefaultDataSource, not the raw HTTP factory: captions are local files now, and an
         // HttpDataSource cannot open a file:// URI. It also stops the video CDN's Referer,
@@ -754,6 +764,7 @@ fun PlayerScreen(
                     if (u != null && u != reportedUrl) {
                         reportedUrl = u
                         val ms = (System.currentTimeMillis() - preparedAt).toInt()
+                        Perf.mark("READY prepare->ready=${ms}ms " + (chosen?.let { c -> c.provider + " " + c.type + " " + c.height + "p " + c.label } ?: ""))
                         scope.launch { Api.report(u, true, ms, "first-frame") }
                     }
                 }
@@ -806,7 +817,8 @@ fun PlayerScreen(
                 // gateway had recorded as not playable served real video when contacted
                 // from an ordinary network, and skipping them is why a title whose sheet
                 // said “0 working” would not play at all when a dozen of its servers did.
-                val playable = sources
+                // Failover stays inside the language edition the viewer chose — see EditionLock.
+                val playable = EditionLock.siblingsOf(sources, src)
                 val at = playable.indexOfFirst { it.url == src?.url }
                 val ladder = containerLadder(src?.type, src?.mime)
                 when {
@@ -837,8 +849,12 @@ fun PlayerScreen(
                     }
                     else -> {
                         failed = true
-                        status = "We tried every server twice and none of them would play this.\n" +
-                            "Please tell us at support@sourovstore.dev"
+                        status = if (EditionLock.multiEdition(sources)) {
+                            EditionLock.exhaustedMessage(src)
+                        } else {
+                            "We tried every server twice and none of them would play this.\n" +
+                                "Please tell us at support@sourovstore.dev"
+                        }
                     }
                 }
             }
@@ -941,6 +957,9 @@ fun PlayerScreen(
         sources = sources,
         current = chosen,
         cap = qualityCap,
+        playingRung = advertisedRung(
+            chosen?.height, playingWidth, playingHeight, adaptive = qualities.isNotEmpty(),
+        ),
     )
 
     // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere,
@@ -950,6 +969,19 @@ fun PlayerScreen(
         editionName = editionLanguage(chosen?.label) ?: titleEdition,
         editions = editions,
     )
+
+    // What the viewer is actually being shown, written down so it can be checked against
+    // MovieBox's own answer instead of argued about (owner, 2026-09-26).
+    LaunchedEffect(audioRows, qualityRows, editions, chosen?.url, audios, qualityCap) {
+        Perf.list("menu.editions", editions.map { it.name + " | " + it.code + " | " + it.subjectId })
+        Perf.list("menu.audio", audioRows.map { it.label + " | inStream=" + it.inStream + " | sel=" + it.selected + " | " + it.provider })
+        Perf.list("menu.quality", qualityRows.map { it.label + " | inStream=" + it.inStream + " | sel=" + it.selected })
+        Perf.mark(
+            "pills audio=“" + audioMenuPill(audioRows, audios, editionLanguage(chosen?.label) ?: titleEdition) +
+                "” quality=“" + qualityPillLabel(qualityRows, qualityCap, chosen?.height, playingWidth, playingHeight) +
+                "” chosenLabel=“" + chosen?.label.orEmpty() + "” titleEdition=“" + titleEdition.orEmpty() + "”"
+        )
+    }
 
     /**
      * A download, checked against what was ordered.
@@ -1126,11 +1158,13 @@ fun PlayerScreen(
             val src = chosen ?: continue
             val at = player.currentPosition
             src.url.let { u -> scope.launch { Api.report(u, false, null, "stall") } }
-            val here = sources.indexOfFirst { it.url == src.url }
+            // A stall moves to another SERVER, never to another language — see EditionLock.
+            val family = EditionLock.siblingsOf(sources, src)
+            val here = family.indexOfFirst { it.url == src.url }
             val next = when {
                 mirrorIndex + 1 < src.mirrors.size -> null
-                here >= 0 && here + 1 < sources.size -> sources[here + 1]
-                else -> sources.firstOrNull { it.url != src.url }
+                here >= 0 && here + 1 < family.size -> family[here + 1]
+                else -> family.firstOrNull { it.url != src.url }
             }
             seekTarget = at
             if (next == null) {
@@ -1599,16 +1633,13 @@ fun PlayerScreen(
                                 color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)
                             )
                         } else {
-                            val nowRung = advertisedRung(
-                                chosen?.height, playingWidth, playingHeight,
-                                adaptive = qualityRows.any { it.inStream },
-                            )
-                            SheetRow(
-                                if (nowRung > 0) "Auto (now " + rungLabel(nowRung) + ")" else "Auto",
-                                qualityCap <= 0,
-                            ) { qualityCap = 0; sheet = Sheet.NONE }
+                            /*
+                             * No Auto row, and one mark. Their sheet is three rungs and
+                             * nothing else — see buildQualityMenu for the measurement and
+                             * for the owner's report of two rows lit at once.
+                             */
                             qualityRows.forEach { q ->
-                                SheetRow(q.label, q.selected || qualityCap == q.height) {
+                                SheetRow(q.label, q.selected) {
                                     /*
                                      * NOTHING BUT THE PICTURE CHANGES (owner, 2026-09-25)
                                      * -----------------------------------------------------
@@ -1629,7 +1660,9 @@ fun PlayerScreen(
                                         val target = sources.firstOrNull { it.url == q.sourceUrl }
                                         if (target != null) {
                                             seekTarget = player.currentPosition
-                                            qualityCap = 0
+                                            // The rung asked for is the rung played, even
+                                            // when the file that has it carries others too.
+                                            qualityCap = q.height
                                             chosen = target
                                             mirrorIndex = -1
                                             attempt = 0

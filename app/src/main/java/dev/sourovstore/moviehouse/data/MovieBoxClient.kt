@@ -398,6 +398,67 @@ object MovieBoxClient {
     suspend fun resolve(
         type: String, title: String, year: String?, season: Int?, episode: Int?,
         startIndex: Int,
+        knownSubjectId: String? = null,
+        knownDetailPath: String? = null,
+        expectMin: Int? = null,
+        originalTitle: String? = null,
+    ): List<PlaySource> {
+        /*
+         * ONE ANSWER PER TITLE, NOT THREE (owner, 2026-09-26)
+         * -------------------------------------------------------------------------
+         * *“আগের(1.2.25) চেয়ে বেশি লোডিং নিচ্ছে ভিডিও চালু হতে”*.
+         *
+         * Measured with the app's own log on 2026-09-26, opening one film:
+         *
+         *     779 ms  mb.app n=15
+         *    1462 ms  mb.app n=15
+         *    1481 ms  mb.app n=15
+         *
+         * Three identical resolves of the same title at the same second — the watch
+         * page's player, the page itself and the full screen each ask for their own —
+         * each one a search plus one detail and one play-info call per language
+         * edition. The first answer was ready in 779 ms and the film waited 1,481 ms
+         * for the last of the duplicates, on a fast line; on a phone in Bangladesh the
+         * three take turns over the same narrow pipe and the gap is far wider.
+         *
+         * So a resolve already running for a title is joined rather than repeated, and
+         * its answer is reused for a minute. A minute is deliberately short: these are
+         * signed URLs and they must never be served from a cache after they expire.
+         */
+        val key = listOf(
+            type, knownSubjectId.orEmpty(), title.trim().lowercase(), year.orEmpty(),
+            season?.toString().orEmpty(), episode?.toString().orEmpty(), startIndex.toString(),
+        ).joinToString("|")
+        recent[key]?.let { (at, rows) ->
+            if (System.currentTimeMillis() - at < RESOLVE_TTL && rows.isNotEmpty()) {
+                Perf.mark("mb.resolve.cached n=${rows.size}")
+                return rows
+            }
+        }
+        val job = synchronized(inflight) {
+            inflight[key] ?: resolveScope.async {
+                try {
+                    resolveOnce(
+                        type, title, year, season, episode, startIndex,
+                        knownSubjectId, knownDetailPath, expectMin, originalTitle,
+                    ).also { if (it.isNotEmpty()) recent[key] = System.currentTimeMillis() to it }
+                } finally {
+                    synchronized(inflight) { inflight.remove(key) }
+                }
+            }.also { inflight[key] = it }
+        }
+        return runCatching { job.await() }.getOrDefault(emptyList())
+    }
+
+    private val inflight = HashMap<String, kotlinx.coroutines.Deferred<List<PlaySource>>>()
+    private val recent = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<PlaySource>>>()
+    private const val RESOLVE_TTL = 60_000L
+    private val resolveScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    private suspend fun resolveOnce(
+        type: String, title: String, year: String?, season: Int?, episode: Int?,
+        startIndex: Int,
         /**
          * Identity MovieBox already gave us for this exact row. Catalogue search
          * returns subjectId and detailPath per hit, so when the viewer opens a card
@@ -428,6 +489,7 @@ object MovieBoxClient {
         // where it was, as the fallback: if MovieBox ever restores it, or if the app
         // API changes shape, the viewer still gets whatever the other one can find.
         val mob = r.mobile
+        Perf.mark("mb.resolve.begin recipe=v${r.version} mobile=${mob != null} tv=${r.tv != null} referer=“${r.refererTemplate}”")
         if (mob != null) {
             val viaApp = runCatching {
                 resolveViaAppApi(
@@ -435,6 +497,7 @@ object MovieBoxClient {
                     expectMin, originalTitle,
                 )
             }.getOrElse { emptyList() }
+            Perf.mark("mb.app n=${viaApp.size}")
             if (viaApp.isNotEmpty()) return@withContext viaApp
         }
         // The TV front door, asked only because the phone door came back with nothing.
@@ -447,10 +510,13 @@ object MovieBoxClient {
                 val viaTv = runCatching {
                     resolveViaTvApi(tv, type, title, season, episode, startIndex, sid, expectMin)
                 }.getOrElse { emptyList() }
+                Perf.mark("mb.tv n=${viaTv.size}")
                 if (viaTv.isNotEmpty()) return@withContext viaTv
             }
         }
-        resolveViaWeb(r, type, title, year, season, episode, startIndex, knownSubjectId, knownDetailPath)
+        val viaWeb = resolveViaWeb(r, type, title, year, season, episode, startIndex, knownSubjectId, knownDetailPath)
+        Perf.mark("mb.web n=${viaWeb.size}")
+        viaWeb
     }
 
     /**
@@ -744,6 +810,7 @@ object MovieBoxClient {
                 ).execute().use { res ->
                     JSONObject(res.body?.string().orEmpty()).optJSONObject("data")
                 } ?: continue
+                Perf.mark("mb.web.variant ${v.subjectId} se=$se ep=$ep hasResource=${data.optBoolean("hasResource")} referer=$referer")
                 if (!data.optBoolean("hasResource")) continue
 
                 // A country name is not a language, so an untagged edition is "Original".
@@ -755,6 +822,8 @@ object MovieBoxClient {
                 for (i in 0 until (dash?.length() ?: 0)) {
                     val d = dash!!.getJSONObject(i)
                     val url = d.optString("url"); if (url.isBlank()) continue
+                    val ladder = d.optString("resolutions").split(",")
+                        .mapNotNull { it.trim().toIntOrNull() }.distinct().sortedDescending()
                     val h = d.optString("resolutions").split(",").firstOrNull().orEmpty()
                     out.add(PlaySource(
                         id = "moviebox:${v.subjectId}:$se:$ep:dash:$h",
@@ -764,7 +833,7 @@ object MovieBoxClient {
                         headers = mapOf(r.hdHeader to d.optString("signCookie"),
                                         "Referer" to referer, "User-Agent" to r.ua),
                         codec = d.optString("codecName").ifBlank { "hevc" },
-                        height = h.toIntOrNull(), why = why, origin = true,
+                        height = h.toIntOrNull(), why = why, origin = true, rungs = ladder,
                     ))
                 }
                 val mp4 = data.optJSONArray("streams")
