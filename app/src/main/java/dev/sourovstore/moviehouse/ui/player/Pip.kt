@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
 import android.content.Context
+import dev.sourovstore.moviehouse.data.Settings
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -130,6 +131,28 @@ object Pip {
      * this one rule — the in-app one sizes itself from it too — which is the whole of
      * *“PIP দুই রকম বা ২ টা না রেখে … একটাই”*.
      */
+    /**
+     * The size the floating window has on THIS phone, in dp — the platform's own window
+     * size once it has been seen ([Settings.rememberPipWindow]), and until then the size
+     * Android itself computes: a fixed share of the screen's area, laid out at the shape
+     * the window will have. Measured on the lab handset, that share is 7.75% of the
+     * screen (598×336 px of a 1080×2400 panel), which is what this reproduces so the very
+     * first floating window a viewer ever sees is already the right size.
+     */
+    fun windowSizeDp(videoAspect: Float, screenWidthDp: Int, screenHeightDp: Int): Pair<Float, Float> {
+        val shape = windowAspect(videoAspect)
+        val known = Settings.pipWindowWidthDp to Settings.pipWindowHeightDp
+        if (known.first > 0 && known.second > 0) {
+            // Re-shaped for this film, keeping the platform's own area for this phone.
+            val area = known.first.toFloat() * known.second.toFloat()
+            val w = kotlin.math.sqrt(area * shape)
+            return w to (w / shape)
+        }
+        val area = screenWidthDp.toFloat() * screenHeightDp.toFloat() * 0.0775f
+        val w = kotlin.math.sqrt(area * shape)
+        return w to (w / shape)
+    }
+
     fun windowAspect(videoAspect: Float): Float =
         (videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)).coerceIn(0.5f, 2.0f)
 

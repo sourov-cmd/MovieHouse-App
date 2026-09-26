@@ -159,7 +159,7 @@ object PlaybackHost {
         )
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, 60_000, 1_500, 4_000)
+                .setBufferDurationsMs(30_000, 90_000, 1_000, 2_500)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )
@@ -168,7 +168,26 @@ object PlaybackHost {
             // any picture larger than the phone's panel, which is what kept a 1080p rung off
             // a 720p screen even on a fast line (owner, 2026-09-18). The line decides the
             // rung, not the glass.
-            androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context.applicationContext).apply {
+            androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
+                context.applicationContext,
+                /*
+                 * HOW FAST THE RUNG MAY CLIMB (owner, 2026-09-26)
+                 * ---------------------------------------------------------------------
+                 * *“চলতে চলতেই লোডিং নেয় মানে আটকে আটকে চলে”*. Measured at 3 Mbit/s on the
+                 * lab handset: the film opened, Media3 measured the first segments as fast,
+                 * climbed to the 1080 rung (2.2 Mbit/s of video plus audio) and the next
+                 * 10-second segment then took longer to fetch than it lasts — the buffer
+                 * drained and the picture stopped, twice in the first minute.
+                 *
+                 * Media3's defaults are built for 2-second segments; MovieBox publishes
+                 * 10-second ones, so a rung must only be climbed when the line has been
+                 * carrying it for a while (15 s) and only up to 60% of what is measured,
+                 * which leaves room for the dips every mobile line has.
+                 */
+                androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
+                    15_000, 25_000, 25_000, 0.6f,
+                ),
+            ).apply {
                 parameters = buildUponParameters()
                     .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
                     .build()
@@ -179,7 +198,7 @@ object PlaybackHost {
             // so an adaptive stream started on its lowest rung. Assume a line that carries
             // 1080p; a genuinely slow one still adapts down within seconds.
             androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context.applicationContext)
-                .setInitialBitrateEstimate(6_000_000L)
+                .setInitialBitrateEstimate(1_500_000L)
                 .build()
         )
         .build()
@@ -210,7 +229,15 @@ object PlaybackHost {
         override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
             if (size.width > 0 && size.height > 0) {
                 aspect = size.width.toFloat() / size.height.toFloat()
+                Perf.mark("host.video ${size.width}x${size.height}")
             }
+        }
+
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+            val v = tracks.groups.firstOrNull { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
+            val sel = (0 until (v?.length ?: 0)).firstOrNull { v!!.isTrackSelected(it) }
+            val f = sel?.let { v!!.getTrackFormat(it) }
+            if (f != null) Perf.mark("host.track video ${f.width}x${f.height} ${f.bitrate}bps ${f.codecs}")
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -625,17 +652,43 @@ object PlaybackHost {
         Perf.list("host.origin.resolve", found.map { "${it.provider} | ${it.label} | ${it.type} | ${it.height}p | " + (MovieBoxClient.originKey(it.id)?.subjectId.orEmpty()) })
         if (found.isNotEmpty()) {
             val merged = (found + sources).distinctBy { it.url }
-            val ordered = runCatching {
-                SourceRace.order(merged, want = SourceRace.wantedEdition(want.titleHint))
-            }.getOrNull() ?: merged
-            PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = ordered))
-            sources = ordered
-            val pick = bestOfEdition(ordered, edition)
-                ?: ordered.firstOrNull { it.ok != false }
-                ?: ordered.firstOrNull { it.usable }
-            if (pick != null && (chosen == null || !ready)) use(pick) else if (chosen != null) {
-                failed = false; status = ""
+            /*
+             * THE TAP IS NOT HELD WHILE SERVERS ARE SURVEYED (owner, 2026-09-26)
+             * -------------------------------------------------------------------------
+             * *“আগের(1.2.25) চেয়ে বেশি লোডিং নিচ্ছে ভিডিও চালু হতে”*. Measured on the lab
+             * handset at 3 Mbit/s, 2026-09-26: the copies were in hand 1.4 s after the tap
+             * and the player was not asked for a picture until 4.0 s — the 2.4 s in between
+             * was [SourceRace.order] contacting up to 24 servers before anything was played.
+             * The race is worth keeping (it is what stops a dead server being the one the
+             * viewer waits on), but it belongs BEHIND the picture, not in front of it.
+             *
+             * So the best copy of the asked-for edition is played the moment it is known,
+             * and the race runs on after it, only re-ordering what failover will try next.
+             * Nothing that is already playing is ever restarted by the race's answer.
+             */
+            val shaped = merged.sortedWith(
+                compareBy(
+                    { SourceRace.editionRank(it, SourceRace.wantedEdition(want.titleHint)) },
+                    { SourceRace.originRank(it) },
+                    { SourceRace.shapeRank(it) },
+                    { -(it.height ?: 0) },
+                )
+            )
+            sources = shaped
+            val first = bestOfEdition(shaped, edition)
+                ?: shaped.firstOrNull { it.ok != false }
+                ?: shaped.firstOrNull { it.usable }
+            if (first != null && (chosen == null || !ready)) use(first)
+            scope.launch(Dispatchers.IO) {
+                val ordered = runCatching {
+                    SourceRace.order(merged, want = SourceRace.wantedEdition(want.titleHint))
+                }.getOrNull() ?: shaped
+                PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = ordered))
+                // The list failover walks is updated; the copy on screen is left alone.
+                sources = ordered
+                Perf.mark("host.race.done n=${ordered.size} playing=“${chosen?.provider}”")
             }
+            if (chosen != null) { failed = false; status = "" }
         }
         if (chosen == null) {
             failed = true

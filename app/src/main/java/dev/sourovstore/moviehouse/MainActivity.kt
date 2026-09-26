@@ -110,6 +110,25 @@ class MainActivity : ComponentActivity() {
      */
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
+        /*
+         * ONE WINDOW, NOT TWO THAT MERELY LOOK ALIKE (owner, 2026-09-26)
+         * ---------------------------------------------------------------------------
+         * *“PIP দুই রকম বা ২ টা না রেখে App এর বাইরেরটাই app এর ভিতরে রাখা যায় না … ওইটা
+         * সবদিক দিয়েই পার্ফেক্ট”*. Measured on the lab handset (1080×2400): the platform's
+         * own window is 598×336 px and the app's floating window was 515×289 — the same
+         * shape, a different size, which is exactly what makes them look like two things.
+         *
+         * The platform decides that size itself, and every phone decides it differently,
+         * so it is not a number to copy into the code: when the system window exists, its
+         * own size arrives here in `config` (a PiP activity is configured to its window).
+         * It is written down once and the in-app window is then built to the very same
+         * size on that phone — see Pip.windowSizeDp and Stages.MiniWindow.
+         */
+        if (inPip && config.screenWidthDp > 0 && config.screenHeightDp > 0) {
+            dev.sourovstore.moviehouse.data.Settings.rememberPipWindow(
+                config.screenWidthDp, config.screenHeightDp,
+            )
+        }
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
     }
 

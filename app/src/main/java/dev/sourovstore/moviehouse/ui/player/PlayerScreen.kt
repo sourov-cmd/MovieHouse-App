@@ -331,6 +331,21 @@ fun PlayerScreen(
                     .setBackBuffer(30_000, true)
                     .build()
             )
+            .setTrackSelector(
+                // The same rung policy as the small player: climb only when the line has
+                // really been carrying it, and only to 60% of what is measured. MovieBox's
+                // segments are ten seconds long, so an optimistic climb costs a stall.
+                androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
+                    context,
+                    androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
+                        15_000, 25_000, 25_000, 0.6f,
+                    ),
+                ).apply {
+                    parameters = buildUponParameters()
+                        .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
+                        .build()
+                }
+            )
             .setBandwidthMeter(
                 // Why films used to OPEN blurry on Auto: with no history, Media3's default
                 // bandwidth guess is a slow connection, so an adaptive stream's first
@@ -340,7 +355,7 @@ fun PlayerScreen(
                 // measured seconds, which costs one short rebuffer at worst — the trade
                 // every major player makes. Non-adaptive mp4 sources never consult this.
                 androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
-                    .setInitialBitrateEstimate(6_000_000L)
+                    .setInitialBitrateEstimate(1_500_000L)
                     .build()
             )
             .build()

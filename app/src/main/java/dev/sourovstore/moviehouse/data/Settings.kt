@@ -41,6 +41,8 @@ object Settings {
         autoplayPreviews = sp.getBoolean(K_AUTOPREV, true)
         wifiOnlyDownloads = sp.getBoolean(K_WIFIDL, true)
         skippedUpdate = sp.getInt(K_SKIPUPD, 0)
+        pipWindowWidthDp = sp.getInt(K_PIPW, 0)
+        pipWindowHeightDp = sp.getInt(K_PIPH, 0)
         wifiOnlyStreaming = sp.getBoolean(K_WIFIST, false)
         dataSaver = sp.getBoolean(K_DATASAVER, false)
         downloadQuality = sp.getString(K_DLQ, "Standard") ?: "Standard"
@@ -90,6 +92,8 @@ object Settings {
     private const val K_SUBSIZE = "subtitle_size"
     private const val K_BG = "background_play"
     private const val K_PIP = "pip"
+    private const val K_PIPW = "pip_w_dp"
+    private const val K_PIPH = "pip_h_dp"
     private const val K_NEWEP = "notify_new_episodes"
     private const val K_NREC = "notify_recommendations"
     private const val K_NOFF = "notify_offers"
@@ -213,6 +217,26 @@ object Settings {
     fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
     fun updateBackground(v: Boolean) { background = v; put(K_BG, v) }
     fun updatePip(v: Boolean) { pip = v; put(K_PIP, v) }
+
+    /**
+     * The size, in dp, of the platform's own floating window on THIS phone.
+     *
+     * Written the first time a film is ever put into the system window, and read by the
+     * in-app floating window so the two are the same object to the viewer rather than two
+     * windows of different sizes (owner, 2026-09-26). 0 until it has been seen once.
+     */
+    var pipWindowWidthDp: Int = 0
+        private set
+    var pipWindowHeightDp: Int = 0
+        private set
+
+    fun rememberPipWindow(widthDp: Int, heightDp: Int) {
+        if (widthDp <= 0 || heightDp <= 0) return
+        pipWindowWidthDp = widthDp
+        pipWindowHeightDp = heightDp
+        put(K_PIPW, widthDp)
+        put(K_PIPH, heightDp)
+    }
     fun updateNotifyNewEpisodes(v: Boolean) { notifyNewEpisodes = v; put(K_NEWEP, v) }
     fun updateNotifyRecommendations(v: Boolean) { notifyRecommendations = v; put(K_NREC, v) }
     fun updateNotifyOffers(v: Boolean) { notifyOffers = v; put(K_NOFF, v) }

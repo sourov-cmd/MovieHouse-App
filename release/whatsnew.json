@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 50,
+   "versionName": "1.2.28",
+   "date": "2026-09-27",
+   "highlights": [
+    {
+     "title": "Films open in seconds",
+     "body": "Tapping play now shows the picture straight away instead of waiting while the app looks around for a server. On a slow line a film that used to take about eleven seconds to appear now starts in about four."
+    },
+    {
+     "title": "Smooth first, sharp right after",
+     "body": "Playback begins on a copy your connection can carry and climbs to the sharpest one once it knows your speed, so a film keeps running instead of freezing every few seconds."
+    },
+    {
+     "title": "The language you picked is the language you get",
+     "body": "Choosing Hindi, Tamil, Telugu or the original audio now decides which copy is played, so a film no longer opens in another dub because a different server answered first."
+    },
+    {
+     "title": "One floating window",
+     "body": "The small window inside the app is now exactly the window Android gives you outside the app — same size, same shape — so a film looks the same wherever you keep watching it."
+    }
+   ]
+  },
+  {
    "versionCode": 49,
    "versionName": "1.2.27",
    "date": "2026-09-26",

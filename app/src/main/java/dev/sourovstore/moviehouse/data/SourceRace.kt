@@ -138,10 +138,21 @@ object SourceRace {
         // the shorter one inside the same shape. That is why some titles used to open at
         // their worst quality: the list was left in whatever order it arrived, so a 480p
         // file that answered a few milliseconds sooner won the tap.
+        /*
+         * THE LANGUAGE THE ROW PROMISED COMES BEFORE THE SERVER THAT ANSWERED FIRST.
+         * -------------------------------------------------------------------------
+         * Measured on the lab handset 2026-09-26: `Unabomber` (a plain, original-audio
+         * row) opened on “Filipino dub”, because reachability was the first key and the
+         * Filipino copy happened to win the probe race. Failover already refuses to leave
+         * the chosen edition (EditionLock); the FIRST pick must obey the same rule, or the
+         * lock only preserves a language that was wrong to begin with. Reachability still
+         * decides inside the edition, and the other editions remain in the list behind it,
+         * so “something rather than nothing” is untouched.
+         */
         return sources.sortedWith(
             compareBy(
-                { rank(it) },
                 { want?.let { w -> editionRank(it, w) } ?: 0 },
+                { rank(it) },
                 { originRank(it) },
                 { shapeRank(it) },
                 { -(it.height ?: 0) },

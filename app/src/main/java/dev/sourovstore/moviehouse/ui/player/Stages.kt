@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -376,10 +377,15 @@ fun MiniWindow(onOpen: () -> Unit) {
         // built from the very same number, so a film cannot be one shape inside the app and
         // another outside it. The picture is fitted inside, so a scope film shows its bars
         // rather than the window flattening to match them.
-        val shape = Pip.windowAspect(aspect)
-        val portrait = shape < 1f
-        val w = if (portrait) (232.dp * shape) else 196.dp
-        val h = if (portrait) 232.dp else (196.dp / shape)
+        // THE SAME WINDOW, NOT A SECOND ONE (owner, 2026-09-26)
+        // -------------------------------------------------------------------------------
+        // Shape AND size now come from the platform's own window on this phone
+        // ([Pip.windowSizeDp]); measured before this change, the two differed by 14% —
+        // 598×336 outside, 515×289 inside — which is what made them look like two windows.
+        val conf = LocalConfiguration.current
+        val (wDp, hDp) = Pip.windowSizeDp(aspect, conf.screenWidthDp, conf.screenHeightDp)
+        val w = wDp.dp
+        val h = hDp.dp
         val maxX = with(density) { (maxWidth - w - 12.dp).toPx() }.coerceAtLeast(0f)
         val maxY = with(density) { (maxHeight - h - 90.dp).toPx() }.coerceAtLeast(0f)
         LaunchedEffect(controls) { if (controls) { delay(2600); controls = false } }
@@ -391,7 +397,7 @@ fun MiniWindow(onOpen: () -> Unit) {
                 )
             }
                 .size(w, h)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color.Black)
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
