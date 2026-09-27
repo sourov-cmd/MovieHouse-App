@@ -114,15 +114,38 @@ fun buildQualityMenu(
     val seen = HashSet<Int>()
 
     /*
-     * THE RUNGS THE RUNNING COPY REALLY CARRIES.
+     * THE RUNGS THE RUNNING COPY REALLY CARRIES — MEASURED, NOT DECLARED.
+     * -----------------------------------------------------------------------------
+     * Two facts were being added together as if they were one: the Representations the
+     * stream's own manifest carries, and the ladder the catalogue DECLARED beside it
+     * (`resolutions: "1080,720,480"`). They are not the same fact, and MovieBox does not
+     * keep them in step.
      *
-     * Two sources for the same fact, because either can be the one that is ready: the
-     * stream's own Representations once its manifest is parsed, and the ladder the
-     * catalogue published with the copy (`resolutions: "1080,720,480"`). The second is
-     * why 720P was missing from a title the reference app lists as 480P/720P/1080P — only
-     * the first number of that field used to survive the resolve (owner, 2026-09-26).
+     * Measured 2026-09-27 over 100 titles, every signed manifest fetched and parsed
+     * (`/work/temp/mb_format_survey.py`): the declared string disagreed with the real
+     * Representations on 5 of the 94 manifests that answered — and in BOTH directions.
+     *
+     *   Deadpool        declared 720,480       real 480
+     *   Pathaan         declared 1080,720,480  real 720,480
+     *   Train to Busan  declared 480           real 720,480
+     *   Jawan [Hindi]   declared 720,480       real 1080,720,480
+     *   Naruto          declared 720,480       real 1080,720,480
+     *
+     * A declared rung the stream does not carry becomes a row that lights up when tapped
+     * and changes nothing — the cap is applied, no such track exists, the picture stays
+     * where it was. That is the owner's "Quality-তে 1080p দেখায় কিন্তু পর্দায় 480p" with a
+     * second cause behind the one already fixed.
+     *
+     * So: once the stream's own tracks are known they ARE the in-stream ladder, full stop.
+     * The declared list is used only while the manifest has not been parsed yet, so the
+     * sheet is not empty for the first second — and a rung the manifest does not have but
+     * a sibling file does still reaches the viewer, as a file row, further down.
      */
-    val ownLadder = (inStreamHeights + current?.rungs.orEmpty())
+    val measured = inStreamHeights.filter { it > 0 }
+    /** An adaptive copy carries its rungs inside it; a whole file IS one rung. */
+    val currentIsAdaptive = current?.type?.lowercase() in setOf("dash", "hls", "m3u8", "mpd")
+    val ownLadder = (if (measured.isNotEmpty()) measured
+        else if (currentIsAdaptive) current?.rungs.orEmpty() else emptyList())
         .filter { it > 0 }.distinct().sortedDescending()
     for (h in ownLadder) {
         seen.add(h)
@@ -133,14 +156,41 @@ fun buildQualityMenu(
     // rung for the titles the library publishes as whole files instead of one ladder.
     val family = current?.id?.let { MovieBoxMobile.rungFamily(it) }
     val edition = current?.label?.trim()?.lowercase()
+    /*
+     * THE SHEET'S FLOOR IS THE STREAM'S FLOOR — MEASURED, 2026-09-27
+     * -----------------------------------------------------------------------------
+     * Our sheet was offering `360P` on a film whose adaptive stream starts at 480, because
+     * a 360 whole file exists beside it. The reference app never does, and this is not a
+     * guess about them: over the 100 titles surveyed, 92 publish an adaptive ladder, all 92
+     * floor at 480 — and **35 of those 92 have a 360 file too, yet not one of them offers
+     * 360 in `displayResolutions`**. The one title in the sample with no adaptive stream at
+     * all (`Hawa [Hindi]`) offers `360,480`, exactly its files.
+     *
+     * Their rule, reproduced on 88 of the 92 (the other 4 are the declared-vs-real
+     * disagreement above): the rungs are the stream's Representations, plus whole files at
+     * or above the stream's lowest rung. Below that floor the stream already adapts, so a
+     * separate 360 file buys nothing and costs a reload.
+     */
+    val floor = ownLadder.minOrNull() ?: 0
     if (family != null) {
         val siblings = sources.filter { s ->
             s.url.isNotBlank() && s.ok != false && MovieBoxMobile.rungFamily(s.id) == family &&
-                s.label.trim().lowercase() == edition && (s.height ?: 0) > 0
+                s.label.trim().lowercase() == edition && (s.height ?: 0) > 0 &&
+                // An adaptive copy is not a sibling of itself: letting it in put its own
+                // DECLARED ladder back on the sheet as file rows, which is the very thing
+                // the measured ladder above replaces. A whole file, on the other hand, IS
+                // one rung and belongs here — including the one that is playing.
+                !(currentIsAdaptive && s.url == current?.url)
         }
         for (s in siblings.sortedByDescending { it.height ?: 0 }) {
-            for (h in (s.rungs.ifEmpty { listOfNotNull(s.height) })) {
-                if (h <= 0 || !seen.add(h)) continue
+            // A file stands for its own rung. `rungs` is a ladder, and only an adaptive
+            // copy has one; a file that declares one is declaring the catalogue's list,
+            // not its own contents.
+            val ofThisFile =
+                if (s.type.lowercase() in setOf("dash", "hls", "m3u8", "mpd")) s.rungs.ifEmpty { listOfNotNull(s.height) }
+                else listOfNotNull(s.height)
+            for (h in ofThisFile) {
+                if (h <= 0 || h < floor || !seen.add(h)) continue
                 rows.add(QualityMenuRow(rungLabel(h), h, inStream = false, sourceUrl = s.url))
             }
         }

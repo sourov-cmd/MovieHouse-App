@@ -128,14 +128,17 @@ class OwnerRound1229Test {
             cap = 0,
             playingRung = advertisedRung(chosen.height, 1920, 816, adaptive = true),
         )
-        // 816 and 1080 are the same rung of the same film, and so are 544 and 720. With the
-        // catalogue's own ladder (1080, 720, 480) that is three rungs, not five rows.
+        // 816 and 544 are the same rungs as 1080 and 720 of the same film, so this manifest
+        // carries TWO rungs and the sheet has two rows. It used to have three, because the
+        // catalogue's declared ladder (1080, 720, 480) was added to the measured one — and
+        // that is exactly the phantom row proven below: a manifest with two Representations
+        // has no 480 to switch to.
         assertEquals(
             "the sheet has more rows than the film has rungs: " +
                 rows.joinToString { it.label },
-            3, rows.size,
+            2, rows.size,
         )
-        assertEquals(listOf(rungLabel(480), rungLabel(720), rungLabel(1080)), rows.map { it.label })
+        assertEquals(listOf(rungLabel(720), rungLabel(1080)), rows.map { it.label })
     }
 
     @Test
@@ -157,6 +160,149 @@ class OwnerRound1229Test {
             val marked = rows.firstOrNull { it.selected }?.label
             assertEquals("pill=$pill sheet=$marked for $inStream $wh", pill, marked)
         }
+    }
+
+    /**
+     * A ROW THAT DOES NOTHING WHEN IT IS TAPPED
+     * -----------------------------------------------------------------------------
+     * Measured 2026-09-27 over 100 titles, every signed manifest fetched and parsed:
+     * the `resolutions` string beside the stream disagrees with the manifest's real
+     * Representations on 5 of the 94 that answered, in both directions.
+     *
+     *   Deadpool        declared 720,480       real 480
+     *   Pathaan         declared 1080,720,480  real 720,480
+     *   Train to Busan  declared 480           real 720,480
+     *   Jawan [Hindi]   declared 720,480       real 1080,720,480
+     *   Naruto          declared 720,480       real 1080,720,480
+     *
+     * Adding the two lists together put a rung on the sheet that the stream cannot
+     * deliver: tapping it applies a cap, no such track exists, and the picture stays
+     * exactly where it was while the bar now claims the higher rung. Once the tracks
+     * are known they are the answer; the declared list only fills the first second.
+     */
+    @Test
+    fun `the sheet offers the rungs the stream carries and not the ones it was promised`() {
+        val declaredTooHigh = chosen.copy(rungs = listOf(1080, 720, 480), height = 1080)
+
+        // Deadpool / Pathaan: the catalogue promises more than the manifest has.
+        val short = buildQualityMenu(
+            inStreamHeights = listOf(480),
+            sources = listOf(declaredTooHigh),
+            current = declaredTooHigh,
+            cap = 0,
+            playingRung = 480,
+        )
+        assertEquals(
+            "the sheet promises rungs the stream cannot deliver: " + short.joinToString { it.label },
+            listOf(rungLabel(480)), short.map { it.label },
+        )
+        assertTrue("every row of an adaptive stream is in-stream", short.all { it.inStream })
+
+        // Jawan / Naruto / Train to Busan: the manifest has MORE than was declared, and
+        // the extra rungs must reach the viewer rather than be held back by the string.
+        val declaredTooLow = chosen.copy(rungs = listOf(720, 480), height = 720)
+        val tall = buildQualityMenu(
+            inStreamHeights = listOf(1080, 720, 480),
+            sources = listOf(declaredTooLow),
+            current = declaredTooLow,
+            cap = 0,
+            playingRung = 1080,
+        )
+        assertEquals(
+            listOf(rungLabel(480), rungLabel(720), rungLabel(1080)), tall.map { it.label },
+        )
+
+        // Before the manifest is parsed the sheet is not empty: the declared ladder stands
+        // in, so the viewer never opens Quality onto nothing.
+        val early = buildQualityMenu(
+            inStreamHeights = emptyList(),
+            sources = listOf(declaredTooHigh),
+            current = declaredTooHigh,
+            cap = 0,
+            playingRung = 0,
+        )
+        assertEquals(
+            listOf(rungLabel(480), rungLabel(720), rungLabel(1080)), early.map { it.label },
+        )
+    }
+
+    /**
+     * A RUNG THE ADAPTIVE STREAM DOES NOT HAVE, BUT A WHOLE FILE DOES.
+     *
+     * Measured the same day: on 5 of the 49 titles that publish both families the MP4
+     * ceiling is above the DASH ceiling — GoodFellas 1080 vs 720, Deadpool 720 vs 480,
+     * Spider-Man [Hindi] 1080 vs 720, Pathaan 1080 vs 720, Dangal [Hindi] 1080 vs 720.
+     * Cutting the sheet down to the manifest must not cost the viewer those rungs: they
+     * come back as file rows, which reload on purpose because a different file is a
+     * different connection.
+     */
+    @Test
+    fun `a rung the manifest lacks still reaches the viewer as a file`() {
+        val dash = chosen.copy(rungs = listOf(720, 480), height = 720)
+        val file1080 = PlaySource(
+            id = "moviebox-mb:5678778470160036368:0:0:file:99",
+            provider = "Server 2",
+            label = chosen.label,
+            type = "mp4",
+            url = "https://bcdn.hakunaymatata.com/resource/h265/aaa.mp4?sign=x&t=1",
+            height = 1080,
+        )
+        val rows = buildQualityMenu(
+            inStreamHeights = listOf(720, 480),
+            sources = listOf(dash, file1080),
+            current = dash,
+            cap = 0,
+            playingRung = 720,
+        )
+        assertEquals(listOf(rungLabel(480), rungLabel(720), rungLabel(1080)), rows.map { it.label })
+        val top = rows.first { it.height == 1080 }
+        assertTrue("the extra rung is a file, not a track of the running stream", !top.inStream)
+        assertEquals(file1080.url, top.sourceUrl)
+        // And the two the manifest does carry stay in-stream, so choosing them reloads nothing.
+        assertTrue(rows.filter { it.height < 1080 }.all { it.inStream })
+    }
+
+    /**
+     * NOT ONE RUNG BELOW THE STREAM'S OWN FLOOR.
+     *
+     * Found on the emulator on 2026-09-27 while checking this build: our sheet offered
+     * `360P / 480P / 720P / 1080P` on Iron Man, whose adaptive stream is 1080/720/480 and
+     * which also has a 360 whole file. The reference app offers `480,720,1080` there.
+     *
+     * Measured over the 100-title survey: 92 titles publish an adaptive ladder, every one
+     * of them floors at 480, and 35 of those 92 have a 360 file — not one offers 360.
+     * The single title with no adaptive stream offers its files in full (`360,480`).
+     */
+    @Test
+    fun `a file below the stream's own floor is not offered`() {
+        val dash = chosen.copy(rungs = listOf(1080, 720, 480), height = 1080)
+        fun file(h: Int) = PlaySource(
+            id = "moviebox-mb:5678778470160036368:0:0:file:$h",
+            provider = "Server $h", label = chosen.label, type = "mp4",
+            url = "https://bcdn.hakunaymatata.com/resource/h265/$h.mp4?sign=x&t=1", height = h,
+        )
+        val rows = buildQualityMenu(
+            inStreamHeights = listOf(1080, 720, 480),
+            sources = listOf(dash, file(360), file(1080)),
+            current = dash,
+            cap = 0,
+            playingRung = 1080,
+        )
+        assertEquals(
+            listOf(rungLabel(480), rungLabel(720), rungLabel(1080)), rows.map { it.label },
+        )
+
+        // With no adaptive stream there is no floor, and every file the title has is offered
+        // — their own answer for `Hawa [Hindi]` is exactly `360,480`.
+        val progressive = file(480)
+        val noLadder = buildQualityMenu(
+            inStreamHeights = emptyList(),
+            sources = listOf(progressive, file(360)),
+            current = progressive,
+            cap = 0,
+            playingRung = 480,
+        )
+        assertEquals(listOf(rungLabel(360), rungLabel(480)), noLadder.map { it.label })
     }
 
     @Test

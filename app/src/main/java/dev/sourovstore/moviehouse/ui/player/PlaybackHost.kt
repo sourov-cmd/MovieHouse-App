@@ -119,6 +119,9 @@ object PlaybackHost {
     /** The picture's own shape, so the floating windows are never the wrong size. */
     var aspect by mutableStateOf(16f / 9f)
         private set
+    /** The subtitle line on screen this second, for every surface of this playback. */
+    var cueText by mutableStateOf("")
+        private set
     /**
      * True once this playback has really begun — the player reached READY and there is a
      * picture. Everything that follows the viewer out of the page (both floating windows)
@@ -151,6 +154,8 @@ object PlaybackHost {
     private var lastRebufferMs = 0L
     /** Set once this playback has already been rescued onto a single-file copy. */
     private var escaped = false
+    /** True while the adaptive stream has no lower rung left to step down to. */
+    @Volatile private var onLowestRung = true
     private var seekTarget = -1L
     private var wasPlaying = false
 
@@ -252,7 +257,8 @@ object PlaybackHost {
                 rebuffers += 1
                 Perf.mark("host.rebuffer #" + rebuffers + " at=" + (exo?.currentPosition ?: -1) +
                     "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms")
-                if (rebuffers >= 2) escapeToSingleFile()
+                // Only once the ladder itself has run out — see [onLowestRung].
+                if (rebuffers >= 2 && onLowestRung) escapeToSingleFile()
             }
             if (state == Player.STATE_READY) {
                 if (!started) Perf.mark("host.READY " + (chosen?.let { c -> c.provider + " " + c.type + " " + c.height + "p “" + c.label + "”" } ?: ""))
@@ -263,6 +269,20 @@ object PlaybackHost {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+
+        /**
+         * SUBTITLES BELONG TO THE PLAYBACK, NOT TO ONE SCREEN.
+         *
+         * The reference app's floating window carries its subtitles inside it — their own
+         * `view_video_float.xml` has a `SimpleSubtitleView` in the window, 12sp white with a
+         * shadow — and ours could not, because the cues were read by a listener the watch
+         * page added and kept in that page's own state. The window draws from this object,
+         * so a line of dialogue was simply missing for as long as the window was up.
+         * Read here instead, once, so every surface of the one playback shows the same line.
+         */
+        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+            cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
+        }
 
         override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
             if (size.width > 0 && size.height > 0) {
@@ -276,6 +296,29 @@ object PlaybackHost {
             val sel = (0 until (v?.length ?: 0)).firstOrNull { v!!.isTrackSelected(it) }
             val f = sel?.let { v!!.getTrackFormat(it) }
             if (f != null) Perf.mark("host.track video ${f.width}x${f.height} ${f.bitrate}bps ${f.codecs}")
+            /*
+             * IS THE STREAM ALREADY AS LOW AS IT GOES?
+             *
+             * An adaptive stream answers a slow line by stepping DOWN a rung — that is what
+             * it is for, and it is the whole of how the reference app survives a bad minute
+             * without ever changing file (measured 2026-09-27: 92 of 100 titles are one
+             * manifest with 480/720/1080 inside it and one audio set beside them).
+             * [escapeToSingleFile] used to fire on two rebuffers whatever rung was playing,
+             * so a stream that was about to drop from 1080 to 720 was abandoned instead —
+             * and abandoned for the BIGGEST whole file there is, on a line that had just
+             * proven it could not carry the ladder's top.
+             *
+             * Observed on the lab handset on 2026-09-27 driving this very build: two dips
+             * at 1080 and the player left a working 2592x1080 adaptive stream for a
+             * 1920x800 file, after which every quality change is a reload. So the net stays,
+             * but it is held UNDER the ladder rather than across it: the copy is only
+             * abandoned once the ladder itself has run out of rungs to give.
+             */
+            val heights = (0 until (v?.length ?: 0)).mapNotNull { i ->
+                v!!.getTrackFormat(i).height.takeIf { it > 0 }
+            }
+            val playing = f?.height ?: 0
+            onLowestRung = heights.isEmpty() || playing <= 0 || playing <= heights.min()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -356,6 +399,7 @@ object PlaybackHost {
         rebuffers = 0
         lastRebufferMs = 0L
         escaped = false
+        onLowestRung = true
         errored.clear()
         lastHope = false
         position = 0L

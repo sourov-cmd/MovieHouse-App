@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -1329,7 +1331,18 @@ fun PlayerScreen(
                             if (fit == Fit.CROP) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                             else C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                     },
-                    modifier = Modifier.fillMaxSize()
+                    // Home pressed on the full screen must shrink the PICTURE into the
+                    // floating window, not the screen with its bar and its sheets — see
+                    // [Pip.sourceRect]. The full screen's picture reports its own bounds
+                    // for the same reason the page's picture does.
+                    modifier = Modifier.fillMaxSize().onGloballyPositioned { c ->
+                        val o = c.boundsInWindow()
+                        if (o.width > 1f && o.height > 1f) {
+                            Pip.sourceRect = android.graphics.Rect(
+                                o.left.toInt(), o.top.toInt(), o.right.toInt(), o.bottom.toInt(),
+                            )
+                        }
+                    },
                 )
             }
         }
