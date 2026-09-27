@@ -7,6 +7,29 @@
  },
  "releases": [
   {
+   "versionCode": 51,
+   "versionName": "1.2.29",
+   "date": "2026-09-27",
+   "highlights": [
+    {
+     "title": "Full quality, and it stays there",
+     "body": "Films and episodes now open at the sharpest picture the library has and hold it, instead of settling for a soft one. MovieHouse asks the video service for several parts of a film at the same time, which is what makes the difference."
+    },
+    {
+     "title": "No more stopping in the middle",
+     "body": "Playback keeps a deep reserve of video ahead of you, so a dip in your connection no longer turns into a pause every minute. If a copy still struggles, MovieHouse quietly moves to another copy of the same film from the exact second you had reached."
+    },
+    {
+     "title": "The home page fills even on a slow connection",
+     "body": "Shelves that used to come up empty when the network hesitated now keep asking until they have their posters, so the page fills instead of staying dark."
+    },
+    {
+     "title": "Surround sound where the film has it",
+     "body": "When a film is published with a 5.1 soundtrack, MovieHouse can now fall back to that copy, so you hear the full mix rather than plain stereo."
+    }
+   ]
+  },
+  {
    "versionCode": 50,
    "versionName": "1.2.28",
    "date": "2026-09-27",

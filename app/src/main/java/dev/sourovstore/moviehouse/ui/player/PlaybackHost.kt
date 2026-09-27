@@ -146,6 +146,11 @@ object PlaybackHost {
     private var ticker: Job? = null
     private var attempt = 0
     private var containerAttempt = 0
+    /** Rebuffers seen since this copy started playing, and when the last one was. */
+    private var rebuffers = 0
+    private var lastRebufferMs = 0L
+    /** Set once this playback has already been rescued onto a single-file copy. */
+    private var escaped = false
     private var seekTarget = -1L
     private var wasPlaying = false
 
@@ -159,7 +164,22 @@ object PlaybackHost {
         )
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 90_000, 1_000, 2_500)
+                /*
+                 * MEASURED, NOT ASSUMED (2026-09-27)
+                 * -----------------------------------------------------------------
+                 * 1.2.25 — the build the owner says never stalled — ran 20/60 s with a
+                 * 1.5 s start and a 4 s rebuffer, and on the lab handset it opened with
+                 * 31.2 SECONDS of video already buffered and stalled zero times in 150 s.
+                 * The 30/90 s pair written on 2026-09-26 rested on a 3 Mbit/s throttle
+                 * that, re-checked the next day, had never actually been applied, so the
+                 * proven pair comes back. `2_500` is the one number raised from 1.2.25's
+                 * (1_500): measured 2026-09-27, starting on a second and a half of video
+                 * let the picture appear at 8.4 s and then stop for 2.1 s while the rest
+                 * of the first segment landed. Two and a half seconds of video in hand
+                 * before the first frame is what removes that, and `4_000` is what keeps
+                 * a stall from turning into a second one.
+                 */
+                .setBufferDurationsMs(20_000, 60_000, 2_500, 4_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )
@@ -179,13 +199,18 @@ object PlaybackHost {
                  * 10-second segment then took longer to fetch than it lasts — the buffer
                  * drained and the picture stopped, twice in the first minute.
                  *
-                 * Media3's defaults are built for 2-second segments; MovieBox publishes
-                 * 10-second ones, so a rung must only be climbed when the line has been
-                 * carrying it for a while (15 s) and only up to 60% of what is measured,
-                 * which leaves room for the dips every mobile line has.
+                 * RE-MEASURED 2026-09-27, and the diagnosis above was wrong twice over.
+                 * Their segments are 6.0 s, not 10 s, and the real fault was never the
+                 * climb: their DASH host caps ONE connection at ~0.53 Mbit/s, so the
+                 * 1080p rung (1.6 Mbit/s) could not arrive however slowly it was climbed
+                 * — raising the estimate to 6 Mbit/s produced a 30.7 s stall, the proof
+                 * that this knob was the wrong one. LaneDataSource fetches each segment
+                 * in several ranges at once (4.2-5.5 Mbit/s measured), so the line really
+                 * does carry the top rung and the selector may trust what it measures:
+                 * 10 s of evidence before a climb, 75% of the measured rate.
                  */
                 androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
-                    15_000, 25_000, 25_000, 0.6f,
+                    10_000, 25_000, 25_000, 0.75f,
                 ),
             ).apply {
                 parameters = buildUponParameters()
@@ -195,10 +220,12 @@ object PlaybackHost {
         )
         .setBandwidthMeter(
             // Why a film used to OPEN blurry: with no history Media3 guesses a slow line,
-            // so an adaptive stream started on its lowest rung. Assume a line that carries
-            // 1080p; a genuinely slow one still adapts down within seconds.
+            // so an adaptive stream started on its lowest rung. 2.5 Mbit/s is not a wish:
+            // it is the lower end of what six lanes measured against the origin's own DASH
+            // host on 2026-09-27 (2.38 Mbit/s at six, 4.22 at twelve), from Bangladesh as
+            // well as from here. A genuinely slow line still adapts down within seconds.
             androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context.applicationContext)
-                .setInitialBitrateEstimate(1_500_000L)
+                .setInitialBitrateEstimate(2_500_000L)
                 .build()
         )
         .build()
@@ -216,6 +243,17 @@ object PlaybackHost {
                 Player.STATE_READY -> "READY"; else -> "ENDED"
             } + " pos=" + (exo?.currentPosition ?: -1) + " buf=" + (exo?.bufferedPosition ?: -1))
             ready = state == Player.STATE_READY
+            if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {
+                val now = System.currentTimeMillis()
+                // Two rebuffers within half a minute is a line that cannot carry this
+                // copy; one on its own is the ordinary dip every mobile network has.
+                if (now - lastRebufferMs > 30_000) rebuffers = 0
+                lastRebufferMs = now
+                rebuffers += 1
+                Perf.mark("host.rebuffer #" + rebuffers + " at=" + (exo?.currentPosition ?: -1) +
+                    "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms")
+                if (rebuffers >= 2) escapeToSingleFile()
+            }
             if (state == Player.STATE_READY) {
                 if (!started) Perf.mark("host.READY " + (chosen?.let { c -> c.provider + " " + c.type + " " + c.height + "p “" + c.label + "”" } ?: ""))
                 started = true
@@ -315,6 +353,9 @@ object PlaybackHost {
         mini = false
         attempt = 0
         containerAttempt = 0
+        rebuffers = 0
+        lastRebufferMs = 0L
+        escaped = false
         errored.clear()
         lastHope = false
         position = 0L
@@ -545,7 +586,9 @@ object PlaybackHost {
     private fun startChosen() {
         val p = exo ?: return
         val s = chosen ?: return
-        val http = httpFactory(s.headers)
+        // streamFactory, not httpFactory: see LaneDataSource — the origin's DASH folders
+        // cap a single connection at about half a megabit, measured on 2026-09-27.
+        val http = streamFactory(s.headers)
         val ladder = containerLadder(s.type, s.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         Perf.mark("host.prepare ${s.provider} ${s.type} ${s.height}p “${s.label}” " + runCatching { java.net.URI(s.url).host }.getOrDefault("?"))
@@ -728,6 +771,45 @@ object PlaybackHost {
      * Fail over on a silent stall, not only on a thrown error: a file whose audio this
      * device cannot decode never raises an error, it simply never becomes ready.
      */
+    /**
+     * THE PICTURE MUST NEVER KEEP STOPPING (owner, 2026-09-26)
+     * =========================================================================
+     * *“চলতে চলতেই লোডিং নেয় মানে আটকে আটকে চলে ... আগের 1.2.25 এ ছিলো না”*.
+     *
+     * [LaneDataSource] is the cure for the cause — the origin's half-megabit cap on a
+     * single connection — and it was measured to lift the same folder from 0.53 to
+     * 4.2-5.5 Mbit/s. This is the net below it: if, in spite of that, the film has
+     * stopped twice inside half a minute, the adaptive copy is abandoned for the same
+     * edition's biggest single file, which measured 33.8 Mbit/s on its own host and
+     * carries the 5.1 audio track as well. It happens once per playback, silently, from
+     * the exact second the viewer had reached.
+     *
+     * 1.2.25 — the release he remembers as smooth — had nothing BUT single files
+     * (measured 2026-09-27: 22 sources, every one MP4), so this is that behaviour kept
+     * as a fallback rather than as the default.
+     */
+    private fun escapeToSingleFile() {
+        if (escaped || lent || handedOver) return
+        val cur = chosen ?: return
+        if (!cur.type.equals("dash", true) && !cur.type.equals("mpd", true)) return
+        val p = exo ?: return
+        val siblings = EditionLock.siblingsOf(sources.filter { it.ok != false }, cur)
+        val single = siblings
+            .filter { it.url != cur.url && it.url !in errored }
+            .filter { it.type.equals("mp4", true) || it.type.equals("progressive", true) || it.type.equals("file", true) }
+            .maxByOrNull { (it.height ?: 0) * 1000 + (it.kbps ?: 0) }
+            ?: return
+        escaped = true
+        rebuffers = 0
+        Perf.mark("host.escape dash->single “" + single.provider + " " + single.type + " " +
+            single.height + "p” at=" + p.currentPosition + "ms")
+        seekTarget = p.currentPosition
+        chosen = single
+        attempt = 0
+        containerAttempt = 0
+        startChosen()
+    }
+
     private fun startWatchdog() {
         watchdog?.cancel()
         watchdog = scope.launch {

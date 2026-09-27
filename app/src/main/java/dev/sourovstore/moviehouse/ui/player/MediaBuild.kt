@@ -76,6 +76,18 @@ internal fun httpFactory(headers: Map<String, String>): DefaultHttpDataSource.Fa
         .apply { if (rest.isNotEmpty()) setDefaultRequestProperties(rest) }
 }
 
+/**
+ * The factory the player actually reads bytes through.
+ *
+ * Identical to [httpFactory] for every source in the app except the origin's signed DASH
+ * folders, which cap a single connection at about half a megabit — measured 2026-09-27 on
+ * three titles, from two countries (see [dev.sourovstore.moviehouse.data.LaneDataSource]).
+ * Those are fetched in several byte ranges at once, which is the only thing that lets the
+ * 1080p rung (1.6 Mbit/s) arrive at all.
+ */
+internal fun streamFactory(headers: Map<String, String>): androidx.media3.datasource.DataSource.Factory =
+    dev.sourovstore.moviehouse.data.LaneDataSource.Factory(httpFactory(headers))
+
 /** True when the failure is the container being read the wrong way, not the server dying. */
 internal fun isContainerProblem(code: Int): Boolean = code in 3001..3004
 

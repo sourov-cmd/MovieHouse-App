@@ -326,19 +326,20 @@ fun PlayerScreen(
                 // 1500/4000 pair is what made scrubbing spin: every seek left the buffer
                 // empty and then refused to resume until it was four seconds deep again.
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(50_000, 240_000, 700, 2_000)
+                    .setBufferDurationsMs(50_000, 240_000, 700, 3_000)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .setBackBuffer(30_000, true)
                     .build()
             )
             .setTrackSelector(
-                // The same rung policy as the small player: climb only when the line has
-                // really been carrying it, and only to 60% of what is measured. MovieBox's
-                // segments are ten seconds long, so an optimistic climb costs a stall.
+                // The same rung policy as the small player. Re-measured 2026-09-27: their
+                // segments are 6.0 s (not ten), and the reason the top rung never held was
+                // a per-connection cap at the origin, which LaneDataSource now defeats. So
+                // the selector may act on what it measures: 10 s of evidence, 75% of it.
                 androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
                     context,
                     androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
-                        15_000, 25_000, 25_000, 0.6f,
+                        10_000, 25_000, 25_000, 0.75f,
                     ),
                 ).apply {
                     parameters = buildUponParameters()
@@ -355,7 +356,7 @@ fun PlayerScreen(
                 // measured seconds, which costs one short rebuffer at worst — the trade
                 // every major player makes. Non-adaptive mp4 sources never consult this.
                 androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
-                    .setInitialBitrateEstimate(1_500_000L)
+                    .setInitialBitrateEstimate(2_500_000L)
                     .build()
             )
             .build()
@@ -724,7 +725,9 @@ fun PlayerScreen(
             }
         }
         status = ""
-        val http = httpFactory(src.headers)
+        // streamFactory, not httpFactory: the origin caps ONE connection at ~0.5 Mbit/s,
+        // so its DASH segments are fetched in several byte ranges at once (LaneDataSource).
+        val http = streamFactory(src.headers)
         val ladder = containerLadder(src.type, src.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
         val builder = MediaItem.Builder().setUri(url)

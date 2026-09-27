@@ -119,7 +119,7 @@ object SourceRace {
         if (found.isEmpty()) return sources.sortedWith(
             compareBy(
                 { want?.let { w -> editionRank(it, w) } ?: 0 },
-                { originRank(it) }, { shapeRank(it) }, { -(it.height ?: 0) },
+                { deliveryRank(it) }, { originRank(it) }, { shapeRank(it) }, { -(it.height ?: 0) },
             )
         )
         val byUrl = found.associateBy { it.url }
@@ -153,6 +153,7 @@ object SourceRace {
             compareBy(
                 { want?.let { w -> editionRank(it, w) } ?: 0 },
                 { rank(it) },
+                { deliveryRank(it) },
                 { originRank(it) },
                 { shapeRank(it) },
                 { -(it.height ?: 0) },
@@ -174,6 +175,48 @@ object SourceRace {
      * server at all, and the origin had a 1080p HEVC copy of all six.
      */
     fun originRank(s: PlaySource): Int = if (s.origin) 0 else 1
+
+    /**
+     * WHICH DOOR OF THE ORIGIN'S CDN THIS COPY COMES THROUGH — AND HOW FAST IT IS
+     * =========================================================================
+     * THE OWNER, 2026-09-26: *“চলতে চলতেই লোডিং নেয় মানে আটকে আটকে চলে”*.
+     *
+     * The origin publishes the very same film through two DASH doors, and they are not
+     * equally fast. Measured 2026-09-27, the same episode, the same minute, from this
+     * sandbox AND from a Bangladeshi residential line:
+     *
+     *   sacdn.hakunaymatata.com/.../index_web.mpd   (what the gateway resolves)
+     *       one connection: 379 Mbit/s here, 6.34 Mbit/s from Dhaka
+     *   sbcdn5.hakunaymatata.com/.../index.mpd      (what the handset's own resolve gets)
+     *       one connection: 0.52-0.76 Mbit/s, on twelve titles out of twelve,
+     *       from both countries — their answer even names it: `cdnThrottleLevel: 1`
+     *
+     * The 1080p rung of those folders declares 1.6 Mbit/s, so the capped door cannot carry
+     * it at all on one connection and the picture is pinned to 480p and stalls; the other
+     * door carries it four times over. [LaneDataSource] lifts the capped door to 3-5
+     * Mbit/s, but a door that needs no trick is still the better first pick, and that is
+     * all this rank says. Everything is still in the list, so nothing is lost if the fast
+     * door ever stops answering.
+     *
+     * WHY THIS SITS AHEAD OF [originRank] (measured 2026-09-27, and it had to be moved)
+     * ---------------------------------------------------------------------------------
+     * The fast door is not marked `origin` — the handset's own resolve is, the gateway's
+     * is not — so with origin first, the capped copy won every single time: the lab
+     * handset opened `Server 1 dash 1080p sbcdn5` on both runs of this build. Both doors
+     * are the same library's own CDN (hakunaymatata), so “origin” is not what separates
+     * them; how fast they deliver is, and that is the thing the viewer feels. Provenance
+     * still decides everything this rank is blind to, which is every non-DASH source.
+     */
+    fun deliveryRank(s: PlaySource): Int {
+        val t = s.type.lowercase()
+        if (t != "dash" && t != "mpd") return 1
+        val host = runCatching { java.net.URI(s.url).host.orEmpty().lowercase() }.getOrDefault("")
+        return when {
+            host.startsWith("sacdn") -> 0
+            host.startsWith("sbcdn") -> 2
+            else -> 1
+        }
+    }
 
     /**
      * The owner's preference between shapes, lowest first: adaptive HEVC over DASH, then

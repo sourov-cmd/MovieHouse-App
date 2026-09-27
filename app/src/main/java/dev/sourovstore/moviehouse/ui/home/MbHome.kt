@@ -39,6 +39,7 @@ import dev.sourovstore.moviehouse.data.MbIdentity
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.Perf
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
@@ -141,6 +142,37 @@ internal object MbHomeMemory {
      * tab instead of back onto the page he was reading.
      */
     var openRail: MovieBoxClient.Rail? = null
+}
+
+/**
+ * A SHELF MUST NOT GIVE UP AFTER ONE BAD SECOND (owner, 2026-09-27)
+ * =============================================================================
+ * *“এখন অ্যাপে ঢুকে দেখতেছি Homepage এ পোস্টারগুলো আসছেই না”* — with his own network
+ * working and MovieBox's app loading beside ours.
+ *
+ * Reproduced and measured the same morning. From a Bangladeshi residential line every
+ * one of these calls answers, but each takes 0.7-1.5 s instead of the 0.15-0.4 s they
+ * take from a datacentre, and minting the visitor token took 3.9 s. Meanwhile every
+ * shelf on this page was written as `runCatching { ... }.getOrNull() ?: return`: ONE
+ * timed-out call and that shelf was empty for the life of the app, with nothing asking
+ * again. When the token call is the one that times out, every shelf fails at once and
+ * the page is the blank one he photographed — and the phone then sits at 0 KB/s, which
+ * is exactly what his screenshot shows in the status bar.
+ *
+ * So every shelf now asks again, patiently, instead of once. Four attempts, backing off
+ * 0.8 s, 2 s, 5 s, and the last one is late enough that a phone which has just come back
+ * onto a network still fills its home page without the viewer restarting the app.
+ */
+private val RETRY_BACKOFF_MS = longArrayOf(0, 800, 2_000, 5_000)
+
+private suspend fun <T : Any> keepAsking(what: String, block: suspend () -> T?): T? {
+    for (i in RETRY_BACKOFF_MS.indices) {
+        if (RETRY_BACKOFF_MS[i] > 0) delay(RETRY_BACKOFF_MS[i])
+        val got = runCatching { block() }.getOrNull()
+        if (got != null) return got
+        Perf.mark("home.retry " + what + " attempt=" + (i + 1))
+    }
+    return null
 }
 
 @Composable
@@ -607,7 +639,7 @@ private fun ClipsShelfRow(
     var more by remember(shelf.id) { mutableStateOf(MbMemory.moreOf(shelf.id)) }
     LaunchedEffect(shelf.id, Settings.familyMode) {
         if (cards.isNotEmpty()) return@LaunchedEffect
-        val got = runCatching { MovieBoxClient.cataloguePage(shelf, 1) }.getOrNull()
+        val got = keepAsking("clips:" + shelf.id) { MovieBoxClient.cataloguePage(shelf, 1) }
             ?: return@LaunchedEffect
         val made = allowed(
             MovieBoxCards.cards(got.hits, emptySet(), shelf.adult, kindsFor(shelf), collapseEditions = true)
@@ -849,7 +881,7 @@ private fun MbHero(
     var cards by remember(rail.id) { mutableStateOf(MbMemory.homeCards(rail.id)) }
     LaunchedEffect(rail.id, Settings.familyMode) {
         if (cards.isNotEmpty()) return@LaunchedEffect
-        val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull()
+        val got = keepAsking("hero:" + rail.id) { MovieBoxClient.cataloguePage(rail, 1) }
             ?: return@LaunchedEffect
         val made = allowed(MovieBoxCards.cards(got.hits, emptySet(), rail.adult, kindsFor(rail), collapseEditions = true))
         if (made.isNotEmpty()) {
@@ -1012,7 +1044,10 @@ private fun MbRail(
         if (loading || !more) return
         loading = true
         val next = (if (cards.isEmpty()) 0 else page) + 1
-        val got = runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
+        // The first page of a shelf is the one the page cannot do without, so it is asked
+        // for patiently; later pages are the viewer's own scrolling and one try is enough.
+        val got = if (cards.isEmpty()) keepAsking("rail:" + rail.id) { MovieBoxClient.cataloguePage(rail, next) }
+        else runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
             val add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))

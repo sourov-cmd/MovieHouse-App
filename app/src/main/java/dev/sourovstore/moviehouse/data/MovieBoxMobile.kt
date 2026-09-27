@@ -1402,7 +1402,10 @@ object MovieBoxMobile {
             out.add(
                 Dub(
                     subjectId = sid,
-                    name = o.optString("lanName").ifBlank { o.optString("lanCode") }.ifBlank { "Original" },
+                    name = readableDub(
+                        o.optString("lanName").ifBlank { o.optString("lanCode") }.ifBlank { "Original" },
+                        o.optString("lanCode"),
+                    ),
                     code = o.optString("lanCode"),
                     original = o.optBoolean("original", false),
                 )
@@ -1410,6 +1413,36 @@ object MovieBoxMobile {
         }
         // The original audio first, then the dubs in MovieBox's own order.
         return out.sortedByDescending { it.original }
+    }
+
+    /**
+     * A NAME A VIEWER CAN READ, WHERE THE LIBRARY SENT A CODE
+     * -------------------------------------------------------------------------
+     * Measured on the lab handset 2026-09-27, Unabomber's own audio sheet: the library
+     * answers `lanName` “Original Audio”, “Hindi dub”, “Tamil dub”, “Telugu dub”,
+     * “Filipino dub” — and then “esla dub” and “ptbr dub”, which are not names at all
+     * but their own locale codes (es-LA and pt-BR) with “dub” stuck on the end. Those two
+     * showed in our sheet exactly as they arrived, because the rule here is to print what
+     * the library says.
+     *
+     * The rule is kept: this replaces a value ONLY when what arrived is the bare code
+     * itself, which is never a language name in any language. Everything the library
+     * really names stays untouched, letter for letter.
+     */
+    internal fun readableDub(name: String, code: String): String {
+        val c = code.trim().lowercase()
+        val stem = name.trim().removeSuffix(" dub").removeSuffix(" dubbed").trim().lowercase()
+        if (c.isBlank() || stem != c) return name
+        val readable = when (c) {
+            "esla" -> "Spanish (Latin America)"
+            "ptbr" -> "Portuguese (Brazil)"
+            "eses" -> "Spanish (Spain)"
+            "ptpt" -> "Portuguese (Portugal)"
+            "zhcn" -> "Chinese (Simplified)"
+            "zhtw" -> "Chinese (Traditional)"
+            else -> return name
+        }
+        return if (name.trim().lowercase().endsWith("dub")) "$readable dub" else readable
     }
 
     /**
