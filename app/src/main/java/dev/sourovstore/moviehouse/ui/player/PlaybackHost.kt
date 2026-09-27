@@ -362,6 +362,8 @@ object PlaybackHost {
         duration = 0L
         status = "Finding the best server"
         seekTarget = resumeFrom
+        // A new film on this player: any position the pages still hold belongs to the old one.
+        pictureWasLent = false
         p.stop()
         p.clearMediaItems()
         resolveJob = scope.launch { resolve(context, want) }
@@ -403,6 +405,18 @@ object PlaybackHost {
         private set
 
     /**
+     * True from the moment this player was lent out until a different stream replaces it.
+     *
+     * [lent] is lowered the instant the full screen gives the picture back, which is too
+     * early for the page: the page composes afterwards and has to know whether the position
+     * it was handed belongs to this player or to another one. This stays raised across that
+     * whole round trip and is lowered only when the picture really is a new one.
+     */
+    @Volatile
+    var pictureWasLent: Boolean = false
+        private set
+
+    /**
      * ONE PLAYER FOR BOTH SCREENS, SO NEITHER DIRECTION LOADS AGAIN
      * =========================================================================
      * THE OWNER, 2026-09-18: *“ছোটো পর্দা থেকে বড় পর্দায় গেলে আবার লোডিং নিয়ে চালু হয় আর বড় পর্দা
@@ -425,6 +439,7 @@ object PlaybackHost {
         if (chosen == null || failed) return null
         if (p.currentMediaItem == null) return null
         lent = true
+        pictureWasLent = true
         return p
     }
 
@@ -461,14 +476,35 @@ object PlaybackHost {
         if (!p.isPlaying) p.play()
     }
 
-    /** Back from the full screen player: carry its position onto this surface. */
+    /**
+     * Back from the full screen player: carry its position onto this surface.
+     *
+     * NOTHING IS SOUGHT WHEN THE FULL SCREEN DREW ON THIS VERY PLAYER (owner, 2026-09-27)
+     * -----------------------------------------------------------------------------
+     * *“বর্তমানে যখন বড় পর্দা থেকে ছোটো পর্দা করছি এবংকি ছোটো পর্দা থেকে PIP আর তারপর যখন PIP
+     * থেকে ছোটো পর্দায় যাচ্ছে তখন লোডিং নিচ্ছে”*.
+     *
+     * The note this is given (`Handoff.positionMs`) is written when the picture LEAVES a
+     * surface — and on the PiP route it is the note written at expand time, minutes old by
+     * the time the viewer comes back. Since [lend] the full screen has been drawing on this
+     * same ExoPlayer, so its position is already this player's own position, and obeying the
+     * stale note meant seeking backwards on a player that was never interrupted: buffer
+     * flushed, decoder reset, spinner — the loading he filmed.
+     *
+     * A position is therefore only news when it comes from a DIFFERENT player, which is
+     * exactly the case [pictureWasLent] is false for (a download, a different episode, a
+     * failed lend — the paths where the full screen really did build its own). Then, and
+     * only then, is a seek both correct and unavoidable.
+     */
     fun resumeAfterFullscreen(positionMs: Long) {
         handedOver = false
         val p = exo ?: return
-        if (positionMs > 3000 && kotlin.math.abs(p.currentPosition - positionMs) > 2500) {
+        if (!pictureWasLent &&
+            positionMs > 3000 && kotlin.math.abs(p.currentPosition - positionMs) > 2500
+        ) {
             p.seekTo(positionMs)
         }
-        p.play()
+        if (!p.isPlaying) p.play()
     }
 
     fun playPause() {
@@ -518,6 +554,7 @@ object PlaybackHost {
         resolveJob?.cancel(); watchdog?.cancel()
         mini = false
         handedOver = false
+        pictureWasLent = false
         target = null
         sources = emptyList(); chosen = null
         ready = false; started = false; failed = false; status = ""

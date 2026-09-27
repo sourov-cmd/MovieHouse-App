@@ -497,7 +497,6 @@ fun DetailScreen(
      * composition after the full screen player closes is exactly when the film must be
      * adopted, not re-resolved), so it never blocks a later episode or edition the viewer taps.
      */
-    var adoptChecked by remember(type, id) { mutableStateOf(false) }
 
     /*
      * EACH LANGUAGE EDITION HAS ITS OWN EPISODE COUNT (owner, 2026-09-18)
@@ -596,17 +595,19 @@ fun DetailScreen(
         // all, instead of re-resolving the title's opening edition and reloading (owner,
         // 2026-09-22). Decided once per composition so a later episode/edition tap still starts.
         if (adoptsRunningStream(
-                alreadyChecked = adoptChecked,
-                handoffMatchesTitle = Handoff.matchesTitle(d.type, d.id),
                 hostLive = PlaybackHost.live,
+                hostType = PlaybackHost.target?.type,
                 hostId = PlaybackHost.target?.id,
+                hostSeason = PlaybackHost.target?.season,
+                hostEpisode = PlaybackHost.target?.episode,
+                pageType = d.type,
                 pageId = d.id,
+                pageSeason = snNow,
+                pageEpisode = epNow,
             )
         ) {
-            adoptChecked = true
             return@LaunchedEffect
         }
-        adoptChecked = true
         if (!pageMayAutoPlay(
                 floatingLive = PlaybackHost.mini && PlaybackHost.live,
                 floatingId = PlaybackHost.target?.id,
@@ -633,25 +634,29 @@ fun DetailScreen(
                             if (b > 0f) playerBottomDp = b / density.density
                         }
                 ) {
-                    if (PlaybackHost.mini && PlaybackHost.live) {
-                        /*
-                         * ONLY ONE SURFACE EVER HOLDS THE PICTURE (owner, 2026-09-21)
-                         * ---------------------------------------------------------------
-                         * *“বড়ো পর্দায় ভিডিও চালু করে Back করার কারণে যে ছোটো পর্দায় ভিডিও চালু হয়ে
-                         * যায় তখন পর্দাটা কেনো যেনো কালো হয়ে যায় কিন্তু সাউন্ড ঠিকই আসে.”*
-                         *
-                         * Measured off his own recording: the picture band (rows 520-760 of a
-                         * 1280-tall frame) drops to black and stays there while the audio runs.
-                         *
-                         * This branch used to ask whether the floating window held a DIFFERENT
-                         * title, so after Back from the full screen — where the window holds
-                         * exactly this page's film — the page drew its own InlineStage as well.
-                         * One ExoPlayer got TWO surfaces (`setVideoSurfaceView` twice), and only
-                         * the last one attached draws: the other is a black rectangle with the
-                         * sound still coming out, which is precisely what he filmed. The window
-                         * is showing this film, so this page shows artwork like any other page
-                         * the window is over, and a tap brings the page's own player back.
-                         */
+                    /*
+                     * THE PAGE ONLY DRAWS A PLAYER WHEN THERE IS A PLAYBACK TO DRAW
+                     * ---------------------------------------------------------------
+                     * THE OWNER, 2026-09-27: *“Don't Be Shy চালু করেছি … For you থেকে Modha
+                     * Ratri চালু করেছি … PIP টা কেটে দেই তখন দেখি আবার সেই যায়গা থেকে Don't Be
+                     * Shy টা চলে না খালি লোডিং নেয়”*.
+                     *
+                     * The spinner inside [InlineStage] is drawn whenever the host is neither
+                     * ready nor failed — which is also its state when it is holding NOTHING
+                     * at all, because closing the floating window clears ready, failed,
+                     * target and sources together. This page chose between artwork and a
+                     * player by asking only whether the WINDOW was up, so the moment the
+                     * window was dismissed it drew a player over a host with no film in it:
+                     * a spinner that can never finish, exactly as he describes.
+                     *
+                     * The question is now the right one — is the host actually holding THIS
+                     * page's film, in this page — and anything else is artwork with a play
+                     * button, which resumes from where he left off (`Settings.loadProgress`,
+                     * see PlaybackHost.open) rather than spinning.
+                     */
+                    val hostIsOnThisPage =
+                        PlaybackHost.target?.id == d.id && !PlaybackHost.mini
+                    if (!hostIsOnThisPage) {
                         Hero(d, playable = true) { startHere() }
                     } else {
                     InlineStage(

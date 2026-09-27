@@ -56,19 +56,44 @@ internal fun pageMayAutoPlay(
  * player rather than re-composing the page.
  *
  * The fix does not try to carry the reset state back — it refuses the needless re-resolve. When
- * the page comes forward and the host is already playing THIS page's title (a hand-over is fresh),
- * the film is already here with the audio the viewer left it on; the page adopts that stream
- * instead of starting a new one. This runs once per composition of the page: a later episode or
- * edition the viewer taps still starts normally, because by then the page has been checked and
- * the tap is a real request, not the page re-entering the foreground.
+ * the page comes forward and the host is already playing THIS page's title, the film is already
+ * here with the audio the viewer left it on; the page adopts that stream instead of starting a
+ * new one.
+ *
+ * IT STILL REVERTED, AND THESE TWO CONDITIONS WERE WHY (owner, 2026-09-27)
+ * -----------------------------------------------------------------------------
+ * *“ছোটো পর্দা থেকে কোনো Audio পরিবর্তন করে বড় পর্দায় যাইতেছি তারপর যখন বড় পর্দা থেকে ছোটো পর্দা
+ * করতেছি তখন দেখি কি আগে যেটা দিয়ে ভিডিও চালু হয়েছিলো সেটাই আবার এসেছি … জোর করে পরিবর্তন করে
+ * দেওয়া হচ্ছে কেনো এর ফলে মনে হয় লোডিংও নিচ্ছে.”*
+ *
+ * The test used to carry two conditions that have nothing to do with the question:
+ *
+ *   `handoffMatchesTitle` — a note with a SIXTY SECOND life. Watch the full screen for longer
+ *      than a minute, come back, and the note has expired: the page decided the running film was
+ *      not its own and re-resolved the title's opening edition. The audio reverts, and the
+ *      re-resolve is the loading he feels.
+ *   `alreadyChecked` — this effect is keyed on `episodeRuntime` and `subjectKey` among others,
+ *      and both of those arrive LATE, from the detail refetch. The second firing therefore had
+ *      `alreadyChecked = true`, fell straight through to `startHere()`, and restarted a film that
+ *      was playing perfectly — with the edition the page remembered, not the one on screen.
+ *
+ * The only question that matters is whether the host is holding exactly what this page is showing,
+ * and that is now the whole test: same type, same title, same season, same episode. An episode
+ * the viewer taps has a different number, so it still starts; a page merely coming forward, or
+ * recomposing because a runtime arrived, never restarts anything.
  */
 internal fun adoptsRunningStream(
-    alreadyChecked: Boolean,
-    handoffMatchesTitle: Boolean,
     hostLive: Boolean,
+    hostType: String?,
     hostId: Int?,
+    hostSeason: Int?,
+    hostEpisode: Int?,
+    pageType: String,
     pageId: Int,
-): Boolean = !alreadyChecked && handoffMatchesTitle && hostLive && hostId != null && hostId == pageId
+    pageSeason: Int?,
+    pageEpisode: Int?,
+): Boolean = hostLive && hostId != null && hostId == pageId && hostType == pageType &&
+    hostSeason == pageSeason && hostEpisode == pageEpisode
 
 /**
  * NOTHING FOLLOWS THE VIEWER OUT BEFORE IT HAS STARTED (owner, 2026-09-25)

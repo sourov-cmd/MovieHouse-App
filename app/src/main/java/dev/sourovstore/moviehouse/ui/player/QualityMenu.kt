@@ -179,7 +179,41 @@ fun buildQualityMenu(
 }
 
 /**
- * What the pill on the control bar says. The rung, their way, and never the decoded height.
+ * IS THIS COPY ONE ADAPTIVE STREAM, OR A SINGLE FILE?
+ *
+ * THE OWNER, 2026-09-27: *“এখানে আমাদের বড় পর্দায় যদি দেখায় 480p কিন্তু বড় পর্দা থেকে আমি
+ * তখন যদি Quality Section এ যাই তাহলে আবার 1080p দেখায় এমন কেনো?”*
+ *
+ * Because the bar and the sheet were each deciding this for themselves, and on a borrowed
+ * player they decided differently. The sheet was told `adaptive = qualities.isNotEmpty()`,
+ * and on a player handed over from the watch page that list is empty, so the sheet fell back
+ * to the rung the catalogue DECLARED — 1080P. The bar asked `rows.any { it.inStream }`,
+ * which is true as soon as the catalogue's own ladder (`resolutions: "1080,720,480"`) is
+ * known, so the bar reported the rung it MEASURED on screen — 480P, the rung an adaptive
+ * stream opens on. Two names for one film, at the same second, both from the same data.
+ *
+ * There is one fact here and it is read in one place now: this predicate. Whatever it says,
+ * the pill and the sheet are handed the SAME rung, computed once by the caller.
+ */
+fun adaptiveOf(inStreamHeights: List<Int>, current: PlaySource?): Boolean =
+    (inStreamHeights + current?.rungs.orEmpty()).any { it > 0 }
+
+/**
+ * What the pill on the control bar says, from the rung the caller already computed.
+ *
+ * This is the form the player uses: the rung is worked out once, next to the sheet's rows,
+ * and both are given that one number — so the bar and the sheet can never disagree again.
+ */
+fun qualityPillLabel(rows: List<QualityMenuRow>, cap: Int, playingRung: Int): String {
+    if (cap > 0) return rungLabel(cap)
+    if (playingRung > 0) return rungLabel(playingRung)
+    // Never the word "Auto": their bar carries a rung or nothing at all.
+    return (rows.firstOrNull { it.selected } ?: rows.lastOrNull())?.label ?: "Quality"
+}
+
+/**
+ * The same label from the raw measurements, for callers that have no rung in hand.
+ * It derives the rung with the SAME predicate the rows are built from.
  */
 fun qualityPillLabel(
     rows: List<QualityMenuRow>,
@@ -187,10 +221,7 @@ fun qualityPillLabel(
     sourceHeight: Int?,
     width: Int,
     height: Int,
-): String {
-    if (cap > 0) return rungLabel(cap)
-    val now = advertisedRung(sourceHeight, width, height, adaptive = rows.any { it.inStream })
-    if (now > 0) return rungLabel(now)
-    // Never the word "Auto": their bar carries a rung or nothing at all.
-    return (rows.firstOrNull { it.selected } ?: rows.lastOrNull())?.label ?: "Quality"
-}
+): String = qualityPillLabel(
+    rows, cap,
+    advertisedRung(sourceHeight, width, height, adaptive = rows.any { it.inStream }),
+)

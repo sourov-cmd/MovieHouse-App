@@ -50,16 +50,24 @@ class OwnerRound22Test {
      * attached had a picture: a black rectangle with sound, which is the fault above.
      */
     @Test
-    fun `the page draws its own player only when the window is not showing this film`() {
+    fun `the page draws its own player only when the host is holding this page's film here`() {
         val detail = ui("detail/DetailScreen.kt")
+        // The question the branch asks was widened on 2026-09-27: a host that is holding
+        // NOTHING must also fall to artwork, or the page draws a player over an empty host
+        // and its spinner can never finish (owner: "খালি লোডিং নেয়").
         assertTrue(
-            "the picture branch no longer asks whether the floating window is live",
-            detail.contains("if (PlaybackHost.mini && PlaybackHost.live) {"),
+            "the picture branch no longer asks whether the host is on this page's film",
+            detail.contains("PlaybackHost.target?.id == d.id && !PlaybackHost.mini"),
         )
         assertFalse(
             "the picture branch still lets the page draw its own surface while the floating " +
                 "window holds the same film — two surfaces on one player",
             detail.contains("PlaybackHost.mini && PlaybackHost.live && PlaybackHost.target?.id != d.id"),
+        )
+        assertFalse(
+            "the branch is back to asking only whether the window is up, which draws a " +
+                "player over a host with no film in it",
+            detail.contains("if (PlaybackHost.mini && PlaybackHost.live) {"),
         )
     }
 

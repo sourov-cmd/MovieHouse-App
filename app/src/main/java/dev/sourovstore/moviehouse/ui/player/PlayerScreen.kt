@@ -306,6 +306,27 @@ fun PlayerScreen(
     val borrowed = remember(type, id, season, episode) {
         if (offlineId.isNullOrBlank()) PlaybackHost.lend(type, id, season, episode) else null
     }
+    /*
+     * TWO EPISODES PLAYING AT ONCE (owner, 2026-09-27)
+     * -----------------------------------------------------------------------------
+     * *“কোনো সিরিজের একটা Season এর Episode চালু করে পরে যখন ওইটা চলা অবস্থায় অন্য আরেকটা
+     * Episode চালু করি তখন দেখি ওই আগেরটাও বাজতেছে নতুনটার সাথে … ছোটো পর্দায় মনে হয় এরকম হয়
+     * না কিন্তু বড় পর্দায় আবার ঠিকই এই সমস্যা হয়.”*
+     *
+     * Exactly so, and the full screen is where it had to happen: [PlaybackHost.lend] hands
+     * the running player over ONLY for the very same episode, so choosing a different one
+     * correctly refuses — and this screen then built a second ExoPlayer and started it while
+     * the watch page's player was still running the first episode, untouched. Two decoders,
+     * two audio tracks, one pair of ears. The small screen never showed it because there is
+     * only ever one player there.
+     *
+     * A refused lend while the host still holds a live picture can only mean the viewer has
+     * moved on, so the previous playback ends here — its progress saved first, exactly as
+     * closing it by hand would.
+     */
+    LaunchedEffect(type, id, season, episode) {
+        if (borrowed == null && PlaybackHost.live) PlaybackHost.close()
+    }
     /** True until the first prepare decides whether the borrowed player needs one at all. */
     var adopting by remember { mutableStateOf(borrowed != null) }
     val ownPlayer = remember(borrowed) {
@@ -718,7 +739,28 @@ fun PlayerScreen(
                 position = player.currentPosition.coerceAtLeast(0L)
                 playing = player.isPlaying || player.playWhenReady
                 player.videoSize.let { s ->
-                    if (s.width > 0 && s.height > 0) videoAspect = s.width.toFloat() / s.height
+                    if (s.width > 0 && s.height > 0) {
+                        videoAspect = s.width.toFloat() / s.height
+                        // The rung the bar and the sheet are both named from. Without these
+                        // two numbers an adopted player reports no picture at all, and the
+                        // menus fall back to whatever the catalogue declared — which is how
+                        // the bar and the sheet came to say two different things.
+                        playingWidth = s.width
+                        playingHeight = s.height
+                    }
+                }
+                /*
+                 * AND ITS TRACKS — the lists the menus are made of.
+                 *
+                 * `onTracksChanged` has already fired on this player, on the screen that
+                 * lent it. A screen that adopts it is never told again, so Quality and
+                 * Audio were built from empty lists over a film whose tracks were sitting
+                 * right there on the player. Read once, here, exactly as the listener does.
+                 */
+                player.currentTracks.let { t ->
+                    qualities = readQualities(t)
+                    audios = readAudioTracks(t)
+                    audioTrackGroups = audioGroups(t)
                 }
                 player.play()
                 return@LaunchedEffect
@@ -970,14 +1012,20 @@ fun PlayerScreen(
      * the sibling per-rung files of the same subject, season, episode and language edition —
      * see QualityMenu.kt for what was measured on MovieBox's own answer.
      */
+    /*
+     * ONE RUNG, READ ONCE, GIVEN TO BOTH (owner, 2026-09-27 — see [adaptiveOf]).
+     * The bar and the sheet are two views of the same fact, so the fact is computed here,
+     * above both of them, and neither is allowed to work it out again for itself.
+     */
+    val adaptiveNow = adaptiveOf(qualities.map { it.height }, chosen)
+    val playingRung = advertisedRung(chosen?.height, playingWidth, playingHeight, adaptiveNow)
+
     val qualityRows = buildQualityMenu(
         inStreamHeights = qualities.map { it.height },
         sources = sources,
         current = chosen,
         cap = qualityCap,
-        playingRung = advertisedRung(
-            chosen?.height, playingWidth, playingHeight, adaptive = qualities.isNotEmpty(),
-        ),
+        playingRung = playingRung,
     )
 
     // The audio list a viewer sees: this file's own tracks, then languages measured elsewhere,
@@ -996,7 +1044,7 @@ fun PlayerScreen(
         Perf.list("menu.quality", qualityRows.map { it.label + " | inStream=" + it.inStream + " | sel=" + it.selected })
         Perf.mark(
             "pills audio=“" + audioMenuPill(audioRows, audios, editionLanguage(chosen?.label) ?: titleEdition) +
-                "” quality=“" + qualityPillLabel(qualityRows, qualityCap, chosen?.height, playingWidth, playingHeight) +
+                "” quality=“" + qualityPillLabel(qualityRows, qualityCap, playingRung) +
                 "” chosenLabel=“" + chosen?.label.orEmpty() + "” titleEdition=“" + titleEdition.orEmpty() + "”"
         )
     }
@@ -1096,8 +1144,16 @@ fun PlayerScreen(
      * choice is applied as a real ceiling on both sides.
      */
     LaunchedEffect(qualityCap, qualities) {
+        /*
+         * The ceiling is a RUNG, and a rung is not always the stored height: the 1080 rung
+         * of a 2.35:1 film is 1920×816, and plenty of encoders round 1080 up to 1088 for
+         * macroblock alignment. Capping at the bare number would exclude the very track the
+         * row stands for and silently drop the viewer a rung. The ladder's own snapping
+         * tolerance (±8, see [snapToRung]) is therefore allowed here too.
+         */
+        val ceiling = if (qualityCap <= 0) Int.MAX_VALUE else qualityCap + 8
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(Int.MAX_VALUE, if (qualityCap <= 0) Int.MAX_VALUE else qualityCap)
+            .setMaxVideoSize(Int.MAX_VALUE, ceiling)
             .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
             .build()
     }
@@ -1596,9 +1652,7 @@ fun PlayerScreen(
                             ) { sheet = Sheet.AUDIO }
                         }
                         Pill(
-                            qualityPillLabel(
-                                qualityRows, qualityCap, chosen?.height, playingWidth, playingHeight,
-                            )
+                            qualityPillLabel(qualityRows, qualityCap, playingRung)
                         ) { sheet = Sheet.QUALITY }
                         Pill(
                             chosen?.let { c ->
@@ -2070,7 +2124,32 @@ fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
     return bestOf(mine) ?: bestOf(list)
 }
 
-/** What the running stream really offers, read from its own tracks. */
+/**
+ * What the running stream really offers, read from its own tracks.
+ *
+ * THE OWNER, 2026-09-27: *“প্রথমে কোয়ালিটিতে ধরেন ছিলো না 816p … কিন্তু কয়েকবার কোয়ালিটি
+ * পরিবর্তন করলে দেখি আবার এরকম 816p বা এরকম কিছু ভুলভাল কোয়ালিটিও দেখাচ্ছে কিন্তু Moviebox
+ * এ তো এমন কোনোকিছু নেই”*.
+ *
+ * He is right, and the number was ours, not the library's. Measured on MovieBox's own
+ * answer, 2026-09-27 (`play-info/v2` with a fresh device, then the signed DASH folder):
+ *
+ *   Fight Club   displayResolutions "480,720"        manifest heights 480
+ *   Avatar TWOW  displayResolutions "480,720,1080"   manifest heights 1080, 720, 480
+ *   Iron Man     displayResolutions "480,720,1080"   manifest heights 1080, 720, 480
+ *   Goodfellas   displayResolutions "480,720"        manifest heights 720, 480
+ *
+ * Every rung they publish is a rung on the ladder. An 816 never appears anywhere in their
+ * answer, because 816 is not a quality — it is the height of a 2.35:1 frame at the 1080
+ * rung, where the black bars are not stored in the file. This read the decoded height
+ * straight out of the Format, so a 1920×816 Representation became a row called “816P” and,
+ * next to a true 1080 row, a second row for the same rung.
+ *
+ * The rung is now taken with [snapToRung] — the same function the pill has used since
+ * 1.2.26 — so the sheet can only ever contain rungs the library really publishes, and one
+ * row per rung. Bitrate is kept from the largest track of the rung, which is the one the
+ * selector will choose for it.
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 fun readQualities(tracks: Tracks): List<QualityOption> {
     val out = ArrayList<QualityOption>()
@@ -2079,12 +2158,15 @@ fun readQualities(tracks: Tracks): List<QualityOption> {
         for (i in 0 until group.length) {
             if (!group.isTrackSupported(i)) continue
             val f = group.getTrackFormat(i)
-            val h = f.height
-            if (h <= 0) continue
-            out.add(QualityOption(h, h.toString() + "p", if (f.bitrate > 0) f.bitrate else 0))
+            if (f.height <= 0) continue
+            val rung = snapToRung(f.width, f.height)
+            if (rung <= 0) continue
+            out.add(QualityOption(rung, rungLabel(rung), if (f.bitrate > 0) f.bitrate else 0))
         }
     }
-    return out.distinctBy { it.height }.sortedByDescending { it.height }
+    return out.groupBy { it.height }
+        .map { (h, l) -> QualityOption(h, rungLabel(h), l.maxOf { it.bitrate }) }
+        .sortedByDescending { it.height }
 }
 
 /**
