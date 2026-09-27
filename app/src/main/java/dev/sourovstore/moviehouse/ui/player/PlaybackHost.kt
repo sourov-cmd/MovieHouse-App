@@ -119,6 +119,9 @@ object PlaybackHost {
     /** The picture's own shape, so the floating windows are never the wrong size. */
     var aspect by mutableStateOf(16f / 9f)
         private set
+    /** The subtitle line on screen this second, for every surface of this playback. */
+    var cueText by mutableStateOf("")
+        private set
     /**
      * True once this playback has really begun — the player reached READY and there is a
      * picture. Everything that follows the viewer out of the page (both floating windows)
@@ -151,6 +154,12 @@ object PlaybackHost {
     private var lastRebufferMs = 0L
     /** Set once this playback has already been rescued onto a single-file copy. */
     private var escaped = false
+    /** True while the adaptive stream has no lower rung left to step down to. */
+    @Volatile private var onLowestRung = true
+    /** The rung the picture on screen really is, for failover to defend. */
+    @Volatile private var playingRung = 0
+    /** Rungs this playback has already been rescued at: one rescue per rung, never a loop. */
+    private val rescuedRungs = HashSet<Int>()
     private var seekTarget = -1L
     private var wasPlaying = false
 
@@ -252,7 +261,8 @@ object PlaybackHost {
                 rebuffers += 1
                 Perf.mark("host.rebuffer #" + rebuffers + " at=" + (exo?.currentPosition ?: -1) +
                     "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms")
-                if (rebuffers >= 2) escapeToSingleFile()
+                // The picture the viewer is on is defended before the size comes down.
+                if (rebuffers >= 2) rescueFromStall()
             }
             if (state == Player.STATE_READY) {
                 if (!started) Perf.mark("host.READY " + (chosen?.let { c -> c.provider + " " + c.type + " " + c.height + "p “" + c.label + "”" } ?: ""))
@@ -263,6 +273,20 @@ object PlaybackHost {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+
+        /**
+         * SUBTITLES BELONG TO THE PLAYBACK, NOT TO ONE SCREEN.
+         *
+         * The reference app's floating window carries its subtitles inside it — their own
+         * `view_video_float.xml` has a `SimpleSubtitleView` in the window, 12sp white with a
+         * shadow — and ours could not, because the cues were read by a listener the watch
+         * page added and kept in that page's own state. The window draws from this object,
+         * so a line of dialogue was simply missing for as long as the window was up.
+         * Read here instead, once, so every surface of the one playback shows the same line.
+         */
+        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+            cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
+        }
 
         override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
             if (size.width > 0 && size.height > 0) {
@@ -276,6 +300,36 @@ object PlaybackHost {
             val sel = (0 until (v?.length ?: 0)).firstOrNull { v!!.isTrackSelected(it) }
             val f = sel?.let { v!!.getTrackFormat(it) }
             if (f != null) Perf.mark("host.track video ${f.width}x${f.height} ${f.bitrate}bps ${f.codecs}")
+            /*
+             * IS THE STREAM ALREADY AS LOW AS IT GOES?
+             *
+             * An adaptive stream answers a slow line by stepping DOWN a rung — that is what
+             * it is for, and it is the whole of how the reference app survives a bad minute
+             * without ever changing file (measured 2026-09-27: 92 of 100 titles are one
+             * manifest with 480/720/1080 inside it and one audio set beside them).
+             *
+             * 1.2.29 abandoned the adaptive copy on two rebuffers whatever rung was playing,
+             * and abandoned it for the BIGGEST whole file there is — on a line that had just
+             * proven it could not carry the ladder's top. Observed on the lab handset on
+             * 2026-09-27: two dips at 1080 and the player left a working 2592x1080 adaptive
+             * stream for a 1920x800 file, after which every quality change is a reload.
+             *
+             * This flag is one of the two facts [rescueFromStall] needs, and it is only the
+             * SECOND question it asks. The first is the owner's rule of 2026-09-27 — whether
+             * anyone else has the rung the viewer is watching — see BestCopy.stallRescue.
+             */
+            val heights = (0 until (v?.length ?: 0)).mapNotNull { i ->
+                v!!.getTrackFormat(i).height.takeIf { it > 0 }
+            }
+            val playing = f?.height ?: 0
+            onLowestRung = heights.isEmpty() || playing <= 0 || playing <= heights.min()
+            // The rung on screen, named the way the sheet names it, so failover can defend
+            // the very picture the viewer asked for (see BestCopy.stallRescue).
+            playingRung = if (f != null && f.width > 0 && f.height > 0) {
+                snapToRung(f.width, f.height)
+            } else {
+                chosen?.height ?: 0
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -286,32 +340,41 @@ object PlaybackHost {
             if (lent) return
             // Only this language edition's own copies — see EditionLock.
             val playable = EditionLock.siblingsOf(sources.filter { it.ok != false }, chosen)
-            val at = playable.indexOfFirst { it.url == chosen?.url }
             val ladder = containerLadder(chosen?.type, chosen?.mime)
             when {
                 isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size -> {
                     containerAttempt += 1; startChosen()
                 }
                 attempt == 0 -> { attempt = 1; startChosen() }
-                at >= 0 && at + 1 < playable.size -> {
-                    chosen = playable[at + 1]; attempt = 0; containerAttempt = 0; startChosen()
-                }
                 else -> {
                     /*
-                     * THE COPY THAT WAS LOADING, NOT THE ONE THAT BROKE (owner, 2026-09-26)
+                     * THE SAME PICTURE SOMEWHERE ELSE, BEFORE A SMALLER ONE (owner, 2026-09-27)
                      * ---------------------------------------------------------------
-                     * *“এখানে DASH গুলো কেনো যেনো চলে না”*. Measured the same day: the
-                     * origin's DASH copy never raised an error at all — it was filling
-                     * its buffer when the stall watchdog moved on, and by the time the
-                     * single files had each failed to decode there was nothing left to
-                     * go back to. A copy that only ever stalled is still a candidate,
-                     * and it is the last one tried, with nothing left to interrupt it.
+                     * *“DASH এই হোক বা MP4 এই হোক সমস্যা হলেই সেইটার বিকপ্লটাতে যাবে না পারলে
+                     * তবেই নিচে নামবে”*. This used to be “the next row in the sheet”, which is
+                     * only the order the resolver happened to return them in — so a 1080 that
+                     * failed was answered with a 480 while another 1080 sat two rows further
+                     * down. [failoverTarget] asks for the rung first and for the container
+                     * never.
+                     *
+                     * A copy that merely STALLED is still a candidate here — it is not in
+                     * [errored] — which is what keeps the origin's DASH, slow to fill its
+                     * buffer, from being written off before it ever got to play (owner,
+                     * 2026-09-26: *“এখানে DASH গুলো কেনো যেনো চলে না”*).
                      */
-                    val hope = playable.firstOrNull { it.url !in errored && it.url != chosen?.url }
-                    if (hope != null) {
-                        Perf.mark("host.lastHope “${hope.provider} ${hope.type}”")
-                        lastHope = true
-                        chosen = hope; attempt = 0; containerAttempt = 0; startChosen()
+                    val rung = playingRung.takeIf { it > 0 } ?: chosen?.height ?: 0
+                    val next = failoverTarget(playable, chosen, rung, errored)
+                    if (next != null) {
+                        Perf.mark(
+                            "host.failover " + rung + "p -> “" + next.provider + " " +
+                                next.type + " " + next.height + "p”"
+                        )
+                        // The last candidate there is gets left alone to finish loading:
+                        // nothing may interrupt a copy there is no successor for.
+                        lastHope = failoverTarget(
+                            playable, next, rung, errored + next.url,
+                        ) == null
+                        chosen = next; attempt = 0; containerAttempt = 0; startChosen()
                     } else {
                         Perf.mark("host.edition.exhausted “${chosen?.label}” tried=${playable.size}")
                         failed = true
@@ -356,12 +419,17 @@ object PlaybackHost {
         rebuffers = 0
         lastRebufferMs = 0L
         escaped = false
+        onLowestRung = true
+        playingRung = 0
+        rescuedRungs.clear()
         errored.clear()
         lastHope = false
         position = 0L
         duration = 0L
         status = "Finding the best server"
         seekTarget = resumeFrom
+        // A new film on this player: any position the pages still hold belongs to the old one.
+        pictureWasLent = false
         p.stop()
         p.clearMediaItems()
         resolveJob = scope.launch { resolve(context, want) }
@@ -403,6 +471,18 @@ object PlaybackHost {
         private set
 
     /**
+     * True from the moment this player was lent out until a different stream replaces it.
+     *
+     * [lent] is lowered the instant the full screen gives the picture back, which is too
+     * early for the page: the page composes afterwards and has to know whether the position
+     * it was handed belongs to this player or to another one. This stays raised across that
+     * whole round trip and is lowered only when the picture really is a new one.
+     */
+    @Volatile
+    var pictureWasLent: Boolean = false
+        private set
+
+    /**
      * ONE PLAYER FOR BOTH SCREENS, SO NEITHER DIRECTION LOADS AGAIN
      * =========================================================================
      * THE OWNER, 2026-09-18: *“ছোটো পর্দা থেকে বড় পর্দায় গেলে আবার লোডিং নিয়ে চালু হয় আর বড় পর্দা
@@ -425,6 +505,7 @@ object PlaybackHost {
         if (chosen == null || failed) return null
         if (p.currentMediaItem == null) return null
         lent = true
+        pictureWasLent = true
         return p
     }
 
@@ -461,14 +542,35 @@ object PlaybackHost {
         if (!p.isPlaying) p.play()
     }
 
-    /** Back from the full screen player: carry its position onto this surface. */
+    /**
+     * Back from the full screen player: carry its position onto this surface.
+     *
+     * NOTHING IS SOUGHT WHEN THE FULL SCREEN DREW ON THIS VERY PLAYER (owner, 2026-09-27)
+     * -----------------------------------------------------------------------------
+     * *“বর্তমানে যখন বড় পর্দা থেকে ছোটো পর্দা করছি এবংকি ছোটো পর্দা থেকে PIP আর তারপর যখন PIP
+     * থেকে ছোটো পর্দায় যাচ্ছে তখন লোডিং নিচ্ছে”*.
+     *
+     * The note this is given (`Handoff.positionMs`) is written when the picture LEAVES a
+     * surface — and on the PiP route it is the note written at expand time, minutes old by
+     * the time the viewer comes back. Since [lend] the full screen has been drawing on this
+     * same ExoPlayer, so its position is already this player's own position, and obeying the
+     * stale note meant seeking backwards on a player that was never interrupted: buffer
+     * flushed, decoder reset, spinner — the loading he filmed.
+     *
+     * A position is therefore only news when it comes from a DIFFERENT player, which is
+     * exactly the case [pictureWasLent] is false for (a download, a different episode, a
+     * failed lend — the paths where the full screen really did build its own). Then, and
+     * only then, is a seek both correct and unavoidable.
+     */
     fun resumeAfterFullscreen(positionMs: Long) {
         handedOver = false
         val p = exo ?: return
-        if (positionMs > 3000 && kotlin.math.abs(p.currentPosition - positionMs) > 2500) {
+        if (!pictureWasLent &&
+            positionMs > 3000 && kotlin.math.abs(p.currentPosition - positionMs) > 2500
+        ) {
             p.seekTo(positionMs)
         }
-        p.play()
+        if (!p.isPlaying) p.play()
     }
 
     fun playPause() {
@@ -518,6 +620,7 @@ object PlaybackHost {
         resolveJob?.cancel(); watchdog?.cancel()
         mini = false
         handedOver = false
+        pictureWasLent = false
         target = null
         sources = emptyList(); chosen = null
         ready = false; started = false; failed = false; status = ""
@@ -694,7 +797,8 @@ object PlaybackHost {
         val found = runCatching { mbJob.await() }.getOrNull().orEmpty()
         Perf.list("host.origin.resolve", found.map { "${it.provider} | ${it.label} | ${it.type} | ${it.height}p | " + (MovieBoxClient.originKey(it.id)?.subjectId.orEmpty()) })
         if (found.isNotEmpty()) {
-            val merged = (found + sources).distinctBy { it.url }
+            // By the copy, not the url: files are re-signed on every resolve (copyKey).
+            val merged = (found + sources).distinctBy { it.copyKey }
             /*
              * THE TAP IS NOT HELD WHILE SERVERS ARE SURVEYED (owner, 2026-09-26)
              * -------------------------------------------------------------------------
@@ -788,26 +892,38 @@ object PlaybackHost {
      * (measured 2026-09-27: 22 sources, every one MP4), so this is that behaviour kept
      * as a fallback rather than as the default.
      */
-    private fun escapeToSingleFile() {
-        if (escaped || lent || handedOver) return
+    private fun rescueFromStall() {
+        if (lent || handedOver) return
         val cur = chosen ?: return
-        if (!cur.type.equals("dash", true) && !cur.type.equals("mpd", true)) return
         val p = exo ?: return
+        val rung = playingRung.takeIf { it > 0 } ?: cur.height ?: 0
+        // One rescue per rung per playback: a line that is bad for 1080 must not be
+        // allowed to walk the whole sheet one copy at a time.
+        if (!rescuedRungs.add(rung)) return
         val siblings = EditionLock.siblingsOf(sources.filter { it.ok != false }, cur)
-        val single = siblings
-            .filter { it.url != cur.url && it.url !in errored }
-            .filter { it.type.equals("mp4", true) || it.type.equals("progressive", true) || it.type.equals("file", true) }
-            .maxByOrNull { (it.height ?: 0) * 1000 + (it.kbps ?: 0) }
-            ?: return
-        escaped = true
-        rebuffers = 0
-        Perf.mark("host.escape dash->single “" + single.provider + " " + single.type + " " +
-            single.height + "p” at=" + p.currentPosition + "ms")
-        seekTarget = p.currentPosition
-        chosen = single
-        attempt = 0
-        containerAttempt = 0
-        startChosen()
+        when (val move = stallRescue(siblings, cur, rung, !onLowestRung, errored)) {
+            is StallMove.MoveTo -> {
+                val to = move.source
+                escaped = true
+                rebuffers = 0
+                Perf.mark(
+                    "host.rescue " + rung + "p “" + cur.provider + " " + cur.type + "” -> “" +
+                        to.provider + " " + to.type + " " + to.height + "p” at=" +
+                        p.currentPosition + "ms"
+                )
+                seekTarget = p.currentPosition
+                chosen = to
+                attempt = 0
+                containerAttempt = 0
+                startChosen()
+            }
+            StallMove.LetTheLadderAdapt -> {
+                rebuffers = 0
+                Perf.mark("host.rescue " + rung + "p: the stream still has a lower rung, left alone")
+            }
+            StallMove.NothingLeft ->
+                Perf.mark("host.rescue " + rung + "p: nothing else carries this title")
+        }
     }
 
     private fun startWatchdog() {

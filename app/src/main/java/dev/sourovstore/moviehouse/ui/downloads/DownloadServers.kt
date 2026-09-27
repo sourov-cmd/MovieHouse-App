@@ -112,7 +112,7 @@ internal fun preferredIndex(candidates: List<PlaySource>, title: String): Int {
  * they are merged by URL and the result is the union, never the last one to arrive.
  */
 internal fun mergeServerLists(vararg answers: List<PlaySource>): List<PlaySource> =
-    answers.flatMap { it }.filter { it.url.isNotBlank() }.distinctBy { it.url }
+    answers.flatMap { it }.filter { it.url.isNotBlank() }.distinctBy { it.copyKey }
 
 /**
  * The id the gateway will answer for, out of the id this screen was opened with.

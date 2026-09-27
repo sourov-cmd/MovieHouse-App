@@ -1,7 +1,5 @@
 package dev.sourovstore.moviehouse.data
 
-import android.os.Build
-import dev.sourovstore.moviehouse.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -616,10 +614,62 @@ object MovieBoxMobile {
         return if (System.currentTimeMillis() - t.second < TOKEN_TTL) t.first else null
     }
 
+    /*
+     * THE DEVICE ID WAS THE SAME ON EVERY PHONE, AND MOVIEBOX BLOCKED IT
+     * =========================================================================
+     * THE OWNER, 2026-09-27: *“এখন কেনো কিছু কিছু ভিডিওতে Mp4 এবং কিছু কিছু ভিডিওতে কেনো
+     * DASH নাই এটা কি আমাদের নিজেদের ভুল নাকি সত্যিই নাই?”* — ours, and this line was it.
+     *
+     * `md5(APPLICATION_ID + Build.MODEL)` is not a device id. It is a MODEL id: every
+     * Redmi 23078RKD5C running MovieHouse sent MovieBox the same one, and so did every
+     * probe this project ever ran from a server. MovieBox counts requests per device, and
+     * once that single identity crossed their limit they stopped serving it — not with a
+     * ban page, but with the quietest possible answer:
+     *
+     *   MEASURED 2026-09-27, api6.aoneroom.com, one process, four seconds apart:
+     *     device_id = md5("dev.sourovstore.moviehouse23078RKD5C")   (what we shipped)
+     *        visitor-login              200 ok, token minted
+     *        subject-api/search/v2      406 {"message":"find no content"}
+     *        subject-api/play-info/v2   406 {"message":"find no content"}
+     *        subject-api/get            406 {"message":"find no content"}
+     *     device_id = a fresh random 32-hex string, everything else byte-identical:
+     *        visitor-login              200 ok
+     *        subject-api/search/v2      200 ok, 5 results
+     *        subject-api/play-info/v2   200 ok, streams + signed DASH folder
+     *
+     * Repeated on all six reachable hosts, with and without a Bangladeshi proxy, under
+     * eight `region` values and under their newest app version: the identity is the only
+     * variable that changes the answer. While it was blocked the app got NO MovieBox source
+     * at all — no MP4, no DASH, no signed folder — and fell through to whatever the
+     * gateway's third-party resolvers happened to have, which is exactly the "sometimes MP4,
+     * sometimes DASH, sometimes one server" he is describing.
+     *
+     * The id is now per device: a hash of `Account.deviceKey`, which is itself a salted
+     * SHA-256 of ANDROID_ID, hashed again under a different prefix so the identity MovieBox
+     * sees cannot be joined to the one our own account server sees. Stable across restarts
+     * and reinstalls, different on every handset, and it still says nothing about the viewer.
+     * The recipe is deliberately NOT allowed to supply this value: one id in the recipe would
+     * put every phone back behind a single identity, which is the bug.
+     */
+    @Volatile private var fallbackId: String = ""
+
+    /** The identity MovieBox sees, from this phone's own stable key. Pure, so it is tested. */
+    internal fun mbDeviceId(stableKey: String, fallback: String): String =
+        md5Hex("mb:" + stableKey.ifBlank { fallback })
+
+    private fun deviceId(): String {
+        val key = runCatching { dev.sourovstore.moviehouse.account.Account.deviceKey }
+            .getOrNull().orEmpty()
+        if (key.isBlank() && fallbackId.isBlank()) {
+            fallbackId = java.util.UUID.randomUUID().toString()
+        }
+        return mbDeviceId(key, fallbackId)
+    }
+
     private fun clientInfoHeader(cfg: Cfg): String {
         val j = JSONObject(cfg.clientInfo.toString())
-        // A device id is required, must be stable and must say nothing about the viewer.
-        if (!j.has("device_id")) j.put("device_id", md5Hex(BuildConfig.APPLICATION_ID + Build.MODEL))
+        // Always ours, never the recipe's: see above.
+        j.put("device_id", deviceId())
         return j.toString()
     }
 

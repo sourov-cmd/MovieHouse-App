@@ -42,6 +42,16 @@ data class QualityMenuRow(
     /** Set for a sibling file; the player moves to it keeping the position. */
     val sourceUrl: String = "",
     val selected: Boolean = false,
+    /**
+     * EVERY COPY THAT HAS THIS RUNG, BEST FIRST (owner, 2026-09-27)
+     * -------------------------------------------------------------------------
+     * The same fault the Audio sheet had: the row froze one url at the second the sheet
+     * was built, so a rung meant one server for the whole playback even after a better
+     * copy of the same rung answered. The row is a PICTURE SIZE; which copy delivers it
+     * is decided when it is tapped, by [copyFromCandidates]. Empty for an in-stream rung,
+     * which is a track-selection cap and moves nothing.
+     */
+    val candidates: List<String> = emptyList(),
 )
 
 /** The standard rungs a picture is published at. */
@@ -114,15 +124,38 @@ fun buildQualityMenu(
     val seen = HashSet<Int>()
 
     /*
-     * THE RUNGS THE RUNNING COPY REALLY CARRIES.
+     * THE RUNGS THE RUNNING COPY REALLY CARRIES — MEASURED, NOT DECLARED.
+     * -----------------------------------------------------------------------------
+     * Two facts were being added together as if they were one: the Representations the
+     * stream's own manifest carries, and the ladder the catalogue DECLARED beside it
+     * (`resolutions: "1080,720,480"`). They are not the same fact, and MovieBox does not
+     * keep them in step.
      *
-     * Two sources for the same fact, because either can be the one that is ready: the
-     * stream's own Representations once its manifest is parsed, and the ladder the
-     * catalogue published with the copy (`resolutions: "1080,720,480"`). The second is
-     * why 720P was missing from a title the reference app lists as 480P/720P/1080P — only
-     * the first number of that field used to survive the resolve (owner, 2026-09-26).
+     * Measured 2026-09-27 over 100 titles, every signed manifest fetched and parsed
+     * (`/work/temp/mb_format_survey.py`): the declared string disagreed with the real
+     * Representations on 5 of the 94 manifests that answered — and in BOTH directions.
+     *
+     *   Deadpool        declared 720,480       real 480
+     *   Pathaan         declared 1080,720,480  real 720,480
+     *   Train to Busan  declared 480           real 720,480
+     *   Jawan [Hindi]   declared 720,480       real 1080,720,480
+     *   Naruto          declared 720,480       real 1080,720,480
+     *
+     * A declared rung the stream does not carry becomes a row that lights up when tapped
+     * and changes nothing — the cap is applied, no such track exists, the picture stays
+     * where it was. That is the owner's "Quality-তে 1080p দেখায় কিন্তু পর্দায় 480p" with a
+     * second cause behind the one already fixed.
+     *
+     * So: once the stream's own tracks are known they ARE the in-stream ladder, full stop.
+     * The declared list is used only while the manifest has not been parsed yet, so the
+     * sheet is not empty for the first second — and a rung the manifest does not have but
+     * a sibling file does still reaches the viewer, as a file row, further down.
      */
-    val ownLadder = (inStreamHeights + current?.rungs.orEmpty())
+    val measured = inStreamHeights.filter { it > 0 }
+    /** An adaptive copy carries its rungs inside it; a whole file IS one rung. */
+    val currentIsAdaptive = current?.type?.lowercase() in setOf("dash", "hls", "m3u8", "mpd")
+    val ownLadder = (if (measured.isNotEmpty()) measured
+        else if (currentIsAdaptive) current?.rungs.orEmpty() else emptyList())
         .filter { it > 0 }.distinct().sortedDescending()
     for (h in ownLadder) {
         seen.add(h)
@@ -133,16 +166,60 @@ fun buildQualityMenu(
     // rung for the titles the library publishes as whole files instead of one ladder.
     val family = current?.id?.let { MovieBoxMobile.rungFamily(it) }
     val edition = current?.label?.trim()?.lowercase()
+    /*
+     * THE SHEET'S FLOOR IS THE STREAM'S FLOOR — MEASURED, 2026-09-27
+     * -----------------------------------------------------------------------------
+     * Our sheet was offering `360P` on a film whose adaptive stream starts at 480, because
+     * a 360 whole file exists beside it. The reference app never does, and this is not a
+     * guess about them: over the 100 titles surveyed, 92 publish an adaptive ladder, all 92
+     * floor at 480 — and **35 of those 92 have a 360 file too, yet not one of them offers
+     * 360 in `displayResolutions`**. The one title in the sample with no adaptive stream at
+     * all (`Hawa [Hindi]`) offers `360,480`, exactly its files.
+     *
+     * Their rule, reproduced on 88 of the 92 (the other 4 are the declared-vs-real
+     * disagreement above): the rungs are the stream's Representations, plus whole files at
+     * or above the stream's lowest rung. Below that floor the stream already adapts, so a
+     * separate 360 file buys nothing and costs a reload.
+     */
+    val floor = ownLadder.minOrNull() ?: 0
+    val perRung = LinkedHashMap<Int, MutableList<PlaySource>>()
     if (family != null) {
         val siblings = sources.filter { s ->
             s.url.isNotBlank() && s.ok != false && MovieBoxMobile.rungFamily(s.id) == family &&
-                s.label.trim().lowercase() == edition && (s.height ?: 0) > 0
+                s.label.trim().lowercase() == edition && (s.height ?: 0) > 0 &&
+                // An adaptive copy is not a sibling of itself: letting it in put its own
+                // DECLARED ladder back on the sheet as file rows, which is the very thing
+                // the measured ladder above replaces. A whole file, on the other hand, IS
+                // one rung and belongs here — including the one that is playing.
+                !(currentIsAdaptive && s.url == current?.url)
         }
         for (s in siblings.sortedByDescending { it.height ?: 0 }) {
-            for (h in (s.rungs.ifEmpty { listOfNotNull(s.height) })) {
-                if (h <= 0 || !seen.add(h)) continue
-                rows.add(QualityMenuRow(rungLabel(h), h, inStream = false, sourceUrl = s.url))
+            // A file stands for its own rung. `rungs` is a ladder, and only an adaptive
+            // copy has one; a file that declares one is declaring the catalogue's list,
+            // not its own contents.
+            for (h in rungsOf(s)) {
+                if (h <= 0 || h < floor) continue
+                perRung.getOrPut(h) { ArrayList() }.add(s)
             }
+        }
+        /*
+         * ONE ROW PER RUNG, AND EVERY COPY OF IT BEHIND THE ROW (owner, 2026-09-27)
+         * -------------------------------------------------------------------------
+         * *“শুধু Audio এর বিষয়েই ছিলো না বাকিগুলোর ক্ষেত্রেও প্রযোজ্য”* — so the rung is the
+         * row, exactly as the language is the row in the Audio sheet, and the copies that
+         * can deliver it are gathered behind it instead of one being frozen in.
+         */
+        for (h in perRung.keys.sortedDescending()) {
+            if (!seen.add(h)) continue
+            val ranked = rankCopies(perRung[h].orEmpty(), h)
+            if (ranked.isEmpty()) continue
+            rows.add(
+                QualityMenuRow(
+                    rungLabel(h), h, inStream = false,
+                    sourceUrl = ranked.first().url,
+                    candidates = ranked.map { it.url },
+                )
+            )
         }
     }
 
@@ -179,7 +256,41 @@ fun buildQualityMenu(
 }
 
 /**
- * What the pill on the control bar says. The rung, their way, and never the decoded height.
+ * IS THIS COPY ONE ADAPTIVE STREAM, OR A SINGLE FILE?
+ *
+ * THE OWNER, 2026-09-27: *“এখানে আমাদের বড় পর্দায় যদি দেখায় 480p কিন্তু বড় পর্দা থেকে আমি
+ * তখন যদি Quality Section এ যাই তাহলে আবার 1080p দেখায় এমন কেনো?”*
+ *
+ * Because the bar and the sheet were each deciding this for themselves, and on a borrowed
+ * player they decided differently. The sheet was told `adaptive = qualities.isNotEmpty()`,
+ * and on a player handed over from the watch page that list is empty, so the sheet fell back
+ * to the rung the catalogue DECLARED — 1080P. The bar asked `rows.any { it.inStream }`,
+ * which is true as soon as the catalogue's own ladder (`resolutions: "1080,720,480"`) is
+ * known, so the bar reported the rung it MEASURED on screen — 480P, the rung an adaptive
+ * stream opens on. Two names for one film, at the same second, both from the same data.
+ *
+ * There is one fact here and it is read in one place now: this predicate. Whatever it says,
+ * the pill and the sheet are handed the SAME rung, computed once by the caller.
+ */
+fun adaptiveOf(inStreamHeights: List<Int>, current: PlaySource?): Boolean =
+    (inStreamHeights + current?.rungs.orEmpty()).any { it > 0 }
+
+/**
+ * What the pill on the control bar says, from the rung the caller already computed.
+ *
+ * This is the form the player uses: the rung is worked out once, next to the sheet's rows,
+ * and both are given that one number — so the bar and the sheet can never disagree again.
+ */
+fun qualityPillLabel(rows: List<QualityMenuRow>, cap: Int, playingRung: Int): String {
+    if (cap > 0) return rungLabel(cap)
+    if (playingRung > 0) return rungLabel(playingRung)
+    // Never the word "Auto": their bar carries a rung or nothing at all.
+    return (rows.firstOrNull { it.selected } ?: rows.lastOrNull())?.label ?: "Quality"
+}
+
+/**
+ * The same label from the raw measurements, for callers that have no rung in hand.
+ * It derives the rung with the SAME predicate the rows are built from.
  */
 fun qualityPillLabel(
     rows: List<QualityMenuRow>,
@@ -187,10 +298,7 @@ fun qualityPillLabel(
     sourceHeight: Int?,
     width: Int,
     height: Int,
-): String {
-    if (cap > 0) return rungLabel(cap)
-    val now = advertisedRung(sourceHeight, width, height, adaptive = rows.any { it.inStream })
-    if (now > 0) return rungLabel(now)
-    // Never the word "Auto": their bar carries a rung or nothing at all.
-    return (rows.firstOrNull { it.selected } ?: rows.lastOrNull())?.label ?: "Quality"
-}
+): String = qualityPillLabel(
+    rows, cap,
+    advertisedRung(sourceHeight, width, height, adaptive = rows.any { it.inStream }),
+)

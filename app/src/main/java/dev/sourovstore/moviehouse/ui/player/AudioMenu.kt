@@ -36,6 +36,20 @@ data class AudioMenuRow(
     val provider: String = "",
     val selected: Boolean = false,
     /**
+     * EVERY COPY THAT CARRIES THIS LANGUAGE, BEST FIRST (owner, 2026-09-27)
+     * -------------------------------------------------------------------------
+     * *“ইউজার মেনুয়ালি সিলেক্ট করলেতো ধরাবাঁধা একটা সার্ভারে গিয়ে পরতেছে … এতে Better টাকেও
+     * হাড়াতে পারে”* — and he is right: [sourceUrl] alone froze one server into the row at
+     * the moment the sheet was built, which was usually before the other copies had been
+     * probed at all. The row is a LANGUAGE; the copy is chosen when the viewer taps it,
+     * out of this list, by [bestCopy] — which by then knows which copies answered, which
+     * were proven down to video bytes, and which rung the viewer is watching.
+     *
+     * Empty for an in-stream track (there is nothing to move to) and for a catalogue
+     * edition no server here has yet ([editionSubjectId] handles that one).
+     */
+    val candidates: List<String> = emptyList(),
+    /**
      * When this row is a language edition the catalogue lists but no server in this sheet has
      * been measured for yet — the same editions the small screen's Resources picker shows — this
      * is that edition's own subject id. Picking it resolves that subject's same episode and
@@ -71,6 +85,19 @@ fun buildAudioMenu(
      * did (owner, 2026-09-22). Empty when the subject's editions are not known.
      */
     editions: List<MovieBoxMobile.Dub> = emptyList(),
+    /**
+     * The language the film is speaking RIGHT NOW, however it got there.
+     *
+     * THE OWNER, 2026-09-27: *“Audio কোনটাতে সিলেক্ট আছে তা বুঝা যাচ্ছে না যদিও Audio Option
+     * এ দেখাচ্ছে Hindi তেই আছে আর চলতেছেও হিন্দিতেই ঠিকই আছে আর চালু হয়েছিলো Server 1 দিয়ে আর
+     * Audio তে সার্ভার 1 ছিলোই না.”*
+     *
+     * Exactly so: the sheet marked a row only when it was an in-stream TRACK, and on a copy
+     * whose tracks had not been read the sheet had none — so Hindi was playing and the Hindi
+     * row was drawn as if it were somewhere else. What is playing is a LANGUAGE, and it is
+     * marked here by name, whichever copy is carrying it. Null falls back to [editionName].
+     */
+    playingLanguage: String? = null,
 ): List<AudioMenuRow> {
     val rows = ArrayList<AudioMenuRow>()
     val covered = HashSet<String>()
@@ -114,113 +141,122 @@ fun buildAudioMenu(
         )
     }
 
-    // MovieBox's own dubbed editions, by the catalogue's own word.
-    // ---------------------------------------------------------------------------------
-    // The rule below — never trust a label — was written against third-party sheet
-    // labels, which were measured wrong (“Epsilon - Portuguese” carrying `und`). The
-    // origin's `dubs` field is a different thing: it is the catalogue's own record of
-    // which language edition a subject IS, and it is exactly what MovieBox's own Audio
-    // menu shows (measured 2026-09-16 on Vinaya Vidheya Rama [Hindi]: dubs = Hindi dub +
-    // Telugu dub — their player lists precisely those two). That label travels here as
-    // the origin source's `label` (“<Language> dub” / “Original Audio”), so an origin
-    // edition is offered by its own name even before its manifest has been measured.
-    // Third-party sources still never get a row from a label alone.
-    for (src in sources) {
-        if (!src.origin || src.url.isBlank() || src.url == currentUrl) continue
-        // A copy the catalogue measured and refused is not an option for the viewer.
-        if (src.ok == false) continue
-        val name = editionLanguage(src.label) ?: continue
+    /*
+     * ONE ROW PER LANGUAGE, NEVER ONE ROW PER SERVER (owner, 2026-09-27)
+     * ---------------------------------------------------------------------------------
+     * *“Moviebox অডিওতেও কোনো সার্ভার নাম না দেখিয়ে এবংকি কোনো সার্ভার না দেখিয়ে কিভাবে কাজ
+     * করে সঠিকভাবে কাজ করে এতো দ্রুত?”*
+     *
+     * Because in their catalogue a language IS a copy and there is nothing to choose
+     * between. Measured 2026-09-27 (`/work/temp/mb_audio_survey.py`, 80 subjects and every
+     * edition of each): **290 signed manifests parsed and every one of them carries exactly
+     * ONE audio AdaptationSet** — 71 of the titles, 219 of their `dubs` editions, not one
+     * manifest anywhere in the sample with two. Their other languages are separate subjects
+     * (72 of the 80 titles list some, up to nine), and the manifest's own language tag is
+     * less reliable than the edition's name: it agreed on 129 of the editions, said `und` on
+     * 57 and flatly contradicted the name on 6.
+     *
+     * Ours is the same catalogue plus its whole-file rungs plus the re-publishers, so one
+     * language here really does have several copies. That is our problem to solve, not the
+     * viewer's: the rows below are languages, the copies behind each one are gathered in
+     * [AudioMenuRow.candidates], and which copy is used is decided when the row is tapped.
+     *
+     * The three passes are the three kinds of evidence, in order of how much they are worth:
+     *   A. the origin's own edition name — the catalogue speaking about its own file;
+     *   B. a label written the catalogue's way ("Delta - Hindi"), which the gateway measured;
+     *   C. a language a manifest itself stated, for origin copies that have been probed.
+     * A bare third-party label ("Portuguese") is still never believed: one was measured
+     * carrying `und` (2026-09-17).
+     */
+    val names = LinkedHashMap<String, String>()
+    val byLang = LinkedHashMap<String, MutableList<PlaySource>>()
+    /** Copies the catalogue has already named. Their manifest tag may not overrule it. */
+    val namedByCatalogue = HashSet<String>()
+    fun offer(rawName: String?, src: PlaySource) {
+        val name = rawName?.trim().orEmpty()
+        if (name.isEmpty()) return
         val key = name.lowercase()
-        if (key in covered) continue
-        covered.add(key)
-        val height = shapes[src.url]?.heights?.firstOrNull() ?: src.height
-        rows.add(
-            AudioMenuRow(
-                label = name,
-                langCode = AudioLabels.code(name),
-                inStream = false,
-                sourceUrl = src.url,
-                provider = src.provider.ifBlank { "another server" } +
-                    (if (height != null) " · ${height}p" else ""),
-            )
-        )
-        if (rows.size >= MAX_ROWS) return rows
+        if (key in covered) return
+        if (key !in names) names[key] = name
+        val list = byLang.getOrPut(key) { ArrayList() }
+        if (list.none { it.url == src.url }) list.add(src)
+    }
+
+    val usable = sources.filter { it.url.isNotBlank() && it.ok != false }
+    // A. the origin's own editions, by the catalogue's own word.
+    for (src in usable) {
+        if (!src.origin) continue
+        val name = editionLanguage(src.label) ?: continue
+        namedByCatalogue.add(src.url)
+        offer(name, src)
+    }
+    // B. the catalogue's per-language servers, "Delta - Hindi" / "Epsilon - Kannada dub".
+    for (src in usable) {
+        if (!src.label.trim().contains(" - ")) continue
+        val name = editionLanguage(src.label) ?: continue
+        namedByCatalogue.add(src.url)
+        offer(name, src)
+    }
+    // C. what a probed origin manifest said about itself.
+    for (src in usable) {
+        if (!src.origin) continue
+        val shape = shapes[src.url] ?: continue
+        /*
+         * A ONE-TRACK COPY MAY NOT CONTRADICT ITS OWN EDITION NAME
+         * -----------------------------------------------------------------------------
+         * Seen on the lab handset 2026-09-27: `Modha Rathiri [Hindi]`'s `Original Audio`
+         * edition declares `eng` in its manifest, so the sheet grew a seventh row —
+         * `English` — pointing at the very same file as `Original`. Two names, one copy.
+         *
+         * Measured over 219 of the catalogue's language editions the same day: the
+         * manifest tag agreed with the edition's name 129 times, said `und` 57 times and
+         * flatly contradicted it 6 times. The name is the better evidence, so a copy the
+         * catalogue has already named keeps that name — unless its manifest really does
+         * carry SEVERAL audio tracks, in which case the tags are the only thing telling
+         * them apart and every one of them is offered.
+         */
+        if (src.url in namedByCatalogue && shape.statedLanguages.size <= 1) continue
+        for (lang in shape.statedLanguages) offer(AudioLabels.display(lang), src)
     }
 
     /*
-     * EVERY MEASURED LANGUAGE, BECAUSE THESE ARE THE CATALOGUE'S OWN (owner, 2026-09-21)
-     * -----------------------------------------------------------------------------------
-     * *“Moviebox এ এবংকি আমাদের ছোটো পর্দায়েও Audio থাকলেও বড়ো পর্দায় এটার Audio অপশন নাই.”*
-     *
-     * Measured live the same day, and he is right: the gateway's sheet for `Neagley` names ten
-     * languages in its own server labels — Alpha - English, Theta - Spanish, Zeta - Malayalam
-     * dub, Track10 - Telugu, Track9 - Tamil, Delta - Hindi, Epsilon - Kannada dub, Beta - Arabic
-     * dub, Gamma - French dub, Eta - Portuguese — which are exactly the languages MovieBox's
-     * own Audio menu offers, and each is a file that carries the one language it is named for.
-     *
-     * Not one of those 60 sources carries an `origin` flag, so the origin-only rule below
-     * added nothing and the button vanished from the full screen player while the small
-     * screen (which reads the origin's `dubs` list) still listed the languages. A label that
-     * plainly names a language is now enough — and the honest check that the new file really
-     * carries it before saying so ([audioSwitchNote]) still runs after the switch.
+     * WHICH ROW IS MARKED, WHEN THE COPY HAS NO TRACK LIST YET
+     * ---------------------------------------------------------------------------------
+     * An in-stream track that Media3 has already selected marks its own row. When there is
+     * no such row — a copy whose tracks have not been read, which is the state his
+     * screenshot caught — the language of the copy that is PLAYING is the one on air, and
+     * it is marked by name. Nothing else may be marked at the same time.
      */
-    for (src in sources) {
-        if (src.url.isBlank() || src.url == currentUrl) continue
-        // Written the catalogue's own way — "Delta - Hindi", "Epsilon - Kannada dub" — and
-        // answered when it was measured. A bare label off the open web ("Portuguese") is
-        // still never believed: measured 2026-09-17, one of those carried `und`.
-        val written = src.label.trim()
-        if (!written.contains(" - ")) continue
-        if (src.ok == false) continue
-        val name = editionLanguage(written) ?: continue
-        val key = name.lowercase()
+    val onAirName = (playingLanguage?.let { editionLanguage(it) ?: it.trim().ifEmpty { null } }
+        ?: edition)
+        ?.takeIf { rows.none { r -> r.inStream && r.selected } }
+    val onAir = onAirName?.lowercase()
+
+    for ((key, list) in byLang) {
         if (key in covered) continue
         covered.add(key)
-        val height = shapes[src.url]?.heights?.firstOrNull() ?: src.height
+        val name = names[key] ?: continue
+        val ranked = rankCopies(list)
+        val onAirHere = onAir != null && key == onAir
+        // The copy this row would move to: the best one that is not already playing.
+        // When the language on air is this row, there is nothing to move to at all.
+        val moveTo = ranked.firstOrNull { it.url != currentUrl }
+        val head = ranked.firstOrNull()
+        val height = head?.let { shapes[it.url]?.heights?.firstOrNull() ?: it.height }
         rows.add(
             AudioMenuRow(
                 label = name,
                 langCode = AudioLabels.code(name),
                 inStream = false,
-                sourceUrl = src.url,
-                provider = src.provider.ifBlank { "another server" } +
+                sourceUrl = if (onAirHere && ranked.any { it.url == currentUrl }) ""
+                else moveTo?.url.orEmpty(),
+                provider = (head?.provider?.ifBlank { "another server" } ?: "another server") +
                     (if (height != null) " · ${height}p" else ""),
+                selected = onAirHere,
+                candidates = ranked.map { it.url },
             )
         )
         if (rows.size >= MAX_ROWS) return rows
-    }
-
-    // WHY ONLY ORIGIN, FROM 1.2.5 (owner's report, 2026-09-17)
-    // ---------------------------------------------------------------------------------
-    // *“এখানে যেগুলো Audio [reference app] এও নাই বেকার সেগুলোও দেখাচ্ছে পরে সিলেক্ট করলে সেই
-    // অনুযায়ী চলে না”*. The extra rows came from the re-publishers' manifests: a
-    // third-party copy states `LANGUAGE=“hi”` in its master playlist, gets a row, and
-    // then plays whatever single track it really has — a choice the viewer makes and
-    // does not get. The library's own editions are the only ones whose audio we have
-    // ever been able to verify, and they are exactly what the reference app offers, so
-    // they are the only ones offered here now.
-    for (src in sources) {
-        if (!src.origin) continue
-        if (src.url.isBlank() || src.url == currentUrl) continue
-        val shape = shapes[src.url] ?: continue
-        for (lang in shape.statedLanguages) {
-            val name = AudioLabels.display(lang)
-            val key = name.lowercase()
-            if (key in covered) continue
-            covered.add(key)
-            val height = shape.heights.firstOrNull()
-            rows.add(
-                AudioMenuRow(
-                    label = name,
-                    langCode = AudioLabels.code(name),
-                    inStream = false,
-                    sourceUrl = src.url,
-                    provider = src.provider.ifBlank { "another server" } +
-                        (if (height != null) " · ${height}p" else ""),
-                )
-            )
-            if (rows.size >= MAX_ROWS) return rows
-        }
     }
 
     /*

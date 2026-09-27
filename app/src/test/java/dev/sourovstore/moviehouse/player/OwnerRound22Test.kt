@@ -1,5 +1,7 @@
 package dev.sourovstore.moviehouse.player
 
+import dev.sourovstore.moviehouse.data.PlaySource
+import dev.sourovstore.moviehouse.ui.player.buildAudioMenu
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,16 +52,24 @@ class OwnerRound22Test {
      * attached had a picture: a black rectangle with sound, which is the fault above.
      */
     @Test
-    fun `the page draws its own player only when the window is not showing this film`() {
+    fun `the page draws its own player only when the host is holding this page's film here`() {
         val detail = ui("detail/DetailScreen.kt")
+        // The question the branch asks was widened on 2026-09-27: a host that is holding
+        // NOTHING must also fall to artwork, or the page draws a player over an empty host
+        // and its spinner can never finish (owner: "খালি লোডিং নেয়").
         assertTrue(
-            "the picture branch no longer asks whether the floating window is live",
-            detail.contains("if (PlaybackHost.mini && PlaybackHost.live) {"),
+            "the picture branch no longer asks whether the host is on this page's film",
+            detail.contains("PlaybackHost.target?.id == d.id && !PlaybackHost.mini"),
         )
         assertFalse(
             "the picture branch still lets the page draw its own surface while the floating " +
                 "window holds the same film — two surfaces on one player",
             detail.contains("PlaybackHost.mini && PlaybackHost.live && PlaybackHost.target?.id != d.id"),
+        )
+        assertFalse(
+            "the branch is back to asking only whether the window is up, which draws a " +
+                "player over a host with no film in it",
+            detail.contains("if (PlaybackHost.mini && PlaybackHost.live) {"),
         )
     }
 
@@ -98,14 +108,38 @@ class OwnerRound22Test {
      */
     @Test
     fun `the catalogue's own per-language servers are not filtered out by the origin flag`() {
-        val menu = ui("player/AudioMenu.kt")
-        assertTrue(
-            "the audio menu still requires an origin flag for a server to be listed",
-            menu.contains("if (!written.contains(\" - \")) continue"),
+        /*
+         * Behaviour, not source text, since 2026-09-27: the menu was rebuilt around
+         * languages rather than servers (owner's *“Audio নির্দিষ্ট একটা সার্ভার ধরিয়ে দেওয়া
+         * হচ্ছে কেনো”*), so the old pin — a literal `continue` line — no longer exists while
+         * the two rules it stood for both do. They are checked here as what they are.
+         */
+        val playing = PlaySource(
+            id = "a", provider = "Server 1", label = "Alpha - English", type = "dash",
+            url = "https://a/1.mpd", ok = true, origin = false,
+        )
+        val hindi = PlaySource(
+            id = "b", provider = "Server 6", label = "Delta - Hindi", type = "dash",
+            url = "https://b/2.mpd", ok = true, origin = false,
+        )
+        val refused = PlaySource(
+            id = "c", provider = "Server 9", label = "Epsilon - Kannada dub", type = "dash",
+            url = "https://c/3.mpd", ok = false, origin = false,
+        )
+        val rows = buildAudioMenu(
+            audios = emptyList(),
+            sources = listOf(playing, hindi, refused),
+            shapes = emptyMap(),
+            currentUrl = playing.url,
+            playingLanguage = "Alpha - English",
         )
         assertTrue(
+            "the audio menu still requires an origin flag for a server to be listed",
+            rows.any { it.label == "Hindi" },
+        )
+        assertFalse(
             "a server the catalogue measured and refused could still be offered",
-            menu.contains("if (src.ok == false) continue"),
+            rows.any { it.label == "Kannada" },
         )
     }
 }

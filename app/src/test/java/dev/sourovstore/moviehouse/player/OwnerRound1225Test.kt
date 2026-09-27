@@ -175,8 +175,17 @@ class OwnerRound1225Test {
 
     @Test
     fun `a rung the stream already carries is never repeated as a second file`() {
-        val current = file(1080)
-        val rows = buildQualityMenu(listOf(1080, 720), listOf(current, file(720), file(480)), current, 0)
+        // The running copy carries 720 and 480; a 1080 whole file sits beside it, which is
+        // the real shape of 5 of the 49 titles that publish both families (measured
+        // 2026-09-27: GoodFellas 1080 vs a 720 ladder, Deadpool 720 vs 480, Spider-Man
+        // [Hindi], Pathaan and Dangal [Hindi] 1080 vs 720).
+        //
+        // The 480 file used to be part of this case. It is not offered any more, and that is
+        // the point of the rule measured the same day: a file BELOW the stream's own floor is
+        // never offered, because the stream already adapts down there. Of the 92 surveyed
+        // titles with an adaptive ladder, 35 have a 360 file and not one offers 360.
+        val current = file(720)
+        val rows = buildQualityMenu(listOf(720, 480), listOf(current, file(1080), file(480)), current, 0)
         // Order: smallest rung first. Read frame by frame from the owner's own recording of the
         // other app (2026-09-26, "Don't Be Shy [Hindi]"): its quality panel lists 480P, 720P, 1080P
         // top to bottom. Parity with that panel is the owner's standing instruction, so the

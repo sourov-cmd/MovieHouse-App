@@ -321,8 +321,25 @@ class MainActivity : ComponentActivity() {
                 val screenState = rememberSaveableStateHolder()
                 /** Which watch page the floating window belongs to, so a tap reopens it. */
                 var miniFrom by remember { mutableStateOf<Screen.Detail?>(null) }
-                fun push(s: Screen) { stack.add(s) }
+                /**
+                 * THE PAGE THE VIEWER WALKED FORWARD TO (owner, 2026-09-27)
+                 * -------------------------------------------------------------
+                 * *“PIP থাকা অবস্থায় অন্য ভিডিও চালু করলে PIP বন্ধ হয়ে ভিডিও চালু হবে এরকমটাইতো
+                 * স্বাভাবিক”*. A title page starts its own film unless the floating window is
+                 * holding another one — a rule written for Back, which uncovers pages the
+                 * viewer did not ask for. It also silenced the poster he had just tapped.
+                 *
+                 * Only the shell can tell the two apart, because only the shell knows whether
+                 * a page was pushed or uncovered. This is that one bit: set by every forward
+                 * move, cleared by Back, and read by the page below as `openedByViewer`.
+                 */
+                var openedForward by remember { mutableStateOf<Pair<String, Int>?>(null) }
+                fun push(s: Screen) {
+                    if (s is Screen.Detail) openedForward = s.type to s.id
+                    stack.add(s)
+                }
                 fun replace(s: Screen) {
+                    openedForward = if (s is Screen.Detail) s.type to s.id else null
                     stack.forEach { screenState.removeState(navKey(it)) }
                     stack.clear(); stack.add(s)
                 }
@@ -336,6 +353,8 @@ class MainActivity : ComponentActivity() {
                  * same second on a tap, and stops only on its own close cross.
                  */
                 fun pop() {
+                    // Back never asks for a film: whatever this uncovers stays quiet.
+                    openedForward = null
                     val leaving = stack.lastOrNull()
                     val playingNow = PlaybackHost.target
                     /*
@@ -450,6 +469,7 @@ class MainActivity : ComponentActivity() {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect
                     WidgetNav.title = null
+                    openedForward = want.first to want.second
                     stack.add(Screen.Detail(want.first, want.second))
                 }
 
@@ -800,6 +820,7 @@ class MainActivity : ComponentActivity() {
                         type = cur.type,
                         id = cur.id,
                         mbCard = cur.mbCard,
+                        openedByViewer = openedForward == (cur.type to cur.id),
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { pop() },
@@ -868,6 +889,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenTitle = { c ->
                                 warm(c)
+                                openedForward = c.type to c.id
                                 stack.removeAt(stack.lastIndex)
                                 stack.add(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null))
                             },

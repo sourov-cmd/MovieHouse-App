@@ -31,12 +31,27 @@ package dev.sourovstore.moviehouse.ui.player
  * posters and starts nothing until the viewer asks for it by tapping that page's own play
  * control. A page that already owns the live film is unaffected, which is what keeps a
  * re-entry into its own page from restarting anything.
+ *
+ * IT ALSO SILENCED A TITLE HE HAD JUST TAPPED (owner, 2026-09-27)
+ * -----------------------------------------------------------------------------
+ * *“PIP থাকা অবস্থায় ভিডিও পাল্টানো যেতে হবে যা বর্তমানে যায় না মানে PIP থাকা অবস্থায় অন্য
+ * ভিডিও চালু করলে PIP বন্ধ হয়ে ভিডিও চালু হবে এরকমটাইতো স্বাভাবিক তাই না বলেন.”*
+ *
+ * He is right, and the rule above was too wide to tell the two apart. Both cases are "a page
+ * comes forward while the window is up"; the difference is WHO asked. A page arriving because
+ * the viewer pressed Back was not asked for and must stay quiet. A page the viewer walked
+ * FORWARD to — tapped a poster, a For-you card, a search result — is the viewer choosing a new
+ * film, and the window steps aside for it, exactly as it does when they tap Play on the page.
+ *
+ * [openedByViewer] is that one bit, and only the shell can know it, because only the shell
+ * knows whether this page was pushed or uncovered.
  */
 internal fun pageMayAutoPlay(
     floatingLive: Boolean,
     floatingId: Int?,
     pageId: Int,
-): Boolean = !floatingLive || floatingId == null || floatingId == pageId
+    openedByViewer: Boolean = false,
+): Boolean = openedByViewer || !floatingLive || floatingId == null || floatingId == pageId
 
 /**
  * DOES A PAGE COMING FORWARD ADOPT THE RUNNING FILM, OR RE-RESOLVE IT?
@@ -56,19 +71,44 @@ internal fun pageMayAutoPlay(
  * player rather than re-composing the page.
  *
  * The fix does not try to carry the reset state back — it refuses the needless re-resolve. When
- * the page comes forward and the host is already playing THIS page's title (a hand-over is fresh),
- * the film is already here with the audio the viewer left it on; the page adopts that stream
- * instead of starting a new one. This runs once per composition of the page: a later episode or
- * edition the viewer taps still starts normally, because by then the page has been checked and
- * the tap is a real request, not the page re-entering the foreground.
+ * the page comes forward and the host is already playing THIS page's title, the film is already
+ * here with the audio the viewer left it on; the page adopts that stream instead of starting a
+ * new one.
+ *
+ * IT STILL REVERTED, AND THESE TWO CONDITIONS WERE WHY (owner, 2026-09-27)
+ * -----------------------------------------------------------------------------
+ * *“ছোটো পর্দা থেকে কোনো Audio পরিবর্তন করে বড় পর্দায় যাইতেছি তারপর যখন বড় পর্দা থেকে ছোটো পর্দা
+ * করতেছি তখন দেখি কি আগে যেটা দিয়ে ভিডিও চালু হয়েছিলো সেটাই আবার এসেছি … জোর করে পরিবর্তন করে
+ * দেওয়া হচ্ছে কেনো এর ফলে মনে হয় লোডিংও নিচ্ছে.”*
+ *
+ * The test used to carry two conditions that have nothing to do with the question:
+ *
+ *   `handoffMatchesTitle` — a note with a SIXTY SECOND life. Watch the full screen for longer
+ *      than a minute, come back, and the note has expired: the page decided the running film was
+ *      not its own and re-resolved the title's opening edition. The audio reverts, and the
+ *      re-resolve is the loading he feels.
+ *   `alreadyChecked` — this effect is keyed on `episodeRuntime` and `subjectKey` among others,
+ *      and both of those arrive LATE, from the detail refetch. The second firing therefore had
+ *      `alreadyChecked = true`, fell straight through to `startHere()`, and restarted a film that
+ *      was playing perfectly — with the edition the page remembered, not the one on screen.
+ *
+ * The only question that matters is whether the host is holding exactly what this page is showing,
+ * and that is now the whole test: same type, same title, same season, same episode. An episode
+ * the viewer taps has a different number, so it still starts; a page merely coming forward, or
+ * recomposing because a runtime arrived, never restarts anything.
  */
 internal fun adoptsRunningStream(
-    alreadyChecked: Boolean,
-    handoffMatchesTitle: Boolean,
     hostLive: Boolean,
+    hostType: String?,
     hostId: Int?,
+    hostSeason: Int?,
+    hostEpisode: Int?,
+    pageType: String,
     pageId: Int,
-): Boolean = !alreadyChecked && handoffMatchesTitle && hostLive && hostId != null && hostId == pageId
+    pageSeason: Int?,
+    pageEpisode: Int?,
+): Boolean = hostLive && hostId != null && hostId == pageId && hostType == pageType &&
+    hostSeason == pageSeason && hostEpisode == pageEpisode
 
 /**
  * NOTHING FOLLOWS THE VIEWER OUT BEFORE IT HAS STARTED (owner, 2026-09-25)

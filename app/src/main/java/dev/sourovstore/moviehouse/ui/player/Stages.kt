@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -73,8 +75,37 @@ fun PlayerSurface(modifier: Modifier = Modifier) {
  * black on the other two edges — his “হালকা কালো বর্ডার”, nothing cut off, nothing stretched.
  */
 @Composable
-fun FittedPicture(videoAspect: Float, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+fun FittedPicture(
+    videoAspect: Float,
+    modifier: Modifier = Modifier,
+    /**
+     * WHERE THE PLATFORM'S WINDOW SHOULD COME FROM (owner, 2026-09-27)
+     * -------------------------------------------------------------------------
+     * His recording of Home pressed on our watch page shows the WHOLE page shrinking
+     * into the floating window — the poster, the rails, everything — and only then
+     * settling onto the picture. The reference app's window grows out of the video
+     * rectangle alone.
+     *
+     * That animation is not ours to draw: the platform makes it, from the rectangle the
+     * app hands it in [android.app.PictureInPictureParams.Builder.setSourceRectHint].
+     * We handed it none, so the platform used the whole window. The picture that is on
+     * the page reports its own bounds here, and [Pip] gives them to the platform.
+     */
+    reportsPipSource: Boolean = false,
+) {
+    BoxWithConstraints(
+        if (!reportsPipSource) modifier
+        else modifier.onGloballyPositioned { c ->
+            val o = c.boundsInWindow()
+            if (o.width > 1f && o.height > 1f) {
+                Pip.sourceRect = android.graphics.Rect(
+                    o.left.roundToInt(), o.top.roundToInt(),
+                    o.right.roundToInt(), o.bottom.roundToInt(),
+                )
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         val boxAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 16f / 9f
         val a = videoAspect.takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
         PlayerSurface(
@@ -127,7 +158,7 @@ fun InlineStage(
     Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
         // The slot keeps the page's 16:9 shape (that is where the page's own layout is), and
         // the film is drawn at ITS shape inside it — see FittedPicture.
-        FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize())
+        FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize(), reportsPipSource = true)
 
         val steps = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
         val volume = remember {
@@ -440,6 +471,24 @@ fun MiniWindow(onOpen: () -> Unit) {
                     PlaybackHost.position.toFloat() / PlaybackHost.duration
                 else 0f
                 ).coerceIn(0f, 1f)
+            // THE SUBTITLE GOES INSIDE THE WINDOW, AS THEIRS DOES.
+            // `view_video_float.xml` carries a `SimpleSubtitleView` in the window itself,
+            // 12sp white with a shadow, sitting above the progress hairline. A viewer who
+            // sends the film to the window while reading subtitles keeps reading them.
+            val cue = PlaybackHost.cueText
+            if (cue.isNotEmpty()) {
+                Text(
+                    cue,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                )
+            }
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp)) {
                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
                 Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(MbBarFill))
@@ -449,12 +498,28 @@ fun MiniWindow(onOpen: () -> Unit) {
 }
 
 /*
- * ONE SET OF FLOATING CONTROLS FOR BOTH WINDOWS (owner, 2026-09-20)
+ * ONE SET OF FLOATING CONTROLS FOR BOTH WINDOWS (owner, 2026-09-20, again 2026-09-27)
  * =============================================================================
- * *“আমাদের in app PIP টা হুবহু বাইরের PIP এর মত হতে হবে … একটাই ইমপ্লিমেন্টেশন”* — the
- * outside one is the platform's, and it is the one he calls perfect, so its three actions
- * and their places are the specification. They are defined here once and drawn by the
- * inside window from that single definition, so the two cannot drift apart again.
+ * *“আমাদের in app PIP টা হুবহু বাইরের PIP এর মত হতে হবে … একটাই ইমপ্লিমেন্টেশন”*, and on
+ * 2026-09-27: *“অ্যাপের বাইরেরটাই পার্ফেক্ট ও ভালোভাবে কাজ করে তাই আমি বলি কি PIP দুই রকম বা
+ * ২ টা না রেখে App এর বাইরেরটাই app এর ভিতরে রাখা যায় না”*.
+ *
+ * So the outside window is the specification, and it was read off two independent sources
+ * rather than guessed:
+ *
+ *  - Android's own floating window, which draws the expand glyph in the TOP-LEFT corner, the close cross in the
+ *    TOP-RIGHT corner, and the app's [android.app.RemoteAction]s in a row along the
+ *    bottom, over a dark scrim that appears on a tap and fades out again.
+ *  - the reference app's own float layout, `res/layout/view_video_float.xml`, read out of
+ *    their APK on 2026-09-27: `iv_full` the expand arrow top-left 40dp, `iv_close` the close cross top-right 40dp, a
+ *    `black_20` scrim (`v_trans_float`) behind the controls, and a subtitle view INSIDE
+ *    the window. Their transport sits in the middle of the window rather than along the
+ *    bottom; the corners are identical to the platform's.
+ *
+ * Ours put BOTH corner buttons in the top-right and drew no scrim, so the two windows did
+ * not look like one window — which is the whole of his complaint. The corners now sit where
+ * both references put them, the scrim is drawn, and the transport keeps the platform's own
+ * bottom row, because the platform's window is the one he calls perfect.
  */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.FloatingActions(
@@ -466,6 +531,9 @@ private fun androidx.compose.foundation.layout.BoxScope.FloatingActions(
     onClose: (() -> Unit)?,
 ) {
     Box(Modifier.matchParentSize()) {
+        // The scrim the platform lays over its picture while its controls are up. Theirs is
+        // `@color/black_20`; this is that value.
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.20f)))
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -478,12 +546,17 @@ private fun androidx.compose.foundation.layout.BoxScope.FloatingActions(
             Spacer(Modifier.width(10.dp))
             RoundControl(26.dp, onForward10) { IconSkip(15.dp, back = false) }
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
-            if (onExpand != null) {
+        // Back to the page: top-LEFT, where the platform and the reference app both put it.
+        if (onExpand != null) {
+            Box(Modifier.align(Alignment.TopStart).padding(3.dp)) {
                 RoundControl(24.dp, onExpand) { IconExpand(12.dp) }
-                Spacer(Modifier.width(4.dp))
             }
-            if (onClose != null) RoundControl(24.dp, onClose) { IconClose(12.dp, Color.White) }
+        }
+        // Stop the film: top-RIGHT, likewise.
+        if (onClose != null) {
+            Box(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
+                RoundControl(24.dp, onClose) { IconClose(12.dp, Color.White) }
+            }
         }
     }
 }

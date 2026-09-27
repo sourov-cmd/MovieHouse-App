@@ -359,6 +359,30 @@ data class PlaySource(
      */
     val vipLabel: String? get() = if (origin) "VIP" else null
 
+    /**
+     * WHAT MAKES TWO ROWS THE SAME COPY (owner, 2026-09-27)
+     * -------------------------------------------------------------------------------
+     * *“ভুল করে ডুপ্লিকেটও থাকতে পারে”* — and his Servers sheet really did hold
+     * `Server 2 · VIP · 1080p · MP4` twice and `Server 3 · VIP · 480p · MP4` twice, while
+     * the DASH row above them appeared once. Measured on the lab handset, 2026-09-27:
+     *
+     *   the watch page resolves the title (Server 1…15) and hands its list to the full
+     *   screen; the full screen resolves it AGAIN with the same `startIndex`, and the two
+     *   lists were merged with `distinctBy { url }`. A DASH folder's url is fixed, so it
+     *   collapsed into one row — but every progressive file is handed out **freshly
+     *   signed**, so the same file came back with a different query string and survived
+     *   the merge as a second row with the same name.
+     *
+     * The url is therefore not the copy. The id is: it is built from the subject, the
+     * season, the episode and the file's own resourceId, none of which are re-signed. For
+     * anything not from the library the path without its query is the nearest equivalent.
+     */
+    val copyKey: String get() = when {
+        id.startsWith("moviebox:") || id.startsWith("moviebox-mb:") -> id
+        id.isNotBlank() -> id
+        else -> url.substringBefore('?')
+    }
+
     /** Proven all the way down to real video bytes, not merely answered. */
     val proven: Boolean get() = ok == true && (depth == "segment" || depth == "media")
 

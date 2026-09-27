@@ -49,6 +49,39 @@ object Pip {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
+    /**
+     * THE RECTANGLE THE WINDOW GROWS OUT OF (owner, 2026-09-27)
+     * -------------------------------------------------------------------------
+     * *“স্ক্রিনশটে দেখালাম … অ্যাপের বাইরেরটাই পার্ফেক্ট”* — but his recording of Home
+     * pressed on our watch page shows the whole page, poster and rails and all, shrinking
+     * into the window before it settles on the picture. Theirs grows out of the video
+     * rectangle alone.
+     *
+     * The platform draws that animation, from `setSourceRectHint`. We gave it none, so it
+     * used the whole window — the page. The picture on screen writes its own bounds here
+     * ([Stages.FittedPicture] with `reportsPipSource`), and they are handed over below.
+     * Null when no picture is on screen, in which case the platform keeps its old
+     * behaviour rather than being given a wrong rectangle.
+     */
+    @Volatile
+    var sourceRect: android.graphics.Rect? = null
+
+    /**
+     * The rectangle as the platform will accept it, or null.
+     *
+     * `setSourceRectHint` is ignored — or, on some builds, throws — for a rectangle with no
+     * area, and a picture that has not been laid out yet reports exactly that. A stale
+     * rectangle from a previous screen is worse than none: the window would fly out of a
+     * place nothing is. So a rectangle is used only when it has real area and really sits
+     * on the screen.
+     */
+    fun usableSourceRect(r: android.graphics.Rect?): android.graphics.Rect? {
+        if (r == null) return null
+        if (r.width() <= 1 || r.height() <= 1) return null
+        if (r.left < 0 || r.top < 0) return null
+        return r
+    }
+
     // ------------------------------------------------------------------ the three actions
 
     internal const val ACTION = "dev.sourovstore.moviehouse.PIP_ACTION"
@@ -166,6 +199,8 @@ object Pip {
     private fun params(context: Context, aspect: Float, playing: Boolean): PictureInPictureParams {
         val num = (windowAspect(aspect) * 1000f).toInt().coerceAtLeast(1)
         val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(num, 1000))
+        // The window grows out of the picture, not out of the page. See [sourceRect].
+        usableSourceRect(sourceRect)?.let { rect -> runCatching { builder.setSourceRectHint(rect) } }
         runCatching {
             builder.setActions(
                 listOf(
