@@ -31,12 +31,27 @@ package dev.sourovstore.moviehouse.ui.player
  * posters and starts nothing until the viewer asks for it by tapping that page's own play
  * control. A page that already owns the live film is unaffected, which is what keeps a
  * re-entry into its own page from restarting anything.
+ *
+ * IT ALSO SILENCED A TITLE HE HAD JUST TAPPED (owner, 2026-09-27)
+ * -----------------------------------------------------------------------------
+ * *“PIP থাকা অবস্থায় ভিডিও পাল্টানো যেতে হবে যা বর্তমানে যায় না মানে PIP থাকা অবস্থায় অন্য
+ * ভিডিও চালু করলে PIP বন্ধ হয়ে ভিডিও চালু হবে এরকমটাইতো স্বাভাবিক তাই না বলেন.”*
+ *
+ * He is right, and the rule above was too wide to tell the two apart. Both cases are "a page
+ * comes forward while the window is up"; the difference is WHO asked. A page arriving because
+ * the viewer pressed Back was not asked for and must stay quiet. A page the viewer walked
+ * FORWARD to — tapped a poster, a For-you card, a search result — is the viewer choosing a new
+ * film, and the window steps aside for it, exactly as it does when they tap Play on the page.
+ *
+ * [openedByViewer] is that one bit, and only the shell can know it, because only the shell
+ * knows whether this page was pushed or uncovered.
  */
 internal fun pageMayAutoPlay(
     floatingLive: Boolean,
     floatingId: Int?,
     pageId: Int,
-): Boolean = !floatingLive || floatingId == null || floatingId == pageId
+    openedByViewer: Boolean = false,
+): Boolean = openedByViewer || !floatingLive || floatingId == null || floatingId == pageId
 
 /**
  * DOES A PAGE COMING FORWARD ADOPT THE RUNNING FILM, OR RE-RESOLVE IT?

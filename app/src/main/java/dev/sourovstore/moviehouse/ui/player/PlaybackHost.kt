@@ -156,6 +156,10 @@ object PlaybackHost {
     private var escaped = false
     /** True while the adaptive stream has no lower rung left to step down to. */
     @Volatile private var onLowestRung = true
+    /** The rung the picture on screen really is, for failover to defend. */
+    @Volatile private var playingRung = 0
+    /** Rungs this playback has already been rescued at: one rescue per rung, never a loop. */
+    private val rescuedRungs = HashSet<Int>()
     private var seekTarget = -1L
     private var wasPlaying = false
 
@@ -257,8 +261,8 @@ object PlaybackHost {
                 rebuffers += 1
                 Perf.mark("host.rebuffer #" + rebuffers + " at=" + (exo?.currentPosition ?: -1) +
                     "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms")
-                // Only once the ladder itself has run out — see [onLowestRung].
-                if (rebuffers >= 2 && onLowestRung) escapeToSingleFile()
+                // The picture the viewer is on is defended before the size comes down.
+                if (rebuffers >= 2) rescueFromStall()
             }
             if (state == Player.STATE_READY) {
                 if (!started) Perf.mark("host.READY " + (chosen?.let { c -> c.provider + " " + c.type + " " + c.height + "p “" + c.label + "”" } ?: ""))
@@ -303,22 +307,29 @@ object PlaybackHost {
              * it is for, and it is the whole of how the reference app survives a bad minute
              * without ever changing file (measured 2026-09-27: 92 of 100 titles are one
              * manifest with 480/720/1080 inside it and one audio set beside them).
-             * [escapeToSingleFile] used to fire on two rebuffers whatever rung was playing,
-             * so a stream that was about to drop from 1080 to 720 was abandoned instead —
-             * and abandoned for the BIGGEST whole file there is, on a line that had just
-             * proven it could not carry the ladder's top.
              *
-             * Observed on the lab handset on 2026-09-27 driving this very build: two dips
-             * at 1080 and the player left a working 2592x1080 adaptive stream for a
-             * 1920x800 file, after which every quality change is a reload. So the net stays,
-             * but it is held UNDER the ladder rather than across it: the copy is only
-             * abandoned once the ladder itself has run out of rungs to give.
+             * 1.2.29 abandoned the adaptive copy on two rebuffers whatever rung was playing,
+             * and abandoned it for the BIGGEST whole file there is — on a line that had just
+             * proven it could not carry the ladder's top. Observed on the lab handset on
+             * 2026-09-27: two dips at 1080 and the player left a working 2592x1080 adaptive
+             * stream for a 1920x800 file, after which every quality change is a reload.
+             *
+             * This flag is one of the two facts [rescueFromStall] needs, and it is only the
+             * SECOND question it asks. The first is the owner's rule of 2026-09-27 — whether
+             * anyone else has the rung the viewer is watching — see BestCopy.stallRescue.
              */
             val heights = (0 until (v?.length ?: 0)).mapNotNull { i ->
                 v!!.getTrackFormat(i).height.takeIf { it > 0 }
             }
             val playing = f?.height ?: 0
             onLowestRung = heights.isEmpty() || playing <= 0 || playing <= heights.min()
+            // The rung on screen, named the way the sheet names it, so failover can defend
+            // the very picture the viewer asked for (see BestCopy.stallRescue).
+            playingRung = if (f != null && f.width > 0 && f.height > 0) {
+                snapToRung(f.width, f.height)
+            } else {
+                chosen?.height ?: 0
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -329,32 +340,41 @@ object PlaybackHost {
             if (lent) return
             // Only this language edition's own copies — see EditionLock.
             val playable = EditionLock.siblingsOf(sources.filter { it.ok != false }, chosen)
-            val at = playable.indexOfFirst { it.url == chosen?.url }
             val ladder = containerLadder(chosen?.type, chosen?.mime)
             when {
                 isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size -> {
                     containerAttempt += 1; startChosen()
                 }
                 attempt == 0 -> { attempt = 1; startChosen() }
-                at >= 0 && at + 1 < playable.size -> {
-                    chosen = playable[at + 1]; attempt = 0; containerAttempt = 0; startChosen()
-                }
                 else -> {
                     /*
-                     * THE COPY THAT WAS LOADING, NOT THE ONE THAT BROKE (owner, 2026-09-26)
+                     * THE SAME PICTURE SOMEWHERE ELSE, BEFORE A SMALLER ONE (owner, 2026-09-27)
                      * ---------------------------------------------------------------
-                     * *“এখানে DASH গুলো কেনো যেনো চলে না”*. Measured the same day: the
-                     * origin's DASH copy never raised an error at all — it was filling
-                     * its buffer when the stall watchdog moved on, and by the time the
-                     * single files had each failed to decode there was nothing left to
-                     * go back to. A copy that only ever stalled is still a candidate,
-                     * and it is the last one tried, with nothing left to interrupt it.
+                     * *“DASH এই হোক বা MP4 এই হোক সমস্যা হলেই সেইটার বিকপ্লটাতে যাবে না পারলে
+                     * তবেই নিচে নামবে”*. This used to be “the next row in the sheet”, which is
+                     * only the order the resolver happened to return them in — so a 1080 that
+                     * failed was answered with a 480 while another 1080 sat two rows further
+                     * down. [failoverTarget] asks for the rung first and for the container
+                     * never.
+                     *
+                     * A copy that merely STALLED is still a candidate here — it is not in
+                     * [errored] — which is what keeps the origin's DASH, slow to fill its
+                     * buffer, from being written off before it ever got to play (owner,
+                     * 2026-09-26: *“এখানে DASH গুলো কেনো যেনো চলে না”*).
                      */
-                    val hope = playable.firstOrNull { it.url !in errored && it.url != chosen?.url }
-                    if (hope != null) {
-                        Perf.mark("host.lastHope “${hope.provider} ${hope.type}”")
-                        lastHope = true
-                        chosen = hope; attempt = 0; containerAttempt = 0; startChosen()
+                    val rung = playingRung.takeIf { it > 0 } ?: chosen?.height ?: 0
+                    val next = failoverTarget(playable, chosen, rung, errored)
+                    if (next != null) {
+                        Perf.mark(
+                            "host.failover " + rung + "p -> “" + next.provider + " " +
+                                next.type + " " + next.height + "p”"
+                        )
+                        // The last candidate there is gets left alone to finish loading:
+                        // nothing may interrupt a copy there is no successor for.
+                        lastHope = failoverTarget(
+                            playable, next, rung, errored + next.url,
+                        ) == null
+                        chosen = next; attempt = 0; containerAttempt = 0; startChosen()
                     } else {
                         Perf.mark("host.edition.exhausted “${chosen?.label}” tried=${playable.size}")
                         failed = true
@@ -400,6 +420,8 @@ object PlaybackHost {
         lastRebufferMs = 0L
         escaped = false
         onLowestRung = true
+        playingRung = 0
+        rescuedRungs.clear()
         errored.clear()
         lastHope = false
         position = 0L
@@ -775,7 +797,8 @@ object PlaybackHost {
         val found = runCatching { mbJob.await() }.getOrNull().orEmpty()
         Perf.list("host.origin.resolve", found.map { "${it.provider} | ${it.label} | ${it.type} | ${it.height}p | " + (MovieBoxClient.originKey(it.id)?.subjectId.orEmpty()) })
         if (found.isNotEmpty()) {
-            val merged = (found + sources).distinctBy { it.url }
+            // By the copy, not the url: files are re-signed on every resolve (copyKey).
+            val merged = (found + sources).distinctBy { it.copyKey }
             /*
              * THE TAP IS NOT HELD WHILE SERVERS ARE SURVEYED (owner, 2026-09-26)
              * -------------------------------------------------------------------------
@@ -869,26 +892,38 @@ object PlaybackHost {
      * (measured 2026-09-27: 22 sources, every one MP4), so this is that behaviour kept
      * as a fallback rather than as the default.
      */
-    private fun escapeToSingleFile() {
-        if (escaped || lent || handedOver) return
+    private fun rescueFromStall() {
+        if (lent || handedOver) return
         val cur = chosen ?: return
-        if (!cur.type.equals("dash", true) && !cur.type.equals("mpd", true)) return
         val p = exo ?: return
+        val rung = playingRung.takeIf { it > 0 } ?: cur.height ?: 0
+        // One rescue per rung per playback: a line that is bad for 1080 must not be
+        // allowed to walk the whole sheet one copy at a time.
+        if (!rescuedRungs.add(rung)) return
         val siblings = EditionLock.siblingsOf(sources.filter { it.ok != false }, cur)
-        val single = siblings
-            .filter { it.url != cur.url && it.url !in errored }
-            .filter { it.type.equals("mp4", true) || it.type.equals("progressive", true) || it.type.equals("file", true) }
-            .maxByOrNull { (it.height ?: 0) * 1000 + (it.kbps ?: 0) }
-            ?: return
-        escaped = true
-        rebuffers = 0
-        Perf.mark("host.escape dash->single “" + single.provider + " " + single.type + " " +
-            single.height + "p” at=" + p.currentPosition + "ms")
-        seekTarget = p.currentPosition
-        chosen = single
-        attempt = 0
-        containerAttempt = 0
-        startChosen()
+        when (val move = stallRescue(siblings, cur, rung, !onLowestRung, errored)) {
+            is StallMove.MoveTo -> {
+                val to = move.source
+                escaped = true
+                rebuffers = 0
+                Perf.mark(
+                    "host.rescue " + rung + "p “" + cur.provider + " " + cur.type + "” -> “" +
+                        to.provider + " " + to.type + " " + to.height + "p” at=" +
+                        p.currentPosition + "ms"
+                )
+                seekTarget = p.currentPosition
+                chosen = to
+                attempt = 0
+                containerAttempt = 0
+                startChosen()
+            }
+            StallMove.LetTheLadderAdapt -> {
+                rebuffers = 0
+                Perf.mark("host.rescue " + rung + "p: the stream still has a lower rung, left alone")
+            }
+            StallMove.NothingLeft ->
+                Perf.mark("host.rescue " + rung + "p: nothing else carries this title")
+        }
     }
 
     private fun startWatchdog() {

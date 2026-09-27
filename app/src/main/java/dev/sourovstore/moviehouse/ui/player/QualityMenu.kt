@@ -42,6 +42,16 @@ data class QualityMenuRow(
     /** Set for a sibling file; the player moves to it keeping the position. */
     val sourceUrl: String = "",
     val selected: Boolean = false,
+    /**
+     * EVERY COPY THAT HAS THIS RUNG, BEST FIRST (owner, 2026-09-27)
+     * -------------------------------------------------------------------------
+     * The same fault the Audio sheet had: the row froze one url at the second the sheet
+     * was built, so a rung meant one server for the whole playback even after a better
+     * copy of the same rung answered. The row is a PICTURE SIZE; which copy delivers it
+     * is decided when it is tapped, by [copyFromCandidates]. Empty for an in-stream rung,
+     * which is a track-selection cap and moves nothing.
+     */
+    val candidates: List<String> = emptyList(),
 )
 
 /** The standard rungs a picture is published at. */
@@ -172,6 +182,7 @@ fun buildQualityMenu(
      * separate 360 file buys nothing and costs a reload.
      */
     val floor = ownLadder.minOrNull() ?: 0
+    val perRung = LinkedHashMap<Int, MutableList<PlaySource>>()
     if (family != null) {
         val siblings = sources.filter { s ->
             s.url.isNotBlank() && s.ok != false && MovieBoxMobile.rungFamily(s.id) == family &&
@@ -186,13 +197,29 @@ fun buildQualityMenu(
             // A file stands for its own rung. `rungs` is a ladder, and only an adaptive
             // copy has one; a file that declares one is declaring the catalogue's list,
             // not its own contents.
-            val ofThisFile =
-                if (s.type.lowercase() in setOf("dash", "hls", "m3u8", "mpd")) s.rungs.ifEmpty { listOfNotNull(s.height) }
-                else listOfNotNull(s.height)
-            for (h in ofThisFile) {
-                if (h <= 0 || h < floor || !seen.add(h)) continue
-                rows.add(QualityMenuRow(rungLabel(h), h, inStream = false, sourceUrl = s.url))
+            for (h in rungsOf(s)) {
+                if (h <= 0 || h < floor) continue
+                perRung.getOrPut(h) { ArrayList() }.add(s)
             }
+        }
+        /*
+         * ONE ROW PER RUNG, AND EVERY COPY OF IT BEHIND THE ROW (owner, 2026-09-27)
+         * -------------------------------------------------------------------------
+         * *“শুধু Audio এর বিষয়েই ছিলো না বাকিগুলোর ক্ষেত্রেও প্রযোজ্য”* — so the rung is the
+         * row, exactly as the language is the row in the Audio sheet, and the copies that
+         * can deliver it are gathered behind it instead of one being frozen in.
+         */
+        for (h in perRung.keys.sortedDescending()) {
+            if (!seen.add(h)) continue
+            val ranked = rankCopies(perRung[h].orEmpty(), h)
+            if (ranked.isEmpty()) continue
+            rows.add(
+                QualityMenuRow(
+                    rungLabel(h), h, inStream = false,
+                    sourceUrl = ranked.first().url,
+                    candidates = ranked.map { it.url },
+                )
+            )
         }
     }
 

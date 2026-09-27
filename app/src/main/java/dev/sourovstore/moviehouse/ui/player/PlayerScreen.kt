@@ -587,7 +587,11 @@ fun PlayerScreen(
             mbFound.map { "${it.provider} | ${it.label} | ${it.type} | ${it.height}p | " + (MovieBoxClient.originKey(it.id)?.subjectId.orEmpty()) },
         )
         if (mbFound.isNotEmpty()) {
-            val merged = (mbFound + sources).distinctBy { it.url }
+            // Deduplicated by the COPY, not by the url: a progressive file is signed
+            // afresh on every resolve, so the same file arrives with a different query
+            // string and used to survive as a second row (owner, 2026-09-27 — see
+            // PlaySource.copyKey).
+            val merged = (mbFound + sources).distinctBy { it.copyKey }
             val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
             PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
             sources = ordered
@@ -1036,6 +1040,9 @@ fun PlayerScreen(
         audios, sources, shapes, chosen?.url,
         editionName = editionLanguage(chosen?.label) ?: titleEdition,
         editions = editions,
+        // Whatever copy is carrying it, the language on screen is the one marked
+        // (owner, 2026-09-27) — see AudioMenu.playingLanguage.
+        playingLanguage = editionLanguage(chosen?.label) ?: titleEdition,
     )
 
     // What the viewer is actually being shown, written down so it can be checked against
@@ -1686,9 +1693,19 @@ fun PlayerScreen(
                         SheetTitle("Servers, best first")
                         LazyColumn(Modifier.heightIn(max = 300.dp)) {
                             items(sources) { s ->
+                                /*
+                                 * The word must be true at the moment it is read. An
+                                 * origin copy is `edgeBlind` — the gateway is refused by
+                                 * that library from every colo, so nothing is checking it
+                                 * and nothing ever will — and the sheet said “checking”
+                                 * for ever (seen on the lab handset, 2026-09-27). The
+                                 * copy that is playing needs no adjective at all.
+                                 */
                                 val mark = when {
+                                    s.url == chosen?.url -> "playing now"
                                     s.depth == "segment" || s.depth == "media" -> "video verified"
                                     s.ok == true -> "answered"
+                                    s.ok == null && s.edgeBlind -> "not checked"
                                     s.ok == null -> "checking"
                                     else -> "unreachable"
                                 }
@@ -1739,10 +1756,20 @@ fun PlayerScreen(
                                      * file by this screen's own effects, so only the picture
                                      * changes there too.
                                      */
-                                    if (q.inStream || q.sourceUrl.isBlank()) {
+                                    if (q.inStream || q.candidates.isEmpty()) {
                                         qualityCap = q.height
                                     } else {
-                                        val target = sources.firstOrNull { it.url == q.sourceUrl }
+                                        /*
+                                         * WHICH COPY OF THIS RUNG (owner, 2026-09-27)
+                                         * -------------------------------------------
+                                         * Not the one that was first in the list when the
+                                         * sheet was drawn — the best one there is NOW, out
+                                         * of every copy that carries this rung, in whatever
+                                         * container. See BestCopy.copyFromCandidates.
+                                         */
+                                        val target = copyFromCandidates(
+                                            q.candidates, sources, q.height, chosen?.url,
+                                        )
                                         if (target != null) {
                                             seekTarget = player.currentPosition
                                             // The rung asked for is the rung played, even
@@ -1780,11 +1807,23 @@ fun PlayerScreen(
                             LazyColumn(Modifier.heightIn(max = 300.dp)) {
                                 items(audioRows.size) { i ->
                                     val row = audioRows[i]
-                                    SheetRow(
-                                        if (row.inStream || row.provider.isBlank()) row.label
-                                        else row.label + "  ·  " + row.provider,
-                                        row.selected,
-                                    ) {
+                                    /*
+                                     * A LANGUAGE, AND NOTHING ELSE (owner, 2026-09-27)
+                                     * ---------------------------------------------------
+                                     * *“Moviebox অডিওতেও কোনো সার্ভার নাম না দেখিয়ে … কিভাবে
+                                     * কাজ করে”* — because in their catalogue one language is
+                                     * one copy (290 manifests measured, every one with a
+                                     * single audio set). Ours has several copies per
+                                     * language; which one is used is the app's business,
+                                     * not the viewer's, so the row says the language and
+                                     * the app picks the copy when it is tapped.
+                                     */
+                                    SheetRow(row.label, row.selected) {
+                                        if (row.selected && !row.inStream && row.sourceUrl.isBlank()) {
+                                            // Already playing this language: nothing moves.
+                                            sheet = Sheet.NONE
+                                            return@SheetRow
+                                        }
                                         if (row.inStream) {
                                             // Inside this file: a track change, instant, nothing reloads.
                                             audioForce = row.group to row.track
@@ -1793,10 +1832,19 @@ fun PlayerScreen(
                                             flash = row.label.substringBefore(" · ")
                                             flashSide = 0
                                             flashSeq += 1
-                                        } else if (row.sourceUrl.isNotBlank()) {
-                                            // The language lives in another file, so the film moves
-                                            // there at the very same second — and is then checked.
-                                            val target = sources.firstOrNull { it.url == row.sourceUrl }
+                                        } else if (row.candidates.isNotEmpty()) {
+                                            /*
+                                             * The language lives in other copies, so the film moves
+                                             * to the BEST of them at the very same second — and is
+                                             * then checked. Which one that is depends on what the
+                                             * probes know by now and on the rung the viewer is
+                                             * watching, so it is decided here, not when the sheet
+                                             * was drawn (owner, 2026-09-27: *“ধরাবাঁধা একটা সার্ভারে
+                                             * গিয়ে পরতেছে … এতে Better টাকেও হাড়াতে পারে”*).
+                                             */
+                                            val target = copyFromCandidates(
+                                                row.candidates, sources, playingRung, chosen?.url,
+                                            )
                                             if (target != null) {
                                                 seekTarget = player.currentPosition
                                                 audioForce = null
@@ -1837,7 +1885,7 @@ fun PlayerScreen(
                                                 }.getOrNull().orEmpty()
                                                 val best = bestOf(found)
                                                 if (best != null) {
-                                                    sources = (found + sources).distinctBy { it.url }
+                                                    sources = (found + sources).distinctBy { it.copyKey }
                                                     mirrorIndex = -1
                                                     attempt = 0
                                                     containerAttempt = 0
@@ -1861,8 +1909,8 @@ fun PlayerScreen(
                                 )
                             }
                             Text(
-                                "Read from the files themselves. A language marked with a server plays from " +
-                                    "that server, from the same second you are on.",
+                                "Read from the files themselves. Switching language keeps the second you " +
+                                    "are on, and the app takes the best copy of it.",
                                 color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                             )
                         }

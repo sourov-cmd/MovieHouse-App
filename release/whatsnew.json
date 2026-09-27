@@ -7,6 +7,37 @@
  },
  "releases": [
   {
+   "versionCode": 52,
+   "versionName": "1.2.30",
+   "date": "2026-09-27",
+   "highlights": [
+    {
+     "title": "The quality list is what the film really has",
+     "body": "Every size in the Quality list is read from the stream itself, so there are no odd numbers like 816P any more, nothing is offered that cannot actually play, and the size on the control bar and the size in the list are always the same one."
+    },
+    {
+     "title": "Audio is a language, not a server",
+     "body": "The Audio list now names languages and nothing else, the language you are hearing is marked, and picking one takes the best copy of it that MovieHouse can reach at that moment."
+    },
+    {
+     "title": "The size you chose is defended",
+     "body": "If the copy you are watching starts to struggle, MovieHouse looks for the same picture size elsewhere first and only makes the picture smaller when no copy anywhere still has it."
+    },
+    {
+     "title": "Nothing reloads on the way between screens",
+     "body": "Full screen, the small player, the floating window inside the app and the one over your home screen are all the same playback now. Moving between them keeps the second you are on, and the audio language you chose comes back with you."
+    },
+    {
+     "title": "A title you tap always starts",
+     "body": "Opening another film while the small floating window is playing now closes the window and starts what you asked for."
+    },
+    {
+     "title": "One row per server",
+     "body": "The server list no longer repeats the same copy twice, and it says plainly which one is playing."
+    }
+   ]
+  },
+  {
    "versionCode": 51,
    "versionName": "1.2.29",
    "date": "2026-09-27",

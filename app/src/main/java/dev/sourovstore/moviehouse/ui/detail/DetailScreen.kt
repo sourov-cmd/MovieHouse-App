@@ -66,6 +66,13 @@ fun DetailScreen(
     onEpisodesLoaded: (List<Episode>) -> Unit = {},
     onDetailLoaded: (TitleDetail) -> Unit = {},
     onFullscreen: (TitleDetail, Int?, Int?) -> Unit = { _, _, _ -> },
+    /**
+     * True when the viewer walked FORWARD onto this page — tapped a poster, a For-you card,
+     * a search result — rather than uncovering it with Back. A page the viewer asked for
+     * starts its film even while the floating window is up, and the window steps aside for
+     * it (owner, 2026-09-27). See [pageMayAutoPlay].
+     */
+    openedByViewer: Boolean = false,
 ) {
     /*
      * BACK FROM A FILM LANDS WHERE IT STARTED (owner, 2026-09-16)
@@ -612,6 +619,7 @@ fun DetailScreen(
                 floatingLive = PlaybackHost.mini && PlaybackHost.live,
                 floatingId = PlaybackHost.target?.id,
                 pageId = d.id,
+                openedByViewer = openedByViewer,
             )
         ) {
             return@LaunchedEffect
