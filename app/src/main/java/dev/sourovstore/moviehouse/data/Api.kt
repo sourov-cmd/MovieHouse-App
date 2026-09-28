@@ -122,12 +122,22 @@ object Api {
      * The device's own decoder support goes with the request, so the gateway never ranks
      * a codec this phone cannot open above one it can.
      */
-    suspend fun play(type: String, id: Int, season: Int?, episode: Int?, full: Boolean = false): PlayResponse =
-        json.decodeFromString(
+    suspend fun play(type: String, id: Int, season: Int?, episode: Int?, full: Boolean = false): PlayResponse {
+        val answer: PlayResponse = json.decodeFromString(
             get("/v1/play/$type/$id" +
                 (if (type == "tv") "?season=${season ?: 1}&episode=${episode ?: 1}" else "?x=1") +
                 (if (full) "&full=1" else "") + Device.capabilityQuery() + fam())
         )
+        /*
+         * THE ONE PLACE A COPY'S RUNG IS FILLED IN (owner, 2026-09-28)
+         * -------------------------------------------------------------------------
+         * The gateway publishes `quality: "1080p"` for progressive copies and leaves
+         * `height` null — 311 of 311 MP4 sources in the 2026-09-28 survey. Every ranking,
+         * menu row and failover decision downstream reads `height`, so it is completed
+         * here, once, before anything has seen the answer. See [withKnownRungs].
+         */
+        return answer.copy(sources = answer.sources.withKnownRungs())
+    }
 
     /**
      * What really happened on this phone. The gateway measures from Cloudflare's

@@ -7,6 +7,37 @@
  },
  "releases": [
   {
+   "versionCode": 53,
+   "versionName": "1.2.31",
+   "date": "2026-09-28",
+   "highlights": [
+    {
+     "title": "One floating window, inside the app and outside it",
+     "body": "The small window that appears when you leave a film is now Android's own floating window wherever you are — the same size, the same controls, draggable anywhere — and MovieHouse stays open behind it, so you can keep browsing while the film plays."
+    },
+    {
+     "title": "Closing the window hands the page back",
+     "body": "Close the floating window and the title you were on picks up its own film from the second you left it."
+    },
+    {
+     "title": "Every copy now shows the size it really is",
+     "body": "Quality lists carry every size a title offers, from every kind of server, so nothing is hidden behind a single entry any more."
+    },
+    {
+     "title": "The size you are watching is defended",
+     "body": "If a server starts to struggle, MovieHouse looks for the same picture size somewhere else first and only steps down when no copy anywhere still has it."
+    },
+    {
+     "title": "Change one thing and only that changes",
+     "body": "Picking another audio language or another size keeps the second you are on and everything else you chose."
+    },
+    {
+     "title": "Moving between screens loads nothing",
+     "body": "Full screen, the small player and the floating window are one playback: every move between them keeps playing without a pause."
+    }
+   ]
+  },
+  {
    "versionCode": 52,
    "versionName": "1.2.30",
    "date": "2026-09-27",

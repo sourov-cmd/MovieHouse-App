@@ -418,6 +418,114 @@ data class PlaySource(
         type == "dash" -> 14
         else -> 9
     }
+
+    /**
+     * THE PICTURE SIZE THIS COPY REALLY IS, WHOEVER FAILED TO WRITE IT DOWN
+     * -------------------------------------------------------------------------------
+     * THE OWNER, 2026-09-28: *“ধরেন DASH 1080p→MP4 1080p বা MP4 1080p→ DASH 1080p তারপর
+     * DASH 720p→ MP4 720p … এরকম করে ক্রমেই কাজ করে নাকি শুধু 1080p এর ক্ষেত্রেই কাজ করে”*.
+     *
+     * The rule itself is rung-for-rung at every rung ([failoverTarget]), but it could not
+     * fire at ANY rung for a progressive copy, because the copy had no rung to match.
+     * Measured on the live gateway, 2026-09-28, 30 titles / 413 sources
+     * (`/work/temp/survey_gateway.py`):
+     *
+     *   mp4  311 sources — `height` set on **0** of them, `quality` set on **311**
+     *   dash 102 sources — `height` set on 102
+     *   hls  486 sources — `height` set on 51, derivable on a further 208
+     *
+     * So the number was there all along, in `quality` ("1080p") and in the signed path
+     * (`…_0_0_1080_h265_533/…`), and only the field the player reads was empty. Every
+     * consequence he reported follows from that one hole: the Quality sheet could not
+     * offer an MP4 rung at all (`(s.height ?: 0) > 0` drops them), `rungDistance` ranked
+     * every MP4 last at 10_000, and his DASH-MP4 rule quietly matched nothing.
+     *
+     * This reads the rung the copy itself published, and it is used only when the gateway
+     * left the field empty — a measured height always wins over a printed one.
+     */
+    val knownHeight: Int? get() = height ?: rungFromText(quality) ?: rungFromText(label)
+        ?: rungFromPath(url) ?: rungFromWord(quality)
+}
+
+/**
+ * The rung behind a word instead of a number — "FHD", "HD", "SD".
+ *
+ * MEASURED 2026-09-28, 700 HLS copies over 68 play sheets: 467 of them say `quality: "FHD"`
+ * and 149 say `"Auto"`, so a rule that only reads digits leaves two thirds of the adaptive
+ * copies with no size at all — and a copy with no size is ranked last by [rungDistance] and
+ * can never answer *“DASH এর 1080P না চললে MP4 এর 1080p”*.
+ *
+ * "Auto" is deliberately left unknown: that one really is a ladder, and pinning a single
+ * rung on it would be a guess. These three are not guesses — they are the catalogue's own
+ * names for 1080, 720 and 480.
+ */
+internal fun rungFromWord(s: String?): Int? {
+    if (s.isNullOrBlank()) return null
+    val t = s.lowercase()
+    if ("auto" in t) return null
+    return when {
+        "fhd" in t || "full hd" in t -> 1080
+        "uhd" in t -> 2160
+        "hd" in t -> 720
+        "sd" in t -> 480
+        else -> null
+    }
+}
+
+/** The published rungs, largest first, so "1080" is never read out of "10802". */
+private val RUNG_WORDS = intArrayOf(4320, 2160, 1440, 1080, 720, 576, 540, 480, 360, 240, 144)
+
+/**
+ * The rung named in a piece of text ("1080p", "1080P", "Full HD 1080"), or null.
+ *
+ * Bounded by non-digits on both sides so a bitrate, a file size or an id cannot be read as
+ * a picture size, and 4K/2K are accepted as the words the catalogues actually use.
+ */
+internal fun rungFromText(s: String?): Int? {
+    if (s.isNullOrBlank()) return null
+    val t = s.lowercase()
+    if ("2160" !in t && ("4k" in t || "uhd" in t)) return 2160
+    for (r in RUNG_WORDS) {
+        val at = t.indexOf(r.toString())
+        if (at < 0) continue
+        val before = t.getOrNull(at - 1)
+        val after = t.getOrNull(at + r.toString().length)
+        if (before?.isDigit() == true || after?.isDigit() == true) continue
+        return r
+    }
+    return null
+}
+
+/**
+ * The rung a signed origin path carries, or null.
+ *
+ * The library names its folders `{subject}_{se}_{ep}_{height}_{codec}_{n}` — measured
+ * 2026-09-28 on 148 of the 435 HLS sources in the survey, which is the only place their
+ * rung is written down at all. The query string is dropped first: a signature is full of
+ * digits and none of them are picture sizes.
+ */
+internal fun rungFromPath(url: String?): Int? {
+    if (url.isNullOrBlank()) return null
+    val path = url.substringBefore('?').substringAfterLast('/')
+        .ifBlank { url.substringBefore('?') }
+    val parts = url.substringBefore('?').split('/', '_', '-', '.')
+    for (p in parts.asReversed()) {
+        val n = p.toIntOrNull() ?: continue
+        if (n in RUNG_WORDS) return n
+    }
+    return rungFromText(path)
+}
+
+/**
+ * Every copy in this answer with the rung it published, filled in.
+ *
+ * Applied where the gateway's answer is decoded, so that one hole is closed before any
+ * ranking, menu or failover decision is made from it — there is no second place that has
+ * to remember to do it.
+ */
+fun List<PlaySource>.withKnownRungs(): List<PlaySource> = map { s ->
+    val h = s.knownHeight
+    if (h == null || h == s.height) s else s.copy(height = h)
 }
 
 @Serializable

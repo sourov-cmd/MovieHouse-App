@@ -149,6 +149,19 @@ object PlaybackHost {
     private var ticker: Job? = null
     private var attempt = 0
     private var containerAttempt = 0
+    /**
+     * When the viewer last moved the film themselves.
+     *
+     * A SEEK IS NOT A STALL (owner, 2026-09-28: *“ভিডিও কাটাকাটি করে দেখতে গেলে তাূের চেয়ে বেশি
+     * লোডিং নেয় নাকি”*). Measured on the lab handset over four titles, two scrubs each: the
+     * buffer a scrub empties on purpose arrived here as a rebuffer, two scrubs inside half a
+     * minute counted as “this line cannot carry this copy”, and the app then moved the whole
+     * playback to another server — 13,954 ms of black for one scrub, with
+     * `host.rescue … -> Server 2 mp4 1080p` in the trace. Filling a buffer the viewer
+     * emptied is the normal cost of a scrub, not evidence against the server.
+     */
+    @Volatile private var lastSeekAt = 0L
+
     /** Rebuffers seen since this copy started playing, and when the last one was. */
     private var rebuffers = 0
     private var lastRebufferMs = 0L
@@ -158,6 +171,26 @@ object PlaybackHost {
     @Volatile private var onLowestRung = true
     /** The rung the picture on screen really is, for failover to defend. */
     @Volatile private var playingRung = 0
+
+    /**
+     * The rung on screen, readable by the pages.
+     *
+     * A page that starts a new playback of the SAME film in another language hands this
+     * back in as [open]'s `keepRung`, so the picture the viewer was watching survives the
+     * language change (owner, 2026-09-28: *“যেকোনোকিছু … পরিবর্তন করুক … বাকি সবকিছুই ঠিক
+     * রেখে”*).
+     */
+    val rungNow: Int get() = playingRung
+
+    /**
+     * The picture size this playback must keep if it can — 0 for "no preference".
+     *
+     * Set only when a page asks for one, and used by every copy choice this playback makes
+     * (the warm cache, the gateway's two answers and the origin's own list), so the film
+     * cannot open on a 480p copy of the language that was asked for while a 1080p copy of
+     * it sits in the same sheet.
+     */
+    @Volatile private var wantRung = 0
     /** Rungs this playback has already been rescued at: one rescue per rung, never a loop. */
     private val rescuedRungs = HashSet<Int>()
     private var seekTarget = -1L
@@ -171,6 +204,18 @@ object PlaybackHost {
             // handle in hardware.
             DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
         )
+        /*
+         * SCRUBBING (owner, 2026-09-28: "কাটাকাটি করে দেখতে গেলে তাদের চেয়ে বেশি লোডিং নেয় নাকি")
+         * ---------------------------------------------------------------------------
+         * Measured on the lab handset, four titles, one seek each: 6,803 / 4,521 / 4,020 /
+         * 118 ms of black before the picture came back. Media3's default is an EXACT seek:
+         * it fetches from the keyframe before the target and then decodes forward to the
+         * frame the finger asked for, silently, before showing anything. Every player a
+         * viewer compares us with (theirs included) shows the nearest keyframe instead —
+         * the picture is back at once and at most a couple of seconds off where the finger
+         * landed, which is what a scrub is for.
+         */
+        .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 /*
@@ -254,6 +299,12 @@ object PlaybackHost {
             ready = state == Player.STATE_READY
             if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {
                 val now = System.currentTimeMillis()
+                // The viewer emptied this buffer themselves a moment ago (see lastSeekAt).
+                if (now - lastSeekAt < 12_000) {
+                    Perf.mark("host.seekbuffer at=" + (exo?.currentPosition ?: -1) +
+                        "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms — a scrub, not a stall")
+                    return
+                }
                 // Two rebuffers within half a minute is a line that cannot carry this
                 // copy; one on its own is the ordinary dip every mobile network has.
                 if (now - lastRebufferMs > 30_000) rebuffers = 0
@@ -390,7 +441,7 @@ object PlaybackHost {
      * that is what makes moving between the page, the floating window and the full screen
      * free — and anything else becomes a new playback.
      */
-    fun open(context: Context, want: Target, resumeFrom: Long = -1L) {
+    fun open(context: Context, want: Target, resumeFrom: Long = -1L, keepRung: Int = 0) {
         val p = player(context)
         if (want.sameStream(target)) {
             // Back on a full page: the floating window steps aside, the film does not stop.
@@ -403,6 +454,16 @@ object PlaybackHost {
             return
         }
         Perf.begin("host ${want.type}/${want.id} s=${want.season} e=${want.episode} “${want.titleHint}” edition=${want.editionName}")
+        /*
+         * ANOTHER FILM MEANS THE WINDOW GOES (owner, 2026-09-28)
+         * -------------------------------------------------------------------------
+         * *“PIP থাকা অবস্থায় অন্য ভিডিও চালু করলে PIP বন্ধ হয়ে ভিডিও চালু হবে এরকমটাইতো
+         * স্বাভাবিক তাই না”*. The floating window is the platform's own now, held by its
+         * own activity ([WatchWindowActivity]), so it cannot simply stop being drawn: it
+         * is told, here, at the one place a different stream can begin. It goes without
+         * ending anything — this playback is the one that carries on.
+         */
+        if (mini) WatchWindow.requestClose()
         saveProgress()
         resolveJob?.cancel()
         watchdog?.cancel()
@@ -421,6 +482,7 @@ object PlaybackHost {
         escaped = false
         onLowestRung = true
         playingRung = 0
+        wantRung = keepRung.coerceAtLeast(0)
         rescuedRungs.clear()
         errored.clear()
         lastHope = false
@@ -578,7 +640,10 @@ object PlaybackHost {
         if (p.isPlaying) p.pause() else p.play()
     }
 
-    fun seekTo(ms: Long) { exo?.seekTo(ms.coerceAtLeast(0)) }
+    fun seekTo(ms: Long) {
+        lastSeekAt = System.currentTimeMillis()
+        exo?.seekTo(ms.coerceAtLeast(0))
+    }
 
     /**
      * The app went away without the floating window: stop, remember that it was playing,
@@ -611,8 +676,30 @@ object PlaybackHost {
 
     fun nudge(deltaMs: Long) {
         val p = exo ?: return
+        lastSeekAt = System.currentTimeMillis()
         p.seekTo((p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0)))
     }
+
+    /**
+     * HOW MANY TIMES A FLOATING WINDOW HAS BEEN CLOSED (owner, 2026-09-28)
+     * -------------------------------------------------------------------------
+     * *“শুধু PIP টা কেটে দিলেই Video চলতে হবে নাহলে নয় … For You থেকে কোনো ভিডিওতে গিয়ে Back
+     * করলে PIP এসে আগেরটা বন্ধ থাকবে এটাই স্বাভাবিক শুধু যখন সেক্ষেত্রে PIP টা কেটে দিবে তখনই
+     * ভিডিও চলবে”*.
+     *
+     * So the page underneath is right to stay silent while the window is up, and right to
+     * start the moment the window is dismissed. It could not: the page's own start effect
+     * is keyed on the film it shows, none of which changes when a window elsewhere closes,
+     * so nothing re-asked the question. Measured the same day — window closed, `host.state
+     * = IDLE`, `dumpsys audio` with no players at all, and the page underneath left on its
+     * poster with the film's position known to the app all along.
+     *
+     * This counter is that missing signal: the page reads it as one of its keys, so a
+     * dismissed window makes exactly one page — the one in front of the viewer — ask again
+     * whether it should be playing, and it resumes its own film at its own saved second.
+     */
+    var closedSeq by mutableIntStateOf(0)
+        private set
 
     /** The viewer dismissing playback: this is the only thing that ends it. */
     fun close() {
@@ -627,6 +714,8 @@ object PlaybackHost {
         position = 0L; duration = 0L
         attached = null
         exo?.let { it.stop(); it.clearVideoSurface(); it.clearMediaItems() }
+        // Last, so that anything watching it sees a host that is already clear.
+        closedSeq += 1
     }
 
     /** True when there is something to show in a floating window. */
@@ -747,7 +836,7 @@ object PlaybackHost {
         Perf.mark("host.resolve.begin edition=$edition warm=${warm.size}")
         if (warm.isNotEmpty()) {
             sources = warm
-            bestOfEdition(warm, edition)?.let { use(it) }
+            bestOfEdition(warm, edition, wantRung)?.let { use(it) }
         }
         val mbEntry = MbRegistry.get(want.id)
         val mbOnly = mbEntry != null
@@ -781,7 +870,7 @@ object PlaybackHost {
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
-                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition))
+                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition, wantRung))
                     }
                 }
         }
@@ -790,7 +879,7 @@ object PlaybackHost {
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(want.type, want.id, want.season, want.episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, edition)
+                    val best = bestOfEdition(full.sources, edition, wantRung)
                     if (best != null && (chosen == null || !ready)) use(best)
                 }
             }
@@ -822,7 +911,7 @@ object PlaybackHost {
                 )
             )
             sources = shaped
-            val first = bestOfEdition(shaped, edition)
+            val first = bestOfEdition(shaped, edition, wantRung)
                 ?: shaped.firstOrNull { it.ok != false }
                 ?: shaped.firstOrNull { it.usable }
             if (first != null && (chosen == null || !ready)) use(first)

@@ -78,6 +78,7 @@ import dev.sourovstore.moviehouse.ui.nav.gatedStack
 import dev.sourovstore.moviehouse.ui.nav.navKey
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
 import dev.sourovstore.moviehouse.ui.player.MiniWindow
+import dev.sourovstore.moviehouse.ui.player.WatchWindow
 import dev.sourovstore.moviehouse.ui.player.PipStage
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
@@ -130,7 +131,21 @@ class MainActivity : ComponentActivity() {
             )
         }
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
+        /*
+         * WHOSE WINDOW IT IS (2026-09-28)
+         * ---------------------------------------------------------------------------
+         * Since the floating window inside the app became the platform's own window —
+         * held by [WatchWindowActivity], so the app's pages stay on screen underneath it
+         * — `Pip.active` means "a window is up somewhere", not "this activity is the
+         * window". Only this flag may decide whether THIS activity draws the picture
+         * alone instead of the app; reading the shared one made the whole app turn into
+         * a bare picture while the window floated over it.
+         */
+        inOwnPip = inPip
     }
+
+    /** True only while THIS activity is itself the floating window (Home from a page). */
+    private var inOwnPip by mutableStateOf(false)
 
     /**
      * The floating window's own three buttons (⏪10 · ⏯ · ⏩10) come back as a broadcast,
@@ -169,6 +184,16 @@ class MainActivity : ComponentActivity() {
          * screen one.
          */
         val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
+        // NEVER A SECOND WINDOW (2026-09-28): the film may already be floating in the
+        // window's own activity while the viewer browses the app. Home must then leave
+        // that one window exactly where it is, not ask for another one over it.
+        dev.sourovstore.moviehouse.data.Perf.mark(
+            "leaveHint pipOn=${Settings.pip} live=${front.live} started=${front.started} " +
+                "playing=${front.playing} active=${pip.active} " +
+                "handingOff=${dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOff} " +
+                "supported=${pip.supported(this)}"
+        )
+        if (pip.active || dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOff) return
         // Not before the first frame: a window over a black rectangle, with the film then
         // starting behind it, is what the owner reported on 2026-09-25.
         if (Settings.pip && front.live && front.started && front.playing && pip.supported(this)) {
@@ -197,12 +222,27 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
-        if (!dev.sourovstore.moviehouse.ui.player.Pip.active && host.live) host.pauseForBackground()
+        /*
+         * The app is away — unless the film is on its way into the floating window, in
+         * which case the app is only being uncovered a moment later, underneath it. Pausing
+         * here is a stall the viewer can hear on every Back (2026-09-28).
+         */
+        val toTheWindow = dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOff ||
+            (host.mini && !dev.sourovstore.moviehouse.ui.player.WatchWindow.fallback)
+        if (!dev.sourovstore.moviehouse.ui.player.Pip.active && !toTheWindow && host.live) {
+            host.pauseForBackground()
+        }
         runCatching { unregisterReceiver(pipButtons) }
     }
 
     private fun readIntent(intent: android.content.Intent?) {
         if (intent == null) return
+        // The expand button on the floating window: the watch page it belongs to comes forward again,
+        // at the same second, with the same playback (see WatchWindow).
+        if (intent.getBooleanExtra(dev.sourovstore.moviehouse.ui.player.WatchWindow.EXTRA_REOPEN, false)) {
+            dev.sourovstore.moviehouse.ui.player.WatchWindow.reopen = true
+            intent.removeExtra(dev.sourovstore.moviehouse.ui.player.WatchWindow.EXTRA_REOPEN)
+        }
         val open = intent.getStringExtra(DownloadNav.EXTRA_OPEN)
         if (DownloadNav.wantsShelf(intent.action, open)) {
             DownloadNav.openShelf = true
@@ -402,7 +442,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val holdsTheFilm = held != null && PlaybackHost.live &&
                         playingNow?.id == held.first && playingNow.type == held.second
-                    if (held != null && backShrinksToWindow(
+                    if (held != null && Settings.pip && backShrinksToWindow(
                             live = PlaybackHost.live,
                             playingId = playingNow?.id,
                             playingType = playingNow?.type,
@@ -417,8 +457,22 @@ class MainActivity : ComponentActivity() {
                             is Screen.Play -> Screen.Detail(leaving.type, leaving.id)
                             else -> miniFrom
                         }
-                        PlaybackHost.mini = true
-                    } else if (holdsTheFilm && !PlaybackHost.started) {
+                        /*
+                         * ONE WINDOW (owner, 2026-09-28)
+                         * ----------------------------------------------------------
+                         * *“PIP দুই রকম বা ২ টা না রেখে App এর বাইরেরটাই app এর ভিতরে রাখা
+                         * যায় না কারন ওইটা সবদিক দিয়েই পার্ফেক্ট”*.
+                         *
+                         * So Back no longer draws a window of ours over the app: it hands
+                         * the playback to [WatchWindow], whose own activity asks the
+                         * platform for the very window he calls perfect and lets this
+                         * task — the app, with its pages — stand underneath it. The one
+                         * phone that cannot have that window (Android 7, or no PiP
+                         * feature at all) says so, and only there is the drawn window
+                         * used, because there a drawn window is the only window possible.
+                         */
+                        WatchWindow.open(this@MainActivity, miniFrom)
+                    } else if (holdsTheFilm && (!PlaybackHost.started || !Settings.pip)) {
                         /*
                          * LEFT BEFORE IT STARTED (owner, 2026-09-25)
                          * --------------------------------------------------------------
@@ -427,6 +481,11 @@ class MainActivity : ComponentActivity() {
                          * right: the resolve carried on and the player started with no surface
                          * anywhere, so the film was heard and not seen. Nobody is watching it
                          * and no window is holding it, so the playback ends here.
+                         *
+                         * The same is true for a viewer who turned the floating window off in
+                         * Settings (*“Shrink the player into a floating window”*): with no
+                         * window to hold it, leaving the page is the end of the playback —
+                         * never a film that plays on where nobody can see it.
                          */
                         PlaybackHost.close()
                     }
@@ -621,7 +680,10 @@ class MainActivity : ComponentActivity() {
                 // paused surface in the window instead of the film.
                 // The window's play/pause button follows the watch page's player too.
                 LaunchedEffect(PlaybackHost.playing, Pip.active) { refreshPipActions() }
-                if (Pip.active && PlaybackHost.live && !PlaybackHost.handedOver) {
+                // ONLY when THIS activity is the window (Home pressed on a watch page). The
+                // in-app window is another activity's, and the app must go on showing its
+                // pages underneath it — see WatchWindow.
+                if (inOwnPip && PlaybackHost.live && !PlaybackHost.handedOver) {
                     PipStage()
                 } else {
                 val cur = stack.last()
@@ -899,41 +961,52 @@ class MainActivity : ComponentActivity() {
                 }
                 }
 
-                // The floating window inside the app, over whatever page the viewer is on.
-                if (PlaybackHost.mini && PlaybackHost.live) {
-                    MiniWindow(
-                        onOpen = {
-                            /*
-                             * THE WINDOW REOPENS THE PAGE IT CAME FROM, NOT A COPY OF IT
-                             * (owner, 2026-09-25: the window expands and the film restarts
-                             * from 0:00 with a spinner.)
-                             * ------------------------------------------------------------
-                             * The page was rebuilt from the title's type and id alone, without
-                             * the card it was opened with, so it was a DIFFERENT `Screen.Detail`
-                             * — Compose pushed a second page, the fresh page did not know the
-                             * subject the film is playing from, and asking for “this title” with
-                             * an unknown subject is not the running stream, so the host stopped
-                             * it and started again at zero. That is the 0:00/0:00 in his
-                             * recording. The page the window belongs to is kept whole, and when
-                             * it is still in the stack the viewer is taken back to it instead of
-                             * a copy being laid on top.
-                             */
-                            val back = miniFrom
-                            if (back != null) {
-                                val at = stack.indexOfLast {
-                                    it is Screen.Detail && it.type == back.type && it.id == back.id
-                                }
-                                if (at >= 0) {
-                                    while (stack.lastIndex > at) {
-                                        screenState.removeState(navKey(stack.last()))
-                                        stack.removeAt(stack.lastIndex)
-                                    }
-                                } else {
-                                    push(back)
-                                }
-                            }
-                        },
-                    )
+                /**
+                 * THE WINDOW HANDS THE PAGE BACK, AND IT IS THE SAME PAGE
+                 * (owner, 2026-09-25: the window expands and the film restarts from 0:00
+                 * with a spinner.)
+                 * ------------------------------------------------------------------
+                 * The page used to be rebuilt from the title's type and id alone, without
+                 * the card it was opened with, so it was a DIFFERENT `Screen.Detail` —
+                 * Compose pushed a second page, the fresh page did not know the subject the
+                 * film is playing from, and asking for “this title” with an unknown subject
+                 * is not the running stream, so the host stopped it and started again at
+                 * zero. That is the 0:00/0:00 in his recording. The page the window belongs
+                 * to is kept whole ([WatchWindow.from]), and when it is still in the stack
+                 * the viewer is taken back to it instead of a copy being laid on top.
+                 *
+                 * The expand button now arrives here as an intent from the window's own activity, so
+                 * this one route serves both the platform's window and the drawn one.
+                 */
+                fun reopenWatchPage() {
+                    val back = WatchWindow.from ?: miniFrom ?: return
+                    val at = stack.indexOfLast {
+                        it is Screen.Detail && it.type == back.type && it.id == back.id
+                    }
+                    if (at >= 0) {
+                        while (stack.lastIndex > at) {
+                            screenState.removeState(navKey(stack.last()))
+                            stack.removeAt(stack.lastIndex)
+                        }
+                    } else {
+                        push(back)
+                    }
+                }
+
+                LaunchedEffect(WatchWindow.reopen) {
+                    if (WatchWindow.reopen) {
+                        WatchWindow.reopen = false
+                        WatchWindow.handingOff = false
+                        PlaybackHost.mini = false
+                        reopenWatchPage()
+                    }
+                }
+
+                // The drawn window, on the one kind of phone that cannot have the
+                // platform's: Android 7 (minSdk 24, PiP starts at 26) or a device without
+                // the picture-in-picture feature. Everywhere else this never composes.
+                if (WatchWindow.fallback && PlaybackHost.mini && PlaybackHost.live) {
+                    MiniWindow(onOpen = { reopenWatchPage() })
                 }
                 }
                 }

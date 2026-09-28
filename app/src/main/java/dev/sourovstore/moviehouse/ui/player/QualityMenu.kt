@@ -165,7 +165,31 @@ fun buildQualityMenu(
     // Sibling files of the SAME subject, season, episode and language edition — one per
     // rung for the titles the library publishes as whole files instead of one ladder.
     val family = current?.id?.let { MovieBoxMobile.rungFamily(it) }
-    val edition = current?.label?.trim()?.lowercase()
+    /*
+     * WHICH COPIES COUNT AS "THE SAME FILM IN ANOTHER SIZE" (owner, 2026-09-28)
+     * -----------------------------------------------------------------------------
+     * *“যখন MP4 এর সার্ভার দিয়ে ভিডিও চলে তখন দেখি Quality Section এ ওই ১ টাই কোয়ালিটি দেখায়
+     * … কিন্তু DASH এর বেলায় আবার ঠিকই আছে”*.
+     *
+     * Two gates were closing on him at once, and both are here:
+     *
+     *  1. the family key is built from an ORIGIN id (`moviebox:<subject>:<se>:<ep>`), so for
+     *     a copy the gateway resolved — id `cinemaos-mb2-7` — it is null, and the whole
+     *     sibling block was skipped. The sheet could therefore never hold anything but the
+     *     rungs inside the running stream, which for a single MP4 file is exactly one row.
+     *  2. the edition was matched on the WHOLE label, and the gateway labels the copies of
+     *     one language differently per resolver — `Alpha - Original`, `Beta - Original`,
+     *     `Track11 - English`. Same language, different string, so every sibling was
+     *     rejected even when the family key existed.
+     *
+     * Both are now asked the question that was meant: is this the same language? —
+     * [editionLanguage], the same reading the Audio sheet uses. And the list being filtered
+     * is already one resolve of one title, season and episode, so anything in it with the
+     * same language IS this film in another size. The family key is still honoured when
+     * both copies have one, so two origin editions can never be mixed.
+     */
+    val edition = editionLanguage(current?.label)
+    val editionLabel = current?.label?.trim()?.lowercase()
     /*
      * THE SHEET'S FLOOR IS THE STREAM'S FLOOR — MEASURED, 2026-09-27
      * -----------------------------------------------------------------------------
@@ -181,12 +205,41 @@ fun buildQualityMenu(
      * or above the stream's lowest rung. Below that floor the stream already adapts, so a
      * separate 360 file buys nothing and costs a reload.
      */
-    val floor = ownLadder.minOrNull() ?: 0
+    /*
+     * AND THE FLOOR IS AN ADAPTIVE STREAM'S FLOOR ONLY (owner, 2026-09-28)
+     * -----------------------------------------------------------------------------
+     * The rule above is true of a ladder: below its lowest Representation the stream
+     * already adapts by itself, so a separate file buys nothing. It is nonsense for a
+     * single file. A 1080p MP4 has exactly one rung, so `floor` became 1080 and every
+     * smaller copy of the film was struck off the sheet — measured on the lab handset,
+     * 2026-09-28: `menu.quality n=1 [1080P]` while 480p and 720p copies of the same
+     * language sat in the same list. A file that cannot adapt is precisely when the
+     * viewer needs the other files offered to them.
+     *
+     * AND NOT BEFORE THE LADDER IS KNOWN. A stream that has just been prepared has no
+     * tracks yet, so `ownLadder` is whatever the catalogue DECLARED — for this title's DASH
+     * folder a single "1080". Measured 2026-09-28 on the fixed build: one 91-millisecond
+     * `menu.quality n=1` in the gap between `prepare` and the first `host.track`, with
+     * `n=3` on either side of it. Nobody can see 91 ms, but a sheet that is briefly wrong
+     * is a sheet that can be caught being wrong, so the floor waits for the measurement.
+     */
+    val floor = if (currentIsAdaptive && measured.isNotEmpty()) ownLadder.minOrNull() ?: 0 else 0
     val perRung = LinkedHashMap<Int, MutableList<PlaySource>>()
-    if (family != null) {
+    run {
         val siblings = sources.filter { s ->
-            s.url.isNotBlank() && s.ok != false && MovieBoxMobile.rungFamily(s.id) == family &&
-                s.label.trim().lowercase() == edition && (s.height ?: 0) > 0 &&
+            val theirFamily = MovieBoxMobile.rungFamily(s.id)
+            val sameFamily = family == null || theirFamily == null || theirFamily == family
+            val theirEdition = editionLanguage(s.label)
+            val sameEdition = when {
+                edition != null && theirEdition != null -> theirEdition.equals(edition, true)
+                // Neither label names a language: fall back to the label itself, which is
+                // what this test used to be and is still right for a one-edition title.
+                edition == null && theirEdition == null ->
+                    editionLabel == null || s.label.trim().lowercase() == editionLabel
+                else -> false
+            }
+            s.url.isNotBlank() && s.ok != false && sameFamily && sameEdition &&
+                (s.height ?: 0) > 0 &&
                 // An adaptive copy is not a sibling of itself: letting it in put its own
                 // DECLARED ladder back on the sheet as file rows, which is the very thing
                 // the measured ladder above replaces. A whole file, on the other hand, IS

@@ -96,6 +96,27 @@ internal fun pageMayAutoPlay(
  * and that is now the whole test: same type, same title, same season, same episode. An episode
  * the viewer taps has a different number, so it still starts; a page merely coming forward, or
  * recomposing because a runtime arrived, never restarts anything.
+ *
+ * AND THEN IT SWALLOWED A LANGUAGE THE VIEWER HAD JUST ASKED FOR (owner, 2026-09-28)
+ * -----------------------------------------------------------------------------
+ * *“ছোটো পর্দার ক্ষেত্রে আবার Audio পরিবর্তন করলে কাজ হয় না এটা কেমন কথা?”*
+ *
+ * Measured on the lab handset the same day, `Don't Be Shy [Hindi]` → `English dub` picked from
+ * the small screen's language sheet: the page's title, its chip and its line all became English
+ * and **not one `host.prepare` was logged in the 32 s that followed** — the Hindi stream ran
+ * straight through, 1:54:06 to 1:55:36, without a break. The label moved and the film did not.
+ *
+ * Because a language edition is a DIFFERENT FILE of the same title, season and episode, and the
+ * four questions above cannot tell two editions apart. The page set its new subject, the effect
+ * re-fired on it, and this test said "the host already has what you are showing" — which was
+ * true of the title and false of the language.
+ *
+ * So one more question, and it is the same "who asked" that [pageMayAutoPlay] turns on: a page
+ * that has ASKED for an edition ([askedSubjectId], set only by a finger on the language row)
+ * adopts the running stream only when the stream IS that edition. A page that has asked for
+ * nothing — the ordinary case, including every return from the full screen — adopts exactly as
+ * before, which is what keeps the audio the viewer chose in the full screen from being reverted
+ * by a page coming forward (the 2026-09-22 measurement above).
  */
 internal fun adoptsRunningStream(
     hostLive: Boolean,
@@ -107,8 +128,23 @@ internal fun adoptsRunningStream(
     pageId: Int,
     pageSeason: Int?,
     pageEpisode: Int?,
-): Boolean = hostLive && hostId != null && hostId == pageId && hostType == pageType &&
-    hostSeason == pageSeason && hostEpisode == pageEpisode
+    /** The subject the running stream belongs to, when the host knows it. */
+    hostSubjectId: String? = null,
+    /** The edition this page's viewer asked for with their finger, or null. */
+    askedSubjectId: String? = null,
+): Boolean {
+    val sameWork = hostLive && hostId != null && hostId == pageId && hostType == pageType &&
+        hostSeason == pageSeason && hostEpisode == pageEpisode
+    if (!sameWork) return false
+    // An edition the viewer asked for and is not getting is the one reason to re-resolve a
+    // title the host is already playing.
+    if (askedSubjectId != null && askedSubjectId.isNotBlank() &&
+        !hostSubjectId.isNullOrBlank() && askedSubjectId != hostSubjectId
+    ) {
+        return false
+    }
+    return true
+}
 
 /**
  * NOTHING FOLLOWS THE VIEWER OUT BEFORE IT HAS STARTED (owner, 2026-09-25)

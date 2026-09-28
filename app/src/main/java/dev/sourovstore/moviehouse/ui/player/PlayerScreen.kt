@@ -175,6 +175,15 @@ fun PlayerScreen(
     var pass by remember(type, id, season, episode) { mutableIntStateOf(0) }
     var mirrorIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
     var containerAttempt by remember(type, id, season, episode) { mutableIntStateOf(0) }
+    /**
+     * The copies that have already thrown an error during THIS playback.
+     *
+     * Failover asks for the rung on screen rather than for the next row (see
+     * `onPlayerError`), so the list is no longer walked in a fixed direction and "have I
+     * been here already" cannot be answered by an index. It is answered by this set, which
+     * is also what the app's own player has always used ([PlaybackHost.errored]).
+     */
+    val errored = remember(type, id, season, episode) { mutableSetOf<String>() }
     var status by remember(type, id, season, episode) { mutableStateOf(if (chosen == null) "Finding the best server" else "") }
     // Audio measured in the other servers of this same title, so the audio list can offer a
     // language that lives in another file — and only ever a language a manifest really stated.
@@ -342,6 +351,9 @@ fun PlayerScreen(
                 androidx.media3.exoplayer.DefaultRenderersFactory(context)
                     .setEnableDecoderFallback(true)
             )
+            // The same scrub rule as the small player: the nearest keyframe, not an
+            // exact frame fetched and decoded in the dark (measured 2026-09-28).
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
             .setLoadControl(
                 // Start on very little so the first frame is not held back, then keep a
                 // deep buffer so the film does not stall later, and come back from a
@@ -876,6 +888,7 @@ fun PlayerScreen(
                 }
                 val src = chosen
                 src?.url?.let { u ->
+                    errored.add(u)
                     scope.launch { Api.report(u, false, null, "player-" + error.errorCode) }
                 }
                 // Every server, in the order the sheet already put them, and never a
@@ -885,8 +898,36 @@ fun PlayerScreen(
                 // said “0 working” would not play at all when a dozen of its servers did.
                 // Failover stays inside the language edition the viewer chose — see EditionLock.
                 val playable = EditionLock.siblingsOf(sources, src)
-                val at = playable.indexOfFirst { it.url == src?.url }
                 val ladder = containerLadder(src?.type, src?.mime)
+                /*
+                 * THE SAME PICTURE SOMEWHERE ELSE, BEFORE A SMALLER ONE (owner, 2026-09-27,
+                 * measured on this screen 2026-09-28)
+                 * -------------------------------------------------------------------------
+                 * *“সমস্যা হলেই সেইটার বিকপ্লটাতে যাবে না পারলে তবেই নিচে নামবে”* — and the
+                 * app's own player has obeyed that since round 4 ([failoverTarget]). THIS
+                 * screen was left behind on "the next row in the sheet", and the difference
+                 * is not theoretical. Traced on the lab handset, 2026-09-28, his own title,
+                 * with `Server 2 · MP4 1080p` picked BY HAND:
+                 *
+                 *   prepare S2 mp4 1080p → ERROR 4003
+                 *   prepare S2 mp4 1080p → ERROR 4003      (the second attempt)
+                 *   prepare S3 mp4 480p  → ERROR 4003      ← the next ROW, two rungs down
+                 *   prepare S3 mp4 480p  → ERROR 4003
+                 *   prepare S1 dash 1080p → READY          13,499 ms after the tap
+                 *
+                 * Servers 8, 5 and 1 were all 1080p and all sat further down the same list.
+                 * The viewer asked for 1080p, was sent to 480p, and waited 13.5 s for it.
+                 *
+                 * One rule for both players now, out of one function: whoever else has the
+                 * rung on screen, in whatever container, and only then the nearest rung
+                 * below. `errored` is the copies that have already raised an error this
+                 * playback, so nothing is tried twice and the walk still terminates.
+                 */
+                val rung = snapToRung(playingWidth, playingHeight).takeIf { it > 0 }
+                    ?: (src?.height ?: 0)
+                val nextCopy = if (src != null) {
+                    failoverTarget(playable, src, rung, errored + src.url)
+                } else null
                 when {
                     src != null && isContainerProblem(error.errorCode) && containerAttempt + 1 < ladder.size ->
                         containerAttempt += 1
@@ -894,8 +935,12 @@ fun PlayerScreen(
                     src != null && mirrorIndex + 1 < src.mirrors.size -> {
                         mirrorIndex += 1; attempt = 0; containerAttempt = 0
                     }
-                    at >= 0 && at + 1 < playable.size -> {
-                        chosen = playable[at + 1]; mirrorIndex = -1; attempt = 0; containerAttempt = 0
+                    nextCopy != null -> {
+                        Perf.mark(
+                            "failover " + rung + "p -> “" + nextCopy.provider + " " +
+                                nextCopy.type + " " + nextCopy.height + "p”"
+                        )
+                        chosen = nextCopy; mirrorIndex = -1; attempt = 0; containerAttempt = 0
                     }
                     pass < 1 && playable.isNotEmpty() -> {
                         // Second and final pass over the whole list, then we stop and say so.
@@ -910,6 +955,10 @@ fun PlayerScreen(
                         status = "Trying every server once more"
                         scope.launch {
                             kotlinx.coroutines.delay(1500)
+                            // A fresh pass, so the copies that failed a minute ago are
+                            // candidates again — otherwise the rung rule above would have
+                            // nothing left to choose from and this pass could not happen.
+                            errored.clear()
                             chosen = playable.first(); mirrorIndex = -1; attempt = 0; containerAttempt = 0
                         }
                     }
@@ -2178,11 +2227,30 @@ internal fun editionOfTitle(title: String?): String? =
         .mapNotNull { editionLanguage(it.groupValues[1].trim()) }
         .firstOrNull()
 
-fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?): PlaySource? {
+/**
+ * WHAT ELSE A LANGUAGE CHANGE IS ALLOWED TO CHANGE: NOTHING (owner, 2026-09-28)
+ * -----------------------------------------------------------------------------
+ * *“কখনো অটোমেটিক হোক বা ইউজার মেনুয়ালিই পরিবর্তন করুক যেকোনোকিছু(Quality,Audio ইত্যাদি) সেই
+ * অনুযায়ীই চলবেতো বাকি সবকিছুই ঠিক রেখে নাকি আবার ওলট-পালট হবে আবার?”*
+ *
+ * A language edition is a different FILE, so a language change has to choose a copy — and
+ * choosing it on playability alone is how a viewer watching 1080p asked for Hindi and was
+ * given the 480p Hindi copy, with the picture quietly changed underneath the thing they
+ * actually asked for. [wantRung] is the picture they are on: a copy that carries it is
+ * taken first, and only when no copy of that language has it does the size move. The
+ * position, the subtitles and the speed are re-applied by the screen's own effects, so the
+ * language is the only thing that changes.
+ */
+fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?, wantRung: Int = 0): PlaySource? {
     val want = editionLanguage(wantLanguage)
-    if (want == null || want.equals("Original", true)) return bestOf(list)
-    val mine = list.filter { editionLanguage(it.label)?.equals(want, true) == true }
-    return bestOf(mine) ?: bestOf(list)
+    val pool = if (want == null || want.equals("Original", true)) list
+    else list.filter { editionLanguage(it.label)?.equals(want, true) == true }
+        .ifEmpty { list }
+    if (wantRung > 0) {
+        val sameRung = pool.filterNot { it.brokenUpstream }.filter { carriesRung(it, wantRung) }
+        bestCopy(sameRung, wantRung)?.let { return it }
+    }
+    return bestOf(pool) ?: bestOf(list)
 }
 
 /**
