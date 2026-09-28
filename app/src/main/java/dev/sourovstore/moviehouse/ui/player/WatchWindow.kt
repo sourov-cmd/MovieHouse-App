@@ -90,6 +90,36 @@ internal object WatchWindow {
      */
     @Volatile
     var handingOff = false
+        set(value) {
+            field = value
+            handingOffAt = if (value) android.os.SystemClock.elapsedRealtime() else 0L
+        }
+
+    /** When [handingOff] was raised, so a hand-over that never finished cannot last forever. */
+    @Volatile
+    private var handingOffAt = 0L
+
+    /**
+     * A HAND-OVER THAT NEVER FINISHED MUST NOT SILENCE THE APP FOREVER (owner, 2026-09-28)
+     * -------------------------------------------------------------------------
+     * *“ফোনের Home বাটনে ক্লিক করে বের হলেও দেখি PIP টা আসে না”*. [handingOff] tells
+     * [dev.sourovstore.moviehouse.MainActivity] not to pause the film and not to ask for a
+     * second window while one is on its way. If the hand-over dies half-way — the window's
+     * activity is killed, the platform refuses the window after the flag was raised — the
+     * flag stays up and from then on Home never floats anything again.
+     *
+     * A hand-over takes well under a second (measured: `window.enter try=1 ok=true` inside
+     * 80 ms on the lab). Four seconds is therefore not a hand-over any more, it is a
+     * leftover, and it is read as false.
+     */
+    const val HANDOFF_GRACE_MS = 4_000L
+
+    fun handoverRunning(raised: Boolean, raisedAt: Long, now: Long): Boolean =
+        raised && raisedAt > 0L && (now - raisedAt) < HANDOFF_GRACE_MS
+
+    /** [handingOff], but only while it can still be true. */
+    val handingOffNow: Boolean
+        get() = handoverRunning(handingOff, handingOffAt, android.os.SystemClock.elapsedRealtime())
 
     /** True when this phone has no platform window and the drawn one is the only one left. */
     var fallback by mutableStateOf(false)
@@ -116,7 +146,15 @@ internal object WatchWindow {
     internal fun open(context: Context, page: Screen.Detail?): Boolean {
         from = page
         PlaybackHost.mini = true
-        if (!platformWindow(context)) {
+        /*
+         * ONCE IS ENOUGH (owner's recording, 2026-09-28)
+         * -------------------------------------------------------------------------
+         * A phone whose platform window came out as the whole page will do it again on the
+         * next Back, and asking it every time would show him a broken window for a second
+         * or two on every single Back. The first refusal is remembered for as long as the
+         * app is running, and from then on the drawn window is used at once.
+         */
+        if (platformUnusable || !platformWindow(context)) {
             fallback = true
             return false
         }
@@ -140,6 +178,26 @@ internal object WatchWindow {
     fun useDrawnWindow() {
         fallback = true
         PlaybackHost.mini = true
+        handingOff = false
+    }
+
+    /**
+     * This phone's platform window is not a window: it came back as the whole page, or it
+     * never arrived after being accepted. Remembered for the life of the process so every
+     * later Back goes straight to the drawn window.
+     */
+    @Volatile
+    var platformUnusable = false
+        private set
+
+    fun platformGaveThePage() {
+        platformUnusable = true
+        useDrawnWindow()
+    }
+
+    /** The platform's window is really up, so the drawn stand-in steps aside (see Pip.claimWindow). */
+    fun clearFallback() {
+        fallback = false
     }
 
     /** The app asking the window to go — a new film has been started, his rule of 2026-09-28. */
@@ -169,10 +227,18 @@ class WatchWindowActivity : ComponentActivity() {
     private var expanding = false
     /** True when the app — not the viewer's close cross — took the film back out of the window. */
     private var endedByApp = false
+    /** The screen this activity was born on, in dp (see [onCreate]). */
+    private var screenWidthDp = 0
+    private var screenHeightDp = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!PlaybackHost.live) { finish(); return }
+        // The screen's own size, read while this activity still fills it — the only moment
+        // it can be read, because once the platform's window is up the activity's own
+        // configuration IS the window. It is what [Pip.plausibleWindow] compares against.
+        screenWidthDp = resources.configuration.screenWidthDp
+        screenHeightDp = resources.configuration.screenHeightDp
         setContent {
             MovieHouseTheme {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -245,6 +311,17 @@ class WatchWindowActivity : ComponentActivity() {
         Perf.mark("window.enter try=$asked ok=$ok aspect=${Pip.Frontmost.aspect}")
         if (ok) {
             WatchWindow.handingOff = false
+            /*
+             * "YES" IS NOT THE SAME AS "DONE" (owner's recording, 2026-09-28)
+             * -----------------------------------------------------------------
+             * `enterPictureInPictureMode` answering true only means the request was
+             * accepted. On his handset the app then ended up covering the page instead of
+             * floating over it, with the platform's gear and arrows in the corners of the
+             * SCREEN. So the answer is checked: a real window has arrived within a couple
+             * of seconds, and if it has not, this activity gets out of the way and the
+             * page draws the one window the app can guarantee.
+             */
+            window.decorView.postDelayed({ giveUpIfNotAWindow() }, 2_500L)
             return
         }
         if (asked < 10) {
@@ -255,7 +332,23 @@ class WatchWindowActivity : ComponentActivity() {
         // left, and a viewer must never be left with a film playing nowhere.
         Perf.mark("window.enter GAVE UP after $asked tries — drawn window")
         WatchWindow.handingOff = false
-        WatchWindow.useDrawnWindow()
+        WatchWindow.platformGaveThePage()
+        endedByApp = true
+        finish()
+    }
+
+    /**
+     * The platform said yes and no window came: hand the film to the drawn window.
+     *
+     * Silent when the window did arrive, which is every phone measured on the lab.
+     */
+    private fun giveUpIfNotAWindow() {
+        if (isFinishing || isDestroyed || endedByApp) return
+        if (isInPictureInPictureMode) return
+        Perf.mark("window.enter ACCEPTED BUT NO WINDOW — drawn window instead")
+        Pip.active = false
+        Pip.windowGone(this)
+        WatchWindow.platformGaveThePage()
         endedByApp = true
         finish()
     }
@@ -263,13 +356,45 @@ class WatchWindowActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
         Pip.active = inPip
-        Perf.mark("window.pip inPip=$inPip ${config.screenWidthDp}x${config.screenHeightDp}dp")
+        Perf.mark("window.pip inPip=$inPip ${config.screenWidthDp}x${config.screenHeightDp}dp " +
+            "screen=${screenWidthDp}x${screenHeightDp}dp")
         if (inPip) {
+            /*
+             * THE PLATFORM SAID "WINDOW" AND HANDED BACK THE WHOLE PAGE (owner, 2026-09-28)
+             * -----------------------------------------------------------------
+             * *“কোনো ভিডিও থেকে Back করলে একটা পূর্ণ পেজের মতো PIP আসে App এর ভিতর … PIP এর
+             * অপশনগুলো ভিডিওটাতে না থেকে অন্য জায়গায় থাকে”*. A picture-in-picture activity is
+             * configured to its window, so `config` here IS the window's size. When that size
+             * is the page, the app is not in a floating window in any sense the viewer would
+             * recognise: it covers his pages, it takes his taps, and the platform draws its
+             * gear and its arrows in the corners of the screen, nowhere near the picture.
+             *
+             * There is nothing to be fixed about it from inside — the window is the
+             * platform's. So the app stops using it and puts up the one window it can
+             * guarantee: its own drawn one, which is built to the same size, the same shape
+             * and the same three controls ([MiniWindow]). One window either way, and the
+             * page underneath stays a page.
+             */
+            if (!Pip.plausibleWindow(
+                    config.screenWidthDp, config.screenHeightDp, screenWidthDp, screenHeightDp,
+                )
+            ) {
+                Perf.mark("window.pip NOT A WINDOW — drawn window instead")
+                Pip.active = false
+                Pip.windowGone(this)
+                WatchWindow.platformGaveThePage()
+                endedByApp = true
+                finish()
+                return
+            }
             // This activity is the window now: its own params are the window's params.
             Pip.claimWindow(this)
             WatchWindow.handingOff = false
             // The platform's own window size on this phone, remembered once (see Pip).
-            if (config.screenWidthDp > 0 && config.screenHeightDp > 0) {
+            if (Pip.plausibleWindow(
+                    config.screenWidthDp, config.screenHeightDp, screenWidthDp, screenHeightDp,
+                )
+            ) {
                 Settings.rememberPipWindow(config.screenWidthDp, config.screenHeightDp)
             }
             return
