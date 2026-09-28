@@ -499,6 +499,57 @@ fun DetailScreen(
      */
     var editionResume by remember(type, id) { mutableLongStateOf(-1L) }
     /**
+     * THE LANGUAGE THE VIEWER ASKED FOR WITH THEIR FINGER (owner, 2026-09-28)
+     * -----------------------------------------------------------------------------
+     * *“ছোটো পর্দার ক্ষেত্রে আবার Audio পরিবর্তন করলে কাজ হয় না এটা কেমন কথা?”* — measured the
+     * same day: the chip and the title changed to English and the Hindi stream ran on
+     * untouched for the whole 32 s that was traced, because [adoptsRunningStream] cannot
+     * tell two language editions of one episode apart and stopped the page re-resolving.
+     *
+     * This is the "who asked" bit that tells them apart. It is set ONLY by a tap on the
+     * language row, so an ordinary page coming forward (out of the full screen, or because
+     * a runtime arrived late) still adopts the running film and still cannot revert the
+     * language — the 2026-09-22 fault stays fixed.
+     */
+    var askedSubject by remember(type, id) { mutableStateOf<String?>(null) }
+    /**
+     * The picture size the viewer was on when they changed the language, so the other
+     * language opens at that rung rather than at whatever answers first (owner, 2026-09-28:
+     * *“বাকি সবকিছুই ঠিক রেখে”*). 0 when nothing was playing.
+     */
+    var editionRung by remember(type, id) { mutableIntStateOf(0) }
+    /*
+     * THE PAGE NAMES THE LANGUAGE THAT IS PLAYING, NOT THE ONE IT OPENED WITH
+     * =============================================================================
+     * THE OWNER, 2026-09-27: *“ছোটো পর্দা থেকে কোনো Audio পরিবর্তন করে বড় পর্দায় যাইতেছি তারপর
+     * যখন বড় পর্দা থেকে ছোটো পর্দা করতেছি তখন দেখি কি আগে যেটা দিয়ে ভিডিও চালু হয়েছিলো সেটাই
+     * আবার এসেছি”*.
+     *
+     * Measured on the fixed build, 2026-09-28 (t45, screenshot `45_03_full_to_small`): the
+     * Tamil edition was chosen on the small screen, the full screen was entered and left
+     * again — and the STREAM was still Tamil, with no reload at all (0 `prepare` lines
+     * across the transition), while the page's chip read `Hindi dub` and its line read
+     * `Don't Be Shy [Hindi] · Hindi dub`. The film was right and the page was lying about
+     * it, because the page is composed afresh after the full screen and `editionAt` went
+     * back to the subject the TITLE opened with.
+     *
+     * So the page reads its language off the playback whenever the host is holding this
+     * page's own film. Nothing is restarted by this — [adoptsRunningStream] answers true
+     * for the subject that is already playing — and a language the viewer has just asked
+     * for is never overwritten by the one still running ([askedSubject]).
+     */
+    LaunchedEffect(editions, PlaybackHost.target?.subjectId, PlaybackHost.live) {
+        if (!PlaybackHost.live) return@LaunchedEffect
+        val t = PlaybackHost.target ?: return@LaunchedEffect
+        if (t.id != d.id || t.type != d.type) return@LaunchedEffect
+        val sid = t.subjectId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (askedSubject != null && askedSubject != sid) return@LaunchedEffect
+        if (subjectKey != sid) subjectKey = sid
+        val at = editions.indexOfFirst { it.subjectId == sid }
+        if (at >= 0 && at != editionAt) editionAt = at
+    }
+
+    /**
      * Whether this composition of the page has already decided, once, whether to adopt the
      * running film or start its own — see [adoptsRunningStream]. Reset with the page (a fresh
      * composition after the full screen player closes is exactly when the film must be
@@ -585,7 +636,10 @@ fun DetailScreen(
                 editionName = editions.getOrNull(editionAt)?.name,
             ),
             resumeFrom = resume,
+            // A language change keeps the picture it was watching — see PlaybackHost.wantRung.
+            keepRung = editionRung,
         )
+        editionRung = 0
     }
     /*
      * A PAGE THAT COMES FORWARD DOES NOT TAKE THE FILM OFF THE FLOATING WINDOW
@@ -595,7 +649,18 @@ fun DetailScreen(
      * so the film he had just shrunk into the window was replaced by the PREVIOUS title and
      * the loop began.
      */
-    LaunchedEffect(d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime) {
+    /*
+     * A DISMISSED WINDOW IS A REASON TO ASK AGAIN (owner, 2026-09-28)
+     * -----------------------------------------------------------------------------
+     * *“শুধু PIP টা কেটে দিলেই Video চলতে হবে”* — [PlaybackHost.closedSeq] is the only thing
+     * that changes when the window is closed, so it is a key here. Without it this effect
+     * had nothing to re-run on and the page stayed on its poster with nothing playing
+     * anywhere (measured 2026-09-28: `host.state=IDLE`, no audio players at all).
+     */
+    LaunchedEffect(
+        d.id, d.type, snNow, epNow, subjectKey, comingSoon, episodeRuntime,
+        PlaybackHost.closedSeq,
+    ) {
         if (comingSoon) return@LaunchedEffect
         // Coming forward onto a film that is already this page's — most often straight out of
         // the full screen player — keeps the exact stream the viewer left running, audio and
@@ -611,6 +676,8 @@ fun DetailScreen(
                 pageId = d.id,
                 pageSeason = snNow,
                 pageEpisode = epNow,
+                hostSubjectId = PlaybackHost.target?.subjectId,
+                askedSubjectId = askedSubject,
             )
         ) {
             return@LaunchedEffect
@@ -838,6 +905,11 @@ fun DetailScreen(
                         editionAt = i
                         // The same second in the other language, not the beginning.
                         editionResume = PlaybackHost.position
+                        // The viewer asked for this one: the page may re-resolve even though
+                        // the host is holding the same title, season and episode.
+                        askedSubject = pick.subjectId
+                        // …and the picture they were watching is the picture they keep.
+                        editionRung = PlaybackHost.rungNow
                         MbRegistry.put(
                             d.id, pick.subjectId,
                             mbCard?.mbPath ?: MbRegistry.get(d.id)?.detailPath.orEmpty(),

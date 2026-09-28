@@ -158,6 +158,26 @@ object PlaybackHost {
     @Volatile private var onLowestRung = true
     /** The rung the picture on screen really is, for failover to defend. */
     @Volatile private var playingRung = 0
+
+    /**
+     * The rung on screen, readable by the pages.
+     *
+     * A page that starts a new playback of the SAME film in another language hands this
+     * back in as [open]'s `keepRung`, so the picture the viewer was watching survives the
+     * language change (owner, 2026-09-28: *“যেকোনোকিছু … পরিবর্তন করুক … বাকি সবকিছুই ঠিক
+     * রেখে”*).
+     */
+    val rungNow: Int get() = playingRung
+
+    /**
+     * The picture size this playback must keep if it can — 0 for "no preference".
+     *
+     * Set only when a page asks for one, and used by every copy choice this playback makes
+     * (the warm cache, the gateway's two answers and the origin's own list), so the film
+     * cannot open on a 480p copy of the language that was asked for while a 1080p copy of
+     * it sits in the same sheet.
+     */
+    @Volatile private var wantRung = 0
     /** Rungs this playback has already been rescued at: one rescue per rung, never a loop. */
     private val rescuedRungs = HashSet<Int>()
     private var seekTarget = -1L
@@ -390,7 +410,7 @@ object PlaybackHost {
      * that is what makes moving between the page, the floating window and the full screen
      * free — and anything else becomes a new playback.
      */
-    fun open(context: Context, want: Target, resumeFrom: Long = -1L) {
+    fun open(context: Context, want: Target, resumeFrom: Long = -1L, keepRung: Int = 0) {
         val p = player(context)
         if (want.sameStream(target)) {
             // Back on a full page: the floating window steps aside, the film does not stop.
@@ -421,6 +441,7 @@ object PlaybackHost {
         escaped = false
         onLowestRung = true
         playingRung = 0
+        wantRung = keepRung.coerceAtLeast(0)
         rescuedRungs.clear()
         errored.clear()
         lastHope = false
@@ -614,6 +635,27 @@ object PlaybackHost {
         p.seekTo((p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0)))
     }
 
+    /**
+     * HOW MANY TIMES A FLOATING WINDOW HAS BEEN CLOSED (owner, 2026-09-28)
+     * -------------------------------------------------------------------------
+     * *“শুধু PIP টা কেটে দিলেই Video চলতে হবে নাহলে নয় … For You থেকে কোনো ভিডিওতে গিয়ে Back
+     * করলে PIP এসে আগেরটা বন্ধ থাকবে এটাই স্বাভাবিক শুধু যখন সেক্ষেত্রে PIP টা কেটে দিবে তখনই
+     * ভিডিও চলবে”*.
+     *
+     * So the page underneath is right to stay silent while the window is up, and right to
+     * start the moment the window is dismissed. It could not: the page's own start effect
+     * is keyed on the film it shows, none of which changes when a window elsewhere closes,
+     * so nothing re-asked the question. Measured the same day — window closed, `host.state
+     * = IDLE`, `dumpsys audio` with no players at all, and the page underneath left on its
+     * poster with the film's position known to the app all along.
+     *
+     * This counter is that missing signal: the page reads it as one of its keys, so a
+     * dismissed window makes exactly one page — the one in front of the viewer — ask again
+     * whether it should be playing, and it resumes its own film at its own saved second.
+     */
+    var closedSeq by mutableIntStateOf(0)
+        private set
+
     /** The viewer dismissing playback: this is the only thing that ends it. */
     fun close() {
         saveProgress()
@@ -627,6 +669,8 @@ object PlaybackHost {
         position = 0L; duration = 0L
         attached = null
         exo?.let { it.stop(); it.clearVideoSurface(); it.clearMediaItems() }
+        // Last, so that anything watching it sees a host that is already clear.
+        closedSeq += 1
     }
 
     /** True when there is something to show in a floating window. */
@@ -747,7 +791,7 @@ object PlaybackHost {
         Perf.mark("host.resolve.begin edition=$edition warm=${warm.size}")
         if (warm.isNotEmpty()) {
             sources = warm
-            bestOfEdition(warm, edition)?.let { use(it) }
+            bestOfEdition(warm, edition, wantRung)?.let { use(it) }
         }
         val mbEntry = MbRegistry.get(want.id)
         val mbOnly = mbEntry != null
@@ -781,7 +825,7 @@ object PlaybackHost {
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
-                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition))
+                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition, wantRung))
                     }
                 }
         }
@@ -790,7 +834,7 @@ object PlaybackHost {
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(want.type, want.id, want.season, want.episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, edition)
+                    val best = bestOfEdition(full.sources, edition, wantRung)
                     if (best != null && (chosen == null || !ready)) use(best)
                 }
             }
@@ -822,7 +866,7 @@ object PlaybackHost {
                 )
             )
             sources = shaped
-            val first = bestOfEdition(shaped, edition)
+            val first = bestOfEdition(shaped, edition, wantRung)
                 ?: shaped.firstOrNull { it.ok != false }
                 ?: shaped.firstOrNull { it.usable }
             if (first != null && (chosen == null || !ready)) use(first)
