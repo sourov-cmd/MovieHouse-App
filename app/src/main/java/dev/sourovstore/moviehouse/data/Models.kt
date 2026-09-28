@@ -438,12 +438,38 @@ data class PlaySource(
      * (`…_0_0_1080_h265_533/…`), and only the field the player reads was empty. Every
      * consequence he reported follows from that one hole: the Quality sheet could not
      * offer an MP4 rung at all (`(s.height ?: 0) > 0` drops them), `rungDistance` ranked
-     * every MP4 last at 10_000, and his DASH↔MP4 rule quietly matched nothing.
+     * every MP4 last at 10_000, and his DASH-MP4 rule quietly matched nothing.
      *
      * This reads the rung the copy itself published, and it is used only when the gateway
      * left the field empty — a measured height always wins over a printed one.
      */
-    val knownHeight: Int? get() = height ?: rungFromText(quality) ?: rungFromPath(url)
+    val knownHeight: Int? get() = height ?: rungFromText(quality) ?: rungFromText(label)
+        ?: rungFromPath(url) ?: rungFromWord(quality)
+}
+
+/**
+ * The rung behind a word instead of a number — "FHD", "HD", "SD".
+ *
+ * MEASURED 2026-09-28, 700 HLS copies over 68 play sheets: 467 of them say `quality: "FHD"`
+ * and 149 say `"Auto"`, so a rule that only reads digits leaves two thirds of the adaptive
+ * copies with no size at all — and a copy with no size is ranked last by [rungDistance] and
+ * can never answer *“DASH এর 1080P না চললে MP4 এর 1080p”*.
+ *
+ * "Auto" is deliberately left unknown: that one really is a ladder, and pinning a single
+ * rung on it would be a guess. These three are not guesses — they are the catalogue's own
+ * names for 1080, 720 and 480.
+ */
+internal fun rungFromWord(s: String?): Int? {
+    if (s.isNullOrBlank()) return null
+    val t = s.lowercase()
+    if ("auto" in t) return null
+    return when {
+        "fhd" in t || "full hd" in t -> 1080
+        "uhd" in t -> 2160
+        "hd" in t -> 720
+        "sd" in t -> 480
+        else -> null
+    }
 }
 
 /** The published rungs, largest first, so "1080" is never read out of "10802". */

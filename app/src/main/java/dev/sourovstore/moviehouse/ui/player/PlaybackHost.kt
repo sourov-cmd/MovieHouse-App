@@ -423,6 +423,16 @@ object PlaybackHost {
             return
         }
         Perf.begin("host ${want.type}/${want.id} s=${want.season} e=${want.episode} “${want.titleHint}” edition=${want.editionName}")
+        /*
+         * ANOTHER FILM MEANS THE WINDOW GOES (owner, 2026-09-28)
+         * -------------------------------------------------------------------------
+         * *“PIP থাকা অবস্থায় অন্য ভিডিও চালু করলে PIP বন্ধ হয়ে ভিডিও চালু হবে এরকমটাইতো
+         * স্বাভাবিক তাই না”*. The floating window is the platform's own now, held by its
+         * own activity ([WatchWindowActivity]), so it cannot simply stop being drawn: it
+         * is told, here, at the one place a different stream can begin. It goes without
+         * ending anything — this playback is the one that carries on.
+         */
+        if (mini) WatchWindow.requestClose()
         saveProgress()
         resolveJob?.cancel()
         watchdog?.cancel()

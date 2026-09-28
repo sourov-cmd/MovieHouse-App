@@ -39,6 +39,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!--
+             ONE FLOATING WINDOW — THE PLATFORM'S — INSIDE THE APP AS WELL AS OUTSIDE IT.
+             মালিক, ২০২৬-০৯-২৮: “PIP দুই রকম বা ২ টা না রেখে App এর বাইরেরটাই app এর ভিতরে
+             রাখা যায় না কারন ওইটা সবদিক দিয়েই পার্ফেক্ট”।
+
+             Read out of MovieBox's own APK manifest the same day (aapt2 dump xmltree, no
+             decompilation): their watch screen — com.transsion.moviedetail.activity
+             .MovieDetailActivity — carries supportsPictureInPicture=true and its OWN
+             taskAffinity, with com.transsion.subroom.activity.MainActivity as the launcher.
+             That is the whole trick: the window is the platform's, and their home stands in
+             the task underneath it. This activity is ours; it holds the picture only.
+        -->
+        <activity
+            android:name=".ui.player.WatchWindowActivity"
+            android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.window"
+            android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.MovieHouse.Window" />
         <!-- ডাউনলোডের ইঞ্জিন। foregroundServiceType="dataSync" ছাড়া Android 14+ এ
              startForeground নিজেই ক্র্যাশ করে, তাই এটা বাদ দেওয়া যাবে না। -->
         <service

@@ -9,4 +9,16 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
     <style name="Theme.MovieHouse.Splash" parent="Theme.MovieHouse" />
+    <!--
+         ভাসমান উইন্ডোর অ্যাক্টিভিটি (WatchWindowActivity)। এর কোনো স্প্ল্যাশ নেই:
+         Android 12+ প্রতিটি অ্যাক্টিভিটি চালুর সময় নিজে থেকেই অ্যাপের আইকনসহ একটা
+         starting window আঁকে, আর সেটাই PiP উইন্ডোর ভিতরে আটকে গিয়েছিল — ছবির বদলে
+         সাদা পর্দায় MH লোগো (মাপা হয়েছে ২০২৬-০৯-২৮, t55)। windowDisablePreview এটাই
+         বন্ধ করে, ফলে পাতা থেকে উইন্ডোতে যাওয়ার পথে কোনো ঝলকও থাকে না।
+    -->
+    <style name="Theme.MovieHouse.Window" parent="Theme.MovieHouse">
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowBackground">@color/mh_black</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>
