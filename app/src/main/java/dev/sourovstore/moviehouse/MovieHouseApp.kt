@@ -1,6 +1,9 @@
 package dev.sourovstore.moviehouse
 
 import android.app.Application
+import android.content.Context
+import android.os.Build
+import dev.sourovstore.moviehouse.ui.player.Pip
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -24,6 +27,39 @@ import coil3.request.crossfade
  * screenshot showed 71.48 MB of cache, and the same browsing now fits in a fraction of it.
  */
 class MovieHouseApp : Application(), SingletonImageLoader.Factory {
+
+    /**
+     * THE FLOATING WINDOW'S OWN BUTTONS BELONG TO THE APP, NOT TO A PAGE
+     * =========================================================================
+     * MEASURED 2026-09-28 on the lab handset, release 1.2.31 (53), run p3:
+     *
+     *   window over the app        ⏸ pressed -> the picture froze  (moving 3/3 -> 0/3)
+     *   window over the launcher   ⏸ pressed -> nothing happened   (moving 3/3 -> 3/3)
+     *
+     * The window's three actions (⏪10 · ⏯ · ⏩10) come back as a broadcast, and the only
+     * receiver for it was registered by [MainActivity] in `onStart` and **unregistered in
+     * `onStop`**. That was harmless while the window was the app itself — an activity in
+     * the platform's window is never stopped. It stopped being harmless in 1.2.31, when
+     * Back began handing the film to [dev.sourovstore.moviehouse.ui.player.WatchWindowActivity]:
+     * the moment the viewer leaves the app the app's own task IS stopped, the receiver is
+     * gone with it, and the buttons on the window fall on the floor — exactly where a
+     * floating window matters most.
+     *
+     * The window belongs to the app, so the receiver does too: registered here once, for
+     * as long as the process lives, and never unregistered.
+     */
+    override fun onCreate() {
+        super.onCreate()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(Pip.receiver(), Pip.filter(), Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(Pip.receiver(), Pip.filter())
+            }
+        }
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .crossfade(true)

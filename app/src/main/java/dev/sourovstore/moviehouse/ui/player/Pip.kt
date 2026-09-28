@@ -44,6 +44,46 @@ object Pip {
     var active by mutableStateOf(false)
         internal set
 
+    /**
+     * WHOSE WINDOW IT IS RIGHT NOW (measured 2026-09-28, run p4 on the lab handset)
+     * -------------------------------------------------------------------------
+     * Since 1.2.31 the platform's window can belong to either of two activities: to
+     * [dev.sourovstore.moviehouse.MainActivity] when Home is pressed on a watch page, and
+     * to [WatchWindowActivity] when Back hands the film over while the app stays on screen
+     * underneath.
+     *
+     * `setPictureInPictureParams` only ever reaches the window of the activity it is
+     * called on. Keeping the middle button honest was still MainActivity's job, so with
+     * the window held by the other activity the new params went nowhere: measured on the
+     * lab handset, the film was paused from the window and the button went on showing the
+     * pause glyph
+     * (proof `p4/H1-menu-while-paused.png`). The activity that really is the window says
+     * so here, and [update] talks to that one.
+     */
+    private var ownerRef: java.lang.ref.WeakReference<Activity>? = null
+
+    /** The activity that is the platform's window at this moment, if any. */
+    val owner: Activity? get() = ownerRef?.get()
+
+    /** This activity has just become the floating window. */
+    fun claimWindow(activity: Activity) {
+        ownerRef = java.lang.ref.WeakReference(activity)
+    }
+
+    /**
+     * This activity is no longer the window — it left the window, or it is gone.
+     *
+     * Also lowers [active]: a stale "a window is up somewhere" is what stops the next Home
+     * from floating at all, because [dev.sourovstore.moviehouse.MainActivity.onUserLeaveHint]
+     * refuses to ask for a second window.
+     */
+    fun windowGone(activity: Activity) {
+        if (ownerRef?.get() === activity) {
+            ownerRef = null
+            active = false
+        }
+    }
+
     /** Whether this device offers PiP at all (a TV box or an old handset may not). */
     fun supported(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -226,16 +266,31 @@ object Pip {
         }.getOrDefault(false)
     }
 
-    /** Keep the middle button honest while the window is open. */
-    fun update(activity: Activity, aspect: Float, playing: Boolean) {
+    /**
+     * Keep the middle button honest while the window is open.
+     *
+     * Handed to the activity that IS the window ([owner]) — see the note there. Anyone
+     * else asking is ignored rather than quietly writing params onto a window that is not
+     * on screen.
+     */
+    fun update(aspect: Float, playing: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !active) return
-        runCatching { activity.setPictureInPictureParams(params(activity, aspect, playing)) }
+        val a = owner ?: return
+        if (a.isFinishing || a.isDestroyed) return
+        runCatching { a.setPictureInPictureParams(params(a, aspect, playing)) }
     }
 
     /** The window's buttons arriving back from the platform. */
     fun receiver(): BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.getStringExtra(EXTRA)) {
+            val what = intent?.getStringExtra(EXTRA)
+            // Debug builds only (Perf): whether a button on the window reached the app at
+            // all is the difference between the two halves of the 2026-09-28 fix, and it
+            // should never again be a guess.
+            dev.sourovstore.moviehouse.data.Perf.mark(
+                "pip.action $what playing=${Frontmost.playing} active=$active"
+            )
+            when (what) {
                 BACK -> Frontmost.nudge(-10_000L)
                 TOGGLE -> Frontmost.playPause()
                 FORWARD -> Frontmost.nudge(10_000L)

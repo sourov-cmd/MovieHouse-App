@@ -182,6 +182,18 @@ class WatchWindowActivity : ComponentActivity() {
                 }
                 // The film ended or was closed from anywhere else in the app.
                 LaunchedEffect(PlaybackHost.live) { if (!PlaybackHost.live) handBack() }
+                /*
+                 * THE MIDDLE BUTTON FOLLOWS THE FILM (measured 2026-09-28, p4)
+                 * ---------------------------------------------------------------
+                 * The window's ⏯ is one of OUR actions, and an action only changes by
+                 * handing the platform new [PictureInPictureParams] — from the activity
+                 * that IS the window. MainActivity was doing it, so while this activity
+                 * held the window the button stayed frozen on the pause glyph with the film paused
+                 * (proof `p4/H1-menu-while-paused.png`). It is this activity's job, here.
+                 */
+                LaunchedEffect(Pip.Frontmost.playing, Pip.active) {
+                    if (Pip.active) Pip.update(Pip.Frontmost.aspect, Pip.Frontmost.playing)
+                }
                 // The app asking for the window to go (another film was started).
                 val req = WatchWindow.closeRequest
                 val seen = androidx.compose.runtime.remember { req }
@@ -253,6 +265,8 @@ class WatchWindowActivity : ComponentActivity() {
         Pip.active = inPip
         Perf.mark("window.pip inPip=$inPip ${config.screenWidthDp}x${config.screenHeightDp}dp")
         if (inPip) {
+            // This activity is the window now: its own params are the window's params.
+            Pip.claimWindow(this)
             WatchWindow.handingOff = false
             // The platform's own window size on this phone, remembered once (see Pip).
             if (config.screenWidthDp > 0 && config.screenHeightDp > 0) {
@@ -268,6 +282,7 @@ class WatchWindowActivity : ComponentActivity() {
          * brings it up as a full screen activity instead — and that is not a screen we have,
          * so the watch page comes forward in the app and this goes away.
          */
+        Pip.windowGone(this)
         val closed = isFinishing || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         if (closed) finish() else expand()
     }
@@ -327,6 +342,9 @@ class WatchWindowActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // No activity, no window: whatever happened, nothing may go on believing one is
+        // up, or the next Home would refuse to float (see Pip.windowGone).
+        Pip.windowGone(this)
         // Not while expanding: the film is on its way back to the page and must not be
         // paused by the app's own onStop on the way (see MainActivity.onStop).
         if (!expanding) WatchWindow.handingOff = false
