@@ -7,6 +7,25 @@
  },
  "releases": [
   {
+   "versionCode": 55,
+   "versionName": "1.2.33",
+   "date": "2026-09-28",
+   "highlights": [
+    {
+     "title": "The floating window stays a window",
+     "body": "The small window keeps to its own corner of the screen, so the page behind it scrolls and opens exactly as it always does while your film plays on."
+    },
+    {
+     "title": "Its buttons sit on the picture",
+     "body": "Play, pause and the two 10-second skips are drawn on the film itself, wherever the window is and whatever shape the film is."
+    },
+    {
+     "title": "Home always floats the film",
+     "body": "Leaving MovieHouse with a film running puts it in the floating window every time, however you got there."
+    }
+   ]
+  },
+  {
    "versionCode": 54,
    "versionName": "1.2.32",
    "date": "2026-09-28",

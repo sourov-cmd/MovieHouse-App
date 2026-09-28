@@ -125,7 +125,10 @@ class MainActivity : ComponentActivity() {
          * It is written down once and the in-app window is then built to the very same
          * size on that phone — see Pip.windowSizeDp and Stages.MiniWindow.
          */
-        if (inPip && config.screenWidthDp > 0 && config.screenHeightDp > 0) {
+        if (inPip && dev.sourovstore.moviehouse.ui.player.Pip.plausibleWindow(
+                config.screenWidthDp, config.screenHeightDp, screenWidthDp, screenHeightDp,
+            )
+        ) {
             dev.sourovstore.moviehouse.data.Settings.rememberPipWindow(
                 config.screenWidthDp, config.screenHeightDp,
             )
@@ -149,6 +152,24 @@ class MainActivity : ComponentActivity() {
 
     /** True only while THIS activity is itself the floating window (Home from a page). */
     private var inOwnPip by mutableStateOf(false)
+
+    /**
+     * The size of the screen this activity lives on, in dp, kept from the last moment it
+     * was NOT a floating window — because a picture-in-picture activity is configured to
+     * its window, so once the window is up `resources.configuration` is the window and the
+     * screen is no longer readable from here. [Pip.plausibleWindow] needs the screen.
+     */
+    private var screenWidthDp = 0
+    private var screenHeightDp = 0
+
+    private fun rememberScreenSize() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
+        val c = resources.configuration
+        if (c.screenWidthDp > 0 && c.screenHeightDp > 0) {
+            screenWidthDp = c.screenWidthDp
+            screenHeightDp = c.screenHeightDp
+        }
+    }
 
     /**
      * Keep the middle button showing what the film is doing while the window is open.
@@ -177,6 +198,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        rememberScreenSize()
         val pip = dev.sourovstore.moviehouse.ui.player.Pip
         /*
          * FROM THE FULL SCREEN TOO (owner, 2026-09-18)
@@ -193,11 +215,21 @@ class MainActivity : ComponentActivity() {
         // that one window exactly where it is, not ask for another one over it.
         dev.sourovstore.moviehouse.data.Perf.mark(
             "leaveHint pipOn=${Settings.pip} live=${front.live} started=${front.started} " +
-                "playing=${front.playing} active=${pip.active} " +
+                "playing=${front.playing} active=${pip.active} up=${pip.windowUp} " +
                 "handingOff=${dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOff} " +
+                "handingOffNow=${dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOffNow} " +
                 "supported=${pip.supported(this)}"
         )
-        if (pip.active || dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOff) return
+        /*
+         * A WINDOW THAT IS REALLY THERE, AND A HAND-OVER THAT IS REALLY RUNNING
+         * ---------------------------------------------------------------------
+         * Both of these used to be plain flags, and either of them left standing meant
+         * Home never floated anything again for the rest of the session — the owner's
+         * *“ফোনের Home বাটনে ক্লিক করে বের হলেও দেখি PIP টা আসে না”* (2026-09-28). They are
+         * now asked of the holder ([Pip.windowUp]) and of the clock
+         * ([WatchWindow.handingOffNow]).
+         */
+        if (pip.windowUp || dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOffNow) return
         // Not before the first frame: a window over a black rectangle, with the film then
         // starting behind it, is what the owner reported on 2026-09-25.
         if (Settings.pip && front.live && front.started && front.playing && pip.supported(this)) {
@@ -211,6 +243,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStart() {
         super.onStart()
+        rememberScreenSize()
         dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
     }
 
@@ -222,9 +255,9 @@ class MainActivity : ComponentActivity() {
          * which case the app is only being uncovered a moment later, underneath it. Pausing
          * here is a stall the viewer can hear on every Back (2026-09-28).
          */
-        val toTheWindow = dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOff ||
+        val toTheWindow = dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOffNow ||
             (host.mini && !dev.sourovstore.moviehouse.ui.player.WatchWindow.fallback)
-        if (!dev.sourovstore.moviehouse.ui.player.Pip.active && !toTheWindow && host.live) {
+        if (!dev.sourovstore.moviehouse.ui.player.Pip.windowUp && !toTheWindow && host.live) {
             host.pauseForBackground()
         }
     }
@@ -1005,10 +1038,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // The drawn window, on the one kind of phone that cannot have the
-                // platform's: Android 7 (minSdk 24, PiP starts at 26) or a device without
-                // the picture-in-picture feature. Everywhere else this never composes.
-                if (WatchWindow.fallback && PlaybackHost.mini && PlaybackHost.live) {
+                // The drawn window: on a phone that cannot have the platform's — Android 7
+                // (minSdk 24, PiP starts at 26) or a device without the picture-in-picture
+                // feature — and on a phone whose platform window came out as the whole page
+                // instead of a window (owner's recording, 2026-09-28; see
+                // WatchWindowActivity.onPictureInPictureModeChanged). Never together with
+                // the platform's window: two windows is what the owner spent 1.2.31 asking
+                // us to stop doing.
+                if (WatchWindow.fallback && !Pip.windowUp && PlaybackHost.mini && PlaybackHost.live) {
                     MiniWindow(onOpen = { reopenWatchPage() })
                 }
                 }

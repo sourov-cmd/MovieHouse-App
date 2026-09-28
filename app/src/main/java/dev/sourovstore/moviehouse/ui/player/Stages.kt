@@ -456,14 +456,25 @@ fun MiniWindow(onOpen: () -> Unit) {
                 // The same three actions the platform draws on the outside window, in the
                 // same places, from one definition — and no scrim, because the platform
                 // lays nothing over its picture and neither does this one now.
-                FloatingActions(
-                    playing = PlaybackHost.playing,
-                    onBack10 = { PlaybackHost.nudge(-10_000L) },
-                    onToggle = { PlaybackHost.playPause() },
-                    onForward10 = { PlaybackHost.nudge(10_000L) },
-                    onExpand = { PlaybackHost.mini = false; onOpen() },
-                    onClose = { PlaybackHost.close() },
-                )
+                //
+                // ON THE PICTURE, NOT ON THE BLACK BESIDE IT (owner, 2026-09-28)
+                // -------------------------------------------------------------------
+                // *“PIP এর অপশনগুলো ভিডিওটাতে না থেকে অন্য যায়গায় থাকে”*. A scope film is
+                // fitted inside the window, so the window's own corners are black bars;
+                // controls put in the corners of the WINDOW then sit beside the picture
+                // rather than on it. They are laid out on the picture's own rectangle,
+                // which is the rectangle the viewer is looking at.
+                val (picW, picH) = Pip.fitInside(wDp, hDp, aspect)
+                Box(Modifier.align(Alignment.Center).size(picW.dp, picH.dp)) {
+                    FloatingActions(
+                        playing = PlaybackHost.playing,
+                        onBack10 = { PlaybackHost.nudge(-10_000L) },
+                        onToggle = { PlaybackHost.playPause() },
+                        onForward10 = { PlaybackHost.nudge(10_000L) },
+                        onExpand = { PlaybackHost.mini = false; onOpen() },
+                        onClose = { PlaybackHost.close() },
+                    )
+                }
             }
             // A hairline of progress, so the window says how far along the film is.
             val f = (

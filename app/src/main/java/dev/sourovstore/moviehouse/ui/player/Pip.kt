@@ -68,7 +68,36 @@ object Pip {
     /** This activity has just become the floating window. */
     fun claimWindow(activity: Activity) {
         ownerRef = java.lang.ref.WeakReference(activity)
+        // The platform really did give a window, so the drawn stand-in has no business
+        // being on screen as well. Without this a single refused hand-off earlier in the
+        // session left [WatchWindow.fallback] raised and the page drew a second window
+        // over the platform's one.
+        WatchWindow.clearFallback()
     }
+
+    /**
+     * A WINDOW IS UP **AND** SOMEBODY IS HOLDING IT.
+     * -------------------------------------------------------------------------
+     * [active] is written from `onPictureInPictureModeChanged`, and a phone that never
+     * delivers the "left the window" half of that callback — the activity is torn down
+     * instead — leaves it raised for the rest of the session. Everything that asks "is a
+     * window up?" then answers yes forever, and the owner's
+     * *“ফোনের Home বাটনে ক্লিক করে বের হলেও দেখি PIP টা আসে না”* is exactly that: Home
+     * refusing to float because the app believes a window it can no longer see is up.
+     *
+     * So the question is asked of the holder, not of the flag.
+     */
+    val windowUp: Boolean
+        get() {
+            if (!active) return false
+            val a = ownerRef?.get()
+            if (a == null || a.isFinishing || a.isDestroyed) {
+                active = false
+                ownerRef = null
+                return false
+            }
+            return true
+        }
 
     /**
      * This activity is no longer the window — it left the window, or it is gone.
@@ -212,22 +241,93 @@ object Pip {
      * screen (598×336 px of a 1080×2400 panel), which is what this reproduces so the very
      * first floating window a viewer ever sees is already the right size.
      */
+    /**
+     * IS THIS REALLY A FLOATING WINDOW, OR IS IT THE WHOLE SCREEN? (owner's recording, 2026-09-28)
+     * -------------------------------------------------------------------------
+     * *“কোনো ভিডিও থেকে Back করলে একটা পূর্ণ পেজের মতো PIP আসে App এর ভিতর … বাকি ভিডিও
+     * অংশটা বাদে অংশ সচ্ছ দেখায় … PIP এর অপশনগুলো ভিডিওটাতে না থেকে অন্য জায়গায় থাকে”* — a
+     * window the size of the page, transparent, with the platform's own gear and arrows
+     * sitting in the corners of the SCREEN instead of on the picture.
+     *
+     * Measured off his recording (frames at 3.5 s to 11 s of `InShot_20260928_224234441`,
+     * 584x1280 letterboxed): the rectangle the platform drew its menu on runs from x=22 to
+     * past the right edge and from y=119 to y=1215 — about 1100x2050 device px of a
+     * 1080x2400 panel, while the picture itself sits some 1400 px lower. A real floating
+     * window on that phone is 598x299 px (his own working window over the launcher, and
+     * the emulator's 228x114 dp).
+     *
+     * So the app can tell the two apart, and this is the test: a floating window is a small
+     * share of the screen. Anything wider than 60% of the screen or taller than 45% of it
+     * is the page, not a window — the platform has not really shrunk the app — and the app
+     * stops relying on it and draws its own window instead (see [WatchWindowActivity]).
+     *
+     * Deliberately generous: a tablet's window, a resized window and a portrait short's
+     * window all pass. Only "the platform gave us the whole page" fails.
+     */
+    fun plausibleWindow(
+        widthDp: Int,
+        heightDp: Int,
+        screenWidthDp: Int,
+        screenHeightDp: Int,
+    ): Boolean {
+        if (widthDp <= 0 || heightDp <= 0) return false
+        if (screenWidthDp <= 0 || screenHeightDp <= 0) return true   // nothing to compare with
+        if (widthDp < 80 || heightDp < 40) return false              // too small to be a window
+        if (widthDp > screenWidthDp * 0.60f) return false
+        if (heightDp > screenHeightDp * 0.45f) return false
+        return true
+    }
+
     fun windowSizeDp(videoAspect: Float, screenWidthDp: Int, screenHeightDp: Int): Pair<Float, Float> {
         val shape = windowAspect(videoAspect)
         val known = Settings.pipWindowWidthDp to Settings.pipWindowHeightDp
-        if (known.first > 0 && known.second > 0) {
+        val trusted = plausibleWindow(known.first, known.second, screenWidthDp, screenHeightDp)
+        val area = if (trusted) {
             // Re-shaped for this film, keeping the platform's own area for this phone.
-            val area = known.first.toFloat() * known.second.toFloat()
-            val w = kotlin.math.sqrt(area * shape)
-            return w to (w / shape)
+            known.first.toFloat() * known.second.toFloat()
+        } else {
+            // Either nothing has been seen yet, or what was written down is the whole page
+            // and must not be believed (see [plausibleWindow]).
+            screenWidthDp.toFloat() * screenHeightDp.toFloat() * 0.0775f
         }
-        val area = screenWidthDp.toFloat() * screenHeightDp.toFloat() * 0.0775f
         val w = kotlin.math.sqrt(area * shape)
-        return w to (w / shape)
+        return clampToScreen(w, w / shape, screenWidthDp, screenHeightDp)
+    }
+
+    /**
+     * A drawn window may never be so large that the page behind it cannot be used.
+     *
+     * The owner's *“App এর ভিতরের PIP অবস্থায় App এর অন্য কোথাও কাজই করে না”*: a window that
+     * covers the page takes every tap with it. Whatever the arithmetic above produces, the
+     * window stays inside 60% of the screen's width and 45% of its height, at its shape.
+     */
+    fun clampToScreen(
+        wDp: Float,
+        hDp: Float,
+        screenWidthDp: Int,
+        screenHeightDp: Int,
+    ): Pair<Float, Float> {
+        if (screenWidthDp <= 0 || screenHeightDp <= 0 || wDp <= 0f || hDp <= 0f) return wDp to hDp
+        val maxW = screenWidthDp * 0.60f
+        val maxH = screenHeightDp * 0.45f
+        val k = minOf(1f, maxW / wDp, maxH / hDp)
+        return (wDp * k) to (hDp * k)
     }
 
     fun windowAspect(videoAspect: Float): Float =
         (videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)).coerceIn(0.5f, 2.0f)
+
+    /**
+     * The picture's own rectangle inside a box of any shape — the one rule
+     * [dev.sourovstore.moviehouse.ui.player.FittedPicture] draws by, as a number the
+     * layout can use: match the side that runs out first, leave black on the other two.
+     */
+    fun fitInside(boxW: Float, boxH: Float, videoAspect: Float): Pair<Float, Float> {
+        if (boxW <= 0f || boxH <= 0f) return boxW to boxH
+        val a = videoAspect.takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
+        val boxAspect = boxW / boxH
+        return if (a >= boxAspect) boxW to (boxW / a) else (boxH * a) to boxH
+    }
 
     private fun action(context: Context, what: String, iconRes: Int, title: String): RemoteAction {
         val intent = Intent(ACTION).setPackage(context.packageName).putExtra(EXTRA, what)
