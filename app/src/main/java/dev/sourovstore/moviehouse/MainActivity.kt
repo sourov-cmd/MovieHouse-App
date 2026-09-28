@@ -131,6 +131,9 @@ class MainActivity : ComponentActivity() {
             )
         }
         dev.sourovstore.moviehouse.ui.player.Pip.active = inPip
+        // This activity is the window, or has stopped being it — see Pip.claimWindow.
+        if (inPip) dev.sourovstore.moviehouse.ui.player.Pip.claimWindow(this)
+        else dev.sourovstore.moviehouse.ui.player.Pip.windowGone(this)
         /*
          * WHOSE WINDOW IT IS (2026-09-28)
          * ---------------------------------------------------------------------------
@@ -148,19 +151,20 @@ class MainActivity : ComponentActivity() {
     private var inOwnPip by mutableStateOf(false)
 
     /**
-     * The floating window's own three buttons (⏪10 · ⏯ · ⏩10) come back as a broadcast,
-     * which is the only way the platform lets a window's actions reach the app. Registered
-     * for as long as the activity lives, and it acts on whichever player is frontmost —
-     * the app's own or the full screen one (see Pip.Frontmost).
+     * Keep the middle button showing what the film is doing while the window is open.
+     *
+     * The window's own three buttons (⏪10 · ⏯ · ⏩10) come back as a broadcast, and the
+     * receiver for it lives in [MovieHouseApp] — for the whole process, not for this
+     * activity — because since 1.2.31 the window outlives this activity's visible life:
+     * measured 2026-09-28, with the window over the launcher this activity is stopped, and
+     * a receiver unregistered in `onStop` left every button on the window doing nothing.
      */
-    private val pipButtons = dev.sourovstore.moviehouse.ui.player.Pip.receiver()
-
-    /** Keep the middle button showing what the film is doing while the window is open. */
     private fun refreshPipActions() {
         val pip = dev.sourovstore.moviehouse.ui.player.Pip
         val front = dev.sourovstore.moviehouse.ui.player.Pip.Frontmost
         if (!pip.active) return
-        pip.update(this, front.aspect, front.playing)
+        // To whichever activity is the window right now — this one, or the window's own.
+        pip.update(front.aspect, front.playing)
     }
 
     /*
@@ -208,15 +212,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
-        runCatching {
-            val pip = dev.sourovstore.moviehouse.ui.player.Pip
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(pipButtons, pip.filter(), android.content.Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(pipButtons, pip.filter())
-            }
-        }
     }
 
     override fun onStop() {
@@ -232,7 +227,6 @@ class MainActivity : ComponentActivity() {
         if (!dev.sourovstore.moviehouse.ui.player.Pip.active && !toTheWindow && host.live) {
             host.pauseForBackground()
         }
-        runCatching { unregisterReceiver(pipButtons) }
     }
 
     private fun readIntent(intent: android.content.Intent?) {
@@ -257,6 +251,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readIntent(intent)
+    }
+
+    /**
+     * If this activity was the window, there is no window any more once it is gone — and
+     * a `Pip.active` left standing is what stops the NEXT Home from floating at all.
+     */
+    override fun onDestroy() {
+        super.onDestroy()
+        dev.sourovstore.moviehouse.ui.player.Pip.windowGone(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

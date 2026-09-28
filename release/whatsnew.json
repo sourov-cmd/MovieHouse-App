@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 54,
+   "versionName": "1.2.32",
+   "date": "2026-09-28",
+   "highlights": [
+    {
+     "title": "The floating window's buttons answer everywhere",
+     "body": "Pause, play and the two 10-second skips on the floating window now work wherever you are \u2014 on your home screen, in another app, or with MovieHouse open behind the window."
+    },
+    {
+     "title": "The window shows what the film is doing",
+     "body": "The middle button turns into play the moment you pause the film, and back into pause when it runs again."
+    }
+   ]
+  },
+  {
    "versionCode": 53,
    "versionName": "1.2.31",
    "date": "2026-09-28",

@@ -1180,9 +1180,9 @@ fun PlayerScreen(
     }
 
     // The middle button of the floating window says what the film is doing, not what it was
-    // doing when the window opened.
+    // doing when the window opened. It is handed to whichever activity is the window (Pip).
     LaunchedEffect(playing, videoAspect, Pip.active) {
-        (context as? android.app.Activity)?.let { Pip.update(it, videoAspect, playing) }
+        Pip.update(videoAspect, playing)
     }
 
     /*
