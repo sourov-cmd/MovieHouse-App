@@ -1,5 +1,29 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-28 (সবচেয়ে নতুন সত্য; নিচের 09-24 ব্লক তার আগের)
+>
+> - **সবার জন্য লাইভ এখনো ১.২.৪ (26)** — `/v1/app/latest`-এ নিজে মাপা 2026-09-28 18:20Z
+>   (`versionCode:26`, `minVersion:26`)। KV / `apk_parts` / `app_config` এই সেশনেও **ছোঁয়া হয়নি**।
+> - **টেস্ট বিল্ড = ১.২.৩২ (54)**, ট্যাগ `v1.2.32+54`, PR #42 merge (`bee5908`), শেষ main CI
+>   run 36460454309 ✅ (কমিট `0635f60`)। APK নিজে যাচাই করা: cert `05ca9aac…f577`,
+>   versionCode 54, sha256 `90cbda04…0f65a2`, 4,102,619 B।
+> - **১.২.৩২-এ কী আছে:** ভাসমান উইন্ডোর ⏪10 · ⏯ · ⏩10 এখন **অ্যাপের বাইরেও** (লাঞ্চারের
+>   উপরে) কাজ করে, আর ⏯ আইকন play/pause অনুযায়ী বদলায়। কারণ ছিল দুটো: action receiver
+>   রেজিস্টার হতো `MainActivity.onStart`-এ ও `onStop`-এ বাতিল হতো (এখন `MovieHouseApp`-এ,
+>   পুরো প্রসেসের জন্য), আর `setPictureInPictureParams` ডাকা হতো MainActivity-তে যখন
+>   উইন্ডোর মালিক `WatchWindowActivity` (এখন `Pip.claimWindow/windowGone` +
+>   `Pip.update(aspect, playing)` মালিক অ্যাক্টিভিটিতে)।
+> - **প্রমাণ এমুলেটরে মাপা** (Android 14, 1080×2400, মালিকের নিজের signed APK): লাঞ্চারের
+>   উপরে ⏯ → ছবির frames 3/3 → 0/3, audio started → paused; তিনবার −10s → ফিল্ম ৩৪ সেকেন্ড
+>   পিছিয়েছে (পেজের ঘড়িতে মাপা); expand / ✕ / Home-এর পরের উইন্ডো — সব ঠিক।
+> - **CI-র একটা ফাঁদ ধরা পড়েছে:** `HeroAutoSwipeTest` প্রতি ~১০ রানে একবার
+>   `performMeasureAndLayout called during measure layout` দিয়ে ফেল করত (compose harness
+>   নিজের সাথে রেস করে) — এতে ১.২.৩২-এর **প্রথম** main বিল্ড (run 36455251900) ফেল করে
+>   রিলিজ আটকে যায়। PR #43-এ ঠিক করা: স্ক্রিন এখন `runComposeUiTest`-এ, আর
+>   `retryOnHarnessRace` শুধু ঐ একটা সংঘর্ষই আবার চালায়।
+> - **signed APK নামানোর সহজ পথ:** `gh release download v<name>+<code> --repo
+>   sourov-cmd/MovieHouse-App --dir <dir>` — mirror-apk ওয়ার্কফ্লোর দরকার নেই (মাপা 2026-09-28)।
+
 > ## ⬛ CURRENT STATE — 2026-09-24 (সবচেয়ে নতুন সত্য; নিচের 09-23 ব্লক তার আগের)
 >
 > - **সবার জন্য লাইভ এখনো ১.২.৪ (26)** — KV/`apk_parts`/`app_config` এই সেশনেও **ছোঁয়া হয়নি**।

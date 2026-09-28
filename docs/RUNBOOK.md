@@ -37,6 +37,9 @@ version.properties বদলাও ─▶ release/whatsnew.json এ এন্ট
    artifact `MovieHouse-release-apk` → **স্থায়ী GitHub Release `v<name>+<code>`**।
 6. **APK নামাও ও যাচাই করো।**
    ব্রাউজারে থাকলে Release `v<name>+<code>`-এর asset-এ ক্লিক করলেই হয়।
+   **সবচেয়ে সহজ পথ (মাপা ২০২৬-০৯-২৮):** `gh release download v<name>+<code> --repo
+   sourov-cmd/MovieHouse-App --dir <dir>` — gh CLI প্রাইভেট রিলিজের asset সরাসরি দেয়,
+   তাই নিচের ci-apk ঘোরাপথ আর লাগে না। এটা না চললে তবেই নিচেরটা:
    **স্ক্রিপ্ট/AI দিয়ে করতে হলে** ঐ লিংক ৩০২ দেয় ও আলাদা টোকেন চায়, তাই:
    Actions → **“Mirror signed APK to ci-apk branch”** → Run workflow (tag ফাঁকা রাখলে সবচেয়ে
    নতুনটা) → তারপর `ci-apk` ব্রাঞ্চের `apk/current.apk` Git blob API দিয়ে নামাও,
