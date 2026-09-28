@@ -438,7 +438,7 @@ data class PlaySource(
      * (`…_0_0_1080_h265_533/…`), and only the field the player reads was empty. Every
      * consequence he reported follows from that one hole: the Quality sheet could not
      * offer an MP4 rung at all (`(s.height ?: 0) > 0` drops them), `rungDistance` ranked
-     * every MP4 last at 10_000, and his DASH↔MP4 rule quietly matched nothing.
+     * every MP4 last at 10_000, and his DASH/MP4 rule quietly matched nothing.
      *
      * This reads the rung the copy itself published, and it is used only when the gateway
      * left the field empty — a measured height always wins over a printed one.
