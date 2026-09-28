@@ -351,6 +351,9 @@ fun PlayerScreen(
                 androidx.media3.exoplayer.DefaultRenderersFactory(context)
                     .setEnableDecoderFallback(true)
             )
+            // The same scrub rule as the small player: the nearest keyframe, not an
+            // exact frame fetched and decoded in the dark (measured 2026-09-28).
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
             .setLoadControl(
                 // Start on very little so the first frame is not held back, then keep a
                 // deep buffer so the film does not stall later, and come back from a

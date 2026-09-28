@@ -149,6 +149,19 @@ object PlaybackHost {
     private var ticker: Job? = null
     private var attempt = 0
     private var containerAttempt = 0
+    /**
+     * When the viewer last moved the film themselves.
+     *
+     * A SEEK IS NOT A STALL (owner, 2026-09-28: *“ভিডিও কাটাকাটি করে দেখতে গেলে তাূের চেয়ে বেশি
+     * লোডিং নেয় নাকি”*). Measured on the lab handset over four titles, two scrubs each: the
+     * buffer a scrub empties on purpose arrived here as a rebuffer, two scrubs inside half a
+     * minute counted as “this line cannot carry this copy”, and the app then moved the whole
+     * playback to another server — 13,954 ms of black for one scrub, with
+     * `host.rescue … -> Server 2 mp4 1080p` in the trace. Filling a buffer the viewer
+     * emptied is the normal cost of a scrub, not evidence against the server.
+     */
+    @Volatile private var lastSeekAt = 0L
+
     /** Rebuffers seen since this copy started playing, and when the last one was. */
     private var rebuffers = 0
     private var lastRebufferMs = 0L
@@ -191,6 +204,18 @@ object PlaybackHost {
             // handle in hardware.
             DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
         )
+        /*
+         * SCRUBBING (owner, 2026-09-28: "কাটাকাটি করে দেখতে গেলে তাদের চেয়ে বেশি লোডিং নেয় নাকি")
+         * ---------------------------------------------------------------------------
+         * Measured on the lab handset, four titles, one seek each: 6,803 / 4,521 / 4,020 /
+         * 118 ms of black before the picture came back. Media3's default is an EXACT seek:
+         * it fetches from the keyframe before the target and then decodes forward to the
+         * frame the finger asked for, silently, before showing anything. Every player a
+         * viewer compares us with (theirs included) shows the nearest keyframe instead —
+         * the picture is back at once and at most a couple of seconds off where the finger
+         * landed, which is what a scrub is for.
+         */
+        .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 /*
@@ -274,6 +299,12 @@ object PlaybackHost {
             ready = state == Player.STATE_READY
             if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {
                 val now = System.currentTimeMillis()
+                // The viewer emptied this buffer themselves a moment ago (see lastSeekAt).
+                if (now - lastSeekAt < 12_000) {
+                    Perf.mark("host.seekbuffer at=" + (exo?.currentPosition ?: -1) +
+                        "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms — a scrub, not a stall")
+                    return
+                }
                 // Two rebuffers within half a minute is a line that cannot carry this
                 // copy; one on its own is the ordinary dip every mobile network has.
                 if (now - lastRebufferMs > 30_000) rebuffers = 0
@@ -609,7 +640,10 @@ object PlaybackHost {
         if (p.isPlaying) p.pause() else p.play()
     }
 
-    fun seekTo(ms: Long) { exo?.seekTo(ms.coerceAtLeast(0)) }
+    fun seekTo(ms: Long) {
+        lastSeekAt = System.currentTimeMillis()
+        exo?.seekTo(ms.coerceAtLeast(0))
+    }
 
     /**
      * The app went away without the floating window: stop, remember that it was playing,
@@ -642,6 +676,7 @@ object PlaybackHost {
 
     fun nudge(deltaMs: Long) {
         val p = exo ?: return
+        lastSeekAt = System.currentTimeMillis()
         p.seekTo((p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0)))
     }
 
