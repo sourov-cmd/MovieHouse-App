@@ -360,6 +360,12 @@ object PlaybackHost {
             ended = state == Player.STATE_ENDED
             // "Delete finished downloads" (Settings): a download watched to its end frees its space.
             if (state == Player.STATE_ENDED) offlineId?.let { id -> appContext?.let { deleteWatchedDownload(it, id) } }
+            // A series moves on by itself on the page's picture and in the floating window
+            // too, not only on the full screen (which runs its own copy while it holds the
+            // player, hence !lent). See UpNext.
+            if (state == Player.STATE_ENDED && !lent && !handedOver && offlineId == null) {
+                appContext?.let { UpNext.onHostEnded(it) }
+            }
             if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {
                 val now = System.currentTimeMillis()
                 // The viewer emptied this buffer themselves a moment ago (see lastSeekAt).
@@ -464,6 +470,16 @@ object PlaybackHost {
 
         override fun onPlayerError(error: PlaybackException) {
             Perf.mark("host.ERROR code=${error.errorCode} ${error.errorCodeName} ${error.message}")
+            // A broken last segment is the end of the film, not a bad server (UpNext.isTailError).
+            val px = exo
+            if (px != null && UpNext.isTailError(error.errorCode, px.currentPosition, px.duration)) {
+                Perf.mark("host.tail at=" + px.currentPosition + "/" + px.duration + "ms -> ended")
+                if (lent) return
+                watchdog?.cancel()
+                ended = true; ready = false; playing = false
+                if (!handedOver && offlineId == null) appContext?.let { UpNext.onHostEnded(it) }
+                return
+            }
             chosen?.url?.let {
                 errored.add(it)
                 if (error.errorCode in 2000..2999) {

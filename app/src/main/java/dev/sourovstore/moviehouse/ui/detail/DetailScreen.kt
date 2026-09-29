@@ -599,8 +599,12 @@ fun DetailScreen(
     // The player's notification (BackgroundPlay) asks this page what "previous" and "next"
     // episode mean; its answer follows the chip.
     val epCount = if (isTv) (episodes?.episodes?.size ?: d.seasons.firstOrNull { it.number == season }?.episodes ?: 0) else 0
-    LaunchedEffect(d.type, d.id, snNow, epNow, epCount) {
-        dev.sourovstore.moviehouse.ui.player.MediaNav.set(d.type, d.id, snNow, epNow, epCount) { n -> epChip = n }
+    val seasonCounts = d.seasons.associate { it.number to it.episodes }
+    LaunchedEffect(d.type, d.id, snNow, epNow, epCount, seasonCounts) {
+        dev.sourovstore.moviehouse.ui.player.MediaNav.set(d.type, d.id, snNow, epNow, epCount, seasonCounts) { sn, n ->
+            if (sn != season) season = sn
+            epChip = n
+        }
     }
 
     // Coming back from the full screen player: it wrote down where it got to and which

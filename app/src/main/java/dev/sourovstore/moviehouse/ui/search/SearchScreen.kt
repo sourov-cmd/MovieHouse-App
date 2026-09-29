@@ -644,13 +644,28 @@ private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> U
                 contentAlignment = Alignment.Center,
             ) { Text("$rank", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
-        WideArtwork(
-            backdrop = c.backdrop,
-            poster = c.poster,
-            contentDescription = c.title,
-            modifier = Modifier.width(122.dp).aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(2.dp)),
-        )
+        // Their search rows show the whole portrait poster (reference layouts: 50x70 in the
+        // ranking, 72x96 in results). The old 16:9 still cut titles and faces in half, so the
+        // poster is drawn at its own 2:3 shape and nothing is cropped away.
+        val tall = c.poster?.takeIf { it.isNotBlank() }
+        Box(
+            Modifier.width(if (rank != null) 54.dp else 64.dp).aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(4.dp)).background(MhCard)
+        ) {
+            if (tall != null) {
+                AsyncImage(
+                    model = dev.sourovstore.moviehouse.data.MbImg.poster(tall),
+                    contentDescription = c.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                WideArtwork(
+                    backdrop = c.backdrop, poster = null, contentDescription = c.title,
+                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(

@@ -1,5 +1,12 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-30 round-3b (একই PR #48 / 1.2.36 (58), এখনো merge হয়নি)
+> - **Series অটো-পরের পর্ব (ছোট পর্দা + PiP):** কারণ প্রমাণিত — Lanterns S1E1 1080p DASH-এর শেষ segment কাটা, 56:33/56:40-এ EOFException (2000), host একই জায়গা বারবার re-prepare করত = অনন্ত লোডিং। `UpNext.isTailError` (শেষ 20 s-এ IO error = শেষ) → host ও full screen দুটোই শেষ ধরে পরের পর্বে যায়। ল্যাবে: `host.tail -> ended` → `bg.nav S1E1 -> S1E2`; full screen: `full.tail` → S1 E2.
+> - **Up next কার্ড** (ui/player/UpNext.kt): শেষ 15 s, নিচে-ডানে see-through, লাইভ countdown, Play/✕। season-এর শেষ পর্ব → "Next season S2 E1" (MediaNav এখন সব season জানে); শেষ season-এর শেষ পর্ব → কিছু না; previous → কার্ড নেই (⏮ আছে)। PlayerScreen-এর পুরোনো auto-next listener-এ `hasNext` প্রথম composition-এ আটকে থাকত → rememberUpdatedState।
+> - **Search পোস্টার**: 16:9 still-এর বদলে পুরো 2:3 পোস্টার (MovieBox layout: rank 50x70, result 72x96)।
+> - **Fit মোড**: Zoom আর Crop আসলে একই ছবি ছিল (দুটোই crop) → এখন Fit / Fill / Stretch, উপরে ছোট pill লেবেল।
+> - টেস্ট 737/737 (নতুন round3/UpNextTest)। বাকি (করা হয়নি): Subtitle Download (MovieBox-এর মতো অনলাইন সাবটাইটেল তালিকা), My Space premium redesign।
+
 > ## ⬛ CURRENT STATE — 2026-09-30 round-3 (সবচেয়ে নতুন সত্য; নিচের round-2 ব্লক তার আগের)
 >
 > - **সবার জন্য লাইভ এখনো ১.২.৪ (26)**; KV/`app_config` ছোঁয়া হয়নি। **টেস্ট বিল্ড = ১.২.৩৬ (58)**,

@@ -356,6 +356,26 @@ fun InlineStage(
                 onSkip = { Settings.markInlineCoachDone(); coachStep = -1 },
             )
         }
+
+        // Up next (see UpNext): the last seconds of an episode offer the next one here too.
+        var upNextTick by remember { mutableIntStateOf(0) }
+        // ready: right after moving on, the clock still holds the last episode's end.
+        if (coachStep < 0 && !Pip.active && Settings.autoplayNext && !PlaybackHost.ended && PlaybackHost.ready &&
+            UpNext.due(position, duration) && upNextTick >= 0
+        ) {
+            val nx = MediaNav.next()
+            val k = UpNext.hostKey()
+            if (nx != null && k != null && UpNext.dismissed != k) {
+                val (heading, title) = UpNext.label(PlaybackHost.target?.season, nx.first, nx.second)
+                UpNextCard(
+                    heading, title, UpNext.secondsLeft(position, duration), compact = true,
+                    onPlay = { MediaNav.go(context, +1) },
+                    onDismiss = { UpNext.dismissed = k; upNextTick += 1 },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = if (controls) 46.dp else 8.dp),
+                )
+            }
+        }
     }
 }
 

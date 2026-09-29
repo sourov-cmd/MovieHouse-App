@@ -284,6 +284,9 @@ fun PlayerScreen(
     var barSamples by remember(chosen?.url) { mutableStateOf<List<ContentRect>>(emptyList()) }
 
     var flash by remember { mutableStateOf<String?>(null) }
+    /** The picture-fit mode just chosen, shown as a small pill at the top (see fitLabel). */
+    var fitNote by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var fitNoteSeq by remember { mutableIntStateOf(0) }
     var flashSide by remember { mutableIntStateOf(0) }
     var flashSeq by remember { mutableIntStateOf(0) }
     var gauge by remember { mutableStateOf<Pair<String, Float>?>(null) }
@@ -412,6 +415,24 @@ fun PlayerScreen(
     val hasPrev = type == "tv" && episodeIndex > 0
     val hasNext = type == "tv" && episodeIndex >= 0 && episodeIndex + 1 < episodeList.size
     val hasNextUp = type != "tv" && nextUp != null
+    // Up next (see UpNext): the next episode, or episode 1 of the next season after a
+    // season's last one. Read through rememberUpdatedState in the player listener below,
+    // which is created once: it used to test a `hasNext` frozen at its first composition,
+    // before the episode list had loaded, so it could stay false for the whole episode.
+    val onPlayingSeason = (seasonNow ?: season) == season
+    val nextSeasonNo =
+        if (type == "tv" && season != null && onPlayingSeason && episodeIndex >= 0 && !hasNext)
+            seasonRefs.map { it.number }.filter { it > season }.minOrNull() else null
+    val upNextSpot: Pair<Int, Int>? = when {
+        hasNext && onPlayingSeason -> (season ?: 1) to episodeList[episodeIndex + 1].number
+        nextSeasonNo != null -> nextSeasonNo to 1
+        else -> null
+    }
+    val upNextNow by rememberUpdatedState(upNextSpot)
+    val onEpisodeNow by rememberUpdatedState(onEpisode)
+    var upNextTick by remember { mutableIntStateOf(0) }
+    // The listeners below are created once; the episode they belong to is read fresh.
+    val upNextKey by rememberUpdatedState(UpNext.key(type, id, season, episode))
 
     fun handOver() {
         Handoff.put(type, id, season, episode, player.currentPosition, sources, chosen?.url)
@@ -884,8 +905,14 @@ fun PlayerScreen(
                         scope.launch { Api.report(u, true, ms, "first-frame") }
                     }
                 }
-                if (state == Player.STATE_ENDED && Settings.autoplayNext && hasNext) {
-                    onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number)
+                if (state == Player.STATE_ENDED && Settings.autoplayNext) {
+                    val nx = upNextNow
+                    if (nx != null && UpNext.dismissed != upNextKey) {
+                        // Leaving this episode: its card must not linger over the next one's
+                        // first seconds while the old clock is still on screen.
+                        UpNext.dismissed = upNextKey; upNextTick += 1
+                        onEpisodeNow(nx.first, nx.second)
+                    }
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -908,6 +935,19 @@ fun PlayerScreen(
                 cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
             override fun onPlayerError(error: PlaybackException) {
+                // The copy's last segment is broken: that is the end (UpNext.isTailError).
+                if (UpNext.isTailError(error.errorCode, player.currentPosition, player.duration)) {
+                    Perf.mark("full.tail at=" + player.currentPosition + "/" + player.duration + "ms -> ended")
+                    buffering = false
+                    val nx = upNextNow
+                    if (Settings.autoplayNext && nx != null &&
+                        UpNext.dismissed != upNextKey
+                    ) {
+                        UpNext.dismissed = upNextKey; upNextTick += 1
+                        onEpisodeNow(nx.first, nx.second)
+                    }
+                    return
+                }
                 if (offline != null) {
                     failed = true
                     status = "This download will not open.\nDelete it on the Downloads tab and take it again."
@@ -1370,6 +1410,7 @@ fun PlayerScreen(
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
     LaunchedEffect(flashSeq) { if (flash != null) { delay(650); flash = null } }
+    LaunchedEffect(fitNoteSeq) { if (fitNote != null) { delay(1400); fitNote = null } }
     LaunchedEffect(skipSeq) { if (skipSide != 0) { delay(750); skipSide = 0; skipTotal = 0 } }
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(750); gauge = null } }
 
@@ -1425,9 +1466,10 @@ fun PlayerScreen(
                 AndroidView(
                     factory = { ctx -> SurfaceView(ctx).also { player.setVideoSurfaceView(it); surface = it } },
                     update = {
-                        player.videoScalingMode =
-                            if (fit == Fit.CROP) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                            else C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                        // CROP is "Stretch" now: the picture's box fills the screen and the
+                        // decoder scales the frame to it. It used to crop here as well, which
+                        // made it the same picture as Zoom ("Fill") under another name.
+                        player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                     },
                     // Home pressed on the full screen must shrink the PICTURE into the
                     // floating window, not the screen with its bar and its sheets — see
@@ -1590,6 +1632,39 @@ fun PlayerScreen(
         gauge?.let { (label, v) ->
             Box(Modifier.fillMaxSize(), Alignment.Center) { GaugeReadout(label, v) }
         }
+        fitNote?.let { (name, what) ->
+            Box(Modifier.fillMaxSize().padding(top = 22.dp), Alignment.TopCenter) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("  ·  $what", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                }
+            }
+        }
+
+        // Up next, bottom-right, see-through like the settings panels (see UpNext).
+        run {
+            val nx = upNextSpot
+            val k = UpNext.key(type, id, season, episode)
+            if (nx != null && upNextTick >= 0 && UpNext.dismissed != k && Settings.autoplayNext &&
+                UpNext.due(position, duration) && sheet == Sheet.NONE && coachStep < 0 &&
+                !Pip.activeFor(activity)
+            ) {
+                val (heading, title) = UpNext.label(season, nx.first, nx.second)
+                Box(Modifier.fillMaxSize(), Alignment.BottomEnd) {
+                    UpNextCard(
+                        heading, title, UpNext.secondsLeft(position, duration), compact = false,
+                        onPlay = { UpNext.dismissed = k; upNextTick += 1; handOver(); onEpisode(nx.first, nx.second) },
+                        onDismiss = { UpNext.dismissed = k; upNextTick += 1 },
+                        modifier = Modifier.navigationBarsPadding()
+                            .padding(end = 24.dp, bottom = if (controls && !locked) 96.dp else 24.dp),
+                    )
+                }
+            }
+        }
 
         if ((buffering && !failed) || status.isNotEmpty() || failed) {
             Column(
@@ -1678,9 +1753,8 @@ fun PlayerScreen(
                         fit = when (fit) { Fit.FIT -> Fit.ZOOM; Fit.ZOOM -> Fit.CROP; Fit.CROP -> Fit.FIT }
                         zoom = 1f
                         gauge = null
-                        flash = when (fit) { Fit.FIT -> "Fit"; Fit.ZOOM -> "Zoom"; Fit.CROP -> "Crop" }
-                        flashSide = 0
-                        flashSeq += 1
+                        fitNote = fitLabel(fit)
+                        fitNoteSeq += 1
                     }) { IconFit(19.dp) }
                     // The floating window, which the Settings switch has promised since
                     // 1.1.x and nothing implemented until now — see Pip.
@@ -2811,4 +2885,11 @@ private fun fmt(ms: Long): String {
     val t = ms / 1000
     val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+}
+
+/** What each picture-fit mode is called and does, in the words the big players use. */
+internal fun fitLabel(fit: PictureFit): Pair<String, String> = when (fit) {
+    PictureFit.FIT -> "Fit" to "Whole picture"
+    PictureFit.ZOOM -> "Fill" to "Edges cropped"
+    PictureFit.CROP -> "Stretch" to "Fills the screen"
 }

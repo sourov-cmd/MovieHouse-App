@@ -38,6 +38,22 @@
     {
      "title": "Settings that do what they say",
      "body": "Wi-Fi only streaming, Data saver, Streaming quality and Delete finished downloads now work everywhere, including the floating window."
+    },
+    {
+     "title": "Up next, counted down",
+     "body": "In the last seconds of an episode a card in the corner shows what plays next, even the next season. Tap Play to start it now or close the card to stay."
+    },
+    {
+     "title": "Series play on by themselves",
+     "body": "The next episode now starts by itself on the small player and in the floating window too, not only in full screen."
+    },
+    {
+     "title": "Whole posters in search",
+     "body": "Search results and Top Searches show the full poster, nothing cut off."
+    },
+    {
+     "title": "Fit, Fill or Stretch",
+     "body": "The picture button switches between the whole picture, a screen-filling crop and a full stretch, with a small label that says which one is on."
     }
    ]
   },

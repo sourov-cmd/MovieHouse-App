@@ -84,12 +84,18 @@ object BackgroundPlay {
 object MediaNav {
     private data class Spot(val type: String, val id: Int, val season: Int, val episode: Int, val episodes: Int)
     @Volatile private var spot: Spot? = null
-    /** The page's own episode chip, so it is on the new episode when the viewer comes back. */
-    @Volatile private var follow: ((Int) -> Unit)? = null
+    /** Every season of the title with its episode count, so the last episode can lead on. */
+    @Volatile private var seasons: Map<Int, Int> = emptyMap()
+    /** The page's own season + episode chips, so it is on the new episode when the viewer comes back. */
+    @Volatile private var follow: ((Int, Int) -> Unit)? = null
 
-    fun set(type: String, id: Int, season: Int?, episode: Int?, episodes: Int, onPick: (Int) -> Unit) {
+    fun set(
+        type: String, id: Int, season: Int?, episode: Int?, episodes: Int,
+        allSeasons: Map<Int, Int> = emptyMap(), onPick: (season: Int, episode: Int) -> Unit,
+    ) {
         spot = if (type == "tv" && season != null && episode != null && episodes > 0)
             Spot(type, id, season, episode, episodes) else null
+        seasons = allSeasons
         follow = onPick
         PlaybackService.instance?.refreshCommands()
     }
@@ -100,18 +106,26 @@ object MediaNav {
         return s.takeIf { t.type == s.type && t.id == s.id && t.season == s.season && t.episode == s.episode }
     }
 
-    fun hasNext(): Boolean = here()?.let { it.episode < it.episodes } == true
+    /** Where "next" leads from [s]: the next episode, else episode 1 of the next season. */
+    internal fun nextOf(season: Int, episode: Int, episodes: Int, all: Map<Int, Int>): Pair<Int, Int>? {
+        if (episode < episodes) return season to episode + 1
+        val ns = all.keys.filter { it > season && (all[it] ?: 0) > 0 }.minOrNull() ?: return null
+        return ns to 1
+    }
+
+    fun next(): Pair<Int, Int>? = here()?.let { nextOf(it.season, it.episode, it.episodes, seasons) }
+    fun hasNext(): Boolean = next() != null
     fun hasPrevious(): Boolean = here()?.let { it.episode > 1 } == true
 
     fun go(context: Context, delta: Int): Boolean {
         val s = here() ?: return false
-        val e = s.episode + delta
-        if (e < 1 || e > s.episodes) return false
+        val (sn, e) = if (delta > 0) next() ?: return false else s.season to s.episode - 1
+        if (e < 1) return false
         val t = PlaybackHost.target ?: return false
-        Perf.mark("bg.nav S${s.season}E${s.episode} -> E$e")
-        spot = s.copy(episode = e)
-        runCatching { follow?.invoke(e) }
-        PlaybackHost.open(context.applicationContext, t.copy(episode = e, runtimeMin = null))
+        Perf.mark("bg.nav S${s.season}E${s.episode} -> S${sn}E$e")
+        spot = s.copy(season = sn, episode = e, episodes = if (sn == s.season) s.episodes else (seasons[sn] ?: 1))
+        runCatching { follow?.invoke(sn, e) }
+        PlaybackHost.open(context.applicationContext, t.copy(season = sn, episode = e, runtimeMin = null))
         PlaybackService.instance?.refreshCommands()
         return true
     }
