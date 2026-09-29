@@ -668,7 +668,8 @@ fun DetailScreen(
         // all, instead of re-resolving the title's opening edition and reloading (owner,
         // 2026-09-22). Decided once per composition so a later episode/edition tap still starts.
         if (adoptsRunningStream(
-                hostLive = PlaybackHost.live,
+                // A download playing from the phone is not this online page's stream.
+                hostLive = PlaybackHost.live && PlaybackHost.offlineId == null,
                 hostType = PlaybackHost.target?.type,
                 hostId = PlaybackHost.target?.id,
                 hostSeason = PlaybackHost.target?.season,
@@ -731,7 +732,8 @@ fun DetailScreen(
                      * see PlaybackHost.open) rather than spinning.
                      */
                     val hostIsOnThisPage =
-                        PlaybackHost.target?.id == d.id && !PlaybackHost.mini
+                        PlaybackHost.target?.id == d.id && !PlaybackHost.mini &&
+                            PlaybackHost.offlineId == null
                     if (!hostIsOnThisPage) {
                         Hero(d, playable = true) { startHere() }
                     } else {
@@ -779,18 +781,16 @@ fun DetailScreen(
                         inList = inList,
                         onList = { inList = !inList },
                         onShare = {
-                            val text = d.title + (d.year?.let { " ($it)" } ?: "")
-                            runCatching {
-                                shareContext.startActivity(
-                                    android.content.Intent.createChooser(
-                                        android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                            setType("text/plain")
-                                            putExtra(android.content.Intent.EXTRA_TEXT, text)
-                                        },
-                                        null,
-                                    )
-                                )
-                            }
+                            // A link to the title, like theirs — see ShareLink.
+                            val reg = MbRegistry.get(d.id)
+                            dev.sourovstore.moviehouse.share.ShareLink.send(
+                                shareContext, d.type, d.id,
+                                title = mbCard?.title?.takeIf { it.isNotBlank() } ?: d.title,
+                                year = d.year,
+                                poster = mbCard?.poster ?: d.poster,
+                                mbId = mbCard?.mbId ?: reg?.subjectId,
+                                mbPath = mbCard?.mbPath ?: reg?.detailPath,
+                            )
                         },
                         onDownload = {
                             downloadFor = if (isTv) {

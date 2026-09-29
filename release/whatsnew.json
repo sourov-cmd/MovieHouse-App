@@ -7,6 +7,49 @@
  },
  "releases": [
   {
+   "versionCode": 57,
+   "versionName": "1.2.35",
+   "date": "2026-09-29",
+   "highlights": [
+    {
+     "title": "Your language stays with you",
+     "body": "Pick a different audio in full screen and it is still the one playing when you go back to the small screen or the floating window."
+    },
+    {
+     "title": "Skipping in the window is smoother",
+     "body": "Jumping back 10 seconds in the floating window plays at once, and a small spinner shows whenever the film is loading."
+    },
+    {
+     "title": "Settings that let you see the film",
+     "body": "Audio, Quality, Subtitles and Speed now open on a see-through panel, so the picture stays in view while you choose."
+    },
+    {
+     "title": "Share a title with a real link",
+     "body": "Share sends a link to the title. Friends with MovieHouse land right on it; everyone else gets a page to download the app."
+    },
+    {
+     "title": "Home works even offline",
+     "body": "With no internet, Home still shows the shelves you last saw, with a quick Retry. Your downloads are one tap away."
+    },
+    {
+     "title": "Downloads play in the small screen and the window",
+     "body": "A downloaded film opens on its own page with the small player, goes full screen in a tap and keeps playing in the floating window."
+    },
+    {
+     "title": "Posters on your downloads, offline too",
+     "body": "Every download keeps its own poster on your phone, so your list is easy to recognise with no internet."
+    },
+    {
+     "title": "A friendlier first-time guide",
+     "body": "The gesture guide now appears on the small player, where every film starts, and you can skip it any time."
+    },
+    {
+     "title": "Storage checked before you download",
+     "body": "If your phone is short on space, MovieHouse tells you before the download starts instead of failing halfway."
+    }
+   ]
+  },
+  {
    "versionCode": 56,
    "versionName": "1.2.34",
    "date": "2026-09-29",
@@ -63,7 +106,7 @@
    "highlights": [
     {
      "title": "The floating window's buttons answer everywhere",
-     "body": "Pause, play and the two 10-second skips on the floating window now work wherever you are \u2014 on your home screen, in another app, or with MovieHouse open behind the window."
+     "body": "Pause, play and the two 10-second skips on the floating window now work wherever you are — on your home screen, in another app, or with MovieHouse open behind the window."
     },
     {
      "title": "The window shows what the film is doing",

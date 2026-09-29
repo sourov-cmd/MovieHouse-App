@@ -303,7 +303,13 @@ fun PlayerScreen(
      * can move in fractions of a step instead of whole ones. */
     var volumeGain by remember { mutableFloatStateOf(1f) }
 
-    var coachStep by remember { mutableIntStateOf(if (Settings.coachDone) -1 else 0) }
+    /*
+     * The small picture now teaches the gestures it shares with this screen (owner,
+     * 2026-09-29 — see InlineCoach). What is left to show here is the one gesture only the
+     * full screen has: pinch to zoom, step 4 of the tour.
+     */
+    val coachFirst = if (Settings.inlineCoachDone) PINCH_STEP else 0
+    var coachStep by remember { mutableIntStateOf(if (Settings.coachDone) -1 else coachFirst) }
 
     /*
      * THE RUNNING PLAYER, BORROWED (owner, 2026-09-18)
@@ -314,8 +320,10 @@ fun PlayerScreen(
      * coming back are a change of surface and cost nothing. A download, a different title or
      * a failed playback still builds its own player below — see [PlaybackHost.lend].
      */
-    val borrowed = remember(type, id, season, episode) {
-        if (offlineId.isNullOrBlank()) PlaybackHost.lend(type, id, season, episode) else null
+    val borrowed = remember(type, id, season, episode, offlineId) {
+        if (offlineId.isNullOrBlank()) PlaybackHost.lend(type, id, season, episode)
+        // A download playing on the small screen comes here on the same player (2026-09-29).
+        else PlaybackHost.lendOffline(offlineId)
     }
     /*
      * TWO EPISODES PLAYING AT ONCE (owner, 2026-09-27)
@@ -433,7 +441,10 @@ fun PlayerScreen(
             HistorySync.pushLater()
             // A borrowed player belongs to the watch page: it is handed back still playing,
             // which is why coming out of the full screen no longer reloads anything either.
-            if (borrowed != null) PlaybackHost.takeBack() else player.release()
+            if (borrowed != null) PlaybackHost.takeBack(
+                chosen?.let { c -> c.mirrors.getOrNull(mirrorIndex)?.let { m -> c.copy(url = m) } ?: c },
+                sources,
+            ) else player.release()
         }
     }
 
@@ -715,6 +726,33 @@ fun PlayerScreen(
     // Now: the video is prepared for its own reasons only, captions are attached as local
     // files that are already on disk, and choosing between them is track selection.
     LaunchedEffect(chosen?.url, mirrorIndex, attempt, containerAttempt, subFiles) {
+        if (offline != null && adopting && borrowed != null) {
+            // The download is already playing on this very player (the small screen lent it):
+            // only the surface changes, nothing is prepared again.
+            adopting = false
+            status = ""
+            preparedAt = System.currentTimeMillis()
+            startedOnce = true
+            seekTarget = -1L
+            buffering = player.playbackState == Player.STATE_BUFFERING
+            duration = player.duration.coerceAtLeast(0L)
+            position = player.currentPosition.coerceAtLeast(0L)
+            playing = player.isPlaying || player.playWhenReady
+            player.videoSize.let { sz ->
+                if (sz.width > 0 && sz.height > 0) {
+                    videoAspect = sz.width.toFloat() / sz.height
+                    playingWidth = sz.width
+                    playingHeight = sz.height
+                }
+            }
+            player.currentTracks.let { t ->
+                qualities = readQualities(t)
+                audios = readAudioTracks(t)
+                audioTrackGroups = audioGroups(t)
+            }
+            player.play()
+            return@LaunchedEffect
+        }
         if (offline != null) {
             // Straight out of the cache, with the download's own stream keys, so the
             // representation that plays is the representation that was written to disk.
@@ -2118,7 +2156,7 @@ fun PlayerScreen(
         }
 
         if (coachStep >= 0) {
-            CoachOverlay(step = coachStep) {
+            CoachOverlay(step = coachStep, first = coachFirst) {
                 if (coachStep >= 4) { Settings.markCoachDone(); coachStep = -1 } else coachStep += 1
             }
         }
@@ -2406,15 +2444,39 @@ internal fun Pill(label: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { onClose() }) {
+    /*
+     * SEE-THROUGH, LIKE THEIRS (owner, 2026-09-29)
+     * -------------------------------------------------------------------------------
+     * *“এগুলো চালু করলে এর ব্যাকগ্রাউন্ডের কারনে ভিডিওর অর্ধেকটার মতো ব্লক করে রাখে … Moviebox এর
+     * মতো Transparent সিস্টেমে দেখানো যায় না”* — with their screenshot. Measured on it: no
+     * scrim over the picture at all, a panel on the right whose dark is about half-opaque
+     * (the film reads clearly through it), plain white rows with no cards, and the one that
+     * is on marked by colour and a tick. This used to lay a 55% black scrim over the WHOLE
+     * film and an opaque grey slab on top of that. Tapping the picture still closes it.
+     */
+    Box(Modifier.fillMaxSize().clickable(
+        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        indication = null,
+    ) { onClose() }) {
         // A phone held sideways gives the panel about 360 dp of height, and a full speed or
         // audio list is taller than that. Without this the last row and the line explaining
         // the sheet were simply cut off with no way to reach them, so the panel scrolls.
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp)
-                .background(MbSheetSurface)
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 0.30f),
+                        0.12f to Color.Black.copy(alpha = 0.58f),
+                        1f to Color.Black.copy(alpha = 0.66f),
+                    )
+                )
+                // Taps inside the panel belong to the panel, not to the picture behind it.
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { }
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             content = content
         )
         Box(
@@ -2427,32 +2489,39 @@ internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.()
 
 @Composable
 internal fun SheetTitle(t: String) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Text(t, color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(11.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MbHairline))
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Text(t, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
     }
 }
 
-/** One row of a sheet: full width, our grey, and our red gradient when it is the one on. */
+/** One row of a sheet: plain text on the see-through panel; the one that is on in our red, ticked. */
 @Composable
 internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp))
-            .then(if (on) Modifier.background(MbSelected) else Modifier.background(MbChipOff))
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 6.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            color = if (on) MbAccent else Color.White.copy(alpha = 0.88f),
-            fontSize = 13.sp,
-            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+            color = if (on) MbAccent else Color.White.copy(alpha = 0.92f),
+            fontSize = 15.sp,
+            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 2,
+            modifier = Modifier.weight(1f),
         )
+        if (on) {
+            Spacer(Modifier.width(10.dp))
+            IconCheck(18.dp, MbAccent)
+        }
     }
 }
+
+/** Where pinch-to-zoom sits in [coachTips]: the one gesture the small picture does not have. */
+internal const val PINCH_STEP = 4
 
 /** One page of the coach: the gesture that is demonstrated, and what to call it. */
 internal data class CoachTip(
@@ -2498,13 +2567,13 @@ internal fun coachTips(skipSeconds: Int, holdSpeed: String): List<CoachTip> = li
  * anywhere moves to the next tip and the last one dismisses it for good.
  */
 @Composable
-private fun CoachOverlay(step: Int, onNext: () -> Unit) {
+private fun CoachOverlay(step: Int, first: Int = 0, onNext: () -> Unit) {
     val tips = coachTips(Settings.doubleTapSeconds, Settings.holdSpeed)
     val tip = tips[step.coerceIn(0, tips.lastIndex)]
     CoachOverlayContent(
         tip = tip,
-        step = step.coerceIn(0, tips.lastIndex),
-        total = tips.size,
+        step = (step - first).coerceIn(0, tips.lastIndex),
+        total = tips.size - first.coerceIn(0, tips.lastIndex),
         progress = rememberCoachProgress(tip.gesture),
         onNext = onNext,
     )

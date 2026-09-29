@@ -259,6 +259,15 @@ object PlaybackHost {
                  */
                 .setBufferDurationsMs(20_000, 60_000, 2_500, 4_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
+                /*
+                 * −10 s WITHOUT A RELOAD (owner, 2026-09-29: *“PIP তে ১০ সেকেন্ড করে কাটাকাটি
+                 * করে দেখা হচ্ছে তখন … ভিডিও একটু থেমে থাকে”*). Media3 throws away every
+                 * byte it has played, so each step BACK fetched the segment again from the
+                 * origin — the silent pause he saw in the window. The full screen player has
+                 * kept the last 30 s since 1.2.2x; this one, which plays the page and both
+                 * floating windows, never did. About 8 MB at 1080p.
+                 */
+                .setBackBuffer(30_000, true)
                 .build()
         )
         .setTrackSelector(
@@ -430,6 +439,23 @@ object PlaybackHost {
             // While the full screen has borrowed this player ([lend]) that screen owns the
             // failover: two of them walking the server list on one player would fight.
             if (lent) return
+            // A download has no other copy to move to: say so rather than walk a server list.
+            if (offlineId != null) {
+                failed = true
+                /*
+                 * Say WHICH failure it is. A decoder error (4xxx) means the file on the phone is
+                 * whole but this phone's own decoder refused it — measured in the lab on
+                 * 2026-09-29: a complete 725 MB download that ffmpeg decodes end to end was refused
+                 * by the emulator's AAC decoder (6-channel audio with a custom channel layout).
+                 * Deleting and downloading again would only fetch the same bytes, so that advice
+                 * is kept for a file that is really missing or damaged (source / IO errors).
+                 */
+                status = if (error.errorCode in 4000..4999)
+                    "This phone cannot play this file's sound or picture. Try another quality or language of this title."
+                else
+                    "This download could not be played. Delete it and download it again."
+                return
+            }
             // Only this language edition's own copies — see EditionLock.
             val playable = EditionLock.siblingsOf(sources.filter { it.ok != false }, chosen)
             val ladder = containerLadder(chosen?.type, chosen?.mime)
@@ -504,9 +530,66 @@ object PlaybackHost {
      * that is what makes moving between the page, the floating window and the full screen
      * free — and anything else becomes a new playback.
      */
+    /**
+     * The download being played, when the film comes off this phone instead of a server.
+     *
+     * OFFLINE FILMS GET THE SMALL SCREEN AND THE WINDOW TOO (owner, 2026-09-29)
+     * ---------------------------------------------------------------------------
+     * *“Offline ভিডিওর ক্ষেত্রে কোনো PIP নেই এবংকি ছোটো পর্দায়ো দেখা যায় না”*. A download used
+     * to open straight into a full screen player of its own, outside this object, so none of
+     * what makes the page, the floating window and the full screen one playback could reach
+     * it. It now plays HERE, like any other film — from the download cache and nowhere else —
+     * so the same small picture, the same Back-into-a-window and the same free trip to the
+     * full screen all apply.
+     */
+    @Volatile var offlineId: String? = null
+        private set
+    private var offlineRequest: androidx.media3.exoplayer.offline.DownloadRequest? = null
+
+    /** Play a finished download on this player. False when it is not on the phone any more. */
+    fun openOffline(context: Context, downloadId: String): Boolean {
+        val p = player(context)
+        dev.sourovstore.moviehouse.download.Downloads.init(context.applicationContext)
+        val d = dev.sourovstore.moviehouse.download.Downloads.byId(downloadId) ?: return false
+        if (offlineId == downloadId && target != null && !failed) {
+            mini = false
+            handedOver = false
+            if (!p.isPlaying) p.play()
+            return true
+        }
+        val m = dev.sourovstore.moviehouse.download.DownloadMeta.fromBytes(d.request.data)
+        val type = m?.type?.takeIf { it == "tv" || it == "movie" } ?: "movie"
+        val mb = m?.mbId?.takeIf { it.isNotBlank() }
+        val id = m?.tmdbId?.takeIf { it > 0 } ?: mb?.let { MovieBoxCards.idFor(it) } ?: -(downloadId.hashCode() and 0x3fffffff)
+        val want = Target(
+            type = type, id = id, season = m?.season, episode = m?.episode, mbId = mb,
+            titleHint = m?.title.orEmpty(), poster = m?.poster, subjectId = "download:$downloadId",
+        )
+        Perf.begin("host offline $downloadId “${want.titleHint}”")
+        if (mini) WatchWindow.requestClose()
+        saveProgress()
+        resetFor(want, Settings.loadProgress(type, id, want.season, want.episode, mb))
+        offlineId = downloadId
+        offlineRequest = d.request
+        val src = PlaySource(
+            id = "download:$downloadId", provider = "Downloaded",
+            label = m?.chosenLangLabel.orEmpty(), type = "offline",
+            url = d.request.uri.toString(), height = m?.chosenHeight?.takeIf { it > 0 }, ok = true,
+        )
+        sources = listOf(src)
+        chosen = src
+        status = ""
+        p.stop()
+        p.clearMediaItems()
+        startChosen()
+        return true
+    }
+
     fun open(context: Context, want: Target, resumeFrom: Long = -1L, keepRung: Int = 0) {
         val p = player(context)
-        if (want.sameStream(target)) {
+        // A download playing from the phone is never "the same stream" as the title's online
+        // page, even for the same film: that page must stream its own copy (see openOffline).
+        if (offlineId == null && want.sameStream(target)) {
             // Back on a full page: the floating window steps aside, the film does not stop.
             mini = false
             handedOver = false
@@ -528,8 +611,19 @@ object PlaybackHost {
          */
         if (mini) WatchWindow.requestClose()
         saveProgress()
+        resetFor(want, resumeFrom, keepRung)
+        status = "Finding the best server"
+        p.stop()
+        p.clearMediaItems()
+        resolveJob = scope.launch { resolve(context, want) }
+        startWatchdog()
+    }
+
+    private fun resetFor(want: Target, resumeFrom: Long, keepRung: Int = 0) {
         resolveJob?.cancel()
         watchdog?.cancel()
+        offlineId = null
+        offlineRequest = null
         target = want
         sources = emptyList()
         chosen = null
@@ -552,14 +646,9 @@ object PlaybackHost {
         lastHope = false
         position = 0L
         duration = 0L
-        status = "Finding the best server"
         seekTarget = resumeFrom
         // A new film on this player: any position the pages still hold belongs to the old one.
         pictureWasLent = false
-        p.stop()
-        p.clearMediaItems()
-        resolveJob = scope.launch { resolve(context, want) }
-        startWatchdog()
     }
 
     /** The full screen player is taking over: stop making sound, keep everything else. */
@@ -624,6 +713,15 @@ object PlaybackHost {
      * same episode is loaded and playable; anything else (a different title, a download, a
      * failed playback) still builds its own, so nothing that worked stops working.
      */
+    /** The same hand-over for a download playing here — see [openOffline]. */
+    fun lendOffline(downloadId: String): ExoPlayer? {
+        val p = exo ?: return null
+        if (offlineId != downloadId || chosen == null || failed || p.currentMediaItem == null) return null
+        lent = true
+        pictureWasLent = true
+        return p
+    }
+
     fun lend(type: String, id: Int, season: Int?, episode: Int?): ExoPlayer? {
         val p = exo ?: return null
         val t = target ?: return null
@@ -641,9 +739,41 @@ object PlaybackHost {
      * Its surface is dropped (a destroyed SurfaceView must not be held), the position is
      * already this player's own, and playback simply continues — there is nothing to load.
      */
-    fun takeBack() {
+    fun takeBack(nowChosen: PlaySource? = null, nowSources: List<PlaySource> = emptyList()) {
         lent = false
         handedOver = false
+        /*
+         * WHAT THE FULL SCREEN CHANGED COMES BACK WITH THE PICTURE (owner, 2026-09-29)
+         * ---------------------------------------------------------------------------
+         * *“বড় পর্দা থেকে Audio পরিবর্তন করে ছোটো পর্দায় ফিরলে সেটা আর থাকে না মানে যেটা দিয়ে
+         * ভিডিও চালু হয়েছে সেটাই থেকে”*.
+         *
+         * Reproduced on the lab rig (p31, 1.2.34 debug): Don't Be Shy opened in Hindi, the full
+         * screen switched to English (Server 7 · English dub, prepared on THIS player), Back —
+         * and the page still said `Hindi dub`, because this object still held the Hindi copy
+         * as [chosen] and the Hindi subject in [target]. The next trip to the full screen was
+         * handed that stale copy, found it was not what the player was running and PREPARED
+         * the Hindi file again (7.4 s of loading, the language gone). Any stall rescue would
+         * have done the same, since failover is locked to [chosen]'s edition.
+         *
+         * The full screen switches copies on this very player, so the copy it ends on is
+         * the truth: it is adopted here — copy, list and the subject it belongs to — before
+         * anything else reads this object again.
+         */
+        if (offlineId == null && nowChosen != null && nowChosen.url.isNotBlank() && nowChosen.url != chosen?.url) {
+            val was = chosen
+            if (nowSources.isNotEmpty()) sources = (nowSources + sources).distinctBy { it.url }
+            chosen = nowChosen
+            failed = false
+            attempt = 0; containerAttempt = 0; rebuffers = 0
+            val sid = MovieBoxClient.originKey(nowChosen.id)?.subjectId
+            target = target?.let { t ->
+                if (sid.isNullOrBlank() || sid == t.subjectId) t
+                else t.copy(subjectId = sid, editionName = nowChosen.label.takeIf { it.isNotBlank() })
+            }
+            Perf.mark("host.adopt.fullscreen “" + was?.label.orEmpty() + "” -> “" + nowChosen.label +
+                "” " + nowChosen.provider + " subject=" + sid.orEmpty())
+        }
         saveProgress()
         val p = exo ?: return
         /*
@@ -773,6 +903,7 @@ object PlaybackHost {
         handedOver = false
         pictureWasLent = false
         target = null
+        offlineId = null; offlineRequest = null
         sources = emptyList(); chosen = null
         ready = false; started = false; failed = false; status = ""
         position = 0L; duration = 0L
@@ -875,7 +1006,15 @@ object PlaybackHost {
         Perf.mark("host.prepare ${s.provider} ${s.type} ${s.height}p “${s.label}” " + runCatching { java.net.URI(s.url).host }.getOrDefault("?"))
         val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
         val keep = p.currentPosition
-        p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
+        val off = offlineRequest
+        if (off != null && s.id.startsWith("download:")) {
+            // Straight out of the download cache with the download's own stream keys, and
+            // never the network: this is the file that was saved, nothing else.
+            p.setMediaSource(
+                DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.Downloads.readFactory(offlineOnly = true))
+                    .createMediaSource(off.toMediaItem())
+            )
+        } else p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
         p.prepare()
         val t = target
         val resume = when {
@@ -1071,7 +1210,7 @@ object PlaybackHost {
      * as a fallback rather than as the default.
      */
     private fun rescueFromStall() {
-        if (lent || handedOver) return
+        if (lent || handedOver || offlineId != null) return
         val cur = chosen ?: return
         val p = exo ?: return
         val rung = playingRung.takeIf { it > 0 } ?: cur.height ?: 0

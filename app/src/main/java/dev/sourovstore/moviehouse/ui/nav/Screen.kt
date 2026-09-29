@@ -57,6 +57,12 @@ internal sealed interface Screen {
     /** ফোনে সেভ করা একটা ফাইল চালানো — নেটওয়ার্ক ছাড়াই, ডাউনলোডের নিজের id দিয়ে। */
     data class PlayOffline(val downloadId: String, val title: String) : Screen
 
+    /**
+     * A download's own watch page: the small picture on top, like every other film
+     * (owner, 2026-09-29 — see PlaybackHost.openOffline). [PlayOffline] is its full screen.
+     */
+    data class OfflineWatch(val downloadId: String, val title: String = "") : Screen
+
     data class Play(
         val type: String,
         val id: Int,
@@ -78,7 +84,7 @@ internal sealed interface Screen {
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
                 SettingsPage, History, Detail("movie", 1), Play("movie", 1, null, null, ""),
-                PlayOffline("mh:movie:1:0:0:480:def", ""),
+                PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */
@@ -114,5 +120,6 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.Detail -> "detail:${s.type}:${s.id}"
     is Screen.Play -> "play:${s.type}:${s.id}:${s.season}:${s.episode}"
     is Screen.PlayOffline -> "offline:${s.downloadId}"
+    is Screen.OfflineWatch -> "offlinepage:${s.downloadId}"
     else -> s::class.simpleName ?: "screen"
 }

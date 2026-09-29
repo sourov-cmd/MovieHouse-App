@@ -179,7 +179,7 @@ internal fun SubtitleFinderPanel(
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(MbChipOff)
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f))
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -222,7 +222,7 @@ internal fun SubtitleFinderPanel(
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(7.dp))
-                        .then(if (on) Modifier.background(MhRed) else Modifier.background(MbChipOff))
+                        .then(if (on) Modifier.background(MhRed) else Modifier.background(Color.White.copy(alpha = 0.08f)))
                         .clickable { onLanguage(name) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
@@ -242,7 +242,7 @@ internal fun SubtitleFinderPanel(
             val row = rows[i]
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp))
-                    .then(if (row.playing) Modifier.background(MbSelected) else Modifier.background(MbChipOff))
+                    .then(if (row.playing) Modifier.background(MbSelected) else Modifier.background(Color.White.copy(alpha = 0.08f)))
                     .clickable { onPlay(row) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

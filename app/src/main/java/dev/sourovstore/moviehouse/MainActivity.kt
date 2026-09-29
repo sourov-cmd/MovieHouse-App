@@ -45,6 +45,7 @@ import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.update.WhatsNewScreen
 import dev.sourovstore.moviehouse.data.HistorySync
 import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.OfflineShelves
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.HomeFeed
@@ -295,6 +296,11 @@ class MainActivity : ComponentActivity() {
         // UI consumes that once. Nothing else in the intent is trusted.
         MhWidget.destinationFor(open)?.let { WidgetNav.open = it }
         MhWidget.titleFor(intent.getStringExtra(MhWidget.EXTRA_TITLE))?.let { WidgetNav.title = it }
+        // A shared link was tapped: that title's page, once the shell is up (see ShareLink).
+        dev.sourovstore.moviehouse.share.ShareLink.parse(intent.data)?.let {
+            dev.sourovstore.moviehouse.share.ShareLink.pending = it
+            intent.data = null
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -320,6 +326,7 @@ class MainActivity : ComponentActivity() {
         // The saved recipe, so the first frame of home is already the right home — no
         // flash of the old page while the network answers, and offline keeps the shape.
         MovieBoxClient.init(applicationContext)
+        OfflineShelves.init(applicationContext)
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
         Account.init(applicationContext)
@@ -384,15 +391,20 @@ class MainActivity : ComponentActivity() {
                     runCatching { Api.home() }.onSuccess { feed = it }
                 }
 
-                // No connection means nothing can be streamed, so the app goes where the
-                // viewer's own downloads are. When it comes back, the feed is refetched
-                // once, by itself.
+                /*
+                 * NO CONNECTION NO LONGER THROWS THE VIEWER INTO DOWNLOADS (owner, 2026-09-29)
+                 * -------------------------------------------------------------------------
+                 * *“বর্তমানেরটা মনে হয় ঠিক নাই তাই না সরাসরি Download অপশনে নিয়ে যায় অফলাইনে অ্যাপে
+                 * ঢুকলে”* — measured on his recording of MovieBox: offline, their app stays
+                 * where the viewer is, shows the page it last had (see OfflineShelves) with a
+                 * "Connect to the internet" card, and Downloads is one tap away in the bar.
+                 * This used to wipe the stack and switch tabs. When the line comes back, the
+                 * page redraws itself from the network, once, by itself.
+                 */
                 LaunchedEffect(Connectivity.online) {
-                    if (!Connectivity.online) {
-                        stack.clear(); stack.add(Screen.Shell)
-                        tab = Tab.DOWNLOADS
-                    } else if (Connectivity.wasOffline) {
+                    if (Connectivity.online && Connectivity.wasOffline) {
                         Connectivity.acknowledgeReturn()
+                        OfflineShelves.networkReturned()
                         if (feed == null) reload += 1
                     }
                 }
@@ -433,7 +445,16 @@ class MainActivity : ComponentActivity() {
                      * page, the full screen player and offline playback open there, so that
                      * Back and Home float the page itself, the way the reference app does.
                      */
-                    if (s is Screen.Detail || s is Screen.Play || s is Screen.PlayOffline) {
+                    // Offline, a title page has nothing it can load or play; the reference
+                    // app answers a tap with a short note and stays put (owner, 2026-09-29).
+                    // Downloads still open — they are [Screen.OfflineWatch].
+                    if ((s is Screen.Detail || s is Screen.Play) && !Connectivity.online) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity, "No network connection", android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return
+                    }
+                    if (s is Screen.Detail || s is Screen.Play || s is Screen.PlayOffline || s is Screen.OfflineWatch) {
                         Watch.open(this@MainActivity, s, byViewer = true, poster = poster)
                         return
                     }
@@ -586,6 +607,16 @@ class MainActivity : ComponentActivity() {
                 // A poster on the widget was tapped: the title's own page, the same one the
                 // app itself opens. The extra is checked in MhWidget.titleFor, so a launcher
                 // cannot send us anywhere else.
+                LaunchedEffect(dev.sourovstore.moviehouse.share.ShareLink.pending, stack.last()) {
+                    val c = dev.sourovstore.moviehouse.share.ShareLink.pending ?: return@LaunchedEffect
+                    if (stack.last() != Screen.Shell) return@LaunchedEffect
+                    dev.sourovstore.moviehouse.share.ShareLink.pending = null
+                    Watch.open(
+                        this@MainActivity,
+                        Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null),
+                        byViewer = true, poster = c.poster,
+                    )
+                }
                 LaunchedEffect(WidgetNav.title, stack.last()) {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect
@@ -826,7 +857,7 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onPlay = { downloadId ->
-                                    push(Screen.PlayOffline(downloadId, ""))
+                                    push(Screen.OfflineWatch(downloadId))
                                 },
                                 // A row that sits on another phone of this account: the file
                                 // cannot travel, so the tap goes to the title's own page where
@@ -908,7 +939,7 @@ class MainActivity : ComponentActivity() {
 
                     // Never on this stack any more (see push): if something puts one here, it
                     // goes where watch pages live.
-                    is Screen.Detail, is Screen.Play, is Screen.PlayOffline -> LaunchedEffect(cur) {
+                    is Screen.Detail, is Screen.Play, is Screen.PlayOffline, is Screen.OfflineWatch -> LaunchedEffect(cur) {
                         if (stack.size > 1 && stack.last() == cur) stack.removeAt(stack.lastIndex)
                         Watch.open(this@MainActivity, cur)
                     }

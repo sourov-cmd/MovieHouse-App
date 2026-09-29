@@ -806,6 +806,21 @@ object MovieBoxMobile {
     private fun rotate(
         cfg: Cfg, pathWithQuery: String, method: String, body: String?, heal: Boolean = true,
     ): Pair<String, JSONObject>? {
+        // The page's own shelves are kept on disk and served from there with no connection
+        // — see OfflineShelves. Everything else behaves exactly as before.
+        if (!OfflineShelves.eligible(pathWithQuery)) return rotateLive(cfg, pathWithQuery, method, body, heal)
+        val k = OfflineShelves.key(method, pathWithQuery, body)
+        fun fromDisk(): Pair<String, JSONObject>? =
+            OfflineShelves.get(k)?.let { t -> runCatching { JSONObject(t) }.getOrNull() }?.let { "disk" to it }
+        if (!Connectivity.online) return fromDisk()
+        val got = rotateLive(cfg, pathWithQuery, method, body, heal)
+        if (got != null) { OfflineShelves.put(k, got.second.toString()); return got }
+        return if (lastHttp == -1) fromDisk() else null
+    }
+
+    private fun rotateLive(
+        cfg: Cfg, pathWithQuery: String, method: String, body: String?, heal: Boolean = true,
+    ): Pair<String, JSONObject>? {
         val got = rotateOnce(cfg, pathWithQuery, method, body)
         if (got != null) return got
         if (heal && lastHttp == 401) {
@@ -838,6 +853,9 @@ object MovieBoxMobile {
     @Synchronized
     private fun ensureToken(cfg: Cfg): Boolean {
         if (tokenOf(cfg) != null) return true
+        // No connection: nothing can be minted, but the shelves kept on disk can still be
+        // read (OfflineShelves), so the caller is let through to ask for them.
+        if (!Connectivity.online) return true
         tokens.remove(cfgKey(cfg))
         return mintToken(cfg)
     }
@@ -1364,13 +1382,21 @@ object MovieBoxMobile {
             if (base.isBlank() || category.isBlank()) return@withContext Page(JSONArray(), false)
             val url = base + "?id=" + category + "&page=" + page.coerceAtLeast(1) +
                 "&perPage=" + perPage.coerceIn(1, PER_PAGE_MAX)
-            val answer = runCatching {
+            val k = OfflineShelves.key("GET", "ranking:" + url, null)
+            val answer = if (!Connectivity.online) Answer(-1, null) else runCatching {
                 client.newCall(Request.Builder().url(url).build()).execute()
                     .use { r -> Answer(r.code, r.body?.string()) }
             }.getOrElse { Answer(-1, null) }
+            if (answer.code == -1) {
+                // Offline (or the line dropped): the last answer for this shelf, if there is one.
+                val t = OfflineShelves.get(k) ?: return@withContext Page(JSONArray(), false)
+                val j = runCatching { JSONObject(t) }.getOrNull() ?: return@withContext Page(JSONArray(), false)
+                return@withContext rankingPageOf(j, perPage)
+            }
             if (answer.code != 200) return@withContext Page(JSONArray(), false)
             val j = runCatching { JSONObject(answer.body.orEmpty()) }.getOrNull()
             if (j?.optInt("code", -1) != 0) return@withContext Page(JSONArray(), false)
+            OfflineShelves.put(k, answer.body.orEmpty())
             rankingPageOf(j, perPage)
         }
 
