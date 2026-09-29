@@ -1168,6 +1168,8 @@ fun PlayerScreen(
     DisposableEffect(player) {
         Pip.Frontmost.fullscreen = object : Pip.Frontmost.Controls {
             override val playing: Boolean get() = player.isPlaying
+            override val wantsToPlay: Boolean get() = player.isPlaying ||
+                (player.playWhenReady && player.playbackState == androidx.media3.common.Player.STATE_BUFFERING)
             override val aspect: Float get() = videoAspect
             // Nothing floats before the first frame (owner, 2026-09-25).
             override val started: Boolean get() = startedOnce
@@ -1591,7 +1593,7 @@ fun PlayerScreen(
         AnimatedVisibility(
             // In the floating window the platform draws no chrome and there is no room for
             // ours either: PiP shows the picture and nothing else.
-            visible = controls && !locked && coachStep < 0 && !Pip.active,
+            visible = controls && !locked && coachStep < 0 && !Pip.activeFor(activity),
             enter = fadeIn(), exit = fadeOut(),
         ) {
             /*

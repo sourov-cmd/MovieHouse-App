@@ -40,28 +40,22 @@
             </intent-filter>
         </activity>
         <!--
-             ONE FLOATING WINDOW — THE PLATFORM'S — INSIDE THE APP AS WELL AS OUTSIDE IT.
-             মালিক, ২০২৬-০৯-২৮: “PIP দুই রকম বা ২ টা না রেখে App এর বাইরেরটাই app এর ভিতরে
-             রাখা যায় না কারন ওইটা সবদিক দিয়েই পার্ফেক্ট”।
-
-             Read out of MovieBox's own APK manifest the same day (aapt2 dump xmltree, no
-             decompilation): their watch screen — com.transsion.moviedetail.activity
-             .MovieDetailActivity — carries supportsPictureInPicture=true and its OWN
-             taskAffinity, with com.transsion.subroom.activity.MainActivity as the launcher.
-             That is the whole trick: the window is the platform's, and their home stands in
-             the task underneath it. This activity is ours; it holds the picture only.
+             THE WATCH PAGE IS ITS OWN ACTIVITY AND FLOATS AS ITSELF (1.2.34).
+             The reference app's own manifest (aapt2 dump xmltree, 2026-09-29):
+             com.transsion.moviedetail.activity.MovieDetailActivity — their title page with its
+             player — supportsPictureInPicture=true, its own taskAffinity, standard launch mode.
+             Same shape here: Back / Home put the page that is already on screen into the
+             platform's window, and home stays a real page in its own task underneath.
         -->
         <activity
-            android:name=".ui.player.WatchWindowActivity"
+            android:name=".ui.player.WatchActivity"
             android:exported="false"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="${applicationId}.window"
-            android:excludeFromRecents="true"
-            android:autoRemoveFromRecents="true"
+            android:taskAffinity="${applicationId}.watch"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
-            android:theme="@style/Theme.MovieHouse.Window" />
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.MovieHouse.Watch" />
         <!-- ডাউনলোডের ইঞ্জিন। foregroundServiceType="dataSync" ছাড়া Android 14+ এ
              startForeground নিজেই ক্র্যাশ করে, তাই এটা বাদ দেওয়া যাবে না। -->
         <service

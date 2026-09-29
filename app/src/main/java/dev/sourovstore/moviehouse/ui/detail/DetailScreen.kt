@@ -34,6 +34,7 @@ import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.InlineStage
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
+import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.player.pageMayAutoPlay
 import dev.sourovstore.moviehouse.ui.player.adoptsRunningStream
 import dev.sourovstore.moviehouse.ui.player.TrailerPlayer
@@ -683,7 +684,7 @@ fun DetailScreen(
             return@LaunchedEffect
         }
         if (!pageMayAutoPlay(
-                floatingLive = PlaybackHost.mini && PlaybackHost.live,
+                floatingLive = (PlaybackHost.mini || Pip.windowUp) && PlaybackHost.live,
                 floatingId = PlaybackHost.target?.id,
                 pageId = d.id,
                 openedByViewer = openedByViewer,

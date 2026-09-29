@@ -62,6 +62,14 @@ object Pip {
      */
     private var ownerRef: java.lang.ref.WeakReference<Activity>? = null
 
+    /**
+     * True when [activity] itself is the floating window — not merely "some window is up".
+     * Since 1.2.34 the watch page floats in its own activity while home stays full size
+     * underneath, so a screen deciding whether to draw its window-only layout must ask about
+     * its own activity (Clips on home was drawing its window layout full screen).
+     */
+    fun activeFor(activity: Activity?): Boolean = active && activity != null && ownerRef?.get() === activity
+
     /** The activity that is the platform's window at this moment, if any. */
     val owner: Activity? get() = ownerRef?.get()
 
@@ -151,6 +159,28 @@ object Pip {
         return r
     }
 
+    /**
+     * THE HINT MUST HAVE THE WINDOW'S SHAPE (measured 2026-09-29, emulator recording)
+     * -------------------------------------------------------------------------
+     * The picture reports the box it sits in (16:9 on the page) while the window is asked for
+     * at the film's shape (2.35:1 films get a 2:1 window). The platform throws away a hint
+     * whose shape is not the window's, and then shrinks the WHOLE PAGE into the window — the
+     * very thing he filmed on 2026-09-27. The hint is the largest rectangle of the window's
+     * shape centred in that box, which is exactly where the picture is.
+     */
+    fun hintAtAspect(box: android.graphics.Rect, aspect: Float): android.graphics.Rect {
+        val w = box.width().toFloat()
+        val h = box.height().toFloat()
+        if (w <= 1f || h <= 1f || !aspect.isFinite() || aspect <= 0f) return box
+        val (rw, rh) = if (w / h > aspect) (h * aspect) to h else w to (w / aspect)
+        // whole pixels first, then centre the whole-pixel rect so it is never off by one
+        val iw = kotlin.math.round(rw).toInt().coerceIn(1, box.width())
+        val ih = kotlin.math.round(rh).toInt().coerceIn(1, box.height())
+        val l = box.left + (box.width() - iw) / 2
+        val t = box.top + (box.height() - ih) / 2
+        return android.graphics.Rect(l, t, l + iw, t + ih)
+    }
+
     // ------------------------------------------------------------------ the three actions
 
     internal const val ACTION = "dev.sourovstore.moviehouse.PIP_ACTION"
@@ -181,6 +211,13 @@ object Pip {
             val aspect: Float
             /** True once this player has a picture: nothing floats before the first frame. */
             val started: Boolean get() = true
+            /**
+             * Playing, or waiting for data with the viewer's "play" still on (a rebuffer).
+             * Home in the middle of a rebuffer is still leaving a running film (measured
+             * 2026-09-29, t87: the stream reconnected just as Home was pressed and the page
+             * did not float, because `playing` is false for those two seconds).
+             */
+            val wantsToPlay: Boolean get() = playing
             fun playPause()
             fun nudge(ms: Long)
         }
@@ -196,6 +233,7 @@ object Pip {
         val aspect: Float get() = current?.aspect ?: PlaybackHost.aspect
         /** Whether whoever is frontmost has really started (owner, 2026-09-25). */
         val started: Boolean get() = current?.started ?: PlaybackHost.started
+        val wantsToPlay: Boolean get() = current?.wantsToPlay ?: PlaybackHost.wantsToPlay
         fun playPause() {
             val f = current
             if (f != null) f.playPause() else PlaybackHost.playPause()
@@ -340,7 +378,9 @@ object Pip {
         val num = (windowAspect(aspect) * 1000f).toInt().coerceAtLeast(1)
         val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(num, 1000))
         // The window grows out of the picture, not out of the page. See [sourceRect].
-        usableSourceRect(sourceRect)?.let { rect -> runCatching { builder.setSourceRectHint(rect) } }
+        usableSourceRect(sourceRect)?.let { rect ->
+            runCatching { builder.setSourceRectHint(hintAtAspect(rect, windowAspect(aspect))) }
+        }
         runCatching {
             builder.setActions(
                 listOf(

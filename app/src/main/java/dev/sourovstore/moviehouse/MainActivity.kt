@@ -79,6 +79,7 @@ import dev.sourovstore.moviehouse.ui.nav.navKey
 import dev.sourovstore.moviehouse.ui.notifications.NotificationsScreen
 import dev.sourovstore.moviehouse.ui.player.MiniWindow
 import dev.sourovstore.moviehouse.ui.player.WatchWindow
+import dev.sourovstore.moviehouse.ui.player.Watch
 import dev.sourovstore.moviehouse.ui.player.PipStage
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.clips.ClipsSeed
@@ -229,35 +230,51 @@ class MainActivity : ComponentActivity() {
          * now asked of the holder ([Pip.windowUp]) and of the clock
          * ([WatchWindow.handingOffNow]).
          */
-        if (pip.windowUp || dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOffNow) return
-        // Not before the first frame: a window over a black rectangle, with the film then
-        // starting behind it, is what the owner reported on 2026-09-25.
-        if (Settings.pip && front.live && front.started && front.playing && pip.supported(this)) {
-            pip.enter(this, front.aspect)
+        if (pip.windowUp) return
+        /*
+         * ONLY CLIPS FLOAT FROM HERE (1.2.34). Title pages and the full screen player live in
+         * WatchActivity and float themselves; a watch page left in the background must never
+         * make home ask for a window with nothing of its own to show in it.
+         */
+        val clips = front.clips ?: return
+        if (Settings.pip && clips.started && clips.playing && pip.supported(this)) {
+            pip.enter(this, clips.aspect)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        rememberScreenSize()
+        if (drawnWindowPaused) {
+            drawnWindowPaused = false
+            dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
         }
     }
 
     /**
-     * Left the app without the floating window: nobody is watching, so nothing plays. The
-     * position is kept, so coming back continues where it stopped.
+     * Back from the launcher icon: the watch page the viewer left (a paused film, or no
+     * film) is in another task, and would otherwise stay hidden behind home.
      */
-    override fun onStart() {
-        super.onStart()
-        rememberScreenSize()
-        dev.sourovstore.moviehouse.ui.player.PlaybackHost.resumeFromBackground()
+    override fun onRestart() {
+        super.onRestart()
+        dev.sourovstore.moviehouse.ui.player.Watch.restoreIfLeft(this)
     }
 
+    private var drawnWindowPaused = false
+
+    /*
+     * The playback belongs to the watch page's activity since 1.2.34, and this activity is
+     * stopped every time a title page opens over it — so it no longer pauses anything,
+     * except the drawn window of a phone with no platform window, which lives on home.
+     */
     override fun onStop() {
         super.onStop()
         val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
-        /*
-         * The app is away — unless the film is on its way into the floating window, in
-         * which case the app is only being uncovered a moment later, underneath it. Pausing
-         * here is a stall the viewer can hear on every Back (2026-09-28).
-         */
-        val toTheWindow = dev.sourovstore.moviehouse.ui.player.WatchWindow.handingOffNow ||
-            (host.mini && !dev.sourovstore.moviehouse.ui.player.WatchWindow.fallback)
-        if (!dev.sourovstore.moviehouse.ui.player.Pip.windowUp && !toTheWindow && host.live) {
+        val drawn = dev.sourovstore.moviehouse.ui.player.WatchWindow.fallback && host.mini && host.live
+        if (drawn && !isChangingConfigurations &&
+            dev.sourovstore.moviehouse.ui.player.Watch.alive().isEmpty()
+        ) {
+            drawnWindowPaused = true
             host.pauseForBackground()
         }
     }
@@ -410,7 +427,16 @@ class MainActivity : ComponentActivity() {
                  * move, cleared by Back, and read by the page below as `openedByViewer`.
                  */
                 var openedForward by remember { mutableStateOf<Pair<String, Int>?>(null) }
-                fun push(s: Screen) {
+                fun push(s: Screen, poster: String? = null) {
+                    /*
+                     * THE WATCH PAGE IS ITS OWN ACTIVITY (1.2.34) — see WatchActivity. A title
+                     * page, the full screen player and offline playback open there, so that
+                     * Back and Home float the page itself, the way the reference app does.
+                     */
+                    if (s is Screen.Detail || s is Screen.Play || s is Screen.PlayOffline) {
+                        Watch.open(this@MainActivity, s, byViewer = true, poster = poster)
+                        return
+                    }
                     if (s is Screen.Detail) openedForward = s.type to s.id
                     stack.add(s)
                 }
@@ -507,7 +533,7 @@ class MainActivity : ComponentActivity() {
                          * feature at all) says so, and only there is the drawn window
                          * used, because there a drawn window is the only window possible.
                          */
-                        WatchWindow.open(this@MainActivity, miniFrom)
+                        // Unreachable since 1.2.34: watch pages are not on this stack.
                     } else if (holdsTheFilm && (!PlaybackHost.started || !Settings.pip)) {
                         /*
                          * LEFT BEFORE IT STARTED (owner, 2026-09-25)
@@ -564,8 +590,7 @@ class MainActivity : ComponentActivity() {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect
                     WidgetNav.title = null
-                    openedForward = want.first to want.second
-                    stack.add(Screen.Detail(want.first, want.second))
+                    Watch.open(this@MainActivity, Screen.Detail(want.first, want.second))
                 }
 
                 /*
@@ -592,38 +617,7 @@ class MainActivity : ComponentActivity() {
 
                 // Resolving starts on the tap itself, so the servers are being measured
                 // while the detail page is still painting.
-                fun warm(c: Card) {
-                    val sn = if (c.type == "tv") 1 else null
-                    // A card from the extra catalogue has no TMDB id, so /v1/play has
-                    // nothing to look up and its servers can only be resolved on the
-                    // handset. Doing that here, on the tap, is what makes Play instant for
-                    // it too: up to 1.1.8 the work started when the detail page opened.
-                    if (c.isMovieBox) {
-                        val ep = if (c.type == "tv") 1 else null
-                        if (PlayCache.get(c.type, c.id, sn, ep) != null) return
-                        scope.launch {
-                            val mb = runCatching {
-                                MovieBoxClient.resolve(
-                                    c.type, c.title, c.year, sn, ep, startIndex = 1,
-                                    knownSubjectId = c.mbId, knownDetailPath = c.mbPath,
-                                )
-                            }.getOrNull().orEmpty()
-                            if (mb.isNotEmpty()) {
-                                val raced = runCatching { SourceRace.order(mb, want = SourceRace.wantedEdition(c.title)) }.getOrNull() ?: mb
-                                PlayCache.put(c.type, c.id, sn, ep, PlayResponse(sources = raced))
-                            }
-                        }
-                        return
-                    }
-                    val ep = if (c.type == "tv") 1 else null
-                    if (PlayCache.get(c.type, c.id, sn, ep) != null) return
-                    scope.launch {
-                        runCatching { Api.play(c.type, c.id, sn, ep) }
-                            .onSuccess { PlayCache.put(c.type, c.id, sn, ep, it) }
-                        runCatching { Api.play(c.type, c.id, sn, ep, full = true) }
-                            .onSuccess { if (it.sources.isNotEmpty()) PlayCache.put(c.type, c.id, sn, ep, it) }
-                    }
-                }
+                fun warm(c: Card) = dev.sourovstore.moviehouse.ui.nav.warm(scope, c)
                 var lastPoster by remember { mutableStateOf<String?>(null) }
 
                 // (৩) সেশনের পাহারা — শুধু অ্যাপ চালুর সময় নয়, সব সময়।
@@ -719,9 +713,7 @@ class MainActivity : ComponentActivity() {
                 // ONLY when THIS activity is the window (Home pressed on a watch page). The
                 // in-app window is another activity's, and the app must go on showing its
                 // pages underneath it — see WatchWindow.
-                if (inOwnPip && PlaybackHost.live && !PlaybackHost.handedOver) {
-                    PipStage()
-                } else {
+                run {
                 val cur = stack.last()
                 screenState.SaveableStateProvider(navKey(cur)) {
                 when (cur) {
@@ -910,89 +902,15 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onResume = { h ->
                             lastPoster = h.poster
-                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId))
+                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId), poster = h.poster)
                         }
                     )
 
-                    is Screen.Detail -> DetailScreen(
-                        type = cur.type,
-                        id = cur.id,
-                        mbCard = cur.mbCard,
-                        openedByViewer = openedForward == (cur.type to cur.id),
-                        topInset = topInset,
-                        bottomInset = bottomInset,
-                        onBack = { pop() },
-                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
-                        onPlay = { d, s2, e ->
-                            lastPoster = d.poster
-                            push(Screen.Play(d.type, d.id, s2, e, d.title, cur.mbCard?.mbId))
-                        },
-                        onEpisodesLoaded = { episodeList = it },
-                        onDetailLoaded = { d ->
-                            seasonList = d.seasons
-                            // For a film there is no next episode, so the next thing to
-                            // watch is the first real recommendation, never an invention.
-                            nextUp = if (d.type == "tv") null
-                            else (d.recommendations + d.similar).firstOrNull { it.id != d.id }
-                        },
-                        onFullscreen = { d, s2, e ->
-                            lastPoster = d.poster
-                            push(Screen.Play(d.type, d.id, s2, e, d.title, cur.mbCard?.mbId))
-                        }
-                    )
-
-                    is Screen.PlayOffline -> key(cur.downloadId) {
-                        val m = remember(cur.downloadId) {
-                            runCatching {
-                                Downloads.init(applicationContext)
-                                Downloads.byId(cur.downloadId)?.request?.data?.let { DownloadMeta.fromBytes(it) }
-                            }.getOrNull()
-                        }
-                        PlayerScreen(
-                            type = m?.type ?: "movie",
-                            id = m?.tmdbId ?: 0,
-                            season = m?.season,
-                            episode = m?.episode,
-                            titleHint = m?.title ?: cur.title,
-                            posterHint = m?.poster,
-                            preloaded = null,
-                            offlineId = cur.downloadId,
-                            seasons = emptyList(),
-                            episodes = emptyList(),
-                            nextUp = null,
-                            onEpisode = { _, _ -> },
-                            onOpenTitle = { },
-                            onBack = { pop() },
-                        )
-                    }
-
-                    // Keyed on the episode, so switching episode really does load the new
-                    // one instead of leaving the previous stream running underneath.
-                    is Screen.Play -> key(cur.type, cur.id, cur.season, cur.episode) {
-                        PlayerScreen(
-                            type = cur.type,
-                            id = cur.id,
-                            season = cur.season,
-                            episode = cur.episode,
-                            titleHint = cur.title,
-                            posterHint = lastPoster,
-                            preloaded = PlayCache.get(cur.type, cur.id, cur.season, cur.episode),
-                            mbId = cur.mbId,
-                            seasons = if (cur.type == "tv") seasonList else emptyList(),
-                            episodes = if (cur.type == "tv") episodeList else emptyList(),
-                            nextUp = nextUp,
-                            onEpisode = { sn, ep ->
-                                stack.removeAt(stack.lastIndex)
-                                stack.add(Screen.Play(cur.type, cur.id, sn, ep, cur.title, cur.mbId))
-                            },
-                            onOpenTitle = { c ->
-                                warm(c)
-                                openedForward = c.type to c.id
-                                stack.removeAt(stack.lastIndex)
-                                stack.add(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null))
-                            },
-                            onBack = { pop() }
-                        )
+                    // Never on this stack any more (see push): if something puts one here, it
+                    // goes where watch pages live.
+                    is Screen.Detail, is Screen.Play, is Screen.PlayOffline -> LaunchedEffect(cur) {
+                        if (stack.size > 1 && stack.last() == cur) stack.removeAt(stack.lastIndex)
+                        Watch.open(this@MainActivity, cur)
                     }
                 }
                 }
@@ -1016,26 +934,9 @@ class MainActivity : ComponentActivity() {
                  */
                 fun reopenWatchPage() {
                     val back = WatchWindow.from ?: miniFrom ?: return
-                    val at = stack.indexOfLast {
-                        it is Screen.Detail && it.type == back.type && it.id == back.id
-                    }
-                    if (at >= 0) {
-                        while (stack.lastIndex > at) {
-                            screenState.removeState(navKey(stack.last()))
-                            stack.removeAt(stack.lastIndex)
-                        }
-                    } else {
-                        push(back)
-                    }
-                }
-
-                LaunchedEffect(WatchWindow.reopen) {
-                    if (WatchWindow.reopen) {
-                        WatchWindow.reopen = false
-                        WatchWindow.handingOff = false
-                        PlaybackHost.mini = false
-                        reopenWatchPage()
-                    }
+                    PlaybackHost.mini = false
+                    WatchWindow.clearFallback()
+                    Watch.open(this@MainActivity, back, byViewer = false)
                 }
 
                 // The drawn window: on a phone that cannot have the platform's — Android 7
