@@ -7,6 +7,37 @@
  },
  "releases": [
   {
+   "versionCode": 56,
+   "versionName": "1.2.34",
+   "date": "2026-09-29",
+   "highlights": [
+    {
+     "title": "The film shrinks straight into its window",
+     "body": "Going back from a film now shrinks the picture you are watching into the floating window, with no blank or dark screen on the way."
+    },
+    {
+     "title": "MovieHouse stays fully yours underneath",
+     "body": "While the window floats, every page, tab and poster behind it scrolls and opens as usual, and the window stays with the picture wherever you drag it."
+    },
+    {
+     "title": "A dropped signal no longer closes the window",
+     "body": "If your connection blinks while the window floats, the film waits, reconnects on its own and plays on from the same moment."
+    },
+    {
+     "title": "Every window button works, everywhere",
+     "body": "Play, pause, the 10-second skips, full screen and close answer at once, inside the app and outside it."
+    },
+    {
+     "title": "Back to the same second",
+     "body": "Opening the window full size returns you to the same page and the same moment, with nothing to load again."
+    },
+    {
+     "title": "Search keeps out of the way",
+     "body": "The keyboard tucks away as soon as you open a result, so the floating window sits where it belongs."
+    }
+   ]
+  },
+  {
    "versionCode": 55,
    "versionName": "1.2.33",
    "date": "2026-09-28",

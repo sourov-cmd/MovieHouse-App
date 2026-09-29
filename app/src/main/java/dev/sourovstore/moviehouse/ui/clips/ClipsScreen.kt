@@ -744,7 +744,7 @@ fun ClipsScreen(
     // While the app is in the floating window this section draws the clip's picture and
     // nothing else: no rail, no captions, no bar. The platform draws no chrome of its own in
     // there, so anything of ours would be covering a two-inch picture.
-    if (Pip.active) {
+    if (Pip.activeFor(LocalContext.current as? android.app.Activity)) {
         Box(Modifier.fillMaxSize().background(dev.sourovstore.moviehouse.ui.theme.MhPage), contentAlignment = Alignment.Center) {
             AndroidView(
                 factory = { c -> SurfaceView(c) },

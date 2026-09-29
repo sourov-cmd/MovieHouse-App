@@ -131,6 +131,10 @@ object PlaybackHost {
     var started by mutableStateOf(false)
         private set
 
+    /** Playing, or rebuffering with "play" still on: the film is running as far as the viewer is concerned. */
+    val wantsToPlay: Boolean
+        get() = exo?.let { it.isPlaying || (it.playWhenReady && it.playbackState == Player.STATE_BUFFERING) } ?: false
+
     /** True while the floating window inside the app is showing (see [MiniWindow]). */
     var mini by mutableStateOf(false)
     /** Paused by the full screen player, which plays the same title on its own surface. */
@@ -144,6 +148,17 @@ object PlaybackHost {
     private var watchdog: Job? = null
     /** Copies that raised a real player error this playback: a stall is not one of these. */
     private val errored = HashSet<String>()
+    /**
+     * Copies whose every error this playback was the LINE (2xxx: connection, timeout, bad
+     * HTTP answer) — the copy itself was never shown to be bad. See the exhausted branch of
+     * [onPlayerError]: measured 2026-09-29 (p24), one 2001 on Server 1's DASH wrote it off,
+     * the two mp4 copies then failed to decode, and the floating window closed with the
+     * DASH — the one copy that had played for ten minutes — never tried again.
+     */
+    private val lineOnly = HashSet<String>()
+    private var lineRetries = 0
+    private val hardErrored = HashSet<String>()
+    private var lastLineRetryAt = 0L
     /** Set once failover has run out, so the last hope is left alone to finish loading. */
     private var lastHope = false
     private var ticker: Job? = null
@@ -195,6 +210,15 @@ object PlaybackHost {
     private val rescuedRungs = HashSet<Int>()
     private var seekTarget = -1L
     private var wasPlaying = false
+
+    private val LINE_WAITS = longArrayOf(1500, 3000, 5000, 10_000, 15_000, 20_000)
+
+    /** The copy to go back to when everything else failed for real — see [lineOnly]. */
+    private fun lineRetryTarget(playable: List<PlaySource>, rung: Int): PlaySource? {
+        if (android.os.SystemClock.elapsedRealtime() - lastLineRetryAt > 120_000L) lineRetries = 0
+        if (lineRetries >= LINE_WAITS.size) return null
+        return failoverTarget(playable.filter { it.url in lineOnly && it.url !in hardErrored }, null, rung)
+    }
 
     /** The one player. Built on the application context, so no page can leak into it. */
     fun player(context: Context): ExoPlayer = exo ?: ExoPlayer.Builder(context.applicationContext)
@@ -305,6 +329,18 @@ object PlaybackHost {
                         "ms buf=" + (exo?.bufferedPosition ?: -1) + "ms — a scrub, not a stall")
                     return
                 }
+                // A LONG BUFFER AHEAD IS NOT A NETWORK STALL. Measured on the test rig
+                // (1.2.34, emulator): the picture stepped up to 1080p and the decoder paused to
+                // reconfigure with 28.6 s of film already downloaded — two such pauses 130 ms
+                // apart were counted as "this server cannot carry the film", the app moved the
+                // playback to Server 2 and the film died there. Another server cannot help a
+                // renderer that already has the next half minute in memory.
+                val ahead = (exo?.bufferedPosition ?: 0L) - (exo?.currentPosition ?: 0L)
+                if (ahead >= 5_000L) {
+                    Perf.mark("host.renderpause at=" + (exo?.currentPosition ?: -1) +
+                        "ms ahead=" + ahead + "ms — the film is downloaded, not a network stall")
+                    return
+                }
                 // Two rebuffers within half a minute is a line that cannot carry this
                 // copy; one on its own is the ordinary dip every mobile network has.
                 if (now - lastRebufferMs > 30_000) rebuffers = 0
@@ -385,7 +421,12 @@ object PlaybackHost {
 
         override fun onPlayerError(error: PlaybackException) {
             Perf.mark("host.ERROR code=${error.errorCode} ${error.errorCodeName} ${error.message}")
-            chosen?.url?.let { errored.add(it) }
+            chosen?.url?.let {
+                errored.add(it)
+                if (error.errorCode in 2000..2999) {
+                    if (it !in hardErrored) lineOnly.add(it)
+                } else { lineOnly.remove(it); hardErrored.add(it) }
+            }
             // While the full screen has borrowed this player ([lend]) that screen owns the
             // failover: two of them walking the server list on one player would fight.
             if (lent) return
@@ -426,6 +467,28 @@ object PlaybackHost {
                             playable, next, rung, errored + next.url,
                         ) == null
                         chosen = next; attempt = 0; containerAttempt = 0; startChosen()
+                    } else if (lineRetryTarget(playable, rung) != null) {
+                        /*
+                         * A LINE THAT DROPPED IS NOT A DEAD COPY. Every other copy has failed
+                         * for real, but one failed only because the connection did: give it
+                         * the film back, after a breath that grows (1.5, 3, 5, 10, 15, 20 s —
+                         * a phone that lost its signal for most of a minute still gets its
+                         * film back, a dead line is not hammered). Without this the
+                         * film ended — and a floating window with it, which is the window
+                         * “গায়েব হয়ে যায়” the owner filmed.
+                         */
+                        val back = lineRetryTarget(playable, rung)!!
+                        lineRetries += 1; lastLineRetryAt = android.os.SystemClock.elapsedRealtime()
+                        errored.remove(back.url)
+                        Perf.mark("host.line.retry " + back.provider + " " + back.type + " " + back.height + "p try=" + lineRetries)
+                        status = "Reconnecting"
+                        val forTarget = target
+                        val wait = LINE_WAITS[(lineRetries - 1).coerceIn(0, LINE_WAITS.lastIndex)]
+                        scope.launch {
+                            kotlinx.coroutines.delay(wait)
+                            if (target !== forTarget || failed) return@launch
+                            chosen = back; attempt = 0; containerAttempt = 0; startChosen()
+                        }
                     } else {
                         Perf.mark("host.edition.exhausted “${chosen?.label}” tried=${playable.size}")
                         failed = true
@@ -485,6 +548,7 @@ object PlaybackHost {
         wantRung = keepRung.coerceAtLeast(0)
         rescuedRungs.clear()
         errored.clear()
+        lineOnly.clear(); hardErrored.clear(); lineRetries = 0; lastLineRetryAt = 0L
         lastHope = false
         position = 0L
         duration = 0L
@@ -736,7 +800,21 @@ object PlaybackHost {
 
     // ------------------------------------------------------------------ surfaces
 
+    /**
+     * EVERY SURFACE THAT IS STILL ON SCREEN, NEWEST LAST (1.2.34)
+     * -------------------------------------------------------------------------
+     * The watch page now floats as itself: when its activity becomes the platform's window
+     * the page stays composed (so nothing reloads on expand) and a picture-only stage is
+     * drawn over it with its own surface. When the window is expanded again that stage goes
+     * away — and until now its [detach] cleared the player's surface outright, leaving the
+     * page's own picture, still on screen, showing nothing. The previous surface that is
+     * still alive gets the picture back instead.
+     */
+    private val surfaces = ArrayList<SurfaceView>()
+
     fun attach(view: SurfaceView) {
+        surfaces.remove(view)
+        surfaces.add(view)
         val p = exo ?: return
         attached = view
         p.setVideoSurfaceView(view)
@@ -744,9 +822,19 @@ object PlaybackHost {
     }
 
     fun detach(view: SurfaceView) {
+        surfaces.remove(view)
         if (attached === view) {
             attached = null
-            runCatching { exo?.clearVideoSurface() }
+            // Not asked whether its surface is valid: ExoPlayer listens to the holder and
+            // picks the surface up the moment it is (re)created.
+            val back = surfaces.lastOrNull { it.isAttachedToWindow }
+            val p = exo
+            if (back != null && p != null) {
+                attached = back
+                runCatching { p.setVideoSurfaceView(back) }
+            } else {
+                runCatching { exo?.clearVideoSurface() }
+            }
         }
     }
 
@@ -783,6 +871,7 @@ object PlaybackHost {
         val http = streamFactory(s.headers)
         val ladder = containerLadder(s.type, s.mime)
         val mime = ladder.getOrNull(containerAttempt.coerceIn(0, ladder.lastIndex))
+        Perf.mark("host.url " + s.url)   // debug builds only (Perf), for probing a copy by hand
         Perf.mark("host.prepare ${s.provider} ${s.type} ${s.height}p “${s.label}” " + runCatching { java.net.URI(s.url).host }.getOrDefault("?"))
         val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
         val keep = p.currentPosition
@@ -1037,8 +1126,11 @@ object PlaybackHost {
                 val buffered = p.bufferedPosition
                 val moving = buffered > lastBuffered
                 lastBuffered = buffered
+                // Film already downloaded well ahead of the picture is a renderer pause,
+                // never the server's fault (see host.renderpause above).
+                val downloadedAhead = buffered - p.currentPosition >= 5_000L
                 val stuck = !ready && p.playWhenReady && !failed && chosen != null &&
-                    !handedOver && !lastHope && !moving
+                    !handedOver && !lastHope && !moving && !downloadedAhead
                 stalledFor = if (stuck) stalledFor + 1 else 0
                 val grace = chosen?.stallGraceSec ?: 9
                 if (stalledFor < grace) continue

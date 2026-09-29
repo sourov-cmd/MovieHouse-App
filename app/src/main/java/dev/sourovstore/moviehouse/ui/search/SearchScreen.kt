@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -21,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -93,6 +96,23 @@ fun SearchScreen(
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    /*
+     * THE KEYBOARD GOES AWAY WHEN THE WORDS ARE DONE (2026-09-29)
+     * -------------------------------------------------------------------------
+     * The box kept its focus after a search, so the keyboard stayed up under the results
+     * and — worse — came straight back the moment the viewer returned from a title (the
+     * window regains focus, the focused box asks for the keyboard again). With a floating
+     * film on screen that keyboard also shoves the window half-way up the page (measured
+     * on the test phone: window top at y 1176 instead of 1996), right where the viewer's
+     * finger is heading for the results. The Search key and opening a title both put the
+     * keyboard away and let go of the box.
+     */
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    fun putKeyboardAway() {
+        runCatching { keyboard?.hide() }
+        runCatching { focusManager.clearFocus(force = true) }
+    }
     var recents by remember { mutableStateOf(Settings.recentSearches()) }
     var top by remember { mutableStateOf<TopSearches?>(null) }
     /*
@@ -274,6 +294,7 @@ fun SearchScreen(
                         textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                         cursorBrush = SolidColor(MhRed),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { putKeyboardAway() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus)
                     )
                 }
@@ -448,6 +469,7 @@ fun SearchScreen(
                         Settings.rememberSearch(query.trim())
                         recents = Settings.recentSearches()
                     }
+                    putKeyboardAway()
                     onOpen(c)
                 }
             }
