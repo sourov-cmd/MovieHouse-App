@@ -100,7 +100,10 @@ fun DetailScreen(
     var season by remember(type, id) { mutableStateOf(1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
     var tab by remember(type, id) { mutableStateOf(0) }
-    var inList by remember(type, id) { mutableStateOf(false) }
+    // The account's own list (MyList) — kept, synced, and the same tick on every page.
+    var inList by remember(type, id) {
+        mutableStateOf(dev.sourovstore.moviehouse.data.MyList.contains(type, id, mbCard?.mbId))
+    }
     // Coming back from the full screen player, the small player picks the film up where
     // it was left, with the same server and no loading.
     /*
@@ -593,6 +596,13 @@ fun DetailScreen(
     val episodeRuntime =
         if (isTv) episodes?.episodes?.firstOrNull { it.number == epNow }?.runtime else d.runtime
 
+    // The player's notification (BackgroundPlay) asks this page what "previous" and "next"
+    // episode mean; its answer follows the chip.
+    val epCount = if (isTv) (episodes?.episodes?.size ?: d.seasons.firstOrNull { it.number == season }?.episodes ?: 0) else 0
+    LaunchedEffect(d.type, d.id, snNow, epNow, epCount) {
+        dev.sourovstore.moviehouse.ui.player.MediaNav.set(d.type, d.id, snNow, epNow, epCount) { n -> epChip = n }
+    }
+
     // Coming back from the full screen player: it wrote down where it got to and which
     // episode it ended on, so the page follows it rather than the other way round.
     LaunchedEffect(Unit) {
@@ -663,6 +673,17 @@ fun DetailScreen(
         PlaybackHost.closedSeq,
     ) {
         if (comingSoon) return@LaunchedEffect
+        /*
+         * THE PAGE THAT WAS CLOSED DOES NOT START AGAIN (lab, 2026-09-29). The window's close
+         * cross ends the film (closedSeq goes up) and then finishes this very page; the page is
+         * still composed for a few frames, saw the new closedSeq and started its film again —
+         * measured: `watch.pip closed by the cross` → `host.state=IDLE` → 170 ms later
+         * `begin host movie/…` and the sound playing with no page on screen. closedSeq is meant
+         * for the OTHER page, the one left in front; a page on its way out never asks.
+         */
+        if (generateSequence(playContext) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.isFinishing == true
+        ) return@LaunchedEffect
         // Coming forward onto a film that is already this page's — most often straight out of
         // the full screen player — keeps the exact stream the viewer left running, audio and
         // all, instead of re-resolving the title's opening edition and reloading (owner,
@@ -779,7 +800,22 @@ fun DetailScreen(
                 item {
                     WatchActionRow(
                         inList = inList,
-                        onList = { inList = !inList },
+                        onList = {
+                            // What the list keeps: the card this page was opened with when it is
+                            // an origin title (its editions and ids live on it), otherwise one
+                            // made from the page itself. Opening it later is the same as here.
+                            val card = mbCard ?: dev.sourovstore.moviehouse.data.Card(
+                                id = d.id, type = d.type, title = d.title, year = d.year,
+                                poster = d.poster, backdrop = d.backdrop, score = d.score,
+                                overview = d.overview,
+                            )
+                            inList = dev.sourovstore.moviehouse.data.MyList.toggle(card)
+                            android.widget.Toast.makeText(
+                                shareContext,
+                                if (inList) "Added to My List" else "Removed from My List",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
                         onShare = {
                             // A link to the title, like theirs — see ShareLink.
                             val reg = MbRegistry.get(d.id)

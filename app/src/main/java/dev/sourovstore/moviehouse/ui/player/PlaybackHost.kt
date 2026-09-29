@@ -106,6 +106,13 @@ object PlaybackHost {
     var failed by mutableStateOf(false)
         private set
     /**
+     * The film played to its end. Not "loading": every spinner reads `!ready`, and an ended
+     * film is not ready, so the finished film sat under a spinner that never went away
+     * (lab, 2026-09-29, a download watched to its last second).
+     */
+    var ended by mutableStateOf(false)
+        private set
+    /**
      * False until the player really is playing. It used to start life as `true`, which is
      * how Home pressed during the wait before the first frame opened a floating window over
      * a black rectangle (owner, 2026-09-25).
@@ -142,6 +149,8 @@ object PlaybackHost {
         private set
 
     private var exo: ExoPlayer? = null
+    /** Kept from the first [player] call, for what has to happen without a page (BackgroundPlay). */
+    private var appContext: Context? = null
     private var attached: SurfaceView? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var resolveJob: Job? = null
@@ -240,6 +249,23 @@ object PlaybackHost {
          * landed, which is what a scrub is for.
          */
         .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        /*
+         * BACKGROUND PLAY (owner, 2026-09-29 — see BackgroundPlay). A film that may go on
+         * playing with the screen off needs what every media app has: audio focus (a call
+         * or another player pauses it), a pause when the headphones come out, and a wake
+         * lock while it streams. ±10 s is what the notification's seek buttons move.
+         */
+        .setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 /*
@@ -320,6 +346,7 @@ object PlaybackHost {
             playWhenReady = true
             addListener(listener)
             exo = this
+            appContext = context.applicationContext
             startTicker()
         }
 
@@ -330,6 +357,9 @@ object PlaybackHost {
                 Player.STATE_READY -> "READY"; else -> "ENDED"
             } + " pos=" + (exo?.currentPosition ?: -1) + " buf=" + (exo?.bufferedPosition ?: -1))
             ready = state == Player.STATE_READY
+            ended = state == Player.STATE_ENDED
+            // "Delete finished downloads" (Settings): a download watched to its end frees its space.
+            if (state == Player.STATE_ENDED) offlineId?.let { id -> appContext?.let { deleteWatchedDownload(it, id) } }
             if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {
                 val now = System.currentTimeMillis()
                 // The viewer emptied this buffer themselves a moment ago (see lastSeekAt).
@@ -368,7 +398,11 @@ object PlaybackHost {
             }
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playing = isPlaying
+            // Background play on: the first sound of a film brings its notification up.
+            if (isPlaying) appContext?.let { BackgroundPlay.onHostPlaying(it) }
+        }
 
         /**
          * SUBTITLES BELONG TO THE PLAYBACK, NOT TO ONE SCREEN.
@@ -612,6 +646,14 @@ object PlaybackHost {
         if (mini) WatchWindow.requestClose()
         saveProgress()
         resetFor(want, resumeFrom, keepRung)
+        if (blockedByWifiOnly()) {
+            failed = true
+            status = "Wi-Fi only streaming is on. Connect to Wi-Fi, or turn it off in Settings."
+            p.stop()
+            p.clearMediaItems()
+            Perf.mark("host.blocked wifi-only")
+            return
+        }
         status = "Finding the best server"
         p.stop()
         p.clearMediaItems()
@@ -627,7 +669,7 @@ object PlaybackHost {
         target = want
         sources = emptyList()
         chosen = null
-        ready = false
+        ready = false; ended = false
         started = false
         failed = false
         handedOver = false
@@ -844,6 +886,48 @@ object PlaybackHost {
      * and continue on the way back. Nobody is watching a video they cannot see, and the
      * battery report of 2026-08-24 is why this is not left running.
      */
+    /**
+     * SETTINGS THAT NOW REACH THE SMALL SCREEN (owner, 2026-09-29: *"Settings এর সাথে সবকিছুই
+     * ঠিকঠাক আছে কি না"*). "Streaming quality" was only ever applied by the full screen
+     * player (settingsHeightCap), and "Data saver" by nothing at all. The page, both floating
+     * windows and background play all run on this player, so the viewer's ceiling is set
+     * here too, before every prepare: their explicit choice, and 480p on mobile data when
+     * Data saver is on. "Auto" / "Highest available" set no ceiling, exactly as before.
+     */
+    private fun applyQualityCap(p: ExoPlayer) {
+        runCatching {
+            val ctx = appContext
+            val cap = settingsHeightCap(if (ctx != null) screenPictureHeight(ctx) else 0)
+            val b = p.trackSelectionParameters.buildUpon()
+            if (cap > 0) b.setMaxVideoSize(Int.MAX_VALUE, cap) else b.clearVideoSizeConstraints()
+            p.trackSelectionParameters = b.build()
+        }
+    }
+
+    /** "Wi-Fi only streaming" (Settings): no film starts over mobile data. Downloads still play. */
+    private fun blockedByWifiOnly(): Boolean =
+        Settings.wifiOnlyStreaming && dev.sourovstore.moviehouse.data.Connectivity.online &&
+            dev.sourovstore.moviehouse.data.Connectivity.metered
+
+        /** The switch existed and did nothing until 1.2.36; the shelf's own delete does the same two things. */
+    private fun deleteWatchedDownload(context: Context, id: String) {
+        if (!Settings.deleteWatched) return
+        val d = dev.sourovstore.moviehouse.download.Downloads.byId(id) ?: return
+        val m = dev.sourovstore.moviehouse.download.DownloadMeta.fromBytes(d.request.data)
+        Perf.mark("host.offline ended -> delete $id (Delete finished downloads)")
+        scope.launch {
+            kotlinx.coroutines.delay(1_500)
+            runCatching { dev.sourovstore.moviehouse.download.PosterStore.forget(context, id) }
+            runCatching { dev.sourovstore.moviehouse.download.Downloads.remove(context, id) }
+            if (m != null) runCatching {
+                dev.sourovstore.moviehouse.download.DownloadSync.forget(m.type, m.tmdbId, m.season, m.episode)
+            }
+        }
+    }
+
+    /** The player if one was ever built — never builds one. */
+    fun exoOrNull(): ExoPlayer? = exo
+
     fun pauseForBackground() {
         wasPlaying = exo?.isPlaying == true
         exo?.pause()
@@ -898,6 +982,7 @@ object PlaybackHost {
     /** The viewer dismissing playback: this is the only thing that ends it. */
     fun close() {
         saveProgress()
+        appContext?.let { BackgroundPlay.stop(it) }
         resolveJob?.cancel(); watchdog?.cancel()
         mini = false
         handedOver = false
@@ -905,7 +990,7 @@ object PlaybackHost {
         target = null
         offlineId = null; offlineRequest = null
         sources = emptyList(); chosen = null
-        ready = false; started = false; failed = false; status = ""
+        ready = false; ended = false; started = false; failed = false; status = ""
         position = 0L; duration = 0L
         attached = null
         exo?.let { it.stop(); it.clearVideoSurface(); it.clearMediaItems() }
@@ -1015,6 +1100,7 @@ object PlaybackHost {
                     .createMediaSource(off.toMediaItem())
             )
         } else p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
+        applyQualityCap(p)
         p.prepare()
         val t = target
         val resume = when {

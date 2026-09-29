@@ -1335,6 +1335,29 @@ object MovieBoxMobile {
         return out
     }
 
+    /**
+     * Pure: the same answer, kept apart by list — their search page shows "Everyone is
+     * searching" on its own and the film and series rankings under their own tabs
+     * (fragment_hot_search.xml in their own app: `everyone_search_rv`, then a ranking
+     * pager). Keys are theirs: `everyoneSearch`, `movie`, `tv`.
+     */
+    fun searchRankParts(json: JSONObject?): Map<String, JSONArray> {
+        val d = json?.optJSONObject("data") ?: return emptyMap()
+        val out = LinkedHashMap<String, JSONArray>()
+        for (key in arrayOf("everyoneSearch", "movie", "tv")) {
+            out[key] = d.optJSONArray(key) ?: JSONArray()
+        }
+        return out
+    }
+
+    /** [searchRank], by list. Empty on any failure. */
+    suspend fun searchRankByList(cfg: Cfg): Map<String, JSONArray> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || !ensureToken(cfg)) return@withContext emptyMap()
+        val path = cfg.path("searchRank", "/wefeed-mobile-bff/subject-api/search-rank")
+        val r = rotate(cfg, path, "GET", null) ?: return@withContext emptyMap()
+        searchRankParts(r.second)
+    }
+
     /** Their own top-searched titles. Empty on any failure — the screen simply has none. */
     suspend fun searchRank(cfg: Cfg): JSONArray = withContext(Dispatchers.IO) {
         if (!cfg.usable || !ensureToken(cfg)) return@withContext JSONArray()

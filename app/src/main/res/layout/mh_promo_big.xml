@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The recommendations notification, opened: the words on top, then two rows of five posters,
+  the last one "More >" (the reference app's own notification, measured off the owner's
+  recording at t=2.0-3.5 s). Every poster opens its own title; "More" opens the app.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="4dp">
+
+    <TextView
+        android:id="@+id/promo_title_big"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/promo_title"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b0" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b1" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b2" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b3" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b4" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b5" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b6" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b7" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b8" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+        </FrameLayout>
+        <FrameLayout style="@style/MhPromoCell">
+            <ImageView android:id="@+id/promo_b9" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+            <TextView android:id="@+id/promo_more" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#99000000" android:gravity="center" android:text="@string/promo_more" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

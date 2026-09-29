@@ -1,5 +1,37 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-30 round-3 (সবচেয়ে নতুন সত্য; নিচের round-2 ব্লক তার আগের)
+>
+> - **সবার জন্য লাইভ এখনো ১.২.৪ (26)**; KV/`app_config` ছোঁয়া হয়নি। **টেস্ট বিল্ড = ১.২.৩৬ (58)**,
+>   ব্রাঞ্চ `fix/round3-1236` (round-2 `fix/r2-audio-offline-share` ১.২.৩৫-এর উপরে; ১.২.৩৫ কখনো
+>   মার্জ/রিলিজ হয়নি, তাই মালিক APK পাননি)। round-2-এর ৭টা কাজ ল্যাব এমুলেটরে এক এক করে যাচাই হয়েছে।
+> - **নতুন:** My List সত্যিকারের (`data/MyList.kt`, `ui/history/MyListScreen.kt`, সার্ভার
+>   `gateway/account/list.js` + `migrations/0007_my_list.sql` → `/v1/list`; **mh-account-এ ডিপ্লয়
+>   মালিকের অনুমতির পরে**, না হলে লিস্ট শুধু ফোনে থাকে)। সার্চ বক্সে ঘুরতে থাকা হিন্ট + Search বোতাম
+>   (`ui/search/SearchHints.kt`, শব্দগুলো ফোনে ক্যাশ; ফেচ হয় MainActivity স্টার্টআপে, **কখনো
+>   কম্পোজেবলে নয়** — MbHome-এ রাখায় HomeHeroScreenshotTest ফ্লেকি হয়েছিল)। Recent ভাঁজ/More/Clear
+>   ডায়ালগ, Everyone is searching (আসল ডেটা থাকলেই), Top Searches Movies/Series। প্রোমো নোটিফিকেশন
+>   (`notify/PromoNotice.kt`, ৩ পোস্টার/৫×২ + More, সরানো যায়, ৬ ঘণ্টায় রিফ্রেশ)। New episodes
+>   (`notify/NewEpisodes.kt`, My List-এর সিরিজ, Mutex)। Background play (`ui/player/BackgroundPlay.kt`,
+>   Settings-এ অপশনাল, ডিফল্ট অফ)।
+> - **Background play-এর শেখা (media3 1.11):** সার্ভিসের ভিতরে বানানো সেশন `addSession()` না করলে
+>   নোটিফিকেশন/ফোরগ্রাউন্ড হয় না। সিস্টেম মিডিয়া প্যানেল শুধু BACK/FORWARD/OVERFLOW স্লট নেয়
+>   (`*_SECONDARY` বাদ পড়ে), আর ±10 কাস্টম `SessionCommand` হতে হয় — ফিল্মে [−10][⏯][+10],
+>   এপিসোডে [⏮][⏯][⏭] + ±10। নোটিফিকেশন ট্যাপ → `PlayerReturnActivity` (নতুন উইন্ডো, তাই শেড বন্ধ হয়)।
+> - **এই রাউন্ডে ধরা ও ঠিক করা বাগ:** (১) PiP-এর ✕ চাপার পর একই পেজ `closedSeq` দেখে ফিল্ম আবার চালু
+>   করত (১.২.৩১ থেকে) — এখন finishing পেজ কখনো চালু করে না। (২) নোটিফিকেশনের ⏭-এ PiP নিজে বন্ধ হত
+>   (`live` ক্ষণিক false) — এখন শুধু target null/failed/অন্য টাইটেল হলে। (৩) শেষ হওয়া ফিল্মে স্পিনার
+>   ঘুরত — `PlaybackHost.ended`। (৪) প্যানেল খোলা থাকলে বার/চিপ নিচে থাকত ও ফুটনোট চিপের উপর আঁকা হত —
+>   এখন প্যানেল খুললে কন্ট্রোল লুকায় (MovieBox-এর মতো)।
+> - Settings: মরা টগল (Autoplay previews, Smart downloads, Offers) সরানো; Wi-Fi only streaming,
+>   Data saver (মিটারড নেটে ≤480p, ল্যাবে 854x480), Streaming quality, Delete finished downloads —
+>   সব ল্যাবে প্রমাণিত।
+> - ল্যাব: ডেডিকেটেড সার্ভার (৩ দিনের ট্রায়াল) এমুলেটর `mh34`; মিটারড নেট = `cmd wifi
+>   connect-network AndroidWifi open -m` (Wi-Fi বন্ধ করলে এমুলেটরে কোনো নেটই থাকে না)।
+>   সেশনের অবস্থা `dumpsys media_session`, অডিও `dumpsys audio`; PiP ✕ = উইন্ডো ট্যাপ + ০.৬ s পরে ✕,
+>   একই `adb shell` কমান্ডে।
+> - ইউনিট টেস্ট ৭৩৩/৭৩৩ (`round3/Round3LogicTest`)।
+
 > ## ⬛ CURRENT STATE — 2026-09-29 round-2 (সবচেয়ে নতুন সত্য; নিচের ব্লকগুলো তার আগের)
 >
 > - **সবার জন্য লাইভ এখনো ১.২.৪ (26)** — KV / `apk_parts` / `app_config` **ছোঁয়া হয়নি**।

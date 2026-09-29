@@ -22,6 +22,7 @@ import { mhSecret } from "./secrets.js";
 import { adminRoute, adAdminList } from "./admin.js";
 import { appRoute, mhVersionGate } from "./app.js";
 import { progressRoute } from "./progress.js";
+import { listRoute } from "./list.js";
 
 const BUILD = "mh-account-2026-09-09b";
 
@@ -100,6 +101,9 @@ export default {
     // অ্যাকাউন্ট অনুযায়ী Watch History (USE_PROGRESS=1 হলেই)
     const pgRes = progressRoute(request, env, ctx, p);
     if (pgRes) return pgRes;
+    // অ্যাকাউন্টের "My List" (মালিক, ২০২৬-০৯-২৯) — list.js
+    const lsRes = listRoute(request, env, ctx, p);
+    if (lsRes) return lsRes;
 
     return new Response(JSON.stringify({ error: "not_found" }), {
       status: 404,

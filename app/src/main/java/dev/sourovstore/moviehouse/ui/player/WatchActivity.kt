@@ -300,11 +300,15 @@ class WatchActivity : ComponentActivity() {
             if (inPip) Pip.update(Pip.Frontmost.aspect, Pip.Frontmost.playing)
         }
 
-        // A floating page whose film is over — ended, failed, or replaced by a film another
-        // page started — has nothing left to float.
-        LaunchedEffect(inPip, PlaybackHost.target, PlaybackHost.live, Pip.Frontmost.fullscreen) {
+        // A floating page whose film is over — closed, failed, or replaced by a film another
+        // page started — has nothing left to float. NOT while the next episode is being
+        // fetched: the notification's ⏭ (BackgroundPlay/MediaNav) re-opens the host, and for
+        // that moment `live` is false (no source chosen yet) — measured on the lab emulator,
+        // 2026-09-29: the window closed itself on ⏭ ("watch.pip film gone -> finish") and the
+        // sound went on with no page to come back to.
+        LaunchedEffect(inPip, PlaybackHost.target, PlaybackHost.failed, Pip.Frontmost.fullscreen) {
             val top = stack.lastOrNull()
-            if (inPip && floatsAsPage(top) && (!PlaybackHost.live || !ownsFilm())) {
+            if (inPip && floatsAsPage(top) && (PlaybackHost.target == null || PlaybackHost.failed || !ownsFilm())) {
                 Perf.mark("watch.pip film gone -> finish")
                 closingQuietly = true
                 finish()
@@ -596,7 +600,10 @@ class WatchActivity : ComponentActivity() {
         super.onStop()
         // Gone from sight without a window (Home on a paused film, the screen switched
         // off): the film waits, and continues on the way back (battery report 2026-08-24).
-        if (!inPip && !isFinishing && ownsFilm() && PlaybackHost.live && !isInPictureInPictureModeSafe()) {
+        // Background play on (Settings): the film goes on, with its notification (BackgroundPlay).
+        if (!inPip && !isFinishing && ownsFilm() && PlaybackHost.live && !isInPictureInPictureModeSafe() &&
+            !BackgroundPlay.keepsPlaying()
+        ) {
             wasPlayingWhenStopped = true
             PlaybackHost.pauseForBackground()
         }

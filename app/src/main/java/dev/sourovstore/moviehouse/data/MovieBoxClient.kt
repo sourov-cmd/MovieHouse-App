@@ -2070,6 +2070,17 @@ object MovieBoxClient {
         }.getOrElse { emptyList() }
     }
 
+    /** [topSearched], kept apart by their own lists: `everyoneSearch`, `movie`, `tv`. */
+    suspend fun topSearchedByList(): Map<String, List<MbHit>> = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext emptyMap()
+        val mob = r.mobile ?: return@withContext emptyMap()
+        if (!r.enabled) return@withContext emptyMap()
+        runCatching {
+            MovieBoxAdult.ensure()
+            MovieBoxMobile.searchRankByList(mob).mapValues { (_, v) -> hitsFrom(v) }
+        }.getOrElse { emptyMap() }
+    }
+
     /** One page of the music section, or empty when it is off. */
     suspend fun musicShelf(page: Int = 1): MbPage = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext MbPage(emptyList(), false)

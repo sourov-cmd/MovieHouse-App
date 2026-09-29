@@ -243,7 +243,7 @@ fun InlineStage(
             )
         )
 
-        if (!PlaybackHost.ready && !PlaybackHost.failed) {
+        if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
             Column(
                 Modifier.matchParentSize().padding(8.dp),
                 verticalArrangement = Arrangement.Center,
@@ -548,7 +548,7 @@ fun MiniWindow(onOpen: () -> Unit) {
                 .clickable { controls = true }
         ) {
             FittedPicture(aspect, Modifier.fillMaxSize())
-            if (!PlaybackHost.ready && !PlaybackHost.failed) {
+            if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
                 Box(Modifier.matchParentSize(), Alignment.Center) {
                     CircularProgressIndicator(
                         color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp),
@@ -711,7 +711,7 @@ fun PipStage() {
          * seek inside the buffer (the usual ±10 s) never flashes one.
          */
         var showWait by remember { mutableStateOf(false) }
-        val waiting = !PlaybackHost.ready && !PlaybackHost.failed && PlaybackHost.target != null
+        val waiting = !PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended && PlaybackHost.target != null
         LaunchedEffect(waiting) {
             if (!waiting) { showWait = false; return@LaunchedEffect }
             delay(400); showWait = true

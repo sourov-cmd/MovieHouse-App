@@ -50,6 +50,9 @@ internal sealed interface Screen {
     data object SettingsPage : Screen
     data object History : Screen
 
+    /** The account's own list (owner, 2026-09-29 — see MyList). */
+    data object MyListPage : Screen
+
     /** [mbCard] is set only for a title that exists in MovieBox's catalogue and not
      *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
     data class Detail(val type: String, val id: Int, val mbCard: Card? = null) : Screen
@@ -83,7 +86,7 @@ internal sealed interface Screen {
         val ALL: List<Screen>
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
-                SettingsPage, History, Detail("movie", 1), Play("movie", 1, null, null, ""),
+                SettingsPage, History, MyListPage, Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
             )
 

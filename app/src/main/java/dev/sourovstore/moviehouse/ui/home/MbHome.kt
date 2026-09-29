@@ -444,11 +444,28 @@ private fun MbTopBar(
             ) {
                 IconSearch(16.dp, Color(0xFFCFCFCF))
                 Spacer(Modifier.width(8.dp))
+                // Their box shows one of their most-searched titles at a time and turns it
+                // over every few seconds; its Search button searches that title (see
+                // SearchHints). Nothing to suggest yet: the old words.
+                val hint = dev.sourovstore.moviehouse.ui.search.SearchHints.current
+                dev.sourovstore.moviehouse.ui.search.RotateSearchHints()
                 Text(
-                    "Search movies, series, shorts",
+                    hint ?: "Search movies, series, shorts",
                     color = Color(0xFFCFCFCF), fontSize = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (hint != null) {
+                    Text(
+                        "Search",
+                        color = dev.sourovstore.moviehouse.ui.theme.MhRed,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            dev.sourovstore.moviehouse.ui.search.SearchMemory.startWith = hint
+                            onSearch()
+                        }.padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+                    )
+                }
             }
             Spacer(Modifier.width(4.dp))
         }

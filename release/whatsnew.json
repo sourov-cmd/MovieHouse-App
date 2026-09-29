@@ -7,6 +7,41 @@
  },
  "releases": [
   {
+   "versionCode": 58,
+   "versionName": "1.2.36",
+   "date": "2026-09-30",
+   "highlights": [
+    {
+     "title": "My List that keeps your picks",
+     "body": "Tap Add to list on any movie or series and find it again under My List, on every phone you sign in to."
+    },
+    {
+     "title": "A smarter search box",
+     "body": "The search box suggests what people are watching right now. Tap Search to look it up, or type your own."
+    },
+    {
+     "title": "Search remembers what you asked",
+     "body": "Recent searches are kept the moment you press Search, fold neatly, and clear only after you confirm."
+    },
+    {
+     "title": "Popular picks in your notifications",
+     "body": "See today's hot movies and series in one notification and open any of them with a tap. Swipe it away any time."
+    },
+    {
+     "title": "Keep listening in the background",
+     "body": "Turn on Background play in Settings to keep the sound going with the screen off, with play, pause, skip 10 seconds, next episode and a progress bar in your notifications."
+    },
+    {
+     "title": "New episode alerts",
+     "body": "Series in My List tell you when a new episode arrives."
+    },
+    {
+     "title": "Settings that do what they say",
+     "body": "Wi-Fi only streaming, Data saver, Streaming quality and Delete finished downloads now work everywhere, including the floating window."
+    }
+   ]
+  },
+  {
    "versionCode": 57,
    "versionName": "1.2.35",
    "date": "2026-09-29",

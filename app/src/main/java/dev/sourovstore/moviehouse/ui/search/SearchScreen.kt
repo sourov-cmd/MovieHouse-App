@@ -3,11 +3,13 @@ package dev.sourovstore.moviehouse.ui.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,7 +85,11 @@ fun SearchScreen(
      * had reached — lived in `remember`, and opening a title unmounts this screen. So it all
      * lives in [SearchMemory] now: process-wide, dropped when the viewer clears the box.
      */
-    var query by remember { mutableStateOf(SearchMemory.query) }
+    var query by remember {
+        mutableStateOf(SearchMemory.startWith?.also { SearchMemory.startWith = null }?.let { w ->
+            Settings.rememberSearch(w); w
+        } ?: SearchMemory.query)
+    }
     /** Their own search tab, by their own spelling ("All", "Movie", "TV", "Music"…). */
     var tab by remember { mutableStateOf(SearchMemory.tab) }
     var results by remember { mutableStateOf(SearchMemory.results) }
@@ -124,6 +130,17 @@ fun SearchScreen(
      * their "everyone is searching" rows when they have any), so this is theirs, not ours.
      */
     var originTop by remember { mutableStateOf<List<Card>>(emptyList()) }
+    /** Their search page, list by list (see MovieBoxMobile.searchRankParts). */
+    var originEveryone by remember { mutableStateOf<List<Card>>(emptyList()) }
+    var originFilms by remember { mutableStateOf<List<Card>>(emptyList()) }
+    var originSeries by remember { mutableStateOf<List<Card>>(emptyList()) }
+    /** Which ranking is open under "Top Searches": their films, or their series. */
+    var rankTab by remember { mutableStateOf(SearchMemory.rankTab) }
+    /** Asking before wiping every recent search, in their words (owner, 2026-09-29). */
+    var askClear by remember { mutableStateOf(false) }
+    /** The recent words fold to two rows until the viewer opens them, like theirs. */
+    var recentsOpen by remember { mutableStateOf(false) }
+    RotateSearchHints(active = query.isEmpty())
 
     // The keyboard is only asked for on a page that is not already showing results, so
     // coming back from a title does not throw the keyboard over what you were reading.
@@ -131,11 +148,16 @@ fun SearchScreen(
     LaunchedEffect(Unit) { runCatching { Api.searches() }.onSuccess { top = it } }
     LaunchedEffect(Unit) {
         if (Sources.legacy) return@LaunchedEffect
-        runCatching { MovieBoxClient.topSearched() }.onSuccess { hits ->
-            originTop = MovieBoxCards.cards(
-                hits, have = emptySet(), collapseEditions = true,
+        runCatching { MovieBoxClient.topSearchedByList() }.onSuccess { parts ->
+            fun cardsOf(k: String) = MovieBoxCards.cards(
+                parts[k].orEmpty(), have = emptySet(), collapseEditions = true,
                 adultAllowed = Settings.adultOnHome(),
             )
+            originEveryone = cardsOf("everyoneSearch")
+            originFilms = cardsOf("movie")
+            originSeries = cardsOf("tv")
+            originTop = originEveryone + originFilms + originSeries
+            SearchHints.offer(originEveryone, originFilms, originSeries)
         }
     }
 
@@ -285,7 +307,11 @@ fun SearchScreen(
                 Spacer(Modifier.width(9.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
-                        Text("Search games, shows, movies...", color = Color(0xFF8C8C8C), fontSize = 14.sp)
+                        Text(
+                            SearchHints.current ?: "Search movies, series, shorts",
+                            color = Color(0xFF8C8C8C), fontSize = 14.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     BasicTextField(
                         value = query,
@@ -294,7 +320,18 @@ fun SearchScreen(
                         textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                         cursorBrush = SolidColor(MhRed),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { putKeyboardAway() }),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            // The Search key on an empty box searches the title the box is
+                            // suggesting, and a search that was asked for is a recent one
+                            // (the reference app keeps it the moment Search is pressed).
+                            if (query.isBlank()) SearchHints.current?.let { query = it }
+                            if (query.isNotBlank()) {
+                                Settings.rememberSearch(query.trim())
+                                recents = Settings.recentSearches()
+                            }
+                            suggestOpen = false
+                            putKeyboardAway()
+                        }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus)
                     )
                 }
@@ -323,7 +360,12 @@ fun SearchScreen(
          * The labels are ours; the words on the wire are theirs, and the origin is never
          * named on screen (owner's rule, guarded by NoSourceNameInUiTest).
          */
-        val idle = if (!Sources.legacy && originTop.isNotEmpty()) originTop else trending
+        val ranked = when {
+            rankTab == "tv" && originSeries.isNotEmpty() -> originSeries
+            originFilms.isNotEmpty() -> originFilms
+            else -> originTop
+        }
+        val idle = if (!Sources.legacy && ranked.isNotEmpty()) ranked else trending
         val showing = if (query.isBlank()) idle else results
         if (query.isNotBlank()) {
             LazyRow(
@@ -344,11 +386,22 @@ fun SearchScreen(
             }
         }
         val liveTop = top
-        // "Everyone is searching" is a claim about our own viewers, so it is only made when
-        // there are really enough of their searches behind it. Until then this says
-        // "Trending now" and shows TMDB's list, which is true and checkable.
+        /*
+         * "EVERYONE IS SEARCHING" IS THEIR LIST, OR OURS — NEVER A GUESS (owner, 2026-09-29)
+         * ---------------------------------------------------------------------------
+         * Their page (fragment_hot_search.xml) shows it only when it has rows: our own
+         * viewers' searches when there are enough of them, otherwise the origin's own
+         * `everyoneSearch` rows. Measured 2026-09-29 (US and BD): `everyoneSearch` was
+         * empty, and on such a day the heading is simply not drawn — a "Trending now" row
+         * standing in for it was ours, not theirs, and the ranking below already shows
+         * what is trending.
+         */
         val enough = liveTop != null && liveTop.enough && liveTop.items.isNotEmpty()
-        val chipTerms = if (enough) liveTop!!.items.map { it.q } else showing.take(8).map { it.title }
+        val chipTerms = when {
+            enough -> liveTop!!.items.map { it.q }
+            originEveryone.isNotEmpty() -> originEveryone.take(10).map { SearchHints.clean(it.title) }
+            else -> emptyList()
+        }
 
         if (query.isBlank()) {
             if (recents.isNotEmpty()) {
@@ -362,39 +415,80 @@ fun SearchScreen(
                         "Clear",
                         color = MhTextSecondary,
                         fontSize = 13.sp,
-                        modifier = Modifier.clickable { Settings.clearRecentSearches(); recents = emptyList() }
+                        modifier = Modifier.clickable { askClear = true }.padding(4.dp)
                     )
                 }
-                LazyRow(
+                val shown = if (recentsOpen) recents else recents.take(RECENT_FOLDED)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    items(recents) { term -> TermChip(term) { query = term } }
+                    shown.forEach { term -> TermChip(term) { query = term } }
+                    if (recents.size > RECENT_FOLDED) {
+                        TermChip(if (recentsOpen) "Show less" else "More") { recentsOpen = !recentsOpen }
+                    }
                 }
             }
             if (chipTerms.isNotEmpty()) {
                 Text(
-                    if (enough) "Everyone is searching" else "Trending now",
+                    "Everyone is searching",
                     color = Color.White,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 16.dp, top = 6.dp)
                 )
-                LazyRow(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    items(chipTerms) { term -> TermChip(term) { query = term } }
+                    chipTerms.take(10).forEach { term -> TermChip(term) { query = term } }
                 }
             }
-            Text(
-                "Top Searches",
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Top Searches",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (originFilms.isNotEmpty() && originSeries.isNotEmpty()) {
+                    KindChip("Movies", rankTab != "tv") { rankTab = "movie"; SearchMemory.rankTab = "movie" }
+                    Spacer(Modifier.width(8.dp))
+                    KindChip("Series", rankTab == "tv") { rankTab = "tv"; SearchMemory.rankTab = "tv" }
+                }
+            }
+        }
+        if (askClear) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { askClear = false },
+                containerColor = Color(0xFF1E1E22),
+                title = { Text("Clear all recent searches?", color = Color.White, fontSize = 17.sp) },
+                text = {
+                    Text(
+                        "This can\u2019t be undone and you\u2019ll remove all your recent searches.",
+                        color = MhTextSecondary, fontSize = 14.sp,
+                    )
+                },
+                dismissButton = {
+                    Text(
+                        "Cancel", color = MhTextSecondary, fontSize = 14.sp,
+                        modifier = Modifier.clickable { askClear = false }.padding(10.dp),
+                    )
+                },
+                confirmButton = {
+                    Text(
+                        "Clear", color = MhRed, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            Settings.clearRecentSearches(); recents = emptyList(); askClear = false
+                        }.padding(10.dp),
+                    )
+                },
             )
         }
 
@@ -460,8 +554,8 @@ fun SearchScreen(
         }
 
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(showing) { c ->
-                ResultRow(c, query.trim()) {
+            itemsIndexed(showing) { i, c ->
+                ResultRow(c, query.trim(), rank = if (query.isBlank() && !Sources.legacy && ranked.isNotEmpty()) i + 1 else null) {
                     suggestOpen = false
                     // Remembered when a search actually leads somewhere, never on the way
                     // there: half-typed words would otherwise fill the list.
@@ -506,6 +600,10 @@ internal object SearchMemory {
         private set
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
+    /** Which ranking was open, kept like everything else on this page. */
+    var rankTab: String = "movie"
+    /** A search asked for from outside the page (the home box's Search button). */
+    var startWith: String? = null
 
     fun put(query: String, tab: String, results: List<Card>, page: Int, more: Boolean) {
         // A fresh search starts at the top; the same search coming back keeps its place.
@@ -517,6 +615,9 @@ internal object SearchMemory {
         this.more = more
     }
 }
+
+/** How many recent words show before "More" (two rows on a phone, like theirs). */
+private const val RECENT_FOLDED = 6
 
 /** Our labels for their search tabs, in the order a viewer is likeliest to want them. */
 private val SEARCH_CHIPS = listOf(
@@ -530,11 +631,19 @@ private val SEARCH_CHIPS = listOf(
 )
 
 @Composable
-private fun ResultRow(c: Card, query: String, onOpen: () -> Unit) {
+private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (rank != null) {
+            // Their ranking marks every row with its place, the first three in colour.
+            Box(
+                Modifier.padding(end = 8.dp).size(18.dp).clip(RoundedCornerShape(4.dp))
+                    .background(if (rank <= 3) MhRed else Color(0xFF3A3A3F)),
+                contentAlignment = Alignment.Center,
+            ) { Text("$rank", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        }
         WideArtwork(
             backdrop = c.backdrop,
             poster = c.poster,

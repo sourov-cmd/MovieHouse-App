@@ -1190,7 +1190,9 @@ fun PlayerScreen(
      * do to a battery and is not what the viewer asked for. Written as its own tool so the
      * inline player and Clips behave the same way — see PauseWhenAway.
      */
-    PauseWhenAway(player) {
+    // Background play (Settings, see BackgroundPlay) keeps the host's film going; a player
+    // of this screen's own has no notification behind it, so it still waits.
+    PauseWhenAway(player, keepPlaying = { borrowed != null && BackgroundPlay.keepsPlaying() }) {
         Settings.saveProgress(type, id, season, episode, player.currentPosition, duration, mbId)
     }
 
@@ -1631,7 +1633,10 @@ fun PlayerScreen(
         AnimatedVisibility(
             // In the floating window the platform draws no chrome and there is no room for
             // ours either: PiP shows the picture and nothing else.
-            visible = controls && !locked && coachStep < 0 && !Pip.activeFor(activity),
+            // A settings panel open is the panel over the picture and nothing else, like theirs
+            // (owner's screenshot, 2026-09-29): the bars and chips stood under the panel and its
+            // footnote was drawn across Speed / Audio / Quality (lab, 1.2.36).
+            visible = controls && !locked && coachStep < 0 && !Pip.activeFor(activity) && sheet == Sheet.NONE,
             enter = fadeIn(), exit = fadeOut(),
         ) {
             /*
@@ -2377,7 +2382,14 @@ fun qualityLabel(list: List<QualityOption>, cap: Int, playingHeight: Int = 0): S
  * so a small or oddly-reported screen never drops a film below what it could play before.
  * Low/Medium/High stay exactly as they were — a viewer's explicit choice is never widened.
  */
-fun settingsHeightCap(screenHeightPx: Int = 0): Int = when (Settings.streamQuality) {
+fun settingsHeightCap(screenHeightPx: Int = 0): Int {
+    val base = chosenHeightCap(screenHeightPx)
+    // "Data saver" (Settings → Data): 480p at most while on mobile data (owner, 2026-09-29 —
+    // the switch was there and did nothing). On Wi-Fi the viewer's own choice stands.
+    return if (Settings.dataSaver && dev.sourovstore.moviehouse.data.Connectivity.metered && (base == 0 || base > 480)) 480 else base
+}
+
+private fun chosenHeightCap(screenHeightPx: Int): Int = when (Settings.streamQuality) {
     "Data saver", "Low" -> 480
     "Medium" -> 720
     "High" -> 1080

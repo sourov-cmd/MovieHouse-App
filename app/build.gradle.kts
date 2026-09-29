@@ -133,6 +133,7 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.datasource)
     implementation(libs.media3.database)
+    implementation(libs.media3.session)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.okhttp)
