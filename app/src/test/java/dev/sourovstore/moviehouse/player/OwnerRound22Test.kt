@@ -33,7 +33,7 @@ class OwnerRound22Test {
     @Test
     fun `coming back from the full screen never wipes the picture`() {
         val host = ui("player/PlaybackHost.kt")
-        val body = host.substringAfter("fun takeBack()").substringBefore("\n    }")
+        val body = host.substringAfter("fun takeBack(").substringBefore("\n    }")
         assertFalse(
             "takeBack() clears the video surface, which blacks the small screen while sound " +
                 "continues:\n$body",

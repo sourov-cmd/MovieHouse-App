@@ -49,7 +49,7 @@ object ShareLink {
              mbId: String?, mbPath: String?) {
         val link = linkFor(type, id, title, year, poster, mbId, mbPath)
         val name = title + (year?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
-        val text = "🎬 $name\nWatch it on MovieHouse:\n$link"
+        val text = "$name\nWatch it on MovieHouse:\n$link"
         val send = Intent(Intent.ACTION_SEND).apply {
             setType("text/plain")
             putExtra(Intent.EXTRA_SUBJECT, name)
