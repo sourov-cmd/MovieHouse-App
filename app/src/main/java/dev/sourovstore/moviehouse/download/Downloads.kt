@@ -397,6 +397,7 @@ object Downloads {
 
     fun remove(context: Context, id: String) {
         DownloadService.sendRemoveDownload(context, MhDownloadService::class.java, id, false)
+        OfflineSubs.remove(context, id)
         failed.remove(id)
         revision += 1
     }
