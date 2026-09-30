@@ -1111,15 +1111,9 @@ object PlaybackHost {
         if (off != null && s.id.startsWith("download:")) {
             // Straight out of the download cache with the download's own stream keys, and
             // never the network: this is the file that was saved, nothing else.
-            // With the captions saved beside the download (download/OfflineSubs.kt), tagged
-            // as the full screen tags them, so a full screen that adopts this player can
-            // switch them on by track selection alone.
-            val ac = appContext
             p.setMediaSource(
-                if (ac == null) DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.Downloads.readFactory(offlineOnly = true))
+                DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.Downloads.readFactory(offlineOnly = true))
                     .createMediaSource(off.toMediaItem())
-                else DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.OfflineSubs.readFactory(ac))
-                    .createMediaSource(dev.sourovstore.moviehouse.download.OfflineSubs.attach(ac, off.id, off.toMediaItem()))
             )
         } else p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
         applyQualityCap(p)

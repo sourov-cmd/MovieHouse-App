@@ -1,3 +1,8 @@
+> ## 2026-09-30 — 1.2.38 (60), branch feat/subdl-1238 (NOT merged)
+> - মালিকের নির্দেশে 1.2.37-এর "offline subtitles" (Download sheet-এর Subtitles সারি, OfflineSubs.kt, অফলাইন প্লেয়ারে attach) পুরো সরানো হয়েছে। PiP-এ Download sheet না দেখানোর ফিক্স আর My Space রাখা আছে।
+> - বাকি কাজ: প্লেয়ারের **Subtitle Download** প্যানেল (ui/player/SubtitleFinder.kt) — **আমাদের প্যানেলের ডিজাইন বদলানো যাবে না**, শুধু তালিকায় MovieBox-এর মতো বাড়তি (release-name) সাবটাইটেলগুলো আসবে। রেফারেন্স ভিডিও: মালিকের InShot_20260930_101619559.mp4 (MovieBox: "Awarapan 2 (Hindi)" সার্চ → লম্বা release-name তালিকা, ভাষা চিপ)।
+> - MovieBox (emulator-এ com.community.oneroom) APK packed — dex strings-এ কোনো subtitle endpoint নেই। endpoint জানতে traffic capture (mitmproxy + emulator proxy) লাগবে; অনুমান করা নিষেধ।
+
 # MovieHouse — HANDOFF
 
 > ## ⬛ CURRENT STATE — 2026-09-30 round-4: PR #49 / 1.2.37 (59) (merge-এর অপেক্ষায়)

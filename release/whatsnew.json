@@ -7,6 +7,17 @@
  },
  "releases": [
   {
+   "versionCode": 60,
+   "versionName": "1.2.38",
+   "date": "2026-09-30",
+   "highlights": [
+    {
+     "title": "Smaller and simpler downloads",
+     "body": "Downloads work as before, without the extra subtitle step."
+    }
+   ]
+  },
+  {
    "versionCode": 59,
    "versionName": "1.2.37",
    "date": "2026-09-30",

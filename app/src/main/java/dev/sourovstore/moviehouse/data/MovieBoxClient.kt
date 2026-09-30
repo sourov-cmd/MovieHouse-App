@@ -874,20 +874,6 @@ object MovieBoxClient {
     }
 
     /**
-     * The captions of one file the Download sheet is about to save. The sheet already holds
-     * that file's `resourceId`, so it is used directly; only a row without one asks the
-     * listing for it. Empty on any failure: the video is still saved, just without captions.
-     */
-    suspend fun captionsForFile(subjectId: String, resourceId: String, se: Int, ep: Int): List<SubtitleTrack> =
-        withContext(Dispatchers.IO) {
-            if (subjectId.isBlank()) return@withContext emptyList()
-            val cfg = recipe()?.takeIf { it.enabled }?.mobile ?: return@withContext emptyList()
-            val rid = resourceId.ifBlank { MovieBoxMobile.resourceId(subjectId, se, ep).orEmpty() }
-            if (rid.isBlank()) return@withContext emptyList()
-            runCatching { MovieBoxMobile.captions(cfg, subjectId, rid, se, ep) }.getOrElse { emptyList() }
-        }
-
-    /**
      * The origin library's captions for one short. Clips never pass through [captionsFor]
      * because no PlaySource is resolved for them — the feed carries its own URLs — so the
      * resource id is asked from the listing directly. Empty on any failure: a clip

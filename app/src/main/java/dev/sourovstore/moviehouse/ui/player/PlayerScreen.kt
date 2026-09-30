@@ -200,25 +200,13 @@ fun PlayerScreen(
     var reportedUrl by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    // A download plays with the captions that were saved beside it, from the first frame
-    // and with no network (download/OfflineSubs.kt).
-    val offlineSubs = remember(offlineId) {
-        if (offline == null) emptyList() else dev.sourovstore.moviehouse.download.OfflineSubs.tracks(context, offlineId)
-    }
-    var subs by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(offlineSubs.map { it.first }) }
-    var subIndex by remember(type, id, season, episode) {
-        mutableIntStateOf(
-            if (offlineSubs.isEmpty() || Settings.subtitleLanguage == "Off") -1
-            else offlineSubs.indexOfFirst { langBase(it.first.language) == langBase(Settings.subtitleLanguage) }
-        )
-    }
+    var subs by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    var subIndex by remember(type, id, season, episode) { mutableIntStateOf(-1) }
     // Captions already on disk, as file:// URIs paired with the language they carry. Only
     // these are ever attached to the media item, so the caption host can never become part
     // of playback, and switching between two that are already here is a track selection
     // rather than a reload.
-    var subFiles by remember(type, id, season, episode) {
-        mutableStateOf<List<Pair<Int, android.net.Uri>>>(offlineSubs.mapIndexed { i, p -> i to p.second })
-    }
+    var subFiles by remember(type, id, season, episode) { mutableStateOf<List<Pair<Int, android.net.Uri>>>(emptyList()) }
     var subNote by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
     // The “Download subtitle” panel: what was typed, what came back, which files are
     // already on the phone, and which one is being written at this moment. Their app keeps
@@ -791,8 +779,8 @@ fun PlayerScreen(
             // representation that plays is the representation that was written to disk.
             status = ""
             preparedAt = System.currentTimeMillis()
-            val item = dev.sourovstore.moviehouse.download.OfflineSubs.attach(context, offline.request.id, offline.request.toMediaItem())
-            val factory = DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.OfflineSubs.readFactory(context))
+            val item = offline.request.toMediaItem()
+            val factory = DefaultMediaSourceFactory(Downloads.readFactory(offlineOnly = true))
             player.setMediaSource(factory.createMediaSource(item))
             player.prepare()
             val resume = if (seekTarget >= 0) seekTarget
