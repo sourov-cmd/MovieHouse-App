@@ -1,6 +1,7 @@
 > ## 2026-09-30 — 1.2.38 (60), branch feat/subdl-1238 (NOT merged)
 > - মালিকের নির্দেশে 1.2.37-এর "offline subtitles" (Download sheet-এর Subtitles সারি, OfflineSubs.kt, অফলাইন প্লেয়ারে attach) পুরো সরানো হয়েছে। PiP-এ Download sheet না দেখানোর ফিক্স আর My Space রাখা আছে।
 > - বাকি কাজ: প্লেয়ারের **Subtitle Download** প্যানেল (ui/player/SubtitleFinder.kt) — **আমাদের প্যানেলের ডিজাইন বদলানো যাবে না**, শুধু তালিকায় MovieBox-এর মতো বাড়তি (release-name) সাবটাইটেলগুলো আসবে। রেফারেন্স ভিডিও: মালিকের InShot_20260930_101619559.mp4 (MovieBox: "Awarapan 2 (Hindi)" সার্চ → লম্বা release-name তালিকা, ভাষা চিপ)।
+> - ল্যাব প্রস্তুতি যাচাই [lab, 2026-09-30]: emulator-5554 Android 14 x86_64, adbd root, /system/xbin/su আছে; হোস্টে tcpdump ও pip3 আছে, mitmproxy নেই। পরের ধাপ: `pip3 install mitmproxy` → mitm CA-কে Android 14-এ system CA হিসেবে বসানো (/apex/com.android.conscrypt/cacerts-এ tmpfs bind-mount, root দিয়ে) → `adb shell settings put global http_proxy 10.0.2.2:8080` → MovieBox-এ ভিডিও চালিয়ে Audio/Subtitle → Download > → Search → mitmdump লগ থেকে endpoint। pinning থাকলে: হোস্টে `tcpdump -i any -n port 53 or port 443` দিয়ে অন্তত hostname/SNI।
 > - MovieBox (emulator-এ com.community.oneroom) APK packed — dex strings-এ কোনো subtitle endpoint নেই। endpoint জানতে traffic capture (mitmproxy + emulator proxy) লাগবে; অনুমান করা নিষেধ।
 
 # MovieHouse — HANDOFF
