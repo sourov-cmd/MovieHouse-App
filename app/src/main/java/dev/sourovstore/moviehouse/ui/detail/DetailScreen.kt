@@ -74,6 +74,9 @@ fun DetailScreen(
      * it (owner, 2026-09-27). See [pageMayAutoPlay].
      */
     openedByViewer: Boolean = false,
+    /** Continue watching / Watch history: the episode this page opens on. See [Screen.Detail]. */
+    startSeason: Int? = null,
+    startEpisode: Int? = null,
 ) {
     /*
      * BACK FROM A FILM LANDS WHERE IT STARTED (owner, 2026-09-16)
@@ -97,7 +100,7 @@ fun DetailScreen(
     // Which thing the download sheet is for: a film, or one exact episode with its own name.
     var downloadFor by remember(type, id) { mutableStateOf<DownloadTarget?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
-    var season by remember(type, id) { mutableStateOf(1) }
+    var season by remember(type, id) { mutableStateOf(startSeason ?: 1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
     var tab by remember(type, id) { mutableStateOf(0) }
     // The account's own list (MyList) — kept, synced, and the same tick on every page.
@@ -134,7 +137,7 @@ fun DetailScreen(
      * Which episode chip is picked. `null` is the "All" chip, which opens the list of
      * episodes underneath exactly as the reference app does.
      */
-    var epChip by remember(type, id) { mutableStateOf<Int?>(null) }
+    var epChip by remember(type, id) { mutableStateOf<Int?>(if (type == "tv") startEpisode else null) }
     /** The library's language editions of this title, for the Resources audio picker. */
     var editions by remember(type, id) { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
     var editionAt by remember(type, id) { mutableStateOf(0) }
@@ -197,7 +200,7 @@ fun DetailScreen(
                 },
             )
             detail = synthetic
-            if (synthetic.type == "tv") season = synthetic.seasons.firstOrNull()?.number ?: 1
+            if (synthetic.type == "tv") season = openingSeason(synthetic.seasons.map { it.number }, startSeason)
             onDetailLoaded(synthetic)
 
             // The rest of their record, which the search row does not carry.
@@ -259,7 +262,7 @@ fun DetailScreen(
                 // without a round trip of its own.
                 TitleFacts.put(type, id, it.year, it.runtime, it.originalTitle)
                 onDetailLoaded(it)
-                if (it.type == "tv") season = it.seasons.firstOrNull()?.number ?: 1
+                if (it.type == "tv") season = openingSeason(it.seasons.map { s -> s.number }, startSeason)
             }
             .onFailure { error = it.message }
     }
@@ -1474,3 +1477,11 @@ internal object DetailMemory {
         while (byKey.size > MAX) byKey.remove(byKey.keys.first())
     }
 }
+
+/**
+ * The season a series page lands on once the title's seasons are known: the one the viewer
+ * was watching (Continue watching / Watch history) when the title really has it, else the
+ * first season listed — which is what the page always did.
+ */
+internal fun openingSeason(seasons: List<Int>, wanted: Int?): Int =
+    wanted?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1
