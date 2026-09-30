@@ -55,7 +55,21 @@ internal sealed interface Screen {
 
     /** [mbCard] is set only for a title that exists in MovieBox's catalogue and not
      *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
-    data class Detail(val type: String, val id: Int, val mbCard: Card? = null) : Screen
+    data class Detail(
+        val type: String,
+        val id: Int,
+        val mbCard: Card? = null,
+        /**
+         * Where a series page should start — set only by Continue watching and Watch history
+         * (owner, 2026-09-30: those rows opened the full screen player straight away, with no
+         * small picture and no floating window, unlike every other way into a title). The row
+         * now opens the title's own page on its episode, and the small player picks the film
+         * up at the saved second (PlaybackHost reads Settings.loadProgress when nothing else
+         * asks for a position). Null everywhere else: the page's usual first episode.
+         */
+        val startSeason: Int? = null,
+        val startEpisode: Int? = null,
+    ) : Screen
 
     /** ফোনে সেভ করা একটা ফাইল চালানো — নেটওয়ার্ক ছাড়াই, ডাউনলোডের নিজের id দিয়ে। */
     data class PlayOffline(val downloadId: String, val title: String) : Screen
@@ -125,4 +139,35 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.PlayOffline -> "offline:${s.downloadId}"
     is Screen.OfflineWatch -> "offlinepage:${s.downloadId}"
     else -> s::class.simpleName ?: "screen"
+}
+
+/**
+ * The page a Continue watching / Watch history row opens (owner, 2026-09-30).
+ * -----------------------------------------------------------------------------
+ * *“Continue Watching এবংকি Watch History থেকে ভিডিও দেখতে গেলে বাকিগুলোর মতো ছোটো পর্দা
+ * নেই সরাসরি বড় পর্দায় চালু হচ্ছে এবংকি এইগুলো থেকে ঢুকলে PIP দেখায় না”*. Those rows
+ * used to open [Screen.Play], the full screen player, which has no small picture and no
+ * floating window. They now open the title's own page like every other card: the small
+ * player starts there on the row's episode, at the saved second, and Back floats it.
+ *
+ * A title that only the extra catalogue has travels with its subject (the row's mbId, plus
+ * the path remembered for it), exactly as the player's notification reopens such a page —
+ * without it the page would ask our catalogue for a local number it has never heard of.
+ */
+internal fun resumePage(h: dev.sourovstore.moviehouse.data.HistoryEntry): Screen.Detail {
+    val card = h.mbId?.takeIf { it.isNotBlank() }?.let { mb ->
+        val known = dev.sourovstore.moviehouse.data.MbRegistry.get(h.id)
+        Card(
+            id = h.id, type = h.type, title = h.title, poster = h.poster,
+            year = known?.year, mbId = mb, mbPath = known?.detailPath,
+        )
+    }
+    val tv = h.type == "tv"
+    return Screen.Detail(
+        type = h.type,
+        id = h.id,
+        mbCard = card,
+        startSeason = if (tv) h.season else null,
+        startEpisode = if (tv) h.episode else null,
+    )
 }

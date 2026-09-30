@@ -7,6 +7,53 @@
  },
  "releases": [
   {
+   "versionCode": 61,
+   "versionName": "1.2.39",
+   "date": "2026-09-30",
+   "highlights": [
+    {
+     "title": "Tap a title and it plays",
+     "body": "The film starts right on its page, with episode chips, the season list and the audio language all one tap away. Continue watching and Watch history open the same way, on the episode and second you left."
+    },
+    {
+     "title": "A floating window",
+     "body": "Press Back or Home and the film keeps playing in a small window you can move. Tap it to return to the same second."
+    },
+    {
+     "title": "Choose your picture quality",
+     "body": "Every quality a title really has, each with its size, and the one you pick stays sharp."
+    },
+    {
+     "title": "Download films and series",
+     "body": "Pick the quality and language, see the size before you start, and watch offline in the small player or full screen."
+    },
+    {
+     "title": "Download subtitles for any title",
+     "body": "In the player, open Subtitles, then Download subtitle. Pick a language, tap a file, and it switches on and stays with the title."
+    },
+    {
+     "title": "Clips made for swiping",
+     "body": "Swipe up for the next video, and starting a clip pauses anything else that was playing."
+    },
+    {
+     "title": "Cleaner gesture controls",
+     "body": "Volume, brightness, double tap and 2x speed show a smooth white look, with a gentle tap at the ends."
+    },
+    {
+     "title": "My List, alerts and smarter search",
+     "body": "Keep your picks in My List, hear about new episodes, and search that remembers what you asked."
+    },
+    {
+     "title": "Keep watching, hands free",
+     "body": "Series play on with an Up next countdown, and sound keeps going in the background when you want it."
+    },
+    {
+     "title": "More in My Space",
+     "body": "Continue watching, Share MovieHouse, and help on Telegram and Facebook. Sign out asks first."
+    }
+   ]
+  },
+  {
    "versionCode": 60,
    "versionName": "1.2.38",
    "date": "2026-09-30",

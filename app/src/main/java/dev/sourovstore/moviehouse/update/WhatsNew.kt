@@ -131,3 +131,28 @@ fun shotUrlFor(doc: WhatsNewDoc?, item: WhatsNewItem): String? {
  */
 fun visibleHighlights(release: WhatsNewRelease?): List<WhatsNewItem> =
     release?.highlights.orEmpty().filter { it.title.isNotBlank() }
+
+private val notesJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+
+/** True when the server's note is JSON rather than words a person wrote. */
+private fun looksLikeJson(notes: String): Boolean {
+    val t = notes.trim()
+    return (t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))
+}
+
+/**
+ * The server's note read as a release, when it is one written as JSON — either a single
+ * release (`{"versionCode":…,"highlights":[…]}`) or a whole what's-new file, in which case
+ * its newest release. Null for an ordinary note or JSON that cannot be read.
+ */
+fun notesAsRelease(notes: String): WhatsNewRelease? {
+    if (!looksLikeJson(notes)) return null
+    val t = notes.trim()
+    runCatching { notesJson.decodeFromString<WhatsNewRelease>(t) }.getOrNull()
+        ?.takeIf { it.highlights.isNotEmpty() }?.let { return it }
+    return runCatching { notesJson.decodeFromString<WhatsNewDoc>(t) }.getOrNull()
+        ?.releases?.filter { it.highlights.isNotEmpty() }?.maxByOrNull { it.versionCode }
+}
+
+/** The note as text to print: itself, or nothing when it is JSON (never shown raw). */
+fun notesAsText(notes: String): String = if (looksLikeJson(notes)) "" else notes.trim()

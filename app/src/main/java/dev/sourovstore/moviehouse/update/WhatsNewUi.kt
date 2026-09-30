@@ -92,10 +92,15 @@ internal fun WhatsNewList(
     notesFallback: String,
     imageContent: ShotContent = defaultShotContent,
 ) {
-    val items = visibleHighlights(release)
+    // The server's note, when that is all there is, may itself be a release written as JSON
+    // (owner's screenshot, 2026-09-30: the page printed `{"versionCode": 26, …}` as prose).
+    // Such a note is read as the cards it describes; a note that is JSON and cannot be read
+    // is never shown as text — see notesAsRelease / notesAsText.
+    val items = visibleHighlights(release).ifEmpty { visibleHighlights(notesAsRelease(notesFallback)) }
     if (items.isEmpty()) {
-        if (notesFallback.isNotBlank()) {
-            Text(notesFallback, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 19.sp)
+        val text = notesAsText(notesFallback)
+        if (text.isNotBlank()) {
+            Text(text, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 19.sp)
         }
         return
     }

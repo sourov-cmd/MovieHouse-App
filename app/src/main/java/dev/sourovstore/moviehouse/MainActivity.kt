@@ -62,6 +62,7 @@ import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
 import dev.sourovstore.moviehouse.ui.history.HistoryScreen
+import dev.sourovstore.moviehouse.ui.nav.resumePage
 import dev.sourovstore.moviehouse.ui.home.HomeScreen
 import dev.sourovstore.moviehouse.ui.intro.IntroScreen
 import dev.sourovstore.moviehouse.download.DownloadMeta
@@ -932,7 +933,7 @@ class MainActivity : ComponentActivity() {
                                 // Continue watching: the same resume as Watch history.
                                 onResume = { h ->
                                     lastPoster = h.poster
-                                    push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId), poster = h.poster)
+                                    push(resumePage(h), poster = h.poster)
                                 },
                             )
                         }
@@ -1003,7 +1004,7 @@ class MainActivity : ComponentActivity() {
                         onBack = { pop() },
                         onResume = { h ->
                             lastPoster = h.poster
-                            push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId), poster = h.poster)
+                            push(resumePage(h), poster = h.poster)
                         }
                     )
 

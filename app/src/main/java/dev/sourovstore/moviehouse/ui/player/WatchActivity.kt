@@ -350,6 +350,8 @@ class WatchActivity : ComponentActivity() {
                         id = cur.id,
                         mbCard = cur.mbCard,
                         openedByViewer = openedForward == (cur.type to cur.id),
+                        startSeason = cur.startSeason,
+                        startEpisode = cur.startEpisode,
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { back() },
