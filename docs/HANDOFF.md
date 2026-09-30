@@ -1,5 +1,10 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-30 round-4: PR #49 / 1.2.37 (59) (merge-এর অপেক্ষায়)
+> - **Subtitle Download**: Download sheet-এ "Subtitles" সারি → ঐ ফাইলের জন্য origin যে ভাষাগুলো দেয় (captionsForFile) → টিক দেওয়া ভাষা ডাউনলোড queue হওয়ার পরপরই `files/offline_subs/<id>/`-এ VTT হিসেবে রাখা হয় (download/OfflineSubs.kt); ডাউনলোড মুছলে এগুলোও মুছে যায়। অফলাইন প্লেয়ার (PlayerScreen + PlaybackHost) এগুলো attach করে, CC মেনুতে দেখায়। ল্যাব: GoT S1E1 360p, en+bn সেভ, Wi-Fi বন্ধ অবস্থায় বাংলা ট্র্যাক স্ক্রিনে।
+> - **My Space** নতুন ডিজাইন (profile কার্ড, My List/Downloads/জায়গা, storage bar, গ্রুপ করা সারি, ভার্সন)।
+> - **Fix**: Download sheet (Dialog) PiP উইন্ডোর ভিতরে দেখা যেত → `WatchActivity.inPip` হলে sheet আঁকা হয় না।
+
 > ## ⬛ CURRENT STATE — 2026-09-30 (সবচেয়ে নতুন): PR #48 main-এ merged (af968d6)
 > - মালিকের অনুমোদনে PR #48 merge → main CI run 36649777665 সফল → টেস্ট রিলিজ **v1.2.36+58** (MovieHouse-1.2.36-58.apk)। PR #47-এর সব কমিট #48-এ ছিল, #47 বন্ধ।
 > - **mh-account ডিপ্লয় হয়েছে** (acct 2): লাইভ কোড + শুধু list.js, BUILD `mh-account-2026-09-29-list` (আগে `mh-account-2026-09-15-progress`); ১৪টা binding অপরিবর্তিত। repo-র gateway/account লাইভের থেকে আলাদা (যেমন config `api_auth:"off"`) — ইচ্ছা করে ডিপ্লয় করা হয়নি; আগে লাইভ pull করে diff দেখুন। D1 moviehouse-store-এ `0007_my_list.sql` চালানো হয়েছে (my_list + ix_my_list_recent আছে)। টোকেন ছাড়া /v1/list → 401 যাচাই করা।

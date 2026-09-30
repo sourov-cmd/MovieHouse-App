@@ -7,6 +7,21 @@
  },
  "releases": [
   {
+   "versionCode": 59,
+   "versionName": "1.2.37",
+   "date": "2026-09-30",
+   "highlights": [
+    {
+     "title": "Subtitles saved with your downloads",
+     "body": "Pick one or more subtitle languages in the Download sheet. They are saved with the video and play without internet."
+    },
+    {
+     "title": "A fresh My Space",
+     "body": "Your account, My List, downloads and the space they use, all in one card, with neatly grouped options."
+    }
+   ]
+  },
+  {
    "versionCode": 58,
    "versionName": "1.2.36",
    "date": "2026-09-30",

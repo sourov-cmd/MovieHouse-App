@@ -39,6 +39,11 @@ import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.DownloadNotices
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
+import dev.sourovstore.moviehouse.download.OfflineSubs
+import dev.sourovstore.moviehouse.data.SubtitleTrack
+import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.ui.player.langBase
+import dev.sourovstore.moviehouse.ui.player.subtitleLanguageName
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.PosterStore
 import dev.sourovstore.moviehouse.download.TransferRate
@@ -402,6 +407,50 @@ fun DownloadSheet(
     val selectedEntries = rows.filter { (it.se to it.ep) in selectedKeys }
     val totalBytes = selectedEntries.sumOf { it.bytes }
 
+    /*
+     * SUBTITLES SAVED WITH THE VIDEO (owner, 2026-09-29) — see download/OfflineSubs.kt.
+     * The languages are the ones the origin publishes for the first file on the sheet (an
+     * edition's episodes carry the same set); each download then fetches its own file's
+     * captions in the ticked languages. Default: the viewer's subtitle language, if any.
+     */
+    val subProbe = rows.firstOrNull()
+    var subOptions by remember(currentSubjectId) { mutableStateOf<List<SubtitleTrack>?>(null) }
+    var subPicked by remember(currentSubjectId) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(currentSubjectId, subProbe?.se, subProbe?.ep, subProbe?.resourceId) {
+        val row = subProbe ?: return@LaunchedEffect
+        if (subOptions?.isNotEmpty() == true) return@LaunchedEffect
+        subOptions = OfflineSubs.languagesOf(
+            runCatching { MovieBoxClient.captionsForFile(currentSubjectId, row.resourceId, row.se, row.ep) }
+                .getOrDefault(emptyList())
+        )
+    }
+    val subChosen: Set<String> = subPicked ?: run {
+        val want = Settings.subtitleLanguage
+        if (want == "Off") emptySet()
+        else subOptions.orEmpty().filter { langBase(it.language) == langBase(want) }.map { langBase(it.language) }.toSet()
+    }
+    val subSummary = when {
+        subOptions == null -> "Checking…"
+        subOptions!!.isEmpty() -> "None published"
+        subChosen.isEmpty() -> "Off"
+        else -> subOptions!!.filter { langBase(it.language) in subChosen }
+            .joinToString(", ") { subtitleLanguageName(it.language) }
+    }
+
+    /*
+     * NEVER INSIDE THE PiP WINDOW (found in the lab, 2026-09-30). The sheet is a Dialog, i.e. its
+     * own window on the watch page's activity; when that page shrank into picture-in-picture the
+     * dialog shrank with it and the floating window showed the Download sheet instead of the
+     * film. While the page floats the sheet is simply not drawn; its choices are kept, and it
+     * is back as it was when the window is opened full size again.
+     */
+    val floatingPage = run {
+        var c: android.content.Context? = LocalContext.current
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        (c as? dev.sourovstore.moviehouse.ui.player.WatchActivity)?.inPip == true
+    }
+    if (floatingPage) return
+
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Column(
@@ -417,6 +466,12 @@ fun DownloadSheet(
                     .padding(top = 16.dp, bottom = 12.dp)
             ) {
                 when (picker) {
+                    Picker.SUBTITLES -> SubtitlePickList(
+                        options = subOptions.orEmpty().map { langBase(it.language) to subtitleLanguageName(it.language) },
+                        checked = subChosen,
+                        onToggle = { code -> subPicked = if (code in subChosen) subChosen - code else subChosen + code },
+                        onClose = { picker = null },
+                    )
                     Picker.LANGUAGE -> PickList(
                         title = "Select language",
                         options = editions.map { it.name },
@@ -476,6 +531,8 @@ fun DownloadSheet(
                         onClose = close,
                         onOpenLanguages = { picker = Picker.LANGUAGE },
                         onOpenSeasons = { picker = Picker.SEASON },
+                        subtitleSummary = subSummary,
+                        onOpenSubtitles = if (subOptions.isNullOrEmpty()) null else ({ picker = Picker.SUBTITLES }),
                         onPickRung = { selectedRung = it; selectedKeys = emptySet(); problems = emptyList() },
                         onToggle = { e ->
                             val k = e.se to e.ep
@@ -508,6 +565,7 @@ fun DownloadSheet(
                                     runtimeMinFallback = runtimeMin,
                                     episodeRuntimeMin = episodeRuntimeMin,
                                     known = answers,
+                                    subLangs = subChosen,
                                 )
                                 started = false
                                 if (failures.isEmpty()) close() else problems = failures
@@ -521,7 +579,7 @@ fun DownloadSheet(
 }
 
 /** Which of the sheet's two lists is open. Theirs has exactly these two (language, season). */
-private enum class Picker { LANGUAGE, SEASON }
+private enum class Picker { LANGUAGE, SEASON, SUBTITLES }
 
 /** The season this sheet is about: the one the page asked for, clamped into what MovieBox has. */
 private fun seasonOf(plans: List<MovieBoxMobile.SeasonPlan>, asked: Int?): Int {
@@ -577,6 +635,9 @@ internal fun DownloadSheetBody(
     onPickRung: (Int) -> Unit,
     onToggle: (DownloadEntry) -> Unit,
     onDownload: () -> Unit,
+    /** "English, বাংলা" / "Off" / "Checking…". Null hides the row (the What's-new render). */
+    subtitleSummary: String? = null,
+    onOpenSubtitles: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         // ---- Header: Download + close
@@ -637,6 +698,26 @@ internal fun DownloadSheetBody(
                     rungs.forEachIndexed { i, h ->
                         if (i > 0) Spacer(Modifier.width(10.dp))
                         ResolutionTab(label = "${h}P", selected = h == selectedRung) { onPickRung(h) }
+                    }
+                }
+                if (subtitleSummary != null) {
+                    Spacer(Modifier.height(12.dp))
+                    SheetDivider()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(if (onOpenSubtitles != null) Modifier.clickable { onOpenSubtitles() } else Modifier)
+                            .padding(top = 12.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Subtitles", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            subtitleSummary, color = MhTextSec, fontSize = 13.sp, maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (onOpenSubtitles != null) IconChevron(size = 16.dp, tint = MhTextSec)
                     }
                 }
             }
@@ -748,6 +829,61 @@ internal fun PickList(
             }
         }
     }
+}
+
+/** The caption languages to save with the video: tick any number, a check on the ticked rows. */
+@Composable
+private fun ColumnScope.SubtitlePickList(
+    options: List<Pair<String, String>>,
+    checked: Set<String>,
+    onToggle: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Subtitles", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        IconClose(size = 20.dp, tint = MhDim, modifier = Modifier.clickable { onClose() })
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "Saved with the video, so they play without internet.",
+        color = MhTextSec, fontSize = 12.sp,
+    )
+    Spacer(Modifier.height(12.dp))
+    SheetDivider()
+    Spacer(Modifier.height(12.dp))
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        options.forEach { (code, label) ->
+            val on = code in checked
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(if (on) Modifier.background(AccentBrush) else Modifier.background(RowBg))
+                    .clickable { onToggle(code) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    label, color = if (on) Accent else MhTextSec, fontSize = 15.sp,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (on) dev.sourovstore.moviehouse.ui.common.IconCheck(size = 18.dp, tint = Accent)
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CtaBrush)
+            .clickable { onClose() }
+            .padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("Done", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** A dropdown pill on the Resources card: the language, or the season. */
@@ -914,6 +1050,8 @@ private suspend fun startDownloads(
     episodeRuntimeMin: Map<Int, Int>,
     /** The rungs already answered for, per episode — the sheet's own answers, not asked again. */
     known: Map<Pair<Int, Int>, List<MovieBoxMobile.DownloadFile>>,
+    /** Caption languages (ISO base codes) to save beside each video. */
+    subLangs: Set<String> = emptySet(),
 ): List<String> {
     val problems = mutableListOf<String>()
     for (entry in entries) {
@@ -1045,6 +1183,7 @@ private suspend fun startDownloads(
             }
         }
         if (!queued) problems.add("$name — could not be started, try another language or rung")
+        else OfflineSubs.fetchLater(context, id, editionSubjectId, row.resourceId, row.se, row.ep, subLangs)
     }
     return problems
 }
