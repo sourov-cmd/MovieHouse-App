@@ -7,6 +7,33 @@
  },
  "releases": [
   {
+   "versionCode": 60,
+   "versionName": "1.2.38",
+   "date": "2026-09-30",
+   "highlights": [
+    {
+     "title": "Download subtitles for any title",
+     "body": "In the player, open Subtitles, then Download subtitle. Pick a language, tap a file, and it switches on and stays with the title."
+    },
+    {
+     "title": "Cleaner gesture controls",
+     "body": "Volume, brightness, double tap and 2x speed now show a smooth white look, with a gentle tap at the ends."
+    },
+    {
+     "title": "Swipe up in Clips",
+     "body": "A quick hint shows how to swipe up for the next video the first time you open Clips."
+    },
+    {
+     "title": "More in My Space",
+     "body": "Continue watching, counts for your library, Share MovieHouse, and help on Telegram and Facebook. Sign out now asks first."
+    },
+    {
+     "title": "One sound at a time",
+     "body": "Starting a clip pauses the video that was playing, and your subtitle size now applies everywhere."
+    }
+   ]
+  },
+  {
    "versionCode": 59,
    "versionName": "1.2.37",
    "date": "2026-09-30",

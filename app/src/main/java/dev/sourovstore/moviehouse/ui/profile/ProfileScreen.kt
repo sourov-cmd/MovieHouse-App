@@ -46,14 +46,37 @@ import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRedDark
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.HistoryEntry
+import dev.sourovstore.moviehouse.ui.common.IconShare
+import dev.sourovstore.moviehouse.update.WhatsNew
 
 /*
- * MY SPACE, PREMIUM (owner, 2026-09-29: *"My Space এর ভিতরে যত কিছু … যেনো দেখতে আরো Premium লাগে"*)
+ * MY SPACE, PREMIUM (owner, 2026-09-29 and again 2026-09-30: *"My Space এর ভিতরে যত কিছু … আরো
+ * নতুন নতুন কিছু এড করা বা আরো নতুন ডিজাইন দেওয়া … যেনো দেখতে আরো Premium লাগে"*)
  * -----------------------------------------------------------------------------------------
- * Was: an email line and six bare rows. Now: a profile card (initial, account, plan), three
- * real numbers (titles in My List, downloads, space the downloads take), a storage bar
- * against the phone's free space, rows grouped into cards (Library / App), and the version
- * at the foot. Every row still opens exactly what it opened before; nothing was removed.
+ * 1.2.37 gave it a profile card, three numbers and grouped rows. Round 5 adds what the big
+ * apps' "My" pages have and ours did not, all from real data on this phone:
+ *  - a settings shortcut in the header;
+ *  - CONTINUE WATCHING: the titles left part-way, poster + how far in, one tap resumes
+ *    at the saved second (the same entries and the same resume as Watch history);
+ *  - counts beside Watch history / Downloads / My List;
+ *  - SHARE & HELP: share the app with a friend, and the team's Telegram and Facebook (the
+ *    links the What's New page already uses — WhatsNew.telegram()/facebook());
+ *  - SIGN OUT ASKS FIRST. One stray tap used to sign the viewer out on the spot, and
+ *    signing back in costs an e-mailed code (and the day's mail quota is finite).
+ * Every row that existed still opens exactly what it opened before.
  */
 @Composable
 fun ProfileScreen(
@@ -65,6 +88,7 @@ fun ProfileScreen(
     onAdmin: () -> Unit = {},
     onMyList: () -> Unit = {},
     onDownloads: () -> Unit = {},
+    onResume: (HistoryEntry) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -75,15 +99,27 @@ fun ProfileScreen(
     }
     val used = remember(rev) { runCatching { Downloads.bytesOnDisk() }.getOrDefault(0L) }
     val free = remember(rev) { runCatching { TransferRate.freeBytes(context) }.getOrDefault(0L) }
+    val history = remember { runCatching { Settings.history() }.getOrDefault(emptyList()) }
+    val resumable = remember(history) { continueWatching(history) }
     val email = Account.email
     val initial = email?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString()
+    var askSignOut by remember { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().background(MhBg)) {
         item {
-            Text(
-                "My Space", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp, top = topInset + 12.dp, bottom = 12.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = topInset + 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "My Space", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable { onSettings() },
+                    contentAlignment = Alignment.Center,
+                ) { IconGear(21.dp, Color.White) }
+            }
         }
         // ---- Profile card
         item {
@@ -91,31 +127,32 @@ fun ProfileScreen(
                 Modifier
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF3A0D12), MhSurface)))
-                    .border(1.dp, Color(0x33E50914), RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF32100F), Color(0xFF1C1C22), MhSurface)))
+                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(18.dp))
                     .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(54.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(MhRed, MhRedDark))),
+                        Modifier.size(56.dp).clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(MhRed, MhRedDark)))
+                            .border(2.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (initial != null) Text(initial, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        if (initial != null) Text(initial, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                         else IconProfile(30.dp, Color.White, filled = true)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             email ?: "Your account", color = Color.White, fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(5.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             (Account.entitlement?.plan ?: "free").replaceFirstChar { it.uppercase() } + " plan",
                             color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x40E50914))
+                            modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.12f))
                                 .padding(horizontal = 10.dp, vertical = 3.dp),
                         )
                     }
@@ -123,7 +160,9 @@ fun ProfileScreen(
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Stat("$listCount", "My List", Modifier.weight(1f).clickable { onMyList() })
+                    StatDivider()
                     Stat("$dlCount", "Downloads", Modifier.weight(1f).clickable { onDownloads() })
+                    StatDivider()
                     Stat(sizeText(used.takeIf { it > 0 }) ?: "0 MB", "Saved", Modifier.weight(1f).clickable { onDownloads() })
                 }
                 if (free > 0) {
@@ -143,12 +182,27 @@ fun ProfileScreen(
                 }
             }
         }
+        // ---- Continue watching (only when there is something to continue)
+        if (resumable.isNotEmpty()) {
+            item { SectionTitle("Continue watching") }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(resumable.size) { i ->
+                        val (h, f) = resumable[i]
+                        ResumeCard(h, f) { onResume(h) }
+                    }
+                }
+            }
+        }
         item { SectionTitle("Library") }
         item {
             Group {
-                Line("Watch history", onHistory) { IconHistory(20.dp, Color.White) }
-                Line("Downloads", onDownloads) { IconDownloads(20.dp, Color.White) }
-                Line("My List", onMyList, last = true) { IconPlus(20.dp, Color.White) }
+                Line("Watch history", onHistory, count = history.size) { IconHistory(20.dp, Color.White) }
+                Line("Downloads", onDownloads, count = dlCount) { IconDownloads(20.dp, Color.White) }
+                Line("My List", onMyList, last = true, count = listCount) { IconPlus(20.dp, Color.White) }
             }
         }
         item { SectionTitle("App") }
@@ -159,6 +213,14 @@ fun ProfileScreen(
                 // অন্য কারো ফোনে এই অপশনটার অস্তিত্বই নেই।
                 Line("App Settings", onSettings, last = !Account.isAdmin) { IconGear(20.dp, Color.White) }
                 if (Account.isAdmin) Line("Admin", onAdmin, last = true) { IconLock(20.dp, MhRed) }
+            }
+        }
+        item { SectionTitle("Share & help") }
+        item {
+            Group {
+                Line("Share MovieHouse", { shareApp(context) }) { IconShare(19.dp, Color.White) }
+                Line("Telegram", { openLink(context, WhatsNew.telegram()) }) { TelegramGlyph(19.dp) }
+                Line("Facebook", { openLink(context, WhatsNew.facebook()) }, last = true) { FacebookGlyph(19.dp) }
             }
         }
         item {
@@ -180,7 +242,7 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .border(1.dp, Color(0xFF3A3B42), RoundedCornerShape(12.dp))
-                    .clickable { scope.launch { Account.signOut() } }
+                    .clickable { askSignOut = true }
                     .padding(vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Sign out", color = MhRed, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
@@ -195,6 +257,139 @@ fun ProfileScreen(
         }
         item { Spacer(Modifier.height(bottomInset + 100.dp)) }
     }
+
+    if (askSignOut) {
+        SignOutDialog(
+            email = email,
+            onConfirm = { askSignOut = false; scope.launch { Account.signOut() } },
+            onDismiss = { askSignOut = false },
+        )
+    }
+}
+
+/**
+ * The titles worth continuing: watched part-way (a saved second and a known length), not
+ * finished (a finished title saves 0), newest first, at most ten. Each with how far in.
+ */
+internal fun continueWatching(history: List<HistoryEntry>, limit: Int = 10): List<Pair<HistoryEntry, Float>> =
+    history.asSequence()
+        .filter { it.positionMs > 0 }
+        .mapNotNull { h ->
+            val d = Settings.loadDuration(h.type, h.id, h.season, h.episode, h.mbId)
+            if (d <= 0) null else h to (h.positionMs.toFloat() / d).coerceIn(0.02f, 1f)
+        }
+        .take(limit)
+        .toList()
+
+/** "Sign out?" — asked before the only action on this page that is costly to undo. */
+@Composable
+internal fun SignOutDialog(email: String?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1C1D22),
+        title = { Text("Sign out?", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                (if (email != null) "You are signed in as $email. " else "") +
+                    "To sign back in you will need a new code by e-mail. " +
+                    "Your downloads stay on this phone.",
+                color = MhTextSecondary, fontSize = 14.sp,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Sign out", color = MhRed, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = Color.White) }
+        },
+    )
+}
+
+@Composable
+private fun ResumeCard(h: HistoryEntry, fraction: Float, onClick: () -> Unit) {
+    Column(Modifier.width(112.dp).clickable { onClick() }) {
+        Box(Modifier.width(112.dp).height(160.dp).clip(RoundedCornerShape(10.dp)).background(MhCard)) {
+            if (!h.poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = h.poster, contentDescription = h.title,
+                    contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(),
+                )
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(46.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+            )
+            Box(
+                Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { PlayGlyph(13.dp) }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+                    .height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.28f))
+            ) {
+                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(MhRed))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            h.title + (if (h.season != null && h.episode != null) " · S${h.season} E${h.episode}" else ""),
+            color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlayGlyph(size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        drawPath(Path().apply { moveTo(w * 0.18f, 0f); lineTo(w, h / 2f); lineTo(w * 0.18f, h); close() }, Color.White)
+    }
+}
+
+/** Telegram's paper plane, drawn (the app ships no brand bitmaps). */
+@Composable
+private fun TelegramGlyph(size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        drawPath(
+            Path().apply {
+                moveTo(w * 0.04f, h * 0.46f); lineTo(w * 0.96f, h * 0.10f); lineTo(w * 0.80f, h * 0.90f)
+                lineTo(w * 0.52f, h * 0.68f); lineTo(w * 0.38f, h * 0.84f); lineTo(w * 0.36f, h * 0.62f); close()
+            },
+            Color.White,
+        )
+        drawLine(Color(0xFF2E2F36), Offset(w * 0.36f, h * 0.62f), Offset(w * 0.80f, h * 0.24f), strokeWidth = w * 0.07f)
+    }
+}
+
+/** Facebook's lower-case f, drawn. */
+@Composable
+private fun FacebookGlyph(size: Dp) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Text("f", color = Color.White, fontSize = (size.value * 0.95f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private fun openLink(context: android.content.Context, url: String) {
+    val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+    if (context !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(i) }
+}
+
+/** The app's own page (share.sourovstore.dev): poster, a "Get the app" button, the App Link. */
+internal const val SHARE_APP_URL = "https://share.sourovstore.dev"
+
+private fun shareApp(context: android.content.Context) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_SUBJECT, "MovieHouse")
+        putExtra(android.content.Intent.EXTRA_TEXT, "Movies, series and anime on MovieHouse:\n$SHARE_APP_URL")
+    }
+    val chooser = android.content.Intent.createChooser(send, "Share MovieHouse")
+    if (context !is android.app.Activity) chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(chooser) }
 }
 
 @Composable
@@ -204,6 +399,11 @@ private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(2.dp))
         Text(label, color = MhTextSecondary, fontSize = 11.sp)
     }
+}
+
+@Composable
+private fun StatDivider() {
+    Box(Modifier.padding(vertical = 8.dp).width(1.dp).height(30.dp).background(Color.White.copy(alpha = 0.10f)))
 }
 
 @Composable
@@ -224,7 +424,13 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Line(label: String, onClick: () -> Unit, last: Boolean = false, icon: @Composable () -> Unit) {
+private fun Line(
+    label: String,
+    onClick: () -> Unit,
+    last: Boolean = false,
+    count: Int? = null,
+    icon: @Composable () -> Unit,
+) {
     Column {
         Row(
             Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -236,6 +442,12 @@ private fun Line(label: String, onClick: () -> Unit, last: Boolean = false, icon
             ) { icon() }
             Spacer(Modifier.width(14.dp))
             Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            if (count != null && count > 0) {
+                Text(
+                    count.toString(), color = MhTextSecondary, fontSize = 13.sp,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
             IconChevron(16.dp)
         }
         if (!last) HorizontalDivider(color = Color(0xFF2B2C33), thickness = 1.dp, modifier = Modifier.padding(start = 62.dp))

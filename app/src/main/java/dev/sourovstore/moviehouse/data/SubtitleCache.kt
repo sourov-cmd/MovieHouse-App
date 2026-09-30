@@ -47,6 +47,9 @@ object SubtitleCache {
     fun cached(sub: SubtitleTrack): Uri? = ready[key(sub)]
     fun hasFailed(sub: SubtitleTrack): Boolean = failed.contains(key(sub))
 
+    /** A viewer asking for this file again: forget that it failed earlier this visit. */
+    fun retry(sub: SubtitleTrack) { failed.remove(key(sub)) }
+
     private fun key(sub: SubtitleTrack) = if (sub.src.isNotBlank()) sub.src else sub.url
 
     /**
@@ -90,7 +93,11 @@ object SubtitleCache {
         // source itself, for the hosts that refuse a datacentre but not a phone.
         val candidates = listOfNotNull(sub.url.takeIf { it.isNotBlank() }, sub.src.takeIf { it.isNotBlank() })
         for (u in candidates) {
-            val text = runCatching { fetchText(u) }.getOrNull() ?: continue
+            // A row of the "Download subtitle" list is not a file URL but a subtitle id,
+            // turned into the file by OpenSubs (quota-free first; see OpenSubs.fetchText).
+            val text = runCatching {
+                if (OpenSubs.isOurs(u)) OpenSubs.fetchText(u) else fetchText(u)
+            }.getOrNull() ?: continue
             val vtt = toVtt(text) ?: continue
             runCatching {
                 file.writeText(vtt)

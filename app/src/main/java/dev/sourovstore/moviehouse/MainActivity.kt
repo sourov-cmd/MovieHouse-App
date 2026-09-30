@@ -929,6 +929,11 @@ class MainActivity : ComponentActivity() {
                                 onAdmin = { push(Screen.Admin) },
                                 onMyList = { push(Screen.MyListPage) },
                                 onDownloads = { tab = Tab.DOWNLOADS },
+                                // Continue watching: the same resume as Watch history.
+                                onResume = { h ->
+                                    lastPoster = h.poster
+                                    push(Screen.Play(h.type, h.id, h.season, h.episode, h.title, h.mbId), poster = h.poster)
+                                },
                             )
                         }
                         }

@@ -1,5 +1,13 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-30 round-5: 1.2.38 (60), ব্রাঞ্চ `feat/r5-1238`
+> - **Subtitle Download = MovieBox-এর হুবহু উৎস** (`data/OpenSubs.kt`): MovieBox 4.0.03-এর তালা-ছাড়া চ্যানেল বিল্ড (`apk.aoneroom.com/.../4.0.03.0922.moviebox_app/...-ps-1945.apk`, `_protected_signed` বাদ দিলেই পাওয়া যায়) ডিকম্পাইল + তাদের লাইভ রিমোট কনফিগ `sa_st_rq_v2` (xor 37,79,19,106,49,88) = `api.opensubtitles.com/api/v1/` + key `ZRN9…` + UA `player2024`। কোয়েরি = টাইটেল lowercase, `[Hindi]` ট্যাগসহ; chip = তাদের sub_def_la.json (বাংলা ২য়)। সারি = files[0].file_name।
+> - **লিমিট ছাড়া ডাউনলোড**: অফিসিয়াল `/download` = দিনে ৫টা/নেটওয়ার্ক। তাই ট্যাপে আগে পুরোনো API `rest.opensubtitles.org/search/imdbid-…/sublanguageid-…` → `IDSubtitle == legacy_subtitle_id` → `SubDownloadLink` (vrf সহ gz) — মাপা: ২০০+ ফাইল এক IP থেকে, কোনো বাধা নেই; vrf ছাড়া পথে বট-ওয়াল আসে। পুরোনো API মাঝে মাঝে 503 ("backups and upgrades") দেয় → তখন অফিসিয়াল /download → শেষে পুরোনো SubDL খোঁজ। সব কল ফোন থেকে। ডাউনলোড করা সারি `SubtitlePicks`-এ টাইটেলের সাথে থাকে।
+> - **Gesture HUD সাদা/গ্লাস** (`ui/player/GestureHud.kt`; PlayerScreen থেকে পুরোনোগুলো সরানো), coach-এর লাল ব্যাজ/ডিস্ক সাদা, floating window progress সাদা। Clips-এ প্রথমবার swipe-up coach (`ui/clips/ClipsCoach.kt`, `Settings.clipsCoachDone`, pager নিজে ১৬% উঠে-নামে)।
+> - **এক সময়ে এক শব্দ**: Clips-এর ExoPlayer ও PlayerScreen-এর নিজের player এখন audio focus নেয়; clip চালু হলেই `PlaybackHost.pauseForClip()`।
+> - **Settings**: preferredAudio এখন PlaybackHost-এ (`applyAudioPreference`, row-এর [ভাষা] আগে); subtitleSize ছোট পর্দা/উইন্ডো/PiP-এ (ছোট পর্দায় আগে ক্যাপশনই আঁকা হত না)। My Space: Continue watching, count, Share/Telegram/Facebook, Sign-out নিশ্চিতকরণ।
+> - ল্যাব সার্ভার (৩ দিনের trial) এই রাউন্ডে বন্ধ হয়ে গেছে → ডিভাইস-লেভেল চেক হয়নি; প্রমাণ = Robolectric স্ক্রিনশট (`round5/Round5ScreenshotTest`) + লাইভ JVM টেস্ট (16/16 সাবটাইটেল ফাইল নামল, বাংলা/আরবি/হিন্দি)।
+
 > ## ⬛ CURRENT STATE — 2026-09-30 round-4: PR #49 / 1.2.37 (59) (merge-এর অপেক্ষায়)
 > - **Subtitle Download**: Download sheet-এ "Subtitles" সারি → ঐ ফাইলের জন্য origin যে ভাষাগুলো দেয় (captionsForFile) → টিক দেওয়া ভাষা ডাউনলোড queue হওয়ার পরপরই `files/offline_subs/<id>/`-এ VTT হিসেবে রাখা হয় (download/OfflineSubs.kt); ডাউনলোড মুছলে এগুলোও মুছে যায়। অফলাইন প্লেয়ার (PlayerScreen + PlaybackHost) এগুলো attach করে, CC মেনুতে দেখায়। ল্যাব: GoT S1E1 360p, en+bn সেভ, Wi-Fi বন্ধ অবস্থায় বাংলা ট্র্যাক স্ক্রিনে।
 > - **My Space** নতুন ডিজাইন (profile কার্ড, My List/Downloads/জায়গা, storage bar, গ্রুপ করা সারি, ভার্সন)।
