@@ -1,5 +1,12 @@
 # MovieHouse — HANDOFF
 
+> ## ⬛ CURRENT STATE — 2026-09-30 round-6: **সবার জন্য লাইভ = 1.2.39 (61)** (PR #51, main f8de73d)
+> - Continue watching / Watch history এখন সরাসরি full screen নয় → `resumePage(h)` (ui/nav/Screen.kt) টাইটেলের পাতা খোলে (ছোট পর্দা + PiP), tv হলে `startSeason/startEpisode`, সেকেন্ড = Settings.loadProgress।
+> - What's new: D1 `release_notes`-এ আগে 26-এর কাঁচা JSON ছিল → পাতায় JSON লেখা দেখা যেত। এখন `notesAsRelease/notesAsText` JSON কখনো লেখা হিসেবে দেখায় না; আর `release_notes` = সাধারণ ইংরেজি বুলেট (কখনো JSON রাখবেন না)। পাবলিক মিরর moviehouse-releases-এ 27–61 তোলা (31e6841) — পুরনো ১.২.৪/১.২.১০ অ্যাপ ওখান থেকেই 61-এর কার্ড দেখায়।
+> - প্রকাশ: KV `1.2.39-61.apk.p1..p6` (900000 B টুকরো, API দিয়ে ফেরত পড়ে বাইট-বাই-বাইট মিলানো), তারপর app_config এক INSERT-এ (apk_key, apk_parts=6, sha 0db70be0…, size 4606794, latest_name, release_notes, latest_version=61)। /download sha মিলেছে; /v1/app/latest 26/32/60 সবাইকে 61 দেখায়, mandatory (force_all_updates=1)।
+> - Rollback: apk_key=1.2.4-26.apk, apk_parts=8, sha e6d71220…, size 3945826, latest_name 1.2.4, latest_version 26 — পুরনো টুকরো KV-তে আছে।
+> - ⚠️ cloudflare_api_2-এর POST/PUT এখন **সরাসরি চলে** (draft হয় না) — "draft" ধরে নিয়ে rollback-সহ কিছু একসাথে পাঠাবেন না।
+
 > ## ⬛ CURRENT STATE — 2026-09-30 round-5: 1.2.38 (60), ব্রাঞ্চ `feat/r5-1238`
 > - **Subtitle Download = MovieBox-এর হুবহু উৎস** (`data/OpenSubs.kt`): MovieBox 4.0.03-এর তালা-ছাড়া চ্যানেল বিল্ড (`apk.aoneroom.com/.../4.0.03.0922.moviebox_app/...-ps-1945.apk`, `_protected_signed` বাদ দিলেই পাওয়া যায়) ডিকম্পাইল + তাদের লাইভ রিমোট কনফিগ `sa_st_rq_v2` (xor 37,79,19,106,49,88) = `api.opensubtitles.com/api/v1/` + key `ZRN9…` + UA `player2024`। কোয়েরি = টাইটেল lowercase, `[Hindi]` ট্যাগসহ; chip = তাদের sub_def_la.json (বাংলা ২য়)। সারি = files[0].file_name।
 > - **লিমিট ছাড়া ডাউনলোড**: অফিসিয়াল `/download` = দিনে ৫টা/নেটওয়ার্ক। তাই ট্যাপে আগে পুরোনো API `rest.opensubtitles.org/search/imdbid-…/sublanguageid-…` → `IDSubtitle == legacy_subtitle_id` → `SubDownloadLink` (vrf সহ gz) — মাপা: ২০০+ ফাইল এক IP থেকে, কোনো বাধা নেই; vrf ছাড়া পথে বট-ওয়াল আসে। পুরোনো API মাঝে মাঝে 503 ("backups and upgrades") দেয় → তখন অফিসিয়াল /download → শেষে পুরোনো SubDL খোঁজ। সব কল ফোন থেকে। ডাউনলোড করা সারি `SubtitlePicks`-এ টাইটেলের সাথে থাকে।
