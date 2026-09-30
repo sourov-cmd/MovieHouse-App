@@ -36,8 +36,21 @@ object PosterStore {
     /** Decoded pictures, kept so scrolling the shelf does not decode the same file again. */
     private val decoded = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
 
+    /*
+     * THE REAL REASON THE POSTER VANISHED OFFLINE (owner, 3rd report, 2026-09-29)
+     * -----------------------------------------------------------------------------------------
+     * *"আমাদের কেউ কোনো ভিডিও ডাউনলোড করে Offline এ ঢুকলে পোস্টার কেনো যেনো দেখা যায় না"*.
+     * The pictures used to live in `files/downloads/posters` — INSIDE the folder Media3's
+     * `SimpleCache` owns (Downloads.init). On every start SimpleCache walks its folder, treats a
+     * sub-folder without a dot as one of its own shard folders, and DELETES every file in it that
+     * is not one of its cache spans (`SimpleCache.loadDirectory` → `file.delete()`). So each
+     * poster was written, then wiped the next time the app was opened; with a network the shelf
+     * quietly fetched it again (which is why it looked fine online), offline there was nothing.
+     * Proven on the lab emulator: a file put there was gone after one relaunch.
+     * The pictures now live in their own folder, which nothing else touches.
+     */
     private fun dir(ctx: Context): File =
-        File(ctx.filesDir, "downloads/posters").apply { runCatching { mkdirs() } }
+        File(ctx.filesDir, "download_posters").apply { runCatching { mkdirs() } }
 
     /** A download id can hold anything, including separators; the file name cannot. */
     private fun safe(id: String): String = id.map { c ->
@@ -56,8 +69,43 @@ object PosterStore {
      */
     fun keep(ctx: Context, id: String, url: String?) {
         if (!needsFetch(stored(ctx, id) != null, url)) return
-        io.launch { fetch(ctx, id, url) }
+        val app = ctx.applicationContext
+        io.launch {
+            // The picture is on screen when a download starts, so the image loader already has
+            // it on disk: copy that first — no network, no race with the app being closed.
+            if (fromImageCache(app, id, url!!) != null) return@launch
+            // Otherwise fetch, and do not give up on the first dropped connection.
+            for (wait in longArrayOf(0L, 3_000L, 10_000L, 30_000L)) {
+                if (wait > 0) kotlinx.coroutines.delay(wait)
+                if (fetch(app, id, url) != null) return@launch
+            }
+        }
     }
+
+    /**
+     * Copies the poster out of the image loader's disk cache, trying every size the app draws a
+     * poster at (the cache is keyed by the exact URL that was loaded). Null when none is there.
+     */
+    fun fromImageCache(ctx: Context, id: String, url: String): File? = runCatching {
+        val cache = coil3.SingletonImageLoader.get(ctx).diskCache ?: return null
+        val img = dev.sourovstore.moviehouse.data.MbImg
+        val keys = listOfNotNull(
+            img.poster(url), img.posterBig(url), img.thumb(url), img.wide(url), url,
+        ).distinct()
+        val target = file(ctx, id)
+        for (k in keys) {
+            val snap = cache.openSnapshot(k) ?: continue
+            snap.use {
+                val src = it.data.toFile()
+                if (src.length() >= 512) {
+                    val tmp = File(target.parentFile, target.name + ".part")
+                    src.copyTo(tmp, overwrite = true)
+                    if (tmp.renameTo(target)) return target
+                }
+            }
+        }
+        null
+    }.getOrNull()
 
     /**
      * WHY THE POSTER WAS STILL MISSING OFFLINE (owner, 2026-09-23)

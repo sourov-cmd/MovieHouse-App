@@ -85,8 +85,13 @@ fun SettingsScreen(
 
         item { Section("Playback") }
         item { Toggle("Autoplay next episode", "Play the next episode automatically.", Settings.autoplayNext) { Settings.updateAutoplayNext(it) } }
-        item { Toggle("Autoplay previews", "Preview artwork and clips while browsing.", Settings.autoplayPreviews) { Settings.updateAutoplayPreviews(it) } }
-        item { Toggle("Background play", "Keep the audio going when you leave the app.", Settings.background) { Settings.updateBackground(it) } }
+        item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Toggle("Background play", "Keep the sound going when you leave the app or lock the screen, with play controls in your notifications.", Settings.background) {
+                Settings.updateBackground(it)
+                dev.sourovstore.moviehouse.ui.player.BackgroundPlay.onSwitch(ctx, it)
+            }
+        }
         item { Toggle("Picture in picture", "Shrink the player into a floating window.", Settings.pip) { Settings.updatePip(it) } }
         item {
             Choice(
@@ -132,12 +137,11 @@ fun SettingsScreen(
                 runCatching { Downloads.applySettings() }
             }
         }
-        item { Toggle("Smart downloads", "Fetch the next episode and remove the one you finished.", Settings.smartDownloads) { Settings.updateSmartDownloads(it) } }
-        item { Toggle("Delete finished downloads", "Free the space as soon as you finish watching.", Settings.deleteWatched) { Settings.updateDeleteWatched(it) } }
+        item { Toggle("Delete finished downloads", "A download you watch to the end is removed to free the space.", Settings.deleteWatched) { Settings.updateDeleteWatched(it) } }
 
         item { Section("Data") }
-        item { Toggle("Wi-Fi only streaming", "Block playback on mobile data.", Settings.wifiOnlyStreaming) { Settings.updateWifiOnlyStreaming(it) } }
-        item { Toggle("Data saver", "Lower the bitrate on mobile data.", Settings.dataSaver) { Settings.updateDataSaver(it) } }
+        item { Toggle("Wi-Fi only streaming", "Don't start a film on mobile data. Downloads still play.", Settings.wifiOnlyStreaming) { Settings.updateWifiOnlyStreaming(it) } }
+        item { Toggle("Data saver", "Play at 480p at most on mobile data.", Settings.dataSaver) { Settings.updateDataSaver(it) } }
         item {
             // What builds up quietly — poster images and fetched captions — cleared on
             // request. Downloads are the viewer's own films and are deliberately NOT
@@ -171,9 +175,14 @@ fun SettingsScreen(
         }
 
         item { Section("Notifications") }
-        item { Toggle("New episodes", "Tell me when a series I follow returns.", Settings.notifyNewEpisodes) { Settings.updateNotifyNewEpisodes(it) } }
-        item { Toggle("Recommendations", "Suggest titles I might like.", Settings.notifyRecommendations) { Settings.updateNotifyRecommendations(it) } }
-        item { Toggle("Offers", "Plan and pricing news.", Settings.notifyOffers) { Settings.updateNotifyOffers(it) } }
+        item { Toggle("New episodes", "Tell me when a series in My List gets a new episode.", Settings.notifyNewEpisodes) { Settings.updateNotifyNewEpisodes(it) } }
+        item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Toggle("Recommendations", "Popular movies and series in your notifications, refreshed a few times a day.", Settings.notifyRecommendations) {
+                Settings.updateNotifyRecommendations(it)
+                dev.sourovstore.moviehouse.notify.PromoNotice.onSwitch(ctx, it)
+            }
+        }
 
         // পাসওয়ার্ড এখন আসল অ্যাকাউন্ট পাসওয়ার্ড (সার্ভারে হ্যাশ করা), ফোনের কোনো
         // স্থানীয় তালা নয় — তাই নতুন ফোনেও একই পাসওয়ার্ডে ঢোকা যায়।
@@ -186,7 +195,7 @@ fun SettingsScreen(
         }
 
         item { Section("Privacy") }
-        item { Toggle("Keep watch history", "Stored on this device only. Nothing is uploaded.", Settings.keepHistory) { Settings.updateKeepHistory(it) } }
+        item { Toggle("Keep watch history", "Kept with your account, so your other phones can continue where you stopped.", Settings.keepHistory) { Settings.updateKeepHistory(it) } }
 
         item { Section("Support") }
         item {

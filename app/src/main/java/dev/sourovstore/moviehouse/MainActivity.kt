@@ -45,6 +45,7 @@ import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.update.WhatsNewScreen
 import dev.sourovstore.moviehouse.data.HistorySync
 import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.OfflineShelves
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.HomeFeed
@@ -271,7 +272,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         val host = dev.sourovstore.moviehouse.ui.player.PlaybackHost
         val drawn = dev.sourovstore.moviehouse.ui.player.WatchWindow.fallback && host.mini && host.live
-        if (drawn && !isChangingConfigurations &&
+        if (drawn && !isChangingConfigurations && !dev.sourovstore.moviehouse.ui.player.BackgroundPlay.keepsPlaying() &&
             dev.sourovstore.moviehouse.ui.player.Watch.alive().isEmpty()
         ) {
             drawnWindowPaused = true
@@ -281,6 +282,27 @@ class MainActivity : ComponentActivity() {
 
     private fun readIntent(intent: android.content.Intent?) {
         if (intent == null) return
+        // The player's notification was tapped: its watch page comes forward, not home.
+        if (intent.getBooleanExtra(dev.sourovstore.moviehouse.ui.player.EXTRA_FROM_PLAYER, false)) {
+            intent.removeExtra(dev.sourovstore.moviehouse.ui.player.EXTRA_FROM_PLAYER)
+            val page = dev.sourovstore.moviehouse.ui.player.Watch.alive().lastOrNull()
+            if (page != null) {
+                window?.decorView?.post { dev.sourovstore.moviehouse.ui.player.Watch.expand(this, page) }
+                return
+            }
+            // No page left (the system reclaimed it): the title's page opens on the film that
+            // is still playing — the same stream, so the page carries it on (PlaybackHost.open).
+            val t = dev.sourovstore.moviehouse.ui.player.PlaybackHost.target
+            if (t != null && dev.sourovstore.moviehouse.ui.player.PlaybackHost.offlineId == null) {
+                val card = t.mbId?.let { mb ->
+                    dev.sourovstore.moviehouse.data.Card(id = t.id, type = t.type, title = t.titleHint, poster = t.poster, mbId = mb)
+                }
+                window?.decorView?.post {
+                    dev.sourovstore.moviehouse.ui.player.Watch.open(this, Screen.Detail(t.type, t.id, card))
+                }
+                return
+            }
+        }
         // The expand button on the floating window: the watch page it belongs to comes forward again,
         // at the same second, with the same playback (see WatchWindow).
         if (intent.getBooleanExtra(dev.sourovstore.moviehouse.ui.player.WatchWindow.EXTRA_REOPEN, false)) {
@@ -295,6 +317,11 @@ class MainActivity : ComponentActivity() {
         // UI consumes that once. Nothing else in the intent is trusted.
         MhWidget.destinationFor(open)?.let { WidgetNav.open = it }
         MhWidget.titleFor(intent.getStringExtra(MhWidget.EXTRA_TITLE))?.let { WidgetNav.title = it }
+        // A shared link was tapped: that title's page, once the shell is up (see ShareLink).
+        dev.sourovstore.moviehouse.share.ShareLink.parse(intent.data)?.let {
+            dev.sourovstore.moviehouse.share.ShareLink.pending = it
+            intent.data = null
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -312,6 +339,25 @@ class MainActivity : ComponentActivity() {
         dev.sourovstore.moviehouse.ui.player.Pip.windowGone(this)
     }
 
+    /**
+     * Asked once, after sign-in, on Android 13+: without it no notification of this app can
+     * appear at all — not the recommendations one, not a finished download, not the player's
+     * own controls (owner, 2026-09-29).
+     */
+    private val askNotify = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) dev.sourovstore.moviehouse.notify.PromoNotice.start(applicationContext) }
+
+    private fun askNotifyOnce() {
+        if (Build.VERSION.SDK_INT < 33 || !Account.signedIn) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val sp = getSharedPreferences("mh_promo", MODE_PRIVATE)
+        if (sp.getBoolean("asked_notify_v1", false)) return
+        sp.edit().putBoolean("asked_notify_v1", true).apply()
+        runCatching { askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -320,9 +366,12 @@ class MainActivity : ComponentActivity() {
         // The saved recipe, so the first frame of home is already the right home — no
         // flash of the old page while the network answers, and offline keeps the shape.
         MovieBoxClient.init(applicationContext)
+        OfflineShelves.init(applicationContext)
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
         Account.init(applicationContext)
+        dev.sourovstore.moviehouse.data.MyList.init(applicationContext)
+        dev.sourovstore.moviehouse.ui.search.SearchHints.init(applicationContext)
         CodeGuard.init(applicationContext)
         // কোড চাওয়ার পর অ্যাপ বন্ধ হলেও ইউজার যেন ঐ ধাপেই ফেরে (মেইল বাঁচে)
         PendingCode.init(applicationContext)
@@ -356,6 +405,9 @@ class MainActivity : ComponentActivity() {
                 var updateSkipped by remember { mutableStateOf(false) }
 
                 LaunchedEffect(Unit) {
+                    // The words the search box on Home turns over (SearchHints), side by side
+                    // with the rest of start-up so the box is not waiting on the syncs below.
+                    launch { runCatching { dev.sourovstore.moviehouse.ui.search.SearchHints.warm() } }
                     Account.refresh()
                     Updater.check()
                     forceUpdate = Updater.mustUpdate(Account.minAppVersion)
@@ -367,6 +419,17 @@ class MainActivity : ComponentActivity() {
                     // এবং ইতিহাসও অ্যাকাউন্টের: অন্য ফোনে যা দেখা হয়েছে তা এখানে আসে,
                     // আর এখানে যা দেখা হয়েছে তা ওখানে যায়। সাইন-ইন না থাকলে কিছুই হয় না।
                     runCatching { HistorySync.sync() }
+                    // And the account's list (MyList): the same list on every phone.
+                    runCatching { dev.sourovstore.moviehouse.data.MyList.sync() }
+                    // The recommendations notification (PromoNotice) and, once, the permission
+                    // every notification of this app needs on Android 13+.
+                    runCatching { dev.sourovstore.moviehouse.notify.PromoNotice.start(applicationContext) }
+                    runCatching { askNotifyOnce() }
+                }
+                // A sign-in on this phone (or a different account) brings that account's list.
+                LaunchedEffect(Account.signedIn, Account.email) {
+                    if (Account.signedIn) dev.sourovstore.moviehouse.data.MyList.syncLater()
+                    else dev.sourovstore.moviehouse.data.MyList.reload()
                 }
                 var tab by remember { mutableStateOf(Tab.HOME) }
 
@@ -384,15 +447,20 @@ class MainActivity : ComponentActivity() {
                     runCatching { Api.home() }.onSuccess { feed = it }
                 }
 
-                // No connection means nothing can be streamed, so the app goes where the
-                // viewer's own downloads are. When it comes back, the feed is refetched
-                // once, by itself.
+                /*
+                 * NO CONNECTION NO LONGER THROWS THE VIEWER INTO DOWNLOADS (owner, 2026-09-29)
+                 * -------------------------------------------------------------------------
+                 * *“বর্তমানেরটা মনে হয় ঠিক নাই তাই না সরাসরি Download অপশনে নিয়ে যায় অফলাইনে অ্যাপে
+                 * ঢুকলে”* — measured on his recording of MovieBox: offline, their app stays
+                 * where the viewer is, shows the page it last had (see OfflineShelves) with a
+                 * "Connect to the internet" card, and Downloads is one tap away in the bar.
+                 * This used to wipe the stack and switch tabs. When the line comes back, the
+                 * page redraws itself from the network, once, by itself.
+                 */
                 LaunchedEffect(Connectivity.online) {
-                    if (!Connectivity.online) {
-                        stack.clear(); stack.add(Screen.Shell)
-                        tab = Tab.DOWNLOADS
-                    } else if (Connectivity.wasOffline) {
+                    if (Connectivity.online && Connectivity.wasOffline) {
                         Connectivity.acknowledgeReturn()
+                        OfflineShelves.networkReturned()
                         if (feed == null) reload += 1
                     }
                 }
@@ -433,7 +501,16 @@ class MainActivity : ComponentActivity() {
                      * page, the full screen player and offline playback open there, so that
                      * Back and Home float the page itself, the way the reference app does.
                      */
-                    if (s is Screen.Detail || s is Screen.Play || s is Screen.PlayOffline) {
+                    // Offline, a title page has nothing it can load or play; the reference
+                    // app answers a tap with a short note and stays put (owner, 2026-09-29).
+                    // Downloads still open — they are [Screen.OfflineWatch].
+                    if ((s is Screen.Detail || s is Screen.Play) && !Connectivity.online) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity, "No network connection", android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return
+                    }
+                    if (s is Screen.Detail || s is Screen.Play || s is Screen.PlayOffline || s is Screen.OfflineWatch) {
                         Watch.open(this@MainActivity, s, byViewer = true, poster = poster)
                         return
                     }
@@ -586,6 +663,16 @@ class MainActivity : ComponentActivity() {
                 // A poster on the widget was tapped: the title's own page, the same one the
                 // app itself opens. The extra is checked in MhWidget.titleFor, so a launcher
                 // cannot send us anywhere else.
+                LaunchedEffect(dev.sourovstore.moviehouse.share.ShareLink.pending, stack.last()) {
+                    val c = dev.sourovstore.moviehouse.share.ShareLink.pending ?: return@LaunchedEffect
+                    if (stack.last() != Screen.Shell) return@LaunchedEffect
+                    dev.sourovstore.moviehouse.share.ShareLink.pending = null
+                    Watch.open(
+                        this@MainActivity,
+                        Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null),
+                        byViewer = true, poster = c.poster,
+                    )
+                }
                 LaunchedEffect(WidgetNav.title, stack.last()) {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect
@@ -826,7 +913,7 @@ class MainActivity : ComponentActivity() {
                                 topInset = topInset,
                                 bottomInset = bottomInset,
                                 onPlay = { downloadId ->
-                                    push(Screen.PlayOffline(downloadId, ""))
+                                    push(Screen.OfflineWatch(downloadId))
                                 },
                                 // A row that sits on another phone of this account: the file
                                 // cannot travel, so the tap goes to the title's own page where
@@ -839,7 +926,9 @@ class MainActivity : ComponentActivity() {
                                 onSettings = { push(Screen.SettingsPage) },
                                 onNotifications = { push(Screen.Notifications) },
                                 onHistory = { push(Screen.History) },
-                                onAdmin = { push(Screen.Admin) }
+                                onAdmin = { push(Screen.Admin) },
+                                onMyList = { push(Screen.MyListPage) },
+                                onDownloads = { tab = Tab.DOWNLOADS },
                             )
                         }
                         }
@@ -896,6 +985,13 @@ class MainActivity : ComponentActivity() {
                         },
                     )
 
+                    Screen.MyListPage -> dev.sourovstore.moviehouse.ui.history.MyListScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                        onOpen = { c -> push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
+                    )
+
                     Screen.History -> HistoryScreen(
                         topInset = topInset,
                         bottomInset = bottomInset,
@@ -908,7 +1004,7 @@ class MainActivity : ComponentActivity() {
 
                     // Never on this stack any more (see push): if something puts one here, it
                     // goes where watch pages live.
-                    is Screen.Detail, is Screen.Play, is Screen.PlayOffline -> LaunchedEffect(cur) {
+                    is Screen.Detail, is Screen.Play, is Screen.PlayOffline, is Screen.OfflineWatch -> LaunchedEffect(cur) {
                         if (stack.size > 1 && stack.last() == cur) stack.removeAt(stack.lastIndex)
                         Watch.open(this@MainActivity, cur)
                     }

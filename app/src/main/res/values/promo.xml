@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="promo_title">Free Movie &amp; Hot TV Series</string>
+    <string name="promo_more">More ›</string>
+    <string name="promo_channel_name">Recommendations</string>
+    <string name="promo_channel_desc">Popular movies and series right now. Turn off in the app\'s Settings → Recommendations.</string>
+
+    <style name="MhPromoSmall">
+        <item name="android:layout_width">38dp</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:layout_marginStart">6dp</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+
+    <style name="MhPromoCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">86dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">3dp</item>
+        <item name="android:layout_marginEnd">3dp</item>
+    </style>
+</resources>

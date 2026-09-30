@@ -100,7 +100,10 @@ fun DetailScreen(
     var season by remember(type, id) { mutableStateOf(1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
     var tab by remember(type, id) { mutableStateOf(0) }
-    var inList by remember(type, id) { mutableStateOf(false) }
+    // The account's own list (MyList) — kept, synced, and the same tick on every page.
+    var inList by remember(type, id) {
+        mutableStateOf(dev.sourovstore.moviehouse.data.MyList.contains(type, id, mbCard?.mbId))
+    }
     // Coming back from the full screen player, the small player picks the film up where
     // it was left, with the same server and no loading.
     /*
@@ -593,6 +596,17 @@ fun DetailScreen(
     val episodeRuntime =
         if (isTv) episodes?.episodes?.firstOrNull { it.number == epNow }?.runtime else d.runtime
 
+    // The player's notification (BackgroundPlay) asks this page what "previous" and "next"
+    // episode mean; its answer follows the chip.
+    val epCount = if (isTv) (episodes?.episodes?.size ?: d.seasons.firstOrNull { it.number == season }?.episodes ?: 0) else 0
+    val seasonCounts = d.seasons.associate { it.number to it.episodes }
+    LaunchedEffect(d.type, d.id, snNow, epNow, epCount, seasonCounts) {
+        dev.sourovstore.moviehouse.ui.player.MediaNav.set(d.type, d.id, snNow, epNow, epCount, seasonCounts) { sn, n ->
+            if (sn != season) season = sn
+            epChip = n
+        }
+    }
+
     // Coming back from the full screen player: it wrote down where it got to and which
     // episode it ended on, so the page follows it rather than the other way round.
     LaunchedEffect(Unit) {
@@ -663,12 +677,24 @@ fun DetailScreen(
         PlaybackHost.closedSeq,
     ) {
         if (comingSoon) return@LaunchedEffect
+        /*
+         * THE PAGE THAT WAS CLOSED DOES NOT START AGAIN (lab, 2026-09-29). The window's close
+         * cross ends the film (closedSeq goes up) and then finishes this very page; the page is
+         * still composed for a few frames, saw the new closedSeq and started its film again —
+         * measured: `watch.pip closed by the cross` → `host.state=IDLE` → 170 ms later
+         * `begin host movie/…` and the sound playing with no page on screen. closedSeq is meant
+         * for the OTHER page, the one left in front; a page on its way out never asks.
+         */
+        if (generateSequence(playContext) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.isFinishing == true
+        ) return@LaunchedEffect
         // Coming forward onto a film that is already this page's — most often straight out of
         // the full screen player — keeps the exact stream the viewer left running, audio and
         // all, instead of re-resolving the title's opening edition and reloading (owner,
         // 2026-09-22). Decided once per composition so a later episode/edition tap still starts.
         if (adoptsRunningStream(
-                hostLive = PlaybackHost.live,
+                // A download playing from the phone is not this online page's stream.
+                hostLive = PlaybackHost.live && PlaybackHost.offlineId == null,
                 hostType = PlaybackHost.target?.type,
                 hostId = PlaybackHost.target?.id,
                 hostSeason = PlaybackHost.target?.season,
@@ -731,7 +757,8 @@ fun DetailScreen(
                      * see PlaybackHost.open) rather than spinning.
                      */
                     val hostIsOnThisPage =
-                        PlaybackHost.target?.id == d.id && !PlaybackHost.mini
+                        PlaybackHost.target?.id == d.id && !PlaybackHost.mini &&
+                            PlaybackHost.offlineId == null
                     if (!hostIsOnThisPage) {
                         Hero(d, playable = true) { startHere() }
                     } else {
@@ -777,20 +804,33 @@ fun DetailScreen(
                 item {
                     WatchActionRow(
                         inList = inList,
-                        onList = { inList = !inList },
+                        onList = {
+                            // What the list keeps: the card this page was opened with when it is
+                            // an origin title (its editions and ids live on it), otherwise one
+                            // made from the page itself. Opening it later is the same as here.
+                            val card = mbCard ?: dev.sourovstore.moviehouse.data.Card(
+                                id = d.id, type = d.type, title = d.title, year = d.year,
+                                poster = d.poster, backdrop = d.backdrop, score = d.score,
+                                overview = d.overview,
+                            )
+                            inList = dev.sourovstore.moviehouse.data.MyList.toggle(card)
+                            android.widget.Toast.makeText(
+                                shareContext,
+                                if (inList) "Added to My List" else "Removed from My List",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
                         onShare = {
-                            val text = d.title + (d.year?.let { " ($it)" } ?: "")
-                            runCatching {
-                                shareContext.startActivity(
-                                    android.content.Intent.createChooser(
-                                        android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                            setType("text/plain")
-                                            putExtra(android.content.Intent.EXTRA_TEXT, text)
-                                        },
-                                        null,
-                                    )
-                                )
-                            }
+                            // A link to the title, like theirs — see ShareLink.
+                            val reg = MbRegistry.get(d.id)
+                            dev.sourovstore.moviehouse.share.ShareLink.send(
+                                shareContext, d.type, d.id,
+                                title = mbCard?.title?.takeIf { it.isNotBlank() } ?: d.title,
+                                year = d.year,
+                                poster = mbCard?.poster ?: d.poster,
+                                mbId = mbCard?.mbId ?: reg?.subjectId,
+                                mbPath = mbCard?.mbPath ?: reg?.detailPath,
+                            )
                         },
                         onDownload = {
                             downloadFor = if (isTv) {

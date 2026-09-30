@@ -106,6 +106,13 @@ object PlaybackHost {
     var failed by mutableStateOf(false)
         private set
     /**
+     * The film played to its end. Not "loading": every spinner reads `!ready`, and an ended
+     * film is not ready, so the finished film sat under a spinner that never went away
+     * (lab, 2026-09-29, a download watched to its last second).
+     */
+    var ended by mutableStateOf(false)
+        private set
+    /**
      * False until the player really is playing. It used to start life as `true`, which is
      * how Home pressed during the wait before the first frame opened a floating window over
      * a black rectangle (owner, 2026-09-25).
@@ -142,6 +149,8 @@ object PlaybackHost {
         private set
 
     private var exo: ExoPlayer? = null
+    /** Kept from the first [player] call, for what has to happen without a page (BackgroundPlay). */
+    private var appContext: Context? = null
     private var attached: SurfaceView? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var resolveJob: Job? = null
@@ -240,6 +249,23 @@ object PlaybackHost {
          * landed, which is what a scrub is for.
          */
         .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        /*
+         * BACKGROUND PLAY (owner, 2026-09-29 — see BackgroundPlay). A film that may go on
+         * playing with the screen off needs what every media app has: audio focus (a call
+         * or another player pauses it), a pause when the headphones come out, and a wake
+         * lock while it streams. ±10 s is what the notification's seek buttons move.
+         */
+        .setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 /*
@@ -259,6 +285,15 @@ object PlaybackHost {
                  */
                 .setBufferDurationsMs(20_000, 60_000, 2_500, 4_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
+                /*
+                 * −10 s WITHOUT A RELOAD (owner, 2026-09-29: *“PIP তে ১০ সেকেন্ড করে কাটাকাটি
+                 * করে দেখা হচ্ছে তখন … ভিডিও একটু থেমে থাকে”*). Media3 throws away every
+                 * byte it has played, so each step BACK fetched the segment again from the
+                 * origin — the silent pause he saw in the window. The full screen player has
+                 * kept the last 30 s since 1.2.2x; this one, which plays the page and both
+                 * floating windows, never did. About 8 MB at 1080p.
+                 */
+                .setBackBuffer(30_000, true)
                 .build()
         )
         .setTrackSelector(
@@ -311,6 +346,7 @@ object PlaybackHost {
             playWhenReady = true
             addListener(listener)
             exo = this
+            appContext = context.applicationContext
             startTicker()
         }
 
@@ -321,6 +357,15 @@ object PlaybackHost {
                 Player.STATE_READY -> "READY"; else -> "ENDED"
             } + " pos=" + (exo?.currentPosition ?: -1) + " buf=" + (exo?.bufferedPosition ?: -1))
             ready = state == Player.STATE_READY
+            ended = state == Player.STATE_ENDED
+            // "Delete finished downloads" (Settings): a download watched to its end frees its space.
+            if (state == Player.STATE_ENDED) offlineId?.let { id -> appContext?.let { deleteWatchedDownload(it, id) } }
+            // A series moves on by itself on the page's picture and in the floating window
+            // too, not only on the full screen (which runs its own copy while it holds the
+            // player, hence !lent). See UpNext.
+            if (state == Player.STATE_ENDED && !lent && !handedOver && offlineId == null) {
+                appContext?.let { UpNext.onHostEnded(it) }
+            }
             if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {
                 val now = System.currentTimeMillis()
                 // The viewer emptied this buffer themselves a moment ago (see lastSeekAt).
@@ -359,7 +404,11 @@ object PlaybackHost {
             }
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playing = isPlaying
+            // Background play on: the first sound of a film brings its notification up.
+            if (isPlaying) appContext?.let { BackgroundPlay.onHostPlaying(it) }
+        }
 
         /**
          * SUBTITLES BELONG TO THE PLAYBACK, NOT TO ONE SCREEN.
@@ -421,6 +470,16 @@ object PlaybackHost {
 
         override fun onPlayerError(error: PlaybackException) {
             Perf.mark("host.ERROR code=${error.errorCode} ${error.errorCodeName} ${error.message}")
+            // A broken last segment is the end of the film, not a bad server (UpNext.isTailError).
+            val px = exo
+            if (px != null && UpNext.isTailError(error.errorCode, px.currentPosition, px.duration)) {
+                Perf.mark("host.tail at=" + px.currentPosition + "/" + px.duration + "ms -> ended")
+                if (lent) return
+                watchdog?.cancel()
+                ended = true; ready = false; playing = false
+                if (!handedOver && offlineId == null) appContext?.let { UpNext.onHostEnded(it) }
+                return
+            }
             chosen?.url?.let {
                 errored.add(it)
                 if (error.errorCode in 2000..2999) {
@@ -430,6 +489,23 @@ object PlaybackHost {
             // While the full screen has borrowed this player ([lend]) that screen owns the
             // failover: two of them walking the server list on one player would fight.
             if (lent) return
+            // A download has no other copy to move to: say so rather than walk a server list.
+            if (offlineId != null) {
+                failed = true
+                /*
+                 * Say WHICH failure it is. A decoder error (4xxx) means the file on the phone is
+                 * whole but this phone's own decoder refused it — measured in the lab on
+                 * 2026-09-29: a complete 725 MB download that ffmpeg decodes end to end was refused
+                 * by the emulator's AAC decoder (6-channel audio with a custom channel layout).
+                 * Deleting and downloading again would only fetch the same bytes, so that advice
+                 * is kept for a file that is really missing or damaged (source / IO errors).
+                 */
+                status = if (error.errorCode in 4000..4999)
+                    "This phone cannot play this file's sound or picture. Try another quality or language of this title."
+                else
+                    "This download could not be played. Delete it and download it again."
+                return
+            }
             // Only this language edition's own copies — see EditionLock.
             val playable = EditionLock.siblingsOf(sources.filter { it.ok != false }, chosen)
             val ladder = containerLadder(chosen?.type, chosen?.mime)
@@ -504,9 +580,66 @@ object PlaybackHost {
      * that is what makes moving between the page, the floating window and the full screen
      * free — and anything else becomes a new playback.
      */
+    /**
+     * The download being played, when the film comes off this phone instead of a server.
+     *
+     * OFFLINE FILMS GET THE SMALL SCREEN AND THE WINDOW TOO (owner, 2026-09-29)
+     * ---------------------------------------------------------------------------
+     * *“Offline ভিডিওর ক্ষেত্রে কোনো PIP নেই এবংকি ছোটো পর্দায়ো দেখা যায় না”*. A download used
+     * to open straight into a full screen player of its own, outside this object, so none of
+     * what makes the page, the floating window and the full screen one playback could reach
+     * it. It now plays HERE, like any other film — from the download cache and nowhere else —
+     * so the same small picture, the same Back-into-a-window and the same free trip to the
+     * full screen all apply.
+     */
+    @Volatile var offlineId: String? = null
+        private set
+    private var offlineRequest: androidx.media3.exoplayer.offline.DownloadRequest? = null
+
+    /** Play a finished download on this player. False when it is not on the phone any more. */
+    fun openOffline(context: Context, downloadId: String): Boolean {
+        val p = player(context)
+        dev.sourovstore.moviehouse.download.Downloads.init(context.applicationContext)
+        val d = dev.sourovstore.moviehouse.download.Downloads.byId(downloadId) ?: return false
+        if (offlineId == downloadId && target != null && !failed) {
+            mini = false
+            handedOver = false
+            if (!p.isPlaying) p.play()
+            return true
+        }
+        val m = dev.sourovstore.moviehouse.download.DownloadMeta.fromBytes(d.request.data)
+        val type = m?.type?.takeIf { it == "tv" || it == "movie" } ?: "movie"
+        val mb = m?.mbId?.takeIf { it.isNotBlank() }
+        val id = m?.tmdbId?.takeIf { it > 0 } ?: mb?.let { MovieBoxCards.idFor(it) } ?: -(downloadId.hashCode() and 0x3fffffff)
+        val want = Target(
+            type = type, id = id, season = m?.season, episode = m?.episode, mbId = mb,
+            titleHint = m?.title.orEmpty(), poster = m?.poster, subjectId = "download:$downloadId",
+        )
+        Perf.begin("host offline $downloadId “${want.titleHint}”")
+        if (mini) WatchWindow.requestClose()
+        saveProgress()
+        resetFor(want, Settings.loadProgress(type, id, want.season, want.episode, mb))
+        offlineId = downloadId
+        offlineRequest = d.request
+        val src = PlaySource(
+            id = "download:$downloadId", provider = "Downloaded",
+            label = m?.chosenLangLabel.orEmpty(), type = "offline",
+            url = d.request.uri.toString(), height = m?.chosenHeight?.takeIf { it > 0 }, ok = true,
+        )
+        sources = listOf(src)
+        chosen = src
+        status = ""
+        p.stop()
+        p.clearMediaItems()
+        startChosen()
+        return true
+    }
+
     fun open(context: Context, want: Target, resumeFrom: Long = -1L, keepRung: Int = 0) {
         val p = player(context)
-        if (want.sameStream(target)) {
+        // A download playing from the phone is never "the same stream" as the title's online
+        // page, even for the same film: that page must stream its own copy (see openOffline).
+        if (offlineId == null && want.sameStream(target)) {
             // Back on a full page: the floating window steps aside, the film does not stop.
             mini = false
             handedOver = false
@@ -528,12 +661,31 @@ object PlaybackHost {
          */
         if (mini) WatchWindow.requestClose()
         saveProgress()
+        resetFor(want, resumeFrom, keepRung)
+        if (blockedByWifiOnly()) {
+            failed = true
+            status = "Wi-Fi only streaming is on. Connect to Wi-Fi, or turn it off in Settings."
+            p.stop()
+            p.clearMediaItems()
+            Perf.mark("host.blocked wifi-only")
+            return
+        }
+        status = "Finding the best server"
+        p.stop()
+        p.clearMediaItems()
+        resolveJob = scope.launch { resolve(context, want) }
+        startWatchdog()
+    }
+
+    private fun resetFor(want: Target, resumeFrom: Long, keepRung: Int = 0) {
         resolveJob?.cancel()
         watchdog?.cancel()
+        offlineId = null
+        offlineRequest = null
         target = want
         sources = emptyList()
         chosen = null
-        ready = false
+        ready = false; ended = false
         started = false
         failed = false
         handedOver = false
@@ -552,14 +704,9 @@ object PlaybackHost {
         lastHope = false
         position = 0L
         duration = 0L
-        status = "Finding the best server"
         seekTarget = resumeFrom
         // A new film on this player: any position the pages still hold belongs to the old one.
         pictureWasLent = false
-        p.stop()
-        p.clearMediaItems()
-        resolveJob = scope.launch { resolve(context, want) }
-        startWatchdog()
     }
 
     /** The full screen player is taking over: stop making sound, keep everything else. */
@@ -624,6 +771,15 @@ object PlaybackHost {
      * same episode is loaded and playable; anything else (a different title, a download, a
      * failed playback) still builds its own, so nothing that worked stops working.
      */
+    /** The same hand-over for a download playing here — see [openOffline]. */
+    fun lendOffline(downloadId: String): ExoPlayer? {
+        val p = exo ?: return null
+        if (offlineId != downloadId || chosen == null || failed || p.currentMediaItem == null) return null
+        lent = true
+        pictureWasLent = true
+        return p
+    }
+
     fun lend(type: String, id: Int, season: Int?, episode: Int?): ExoPlayer? {
         val p = exo ?: return null
         val t = target ?: return null
@@ -641,9 +797,41 @@ object PlaybackHost {
      * Its surface is dropped (a destroyed SurfaceView must not be held), the position is
      * already this player's own, and playback simply continues — there is nothing to load.
      */
-    fun takeBack() {
+    fun takeBack(nowChosen: PlaySource? = null, nowSources: List<PlaySource> = emptyList()) {
         lent = false
         handedOver = false
+        /*
+         * WHAT THE FULL SCREEN CHANGED COMES BACK WITH THE PICTURE (owner, 2026-09-29)
+         * ---------------------------------------------------------------------------
+         * *“বড় পর্দা থেকে Audio পরিবর্তন করে ছোটো পর্দায় ফিরলে সেটা আর থাকে না মানে যেটা দিয়ে
+         * ভিডিও চালু হয়েছে সেটাই থেকে”*.
+         *
+         * Reproduced on the lab rig (p31, 1.2.34 debug): Don't Be Shy opened in Hindi, the full
+         * screen switched to English (Server 7 · English dub, prepared on THIS player), Back —
+         * and the page still said `Hindi dub`, because this object still held the Hindi copy
+         * as [chosen] and the Hindi subject in [target]. The next trip to the full screen was
+         * handed that stale copy, found it was not what the player was running and PREPARED
+         * the Hindi file again (7.4 s of loading, the language gone). Any stall rescue would
+         * have done the same, since failover is locked to [chosen]'s edition.
+         *
+         * The full screen switches copies on this very player, so the copy it ends on is
+         * the truth: it is adopted here — copy, list and the subject it belongs to — before
+         * anything else reads this object again.
+         */
+        if (offlineId == null && nowChosen != null && nowChosen.url.isNotBlank() && nowChosen.url != chosen?.url) {
+            val was = chosen
+            if (nowSources.isNotEmpty()) sources = (nowSources + sources).distinctBy { it.url }
+            chosen = nowChosen
+            failed = false
+            attempt = 0; containerAttempt = 0; rebuffers = 0
+            val sid = MovieBoxClient.originKey(nowChosen.id)?.subjectId
+            target = target?.let { t ->
+                if (sid.isNullOrBlank() || sid == t.subjectId) t
+                else t.copy(subjectId = sid, editionName = nowChosen.label.takeIf { it.isNotBlank() })
+            }
+            Perf.mark("host.adopt.fullscreen “" + was?.label.orEmpty() + "” -> “" + nowChosen.label +
+                "” " + nowChosen.provider + " subject=" + sid.orEmpty())
+        }
         saveProgress()
         val p = exo ?: return
         /*
@@ -714,6 +902,48 @@ object PlaybackHost {
      * and continue on the way back. Nobody is watching a video they cannot see, and the
      * battery report of 2026-08-24 is why this is not left running.
      */
+    /**
+     * SETTINGS THAT NOW REACH THE SMALL SCREEN (owner, 2026-09-29: *"Settings এর সাথে সবকিছুই
+     * ঠিকঠাক আছে কি না"*). "Streaming quality" was only ever applied by the full screen
+     * player (settingsHeightCap), and "Data saver" by nothing at all. The page, both floating
+     * windows and background play all run on this player, so the viewer's ceiling is set
+     * here too, before every prepare: their explicit choice, and 480p on mobile data when
+     * Data saver is on. "Auto" / "Highest available" set no ceiling, exactly as before.
+     */
+    private fun applyQualityCap(p: ExoPlayer) {
+        runCatching {
+            val ctx = appContext
+            val cap = settingsHeightCap(if (ctx != null) screenPictureHeight(ctx) else 0)
+            val b = p.trackSelectionParameters.buildUpon()
+            if (cap > 0) b.setMaxVideoSize(Int.MAX_VALUE, cap) else b.clearVideoSizeConstraints()
+            p.trackSelectionParameters = b.build()
+        }
+    }
+
+    /** "Wi-Fi only streaming" (Settings): no film starts over mobile data. Downloads still play. */
+    private fun blockedByWifiOnly(): Boolean =
+        Settings.wifiOnlyStreaming && dev.sourovstore.moviehouse.data.Connectivity.online &&
+            dev.sourovstore.moviehouse.data.Connectivity.metered
+
+        /** The switch existed and did nothing until 1.2.36; the shelf's own delete does the same two things. */
+    private fun deleteWatchedDownload(context: Context, id: String) {
+        if (!Settings.deleteWatched) return
+        val d = dev.sourovstore.moviehouse.download.Downloads.byId(id) ?: return
+        val m = dev.sourovstore.moviehouse.download.DownloadMeta.fromBytes(d.request.data)
+        Perf.mark("host.offline ended -> delete $id (Delete finished downloads)")
+        scope.launch {
+            kotlinx.coroutines.delay(1_500)
+            runCatching { dev.sourovstore.moviehouse.download.PosterStore.forget(context, id) }
+            runCatching { dev.sourovstore.moviehouse.download.Downloads.remove(context, id) }
+            if (m != null) runCatching {
+                dev.sourovstore.moviehouse.download.DownloadSync.forget(m.type, m.tmdbId, m.season, m.episode)
+            }
+        }
+    }
+
+    /** The player if one was ever built — never builds one. */
+    fun exoOrNull(): ExoPlayer? = exo
+
     fun pauseForBackground() {
         wasPlaying = exo?.isPlaying == true
         exo?.pause()
@@ -768,13 +998,15 @@ object PlaybackHost {
     /** The viewer dismissing playback: this is the only thing that ends it. */
     fun close() {
         saveProgress()
+        appContext?.let { BackgroundPlay.stop(it) }
         resolveJob?.cancel(); watchdog?.cancel()
         mini = false
         handedOver = false
         pictureWasLent = false
         target = null
+        offlineId = null; offlineRequest = null
         sources = emptyList(); chosen = null
-        ready = false; started = false; failed = false; status = ""
+        ready = false; ended = false; started = false; failed = false; status = ""
         position = 0L; duration = 0L
         attached = null
         exo?.let { it.stop(); it.clearVideoSurface(); it.clearMediaItems() }
@@ -875,7 +1107,16 @@ object PlaybackHost {
         Perf.mark("host.prepare ${s.provider} ${s.type} ${s.height}p “${s.label}” " + runCatching { java.net.URI(s.url).host }.getOrDefault("?"))
         val item = MediaItem.Builder().setUri(s.url).apply { if (mime != null) setMimeType(mime) }.build()
         val keep = p.currentPosition
-        p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
+        val off = offlineRequest
+        if (off != null && s.id.startsWith("download:")) {
+            // Straight out of the download cache with the download's own stream keys, and
+            // never the network: this is the file that was saved, nothing else.
+            p.setMediaSource(
+                DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.Downloads.readFactory(offlineOnly = true))
+                    .createMediaSource(off.toMediaItem())
+            )
+        } else p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
+        applyQualityCap(p)
         p.prepare()
         val t = target
         val resume = when {
@@ -1071,7 +1312,7 @@ object PlaybackHost {
      * as a fallback rather than as the default.
      */
     private fun rescueFromStall() {
-        if (lent || handedOver) return
+        if (lent || handedOver || offlineId != null) return
         val cur = chosen ?: return
         val p = exo ?: return
         val rung = playingRung.takeIf { it > 0 } ?: cur.height ?: 0

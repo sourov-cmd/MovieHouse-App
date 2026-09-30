@@ -35,6 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.ui.common.BlurHash
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.Connectivity
+import dev.sourovstore.moviehouse.data.OfflineShelves
+import dev.sourovstore.moviehouse.ui.common.OfflineCard
+import dev.sourovstore.moviehouse.ui.common.OfflinePage
 import dev.sourovstore.moviehouse.data.MbIdentity
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -192,6 +196,34 @@ fun MbHome(
      */
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
 ) {
+    /*
+     * The line came back after the page was drawn offline (or from disk): everything kept
+     * from before is thrown away and the page is rebuilt from the network, once.
+     */
+    val gen = OfflineShelves.generation
+    LaunchedEffect(gen) { if (gen > 0) MbMemory.clear() }
+    key(gen) {
+        MbHomePage(layout, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling, onOpenClips)
+    }
+}
+
+@Composable
+private fun MbHomePage(
+    layout: MovieBoxClient.Layout,
+    topInset: Dp,
+    bottomInset: Dp,
+    onOpen: (Card) -> Unit,
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
+    onProfile: () -> Unit,
+    onScrolling: (Boolean) -> Unit,
+    /**
+     * A short shelf is not a shelf of films, so tapping it opens Clips on that shelf rather
+     * than a grid of titles (owner, 2026-09-20). The shell owns the tab switch; this page
+     * only says which shelf, and where in it the finger landed.
+     */
+    onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
+) {
     // The 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
     // account's own switch on, and the age confirmed.
     val tabs = layout.tabs.filter { it.id != "adult" || Settings.adultOnHome() }
@@ -262,7 +294,21 @@ fun MbHome(
 
     Box(Modifier.fillMaxSize().background(MhBg)) {
         val rail = openRail
-        if (rail != null) {
+        /*
+         * Offline with nothing kept for this tab: the full "Connect to the internet" page.
+         * Checked a beat after the tab is shown, so shelves read from disk get their chance
+         * to arrive first.
+         */
+        val emptyOffline by produceState(false, tabId, Connectivity.online, shelves.size) {
+            value = false
+            if (Connectivity.online) return@produceState
+            delay(900)
+            value = !Connectivity.online && heroes[tabId]?.first.isNullOrEmpty() &&
+                shelves.none { MbMemory.cardsOf(it.id).isNotEmpty() || MbMemory.homeCards(it.id).isNotEmpty() }
+        }
+        if (rail == null && emptyOffline) {
+            OfflinePage(topPadding = topInset + MbTopStripH)
+        } else if (rail != null) {
             MovieBoxGrid(rail, gridState, topInset, bottomInset, onOpen)
         } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -282,6 +328,9 @@ fun MbHome(
                         else -> Spacer(Modifier.height(clear + 92.dp))
                     }
                 }
+                // Offline: what was kept from last time stays on the page, with this card in
+                // the feed — the reference app's own layout (see OfflineShelves).
+                if (!Connectivity.online) item(key = "offline:$tabId") { OfflineCard() }
                 items(shelves) { r ->
                     if (HomeShelves.drawsAsClipsRow(tabId, r.title, r.subjectType)) {
                         // A SHELF OF SHORTS IS NOT A GRID OF TITLES (owner, 2026-09-20)
@@ -395,11 +444,28 @@ private fun MbTopBar(
             ) {
                 IconSearch(16.dp, Color(0xFFCFCFCF))
                 Spacer(Modifier.width(8.dp))
+                // Their box shows one of their most-searched titles at a time and turns it
+                // over every few seconds; its Search button searches that title (see
+                // SearchHints). Nothing to suggest yet: the old words.
+                val hint = dev.sourovstore.moviehouse.ui.search.SearchHints.current
+                dev.sourovstore.moviehouse.ui.search.RotateSearchHints()
                 Text(
-                    "Search movies, series, shorts",
+                    hint ?: "Search movies, series, shorts",
                     color = Color(0xFFCFCFCF), fontSize = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (hint != null) {
+                    Text(
+                        "Search",
+                        color = dev.sourovstore.moviehouse.ui.theme.MhRed,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            dev.sourovstore.moviehouse.ui.search.SearchMemory.startWith = hint
+                            onSearch()
+                        }.padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+                    )
+                }
             }
             Spacer(Modifier.width(4.dp))
         }

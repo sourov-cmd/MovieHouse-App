@@ -41,6 +41,8 @@ import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.PosterStore
+import dev.sourovstore.moviehouse.download.TransferRate
+import dev.sourovstore.moviehouse.download.sizeText
 import dev.sourovstore.moviehouse.download.catalogueIndex
 import dev.sourovstore.moviehouse.download.catalogueRungs
 import dev.sourovstore.moviehouse.download.catalogueStatesSize
@@ -1010,6 +1012,21 @@ private suspend fun startDownloads(
             createdAt = System.currentTimeMillis(),
         )
         val id = DownloadStarter.idFor(meta, height, editionCode)
+        /*
+         * NOT ENOUGH ROOM IS SAID BEFORE, NOT DISCOVERED AFTER (owner, 2026-09-29: *“ইউজারের Device
+         * এর Storage কম থাকলে কি হবে”*). The check existed (TransferRate.fitsOnDisk) and nothing
+         * called it, so a phone without room started the file and failed part-way. Now the size
+         * is compared with the phone's real free space first, with Android's own headroom kept.
+         */
+        val free = TransferRate.freeBytes(context)
+        if (!TransferRate.fitsOnDisk(shelfBytes.takeIf { it > 0 }, free)) {
+            problems.add(
+                "$name — not enough space on this phone (needs about " +
+                    (sizeText(shelfBytes) ?: "?") + ", " + (sizeText(free) ?: "0 MB") + " free). " +
+                    "Delete a download or free some space, then try again."
+            )
+            continue
+        }
         PosterStore.keep(context, id, poster)
         DownloadShelf.claim(context, id)
 

@@ -225,6 +225,8 @@ class WatchActivity : ComponentActivity() {
         return when {
             screen is Screen.Detail && top is Screen.Detail -> screen.type == top.type && screen.id == top.id
             screen is Screen.Detail && top is Screen.Play -> screen.type == top.type && screen.id == top.id
+            screen is Screen.OfflineWatch && top is Screen.OfflineWatch -> screen.downloadId == top.downloadId
+            screen is Screen.OfflineWatch && top is Screen.PlayOffline -> screen.downloadId == top.downloadId
             else -> false
         }
     }
@@ -234,12 +236,17 @@ class WatchActivity : ComponentActivity() {
         val t = PlaybackHost.target ?: return false
         return stack.any { s ->
             when (s) {
-                is Screen.Detail -> s.type == t.type && s.id == t.id
-                is Screen.Play -> s.type == t.type && s.id == t.id
+                is Screen.Detail -> PlaybackHost.offlineId == null && s.type == t.type && s.id == t.id
+                is Screen.Play -> PlaybackHost.offlineId == null && s.type == t.type && s.id == t.id
+                is Screen.OfflineWatch -> PlaybackHost.offlineId == s.downloadId
+                is Screen.PlayOffline -> PlaybackHost.offlineId == s.downloadId
                 else -> false
             }
         }
     }
+
+    /** A page that floats as itself: a title's watch page, or a download's. */
+    private fun floatsAsPage(s: Screen?): Boolean = s is Screen.Detail || s is Screen.OfflineWatch
 
     /** Closed by the app (another title was opened from home): leave without a sound. */
     internal fun finishQuietly() {
@@ -293,11 +300,15 @@ class WatchActivity : ComponentActivity() {
             if (inPip) Pip.update(Pip.Frontmost.aspect, Pip.Frontmost.playing)
         }
 
-        // A floating page whose film is over — ended, failed, or replaced by a film another
-        // page started — has nothing left to float.
-        LaunchedEffect(inPip, PlaybackHost.target, PlaybackHost.live, Pip.Frontmost.fullscreen) {
+        // A floating page whose film is over — closed, failed, or replaced by a film another
+        // page started — has nothing left to float. NOT while the next episode is being
+        // fetched: the notification's ⏭ (BackgroundPlay/MediaNav) re-opens the host, and for
+        // that moment `live` is false (no source chosen yet) — measured on the lab emulator,
+        // 2026-09-29: the window closed itself on ⏭ ("watch.pip film gone -> finish") and the
+        // sound went on with no page to come back to.
+        LaunchedEffect(inPip, PlaybackHost.target, PlaybackHost.failed, Pip.Frontmost.fullscreen) {
             val top = stack.lastOrNull()
-            if (inPip && top is Screen.Detail && (!PlaybackHost.live || !ownsFilm())) {
+            if (inPip && floatsAsPage(top) && (PlaybackHost.target == null || PlaybackHost.failed || !ownsFilm())) {
                 Perf.mark("watch.pip film gone -> finish")
                 closingQuietly = true
                 finish()
@@ -315,7 +326,7 @@ class WatchActivity : ComponentActivity() {
         Box(
             Modifier.fillMaxSize().background(Color.Black)
                 .then(
-                    if (inPip && cur is Screen.Detail && pageWidthPx > 0 && pageHeightPx > 0) {
+                    if (inPip && floatsAsPage(cur) && pageWidthPx > 0 && pageHeightPx > 0) {
                         /*
                          * FLOATING: THE PAGE STAYS, UNSEEN, AT ITS OWN SIZE
                          * -------------------------------------------------------------
@@ -359,6 +370,17 @@ class WatchActivity : ComponentActivity() {
                         },
                     )
 
+                    is Screen.OfflineWatch -> key(cur.downloadId) {
+                        OfflineWatchPage(
+                            downloadId = cur.downloadId,
+                            topInset = topInset,
+                            bottomInset = bottomInset,
+                            onBack = { back() },
+                            onExpand = { stack.add(Screen.PlayOffline(cur.downloadId, cur.title)) },
+                            onSwitch = { other -> stack[stack.lastIndex] = Screen.OfflineWatch(other) },
+                        )
+                    }
+
                     is Screen.PlayOffline -> key(cur.downloadId) {
                         val m = remember(cur.downloadId) {
                             runCatching {
@@ -366,14 +388,18 @@ class WatchActivity : ComponentActivity() {
                                 Downloads.byId(cur.downloadId)?.request?.data?.let { DownloadMeta.fromBytes(it) }
                             }.getOrNull()
                         }
+                        // The same identity the small screen's playback has, so the position
+                        // is saved under one key whichever screen the download was watched on.
+                        val hostT = PlaybackHost.target?.takeIf { PlaybackHost.offlineId == cur.downloadId }
                         PlayerScreen(
-                            type = m?.type ?: "movie",
-                            id = m?.tmdbId ?: 0,
+                            type = hostT?.type ?: m?.type ?: "movie",
+                            id = hostT?.id ?: m?.tmdbId ?: 0,
                             season = m?.season,
                             episode = m?.episode,
                             titleHint = m?.title ?: cur.title,
                             posterHint = m?.poster,
                             preloaded = null,
+                            mbId = m?.mbId?.takeIf { it.isNotBlank() },
                             offlineId = cur.downloadId,
                             seasons = emptyList(),
                             episodes = emptyList(),
@@ -416,7 +442,7 @@ class WatchActivity : ComponentActivity() {
             }
         }
         // The window's own picture: fitted, never stretched, over the unseen page.
-        if (inPip && cur is Screen.Detail) PipStage()
+        if (inPip && floatsAsPage(cur)) PipStage()
     }
 
     /**
@@ -465,6 +491,8 @@ class WatchActivity : ComponentActivity() {
         val held = when (leaving) {
             is Screen.Detail -> leaving.id to leaving.type
             is Screen.Play -> leaving.id to leaving.type
+            is Screen.OfflineWatch -> PlaybackHost.target?.takeIf { PlaybackHost.offlineId == leaving.downloadId }
+                ?.let { it.id to it.type }
             else -> null
         }
         val holdsTheFilm = held != null && PlaybackHost.live &&
@@ -572,7 +600,10 @@ class WatchActivity : ComponentActivity() {
         super.onStop()
         // Gone from sight without a window (Home on a paused film, the screen switched
         // off): the film waits, and continues on the way back (battery report 2026-08-24).
-        if (!inPip && !isFinishing && ownsFilm() && PlaybackHost.live && !isInPictureInPictureModeSafe()) {
+        // Background play on (Settings): the film goes on, with its notification (BackgroundPlay).
+        if (!inPip && !isFinishing && ownsFilm() && PlaybackHost.live && !isInPictureInPictureModeSafe() &&
+            !BackgroundPlay.keepsPlaying()
+        ) {
             wasPlayingWhenStopped = true
             PlaybackHost.pauseForBackground()
         }

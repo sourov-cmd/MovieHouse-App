@@ -34,6 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.theme.MbBarFill
+import dev.sourovstore.moviehouse.ui.theme.MhRed
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -242,7 +243,7 @@ fun InlineStage(
             )
         )
 
-        if (!PlaybackHost.ready && !PlaybackHost.failed) {
+        if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
             Column(
                 Modifier.matchParentSize().padding(8.dp),
                 verticalArrangement = Arrangement.Center,
@@ -325,6 +326,128 @@ fun InlineStage(
                     modifier = Modifier.align(Alignment.BottomStart),
                 )
             }
+        }
+
+        /*
+         * THE GESTURE TOUR, WHERE THE FILM ACTUALLY STARTS (owner, 2026-09-29)
+         * ---------------------------------------------------------------------------------
+         * *“প্রথমবার কেউ অপেন করলে যে Gesture … Preview দেখানো হয় সেগুলো বর্তমানে বড় পর্দায় দেখানো হয়
+         * … প্রথমে যেহেতু ছোটো পর্দায় ভিডিও চালু হয় তাই ছোটো পর্দায় মনে হয় দেখানো উচিৎ”*. Every film
+         * opens here, and every one of these four gestures works here, so this is where they
+         * are taught: once per install, a second and a half after the first real frame, over
+         * the running picture. Pinch-to-zoom is the full screen's alone and stays there.
+         * Anyone who already went through the full-screen tour is not shown it again.
+         */
+        var coachStep by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(playing, Pip.active) {
+            if (Settings.inlineCoachDone || Settings.coachDone || coachStep >= 0) return@LaunchedEffect
+            if (!playing || Pip.active) return@LaunchedEffect
+            delay(1500)
+            if (PlaybackHost.playing && !Pip.active) coachStep = 0
+        }
+        if (coachStep >= 0 && !Pip.active) {
+            InlineCoach(
+                coachStep,
+                onNext = {
+                    if (coachStep >= INLINE_COACH_STEPS - 1) {
+                        Settings.markInlineCoachDone(); coachStep = -1
+                    } else coachStep += 1
+                },
+                onSkip = { Settings.markInlineCoachDone(); coachStep = -1 },
+            )
+        }
+
+        // Up next (see UpNext): the last seconds of an episode offer the next one here too.
+        var upNextTick by remember { mutableIntStateOf(0) }
+        // ready: right after moving on, the clock still holds the last episode's end.
+        if (coachStep < 0 && !Pip.active && Settings.autoplayNext && !PlaybackHost.ended && PlaybackHost.ready &&
+            UpNext.due(position, duration) && upNextTick >= 0
+        ) {
+            val nx = MediaNav.next()
+            val k = UpNext.hostKey()
+            if (nx != null && k != null && UpNext.dismissed != k) {
+                val (heading, title) = UpNext.label(PlaybackHost.target?.season, nx.first, nx.second)
+                UpNextCard(
+                    heading, title, UpNext.secondsLeft(position, duration), compact = true,
+                    onPlay = { MediaNav.go(context, +1) },
+                    onDismiss = { UpNext.dismissed = k; upNextTick += 1 },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = if (controls) 46.dp else 8.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Double tap, hold, brightness, volume — the tour's first four; pinch is full screen only. */
+private const val INLINE_COACH_STEPS = 4
+
+/**
+ * The tour on the small picture: the same live hand as the full screen's, drawn at this
+ * size, with one compact line of words under it instead of a card that would bury a 16:9
+ * picture. A tap anywhere moves on; "Skip" ends it for good.
+ */
+@Composable
+private fun InlineCoach(step: Int, onNext: () -> Unit, onSkip: () -> Unit) {
+    val tips = coachTips(Settings.doubleTapSeconds, Settings.holdSpeed)
+    val tip = tips[step.coerceIn(0, INLINE_COACH_STEPS - 1)]
+    val progress = rememberCoachProgress(tip.gesture)
+    val frame = coachFrame(tip.gesture, progress)
+    Box(
+        Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.38f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) { onNext() }
+    ) {
+        CoachGestureFrame(tip.gesture, progress, Modifier.fillMaxSize())
+        if (frame.badgeAlpha > 0.01f) {
+            Text(
+                tip.badge,
+                color = Color.White.copy(alpha = frame.badgeAlpha * frame.fade),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MhRed.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+                .padding(start = 12.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(tip.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    repeat(INLINE_COACH_STEPS) { i ->
+                        Box(
+                            Modifier.padding(end = 4.dp).size(if (i == step) 6.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(if (i == step) MhRed else Color.White.copy(alpha = 0.35f))
+                        )
+                    }
+                }
+            }
+            if (step < INLINE_COACH_STEPS - 1) {
+                Text(
+                    "Skip", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                        .clickable { onSkip() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Text(
+                if (step >= INLINE_COACH_STEPS - 1) "Got it" else "Next",
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(MhRed)
+                    .clickable { onNext() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
     }
 }
@@ -445,7 +568,7 @@ fun MiniWindow(onOpen: () -> Unit) {
                 .clickable { controls = true }
         ) {
             FittedPicture(aspect, Modifier.fillMaxSize())
-            if (!PlaybackHost.ready && !PlaybackHost.failed) {
+            if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
                 Box(Modifier.matchParentSize(), Alignment.Center) {
                     CircularProgressIndicator(
                         color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp),
@@ -599,6 +722,32 @@ fun PipStage() {
         // SurfaceView at fillMaxSize would stretch the frame into it. Fitted here too, so
         // nothing in the app can ever show a stretched picture.
         FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize())
+        /*
+         * THE WINDOW SAYS WHEN IT IS LOADING (owner, 2026-09-29)
+         * ---------------------------------------------------------------------------
+         * *“ওইটুকু সময় কি আমাদের PIP তে লোডিং দেখানো ঠিক হবে”* — yes: YouTube, Netflix and
+         * MovieBox all draw a small spinner on a floating window that is waiting for data,
+         * and a still picture with no sign is what reads as broken. Held back 400 ms so a
+         * seek inside the buffer (the usual ±10 s) never flashes one.
+         */
+        var showWait by remember { mutableStateOf(false) }
+        val waiting = !PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended && PlaybackHost.target != null
+        LaunchedEffect(waiting) {
+            if (!waiting) { showWait = false; return@LaunchedEffect }
+            delay(400); showWait = true
+        }
+        if (showWait) {
+            Box(Modifier.matchParentSize(), Alignment.Center) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                    Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

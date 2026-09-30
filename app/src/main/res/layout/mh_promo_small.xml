@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The recommendations notification, folded (owner, 2026-09-29 — InShot_20260930_005131677.mp4:
+  the reference app's own notification). One line of words on the left, three posters on the
+  right. The system draws the header (icon, name, chevron) above it: DecoratedCustomViewStyle.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="64dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/promo_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="@string/promo_title"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+        android:textStyle="bold" />
+
+    <ImageView android:id="@+id/promo_s0" style="@style/MhPromoSmall" android:contentDescription="@null" />
+    <ImageView android:id="@+id/promo_s1" style="@style/MhPromoSmall" android:contentDescription="@null" />
+    <ImageView android:id="@+id/promo_s2" style="@style/MhPromoSmall" android:contentDescription="@null" />
+</LinearLayout>

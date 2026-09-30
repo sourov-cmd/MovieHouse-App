@@ -1,6 +1,85 @@
 # MovieHouse — HANDOFF
 
-> ## ⬛ CURRENT STATE — 2026-09-29 (সবচেয়ে নতুন সত্য; নিচের ব্লকগুলো তার আগের)
+> ## ⬛ CURRENT STATE — 2026-09-30 round-3b (একই PR #48 / 1.2.36 (58), এখনো merge হয়নি)
+> - **Series অটো-পরের পর্ব (ছোট পর্দা + PiP):** কারণ প্রমাণিত — Lanterns S1E1 1080p DASH-এর শেষ segment কাটা, 56:33/56:40-এ EOFException (2000), host একই জায়গা বারবার re-prepare করত = অনন্ত লোডিং। `UpNext.isTailError` (শেষ 20 s-এ IO error = শেষ) → host ও full screen দুটোই শেষ ধরে পরের পর্বে যায়। ল্যাবে: `host.tail -> ended` → `bg.nav S1E1 -> S1E2`; full screen: `full.tail` → S1 E2.
+> - **Up next কার্ড** (ui/player/UpNext.kt): শেষ 15 s, নিচে-ডানে see-through, লাইভ countdown, Play/✕। season-এর শেষ পর্ব → "Next season S2 E1" (MediaNav এখন সব season জানে); শেষ season-এর শেষ পর্ব → কিছু না; previous → কার্ড নেই (⏮ আছে)। PlayerScreen-এর পুরোনো auto-next listener-এ `hasNext` প্রথম composition-এ আটকে থাকত → rememberUpdatedState।
+> - **Search পোস্টার**: 16:9 still-এর বদলে পুরো 2:3 পোস্টার (MovieBox layout: rank 50x70, result 72x96)।
+> - **Fit মোড**: Zoom আর Crop আসলে একই ছবি ছিল (দুটোই crop) → এখন Fit / Fill / Stretch, উপরে ছোট pill লেবেল।
+> - টেস্ট 737/737 (নতুন round3/UpNextTest)। বাকি (করা হয়নি): Subtitle Download (MovieBox-এর মতো অনলাইন সাবটাইটেল তালিকা), My Space premium redesign।
+
+> ## ⬛ CURRENT STATE — 2026-09-30 round-3 (সবচেয়ে নতুন সত্য; নিচের round-2 ব্লক তার আগের)
+>
+> - **সবার জন্য লাইভ এখনো ১.২.৪ (26)**; KV/`app_config` ছোঁয়া হয়নি। **টেস্ট বিল্ড = ১.২.৩৬ (58)**,
+>   ব্রাঞ্চ `fix/round3-1236` (round-2 `fix/r2-audio-offline-share` ১.২.৩৫-এর উপরে; ১.২.৩৫ কখনো
+>   মার্জ/রিলিজ হয়নি, তাই মালিক APK পাননি)। round-2-এর ৭টা কাজ ল্যাব এমুলেটরে এক এক করে যাচাই হয়েছে।
+> - **নতুন:** My List সত্যিকারের (`data/MyList.kt`, `ui/history/MyListScreen.kt`, সার্ভার
+>   `gateway/account/list.js` + `migrations/0007_my_list.sql` → `/v1/list`; **mh-account-এ ডিপ্লয়
+>   মালিকের অনুমতির পরে**, না হলে লিস্ট শুধু ফোনে থাকে)। সার্চ বক্সে ঘুরতে থাকা হিন্ট + Search বোতাম
+>   (`ui/search/SearchHints.kt`, শব্দগুলো ফোনে ক্যাশ; ফেচ হয় MainActivity স্টার্টআপে, **কখনো
+>   কম্পোজেবলে নয়** — MbHome-এ রাখায় HomeHeroScreenshotTest ফ্লেকি হয়েছিল)। Recent ভাঁজ/More/Clear
+>   ডায়ালগ, Everyone is searching (আসল ডেটা থাকলেই), Top Searches Movies/Series। প্রোমো নোটিফিকেশন
+>   (`notify/PromoNotice.kt`, ৩ পোস্টার/৫×২ + More, সরানো যায়, ৬ ঘণ্টায় রিফ্রেশ)। New episodes
+>   (`notify/NewEpisodes.kt`, My List-এর সিরিজ, Mutex)। Background play (`ui/player/BackgroundPlay.kt`,
+>   Settings-এ অপশনাল, ডিফল্ট অফ)।
+> - **Background play-এর শেখা (media3 1.11):** সার্ভিসের ভিতরে বানানো সেশন `addSession()` না করলে
+>   নোটিফিকেশন/ফোরগ্রাউন্ড হয় না। সিস্টেম মিডিয়া প্যানেল শুধু BACK/FORWARD/OVERFLOW স্লট নেয়
+>   (`*_SECONDARY` বাদ পড়ে), আর ±10 কাস্টম `SessionCommand` হতে হয় — ফিল্মে [−10][⏯][+10],
+>   এপিসোডে [⏮][⏯][⏭] + ±10। নোটিফিকেশন ট্যাপ → `PlayerReturnActivity` (নতুন উইন্ডো, তাই শেড বন্ধ হয়)।
+> - **এই রাউন্ডে ধরা ও ঠিক করা বাগ:** (১) PiP-এর ✕ চাপার পর একই পেজ `closedSeq` দেখে ফিল্ম আবার চালু
+>   করত (১.২.৩১ থেকে) — এখন finishing পেজ কখনো চালু করে না। (২) নোটিফিকেশনের ⏭-এ PiP নিজে বন্ধ হত
+>   (`live` ক্ষণিক false) — এখন শুধু target null/failed/অন্য টাইটেল হলে। (৩) শেষ হওয়া ফিল্মে স্পিনার
+>   ঘুরত — `PlaybackHost.ended`। (৪) প্যানেল খোলা থাকলে বার/চিপ নিচে থাকত ও ফুটনোট চিপের উপর আঁকা হত —
+>   এখন প্যানেল খুললে কন্ট্রোল লুকায় (MovieBox-এর মতো)।
+> - Settings: মরা টগল (Autoplay previews, Smart downloads, Offers) সরানো; Wi-Fi only streaming,
+>   Data saver (মিটারড নেটে ≤480p, ল্যাবে 854x480), Streaming quality, Delete finished downloads —
+>   সব ল্যাবে প্রমাণিত।
+> - ল্যাব: ডেডিকেটেড সার্ভার (৩ দিনের ট্রায়াল) এমুলেটর `mh34`; মিটারড নেট = `cmd wifi
+>   connect-network AndroidWifi open -m` (Wi-Fi বন্ধ করলে এমুলেটরে কোনো নেটই থাকে না)।
+>   সেশনের অবস্থা `dumpsys media_session`, অডিও `dumpsys audio`; PiP ✕ = উইন্ডো ট্যাপ + ০.৬ s পরে ✕,
+>   একই `adb shell` কমান্ডে।
+> - ইউনিট টেস্ট ৭৩৩/৭৩৩ (`round3/Round3LogicTest`)।
+
+> ## ⬛ CURRENT STATE — 2026-09-29 round-2 (সবচেয়ে নতুন সত্য; নিচের ব্লকগুলো তার আগের)
+>
+> - **সবার জন্য লাইভ এখনো ১.২.৪ (26)** — KV / `apk_parts` / `app_config` **ছোঁয়া হয়নি**।
+> - **টেস্ট বিল্ড = ১.২.৩৫ (57)**, ব্রাঞ্চ `fix/r2-audio-offline-share`। মালিক ১.২.৩৪-এ PiP
+>   “একদম পার্ফেক্ট” বলেছেন; এই রাউন্ড তাঁর ৭টা ছোট কাজ:
+>   1. **বড় পর্দায় বদলানো অডিও ছোট পর্দায় থাকে না** — `PlaybackHost.takeBack` এখন পুরো স্ক্রিন যে
+>      কপি/ভাষা বেছেছে সেটাই গ্রহণ করে (p31 ৪/৪)।
+>   2. **PiP-এ −১০ সে থেমে থাকা** — হোস্টের LoadControl-এ `setBackBuffer(30_000, true)` (আগে শুধু
+>      পুরো স্ক্রিনে ছিল); তবু লোড নিলে `PipStage` ৪০০ ms পরে ছোট স্পিনার দেখায়।
+>   3. **Share** — `share/ShareLink.kt`: MovieBox-এর মতো টেক্সট + লিংক
+>      `https://share.sourovstore.dev/t/{movie|tv}/{tmdbId|m<subjectId>}?n=&y=&p=&d=`; ডাউনলোড নয়।
+>      Worker `gateway/share/worker.js` (CF অ্যাকাউন্ট ২, `mh-share`): অ্যাপ থাকলে App Link
+>      (assetlinks = release cert), না থাকলে প্রিভিউ পেজ + ডাউনলোড বোতাম। কাস্টম স্কিম `moviehouse://t/…`।
+>      MainActivity cold + `onNewIntent` দুটোতেই `ShareLink.pending` → টাইটেল পেজ।
+>   4. **অফলাইন** — `ui/common/Offline.kt` + `data/OfflineShelves.kt`: নেট ছাড়া খুললে আর সোজা
+>      Downloads-এ নয়; Home থাকে, “Connect to the internet” কার্ড (Go to Settings / Retry), নিচে ফোনের
+>      ডাউনলোডগুলো; নেট ফিরলে কার্ড সরে যায় ও পেজ নিজে লোড হয়।
+>   5. **অফলাইন পোস্টার নেই — আসল কারণ (প্রমাণিত):** পোস্টার রাখা হত `files/downloads/posters`-এ,
+>      যা Media3 `SimpleCache`-এর ফোল্ডারের ভিতরে। `SimpleCache` প্রতিবার অ্যাপ চালুর সময় ডটহীন
+>      সাবফোল্ডারের অচেনা ফাইল মুছে দেয় (ল্যাবে `probe_x.jpg` এক রিলঞ্চেই গায়েব)। এখন
+>      `files/download_posters` + Coil ডিস্ক-ক্যাশ থেকে কপি + ০/৩/১০/৩০ s রিট্রাই + শেষ হলে আবার
+>      `keep`। **কখনো `files/downloads`-এর ভিতরে কিছু রাখবেন না।**
+>   6. **অফলাইন ভিডিওতে ছোট পর্দা + PiP** — `PlaybackHost.openOffline` (একই হোস্ট, শুধু ডাউনলোড
+>      ক্যাশ থেকে), `OfflineWatchPage.kt`; Back → অ্যাপের ভাসমান উইন্ডো, Home → সিস্টেম PiP।
+>      গার্ড: `offlineId != null` হলে অনলাইন পেজ কখনো সেই প্লেয়ার “same stream” ধরে না
+>      (`open()`, `WatchActivity.ownsFilm`, DetailScreen adopt/hostIsOnThisPage)।
+>   7. **স্বচ্ছ Quality/Subtitle/Audio প্যানেল** (MovieBox-এর মতো) আর **প্রথমবারের জেসচার গাইড
+>      এখন ছোট পর্দায়** (`InlineCoach`, pref `coach_inline_done`); পুরো স্ক্রিনে শুধু pinch।
+> - ডাউনলোড প্রশ্নের উত্তর (কোড থেকে যাচাই): Wi-Fi-only ডিফল্ট (Settings, শেলফে “Use mobile
+>   data”); নেট ফিরলে Media3 নিজে চালু করে, মেয়াদোত্তীর্ণ লিংক `DownloadRefresher` (সর্বোচ্চ ৪ বার);
+>   জায়গা কম হলে `TransferRate.fitsOnDisk` আগে থামায়; ডাউনলোড অ্যাকাউন্টের সাথে বাঁধা (লগআউটে
+>   লুকানো, একই লগইনে ফেরে; অন্য ফোনে `DownloadSync` “Download here”)। ডাউনলোড সিস্টেম সবসময় একটাই
+>   ছিল (Media3, 2026-09-08 থেকে, একই ক্যাশ)।
+> - **জানা, ঠিক করা হয়নি:** এমুলেটরে Don't Be Shy [Hindi] 480p ডাউনলোড `4003` — ফাইলে 6-চ্যানেল
+>   AAC + কাস্টম PCE (LFE নেই); পুরো ফাইল ffmpeg-এ ডিকোড হয়, upstream libfdk-aac 2.0.2
+>   `aacDecoder_ConfigRaw` একই ASC নেয় → এমুলেটরের `c2.android.aac.decoder` সমস্যা; ফোনে যাচাই
+>   বাকি। বার্তা এখন “This phone cannot play this file's sound or picture…”।
+> - ল্যাব স্ক্রিপ্ট: p31 (অডিও), p32 (কোচ/প্যানেল/অফলাইন), p34/p35 (share, PiP −10 s, অফলাইন ট্যাব)।
+>   `am start -d` দিয়ে লিংক পাঠালে URL-এর `'` / `&` এসকেপ করবেন (Don't!)।
+
+> ## ⬛ CURRENT STATE — 2026-09-29 round-1 (আগের)
 >
 > - **সবার জন্য লাইভ এখনো ১.২.৪ (26)** — KV / `apk_parts` / `app_config` **ছোঁয়া হয়নি**।
 > - **টেস্ট বিল্ড = ১.২.৩৪ (56)**, ব্রাঞ্চ `fix/pip-watch-page-is-the-window`।

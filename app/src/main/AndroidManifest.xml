@@ -9,6 +9,8 @@
     <!-- ডাউনলোড: অ্যাপ বন্ধ থাকলেও ট্রান্সফার চলবে, আর ওয়াই-ফাই ফিরলে নিজে থেকেই শুরু হবে -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Background play (Settings): the film's own notification and lock-screen player. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -37,6 +39,19 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A shared title (owner, 2026-09-29): opens its page here. See ShareLink. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="share.sourovstore.dev" android:pathPrefix="/t/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="moviehouse" android:host="t" />
             </intent-filter>
         </activity>
         <!--
@@ -89,6 +104,38 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mh_widget_info" />
         </receiver>
+
+        <!-- Background play (owner, 2026-09-29 — see ui/player/BackgroundPlay): the one player
+             as a Media3 session, only while Settings → Background play is on. -->
+        <!-- The player notification's tap (BackgroundPlay): an invisible step that brings the
+             film's own watch page forward. A new window is what makes the phone close its
+             notification shade on the way (see PlayerReturnActivity). -->
+        <activity
+            android:name=".ui.player.PlayerReturnActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.return"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".ui.player.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <!-- The recommendations notification (owner, 2026-09-29 — see notify/PromoNotice):
+             a periodic job refreshes its posters, a receiver hears it being swiped away. -->
+        <service
+            android:name=".notify.PromoJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver
+            android:name=".notify.PromoDismissed"
+            android:exported="false" />
 
         <!-- ডাউনলোড করা APK ইনস্টল করার জন্য নিজস্ব provider; বাইরের কেউ পড়তে পারে না -->
         <provider

@@ -62,7 +62,7 @@ fun rememberResumed(): Boolean {
  * because from here on nothing is going to tick.
  */
 @Composable
-fun PauseWhenAway(player: Player?, onSaved: () -> Unit = {}) {
+fun PauseWhenAway(player: Player?, keepPlaying: () -> Boolean = { false }, onSaved: () -> Unit = {}) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, player) {
         var wasPlaying = false
@@ -70,6 +70,7 @@ fun PauseWhenAway(player: Player?, onSaved: () -> Unit = {}) {
             val p = player ?: return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
+                    if (keepPlaying()) { onSaved(); return@LifecycleEventObserver }
                     wasPlaying = p.isPlaying || p.playWhenReady
                     if (wasPlaying) p.pause()
                     onSaved()

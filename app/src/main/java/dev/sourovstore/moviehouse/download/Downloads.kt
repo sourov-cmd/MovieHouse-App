@@ -143,8 +143,10 @@ object Downloads {
                  * file is. See [DownloadNotices].
                  */
                 if (download.state == Download.STATE_COMPLETED && notified.add(download.request.id)) {
-                    val name = DownloadMeta.fromBytes(download.request.data)?.display.orEmpty()
-                    DownloadNotices.finished(ctx, download.request.id, name)
+                    val meta = DownloadMeta.fromBytes(download.request.data)
+                    DownloadNotices.finished(ctx, download.request.id, meta?.display.orEmpty())
+                    // The film is saved; make sure its picture is too, while there is a network.
+                    PosterStore.keep(ctx, download.request.id, meta?.poster)
                 }
                 if (download.state != Download.STATE_FAILED) return
                 failed.add(download.request.id)

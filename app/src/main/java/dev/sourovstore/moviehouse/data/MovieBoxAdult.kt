@@ -92,13 +92,25 @@ object MovieBoxAdult {
                     .build()
             ).execute().use { res ->
                 if (!res.isSuccessful) return@use
-                val (a, s, v) = parse(res.body?.string().orEmpty())
+                val body = res.body?.string().orEmpty()
+                val (a, s, v) = parse(body)
                 if (a.isEmpty() && s.isEmpty()) return@use
                 ids = a
                 safeIds = s
                 version = v
                 loadedAt = now
+                OfflineShelves.put(DISK_KEY, body)
             }
         }
+        /*
+         * Offline, the shelves are drawn from disk (OfflineShelves) — and so is this list, or
+         * an adult title kept in a cached shelf would reach the home page unrecognised.
+         */
+        if (ids.isEmpty()) {
+            val (a, s, v) = parse(OfflineShelves.get(DISK_KEY, quiet = true) ?: return@withContext)
+            if (a.isNotEmpty() || s.isNotEmpty()) { ids = a; safeIds = s; version = v }
+        }
     }
+
+    private const val DISK_KEY = "mb-adult-index"
 }

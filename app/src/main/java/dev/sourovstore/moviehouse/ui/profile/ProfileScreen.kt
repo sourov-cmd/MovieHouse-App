@@ -42,6 +42,8 @@ fun ProfileScreen(
     onNotifications: () -> Unit,
     onHistory: () -> Unit = {},
     onAdmin: () -> Unit = {},
+    onMyList: () -> Unit = {},
+    onDownloads: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize().background(MhBg)) {
@@ -69,8 +71,8 @@ fun ProfileScreen(
         }
         item { Line("Notifications", onNotifications) { IconBell(20.dp, Color.White) } }
         item { Line("Watch history", onHistory) { IconHistory(20.dp, Color.White) } }
-        item { Line("Downloads", {}) { IconDownloads(20.dp, Color.White) } }
-        item { Line("My List", {}) { IconPlus(20.dp, Color.White) } }
+        item { Line("Downloads", onDownloads) { IconDownloads(20.dp, Color.White) } }
+        item { Line("My List", onMyList) { IconPlus(20.dp, Color.White) } }
         item { Line("App Settings", onSettings) { IconGear(20.dp, Color.White) } }
         // অ্যাডমিন সারিটা শুধু তখনই বসে যখন সার্ভার বলে এই অ্যাকাউন্ট অ্যাডমিন।
         // অন্য কারো ফোনে এই অপশনটার অস্তিত্বই নেই।
