@@ -71,6 +71,7 @@ object Settings {
         gesturesEnabled = sp.getBoolean(K_GESTURES, true)
         coachDone = sp.getBoolean(K_COACH, false)
         inlineCoachDone = sp.getBoolean(K_COACH_INLINE, false)
+        clipsCoachDone = sp.getBoolean(K_COACH_CLIPS, false)
         widgetOffered = sp.getBoolean(K_WIDGET, false)
         keepHistory = sp.getBoolean(K_HISTORY, true)
     }
@@ -106,6 +107,7 @@ object Settings {
     private const val K_GESTURES = "gestures_enabled"
     private const val K_COACH = "coach_done"
     private const val K_COACH_INLINE = "coach_inline_done"
+    private const val K_COACH_CLIPS = "coach_clips_done"
     private const val K_WIDGET = "widget_offered_v1"
     private const val K_HISTORY = "keep_history"
     private const val K_RECENTQ = "recent_searches_v1"
@@ -187,6 +189,8 @@ object Settings {
      * *“প্রথমে যেহেতু ছোটো পর্দায় ভিডিও চালু হয় তাই ছোটো পর্দায় মনে হয় দেখানো উচিৎ”*).
      */
     var inlineCoachDone by mutableStateOf(false); private set
+    /** Whether Clips has shown its one-time "swipe up for the next video" hand (round 5). */
+    var clipsCoachDone by mutableStateOf(false); private set
     /**
      * Whether the home-screen widget has already been offered. The offer is made once, on
      * the first open, and never again however it was answered — an invitation that returns
@@ -255,6 +259,7 @@ object Settings {
     fun updateGesturesEnabled(v: Boolean) { gesturesEnabled = v; put(K_GESTURES, v) }
     fun markCoachDone() { coachDone = true; put(K_COACH, true) }
     fun markInlineCoachDone() { inlineCoachDone = true; put(K_COACH_INLINE, true) }
+    fun markClipsCoachDone() { clipsCoachDone = true; put(K_COACH_CLIPS, true) }
     fun markWidgetOffered() { widgetOffered = true; put(K_WIDGET, true) }
     fun updateKeepHistory(v: Boolean) { keepHistory = v; put(K_HISTORY, v) }
 

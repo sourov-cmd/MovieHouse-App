@@ -205,7 +205,12 @@ fun PlayerScreen(
     val offlineSubs = remember(offlineId) {
         if (offline == null) emptyList() else dev.sourovstore.moviehouse.download.OfflineSubs.tracks(context, offlineId)
     }
-    var subs by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(offlineSubs.map { it.first }) }
+    var subs by remember(type, id, season, episode) {
+        mutableStateOf<List<SubtitleTrack>>(
+            (offlineSubs.map { it.first } +
+                SubtitlePicks.get(context, SubtitlePicks.key(type, id, season, episode))).distinctBy { it.url }
+        )
+    }
     var subIndex by remember(type, id, season, episode) {
         mutableIntStateOf(
             if (offlineSubs.isEmpty() || Settings.subtitleLanguage == "Off") -1
@@ -223,12 +228,20 @@ fun PlayerScreen(
     // The “Download subtitle” panel: what was typed, what came back, which files are
     // already on the phone, and which one is being written at this moment. Their app keeps
     // this behind the subtitle list and so do we (see SubtitleFinder.kt).
-    var subQuery by remember(type, id) { mutableStateOf(subtitleQueryFor(titleHint)) }
+    // Their panel opens on the title exactly as their app names it, tag included
+    // ("Awarapan 2 [Hindi]"), because that is the query their list is built from.
+    var subQuery by remember(type, id) { mutableStateOf(titleHint.trim()) }
     var subFound by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     var subSearching by remember { mutableStateOf(false) }
-    var subFilterLang by remember { mutableStateOf("") }
-    var subSaved by remember { mutableStateOf(setOf<String>()) }
-    var subSaving by remember { mutableStateOf<String?>(null) }
+    var subLang by remember { mutableStateOf(OpenSubs.defaultLang(Settings.subtitleLanguage)) }
+    // Which (query, chip) the list on screen belongs to, so reopening does not search again.
+    var subAsked by remember(type, id, season, episode) { mutableStateOf("") }
+    var subSearchSeq by remember { mutableIntStateOf(0) }
+    val picksKey = remember(type, id, season, episode) { SubtitlePicks.key(type, id, season, episode) }
+    var subDone by remember(type, id, season, episode) {
+        mutableStateOf(SubtitlePicks.get(context, picksKey).map { it.url }.toSet())
+    }
+    var subLoading by remember { mutableStateOf<String?>(null) }
     var subFindNote by remember { mutableStateOf<String?>(null) }
     var cueText by remember { mutableStateOf("") }
 
@@ -365,6 +378,14 @@ fun PlayerScreen(
     var adopting by remember { mutableStateOf(borrowed != null) }
     val ownPlayer = remember(borrowed) {
         if (borrowed != null) null else ExoPlayer.Builder(context)
+            // Audio focus, like the small player and Clips: one sound at a time (round 5).
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
             .setRenderersFactory(
                 // 4K FebBox files are HEVC, often HDR10 or Dolby Vision. When a handset's
                 // hardware decoder refuses that exact profile it used to fail the whole
@@ -2130,61 +2151,80 @@ fun PlayerScreen(
                         SheetRow("Download subtitle", false) { sheet = Sheet.SUBTITLE_GET }
                     }
                     Sheet.SUBTITLE_GET -> {
-                        val finderBase = if (subFound.isEmpty()) subs else subFound
-                        val finderRows = finderBase
-                            .filter { subtitleMatchesLanguage(it, subFilterLang) }
-                            .map { t ->
-                                SubtitleRow(
-                                    track = t,
-                                    index = subs.indexOfFirst { it.url == t.url },
-                                    playing = subIndex >= 0 && subs.getOrNull(subIndex)?.url == t.url,
-                                    saved = subSaved.contains(t.url),
-                                    saving = subSaving == t.url,
-                                )
+                        // Their app searches the moment the page opens and again on every chip.
+                        val want = subQuery.trim() + "|" + subLang.code + "|" + subSearchSeq
+                        LaunchedEffect(want) {
+                            val q = subQuery.trim()
+                            if (q.isBlank() || want == subAsked) return@LaunchedEffect
+                            subAsked = want
+                            subSearching = true
+                            subFindNote = null
+                            subFound = emptyList()
+                            var finished = false
+                            try {
+                                val hits = OpenSubs.search(q, subLang, season, episode)
+                                var found = hits.map { OpenSubs.track(it) }
+                                if (found.isEmpty()) {
+                                    // Nothing there: our own caption library, same language, as before.
+                                    found = runCatching { findSubtitlesByName(subtitleQueryFor(q), season, episode) }
+                                        .getOrNull().orEmpty()
+                                        .filter { langBase(it.language) == langBase(subLang.code.removePrefix("in_")) }
+                                }
+                                subFound = found
+                                finished = true
+                            } finally {
+                                subSearching = false
+                                // Closed or re-asked half-way: forget this search, so the
+                                // next opening asks again instead of showing an empty list.
+                                if (!finished) subAsked = ""
                             }
+                        }
+                        val finderRows = subFound.map { t ->
+                            SubtitleRow(
+                                track = t,
+                                playing = subIndex >= 0 && subs.getOrNull(subIndex)?.url == t.url,
+                                done = subDone.contains(t.url),
+                                loading = subLoading == t.url,
+                            )
+                        }
                         SubtitleFinderPanel(
                             query = subQuery,
                             onQuery = { subQuery = it },
-                            onSearch = {
-                                val q = subQuery.trim()
-                                if (q.isNotBlank() && !subSearching) scope.launch {
-                                    subSearching = true
-                                    subFindNote = null
-                                    val found = findSubtitlesByName(q, season, episode)
-                                    subSearching = false
-                                    subFound = found
-                                    subFilterLang = ""
-                                    if (found.isEmpty()) subFindNote = "Nothing found for “" + q + "”"
-                                }
-                            },
+                            onSearch = { subSearchSeq += 1 },
                             searching = subSearching,
-                            language = subFilterLang,
-                            languages = subtitleLanguages(finderBase),
-                            onLanguage = { subFilterLang = it },
+                            langs = OpenSubs.LANGS,
+                            lang = subLang.code,
+                            onLang = { subLang = it },
                             rows = finderRows,
                             note = subFindNote,
-                            onPlay = { row ->
-                                // A row from a search is not in the playing title's list yet.
-                                // It is added there first, so the one mechanism that fetches a
-                                // caption and attaches it as a local file is the one used here.
-                                val merged = if (subs.any { it.url == row.track.url }) subs else subs + row.track
-                                subs = merged
-                                subIndex = merged.indexOfFirst { it.url == row.track.url }
-                                sheet = Sheet.NONE
-                            },
-                            onSave = { row ->
-                                if (subSaving == null) scope.launch {
-                                    subSaving = row.track.url
-                                    val name = runCatching {
-                                        SubtitleSaver.saveToDownloads(context, row.track, titleHint, season, episode)
-                                    }.getOrNull()
-                                    subSaving = null
-                                    if (name != null) {
-                                        subSaved = subSaved + row.track.url
-                                        subFindNote = "Saved to " + SubtitleSaver.FOLDER + " as " + name
-                                    } else {
-                                        subFindNote = "That caption file could not be saved"
+                            onRow = { row ->
+                                val t = row.track
+                                if (subLoading == null) scope.launch {
+                                    subLoading = t.url
+                                    subFindNote = null
+                                    SubtitleCache.retry(t)
+                                    val uri = runCatching { SubtitleCache.ensure(context, t) }.getOrNull()
+                                    subLoading = null
+                                    if (uri == null) {
+                                        subFindNote = if (OpenSubs.quotaHit)
+                                            "This file is not available right now. Please pick another one."
+                                        else "This file could not be downloaded. Please pick another one."
+                                        return@launch
                                     }
+                                    // Added to the title's own list first, with its file already
+                                    // on disk, so switching it on is a track selection and the
+                                    // film does not reload.
+                                    val merged = if (subs.any { it.url == t.url }) subs else subs + t
+                                    val at = merged.indexOfFirst { it.url == t.url }
+                                    subs = merged
+                                    subFiles = (subFiles + (at to uri)).distinctBy { it.first }
+                                    subIndex = at
+                                    subDone = subDone + t.url
+                                    if (OpenSubs.isOurs(t.url)) SubtitlePicks.add(context, picksKey, t)
+                                    flash = "Subtitle on"
+                                    flashSide = 0
+                                    flashSeq += 1
+                                    sheet = Sheet.NONE
                                 }
                             },
                             onBack = { sheet = Sheet.SUBTITLES },
@@ -2700,12 +2740,12 @@ internal fun CoachOverlayContent(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Text(
                     tip.badge,
-                    color = Color.White.copy(alpha = frame.badgeAlpha * frame.fade),
+                    color = Color.Black.copy(alpha = frame.badgeAlpha * frame.fade),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 26.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(MbAccent.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
+                        .background(Color.White.copy(alpha = 0.92f * frame.badgeAlpha * frame.fade))
                         .padding(horizontal = 14.dp, vertical = 5.dp)
                 )
             }
@@ -2722,7 +2762,7 @@ internal fun CoachOverlayContent(
                 repeat(total) { i ->
                     Box(
                         Modifier.padding(end = 5.dp).size(if (i == step) 7.dp else 6.dp)
-                            .clip(CircleShape).background(if (i == step) MbAccent else Color(0xFF4A4A4A))
+                            .clip(CircleShape).background(if (i == step) Color.White else Color(0xFF4A4A4A))
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -2743,155 +2783,6 @@ internal fun CoachOverlayContent(
  * was tapped, counts up while the tapping continues, and fades — and because it is keyed
  * on the tap sequence, a second tap restarts the animation instead of freezing it.
  */
-@Composable
-fun SkipBurst(side: Int, seconds: Int, seq: Int) {
-    val grow = remember(seq) { Animatable(0f) }
-    LaunchedEffect(seq) { grow.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
-    val p = grow.value
-    Box(
-        Modifier.fillMaxSize(),
-        contentAlignment = if (side < 0) Alignment.CenterStart else Alignment.CenterEnd,
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(0.42f)
-                .fillMaxHeight()
-                .graphicsLayer { alpha = (1f - p) * 0.85f }
-                .background(Color.White.copy(alpha = 0.10f + 0.06f * (1f - p))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row {
-                    // Three chevrons, each one catching up a beat after the last, so the
-                    // burst reads as movement in a direction rather than a static badge.
-                    for (i in 0..2) {
-                        val lag = (p * 3f - i).coerceIn(0f, 1f)
-                        TriangleGlyph(
-                            if (side < 0) TriangleDir.Left else TriangleDir.Right,
-                            13.dp,
-                            Color.White.copy(alpha = 0.35f + 0.65f * lag),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    (if (side < 0) "-" else "+") + seconds + "s",
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-    }
-}
-
-/** The 2x pill, with the arrows actually moving while the finger is held down. */
-@Composable
-fun HoldSpeedPill(label: String) {
-    val pulse = rememberInfiniteTransition(label = "hold")
-    val t by pulse.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing), RepeatMode.Restart),
-        label = "holdPulse",
-    )
-    Row(
-        Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.68f))
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(7.dp))
-        for (i in 0..1) {
-            val on = ((t * 2f).toInt() % 2) == i
-            TriangleGlyph(
-                TriangleDir.Right, 9.dp,
-                Color.White.copy(alpha = if (on) 1f else 0.35f),
-            )
-        }
-    }
-}
-
-/**
- * Where a sideways drag would land, shown before it lands there.
- *
- * A scrub that seeks as the finger moves is unusable on a long film — every step costs a
- * buffer — so the drag only draws this, and the seek happens once, when the finger lifts.
- */
-@Composable
-fun ScrubPreview(targetMs: Long, deltaMs: Long, durationMs: Long) {
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Column(
-            Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.72f))
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmt(targetMs), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                if (durationMs > 0L) {
-                    Text(
-                        "  /  " + fmt(durationMs),
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontSize = 13.sp,
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                (if (deltaMs >= 0) "+" else "-") + fmt(kotlin.math.abs(deltaMs)),
-                color = if (deltaMs >= 0) MbAccent else Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            if (durationMs > 0L) {
-                Spacer(Modifier.height(9.dp))
-                Box(
-                    Modifier.width(180.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.25f))
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth((targetMs.toFloat() / durationMs).coerceIn(0f, 1f))
-                            .fillMaxHeight().background(MbBarFill)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * The read-out that appears while a volume, brightness or zoom gesture is running, and
- * disappears with it. Kept as its own composable so it can be rendered and captured in a
- * test rather than described.
- */
-@Composable
-fun GaugeReadout(label: String, value: Float) {
-    Column(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.66f))
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            when (label) {
-                "Volume" -> IconMute(15.dp, Color.White, value <= 0f)
-                "Brightness" -> IconBrightness(15.dp, Color.White)
-                else -> IconFit(15.dp)
-            }
-            Spacer(Modifier.width(7.dp))
-            Text(label, color = Color.White, fontSize = 12.sp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                if (label == "Zoom") String.format("%.1fx", 1f + value * 2f)
-                else (value.coerceIn(0f, 1f) * 100).toInt().toString() + "%",
-                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(Modifier.height(7.dp))
-        Box(Modifier.width(140.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
-            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(MbBarFill))
-        }
-    }
-}
-
 private fun fmt(ms: Long): String {
     if (ms <= 0) return "0:00"
     val t = ms / 1000

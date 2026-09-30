@@ -265,7 +265,10 @@ fun DrawScope.drawCoachFrame(frame: CoachFrame, handSize: Float) {
  */
 private fun DrawScope.drawFinger(tip: Offset, s: Float, press: Float, alpha: Float, mirrored: Boolean = false) {
     val discR = s * 0.20f * (1f + 0.18f * press)
-    drawCircle(MhRed.copy(alpha = 0.85f * alpha), discR, tip)
+    // White, like every other gesture cue (round 5): a soft shade first so the white
+    // touch reads on a bright picture too, then a frosted white disc.
+    drawCircle(Color.Black.copy(alpha = 0.22f * alpha), discR * 1.45f, tip)
+    drawCircle(Color.White.copy(alpha = 0.34f * alpha), discR, tip)
     drawCircle(
         Color.White.copy(alpha = 0.55f * alpha * press),
         discR * 1.22f,

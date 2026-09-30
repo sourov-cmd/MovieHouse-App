@@ -920,6 +920,30 @@ object PlaybackHost {
         }
     }
 
+    /**
+     * "PREFERRED AUDIO" NOW REACHES THE SMALL SCREEN TOO (round 5, settings audit). It was
+     * read by the full screen player only (PlayerScreen's audioPick), while every film
+     * STARTS on this player — so a viewer who chose e.g. Bangla heard the file's default
+     * track until they went full screen. The same choice is now a track preference here,
+     * before every prepare: the language they last picked in the audio menu, else the
+     * Settings choice; "Original" asks for nothing. A row that names its language
+     * (`Lenin [Hindi]`, the edition lock — owner, 2026-09-18) keeps that language: the row's
+     * promise outranks a general preference. A file without that language simply plays
+     * its own default, exactly as before.
+     */
+    private fun applyAudioPreference(p: ExoPlayer) {
+        runCatching {
+            val code = audioPreferenceCode(
+                edition = editionName,
+                lastPicked = Settings.audioLanguage,
+                setting = Settings.preferredAudio,
+            )
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(code)
+                .build()
+        }
+    }
+
     /** "Wi-Fi only streaming" (Settings): no film starts over mobile data. Downloads still play. */
     private fun blockedByWifiOnly(): Boolean =
         Settings.wifiOnlyStreaming && dev.sourovstore.moviehouse.data.Connectivity.online &&
@@ -948,6 +972,19 @@ object PlaybackHost {
         wasPlaying = exo?.isPlaying == true
         exo?.pause()
         saveProgress()
+    }
+
+    /**
+     * A clip started playing in Clips: the film stops talking under it (round 5, "one sound
+     * at a time"). Paused, not closed — the viewer's place is kept and the window stays, so
+     * the film carries on from the same second when they press play again.
+     */
+    fun pauseForClip() {
+        val p = exo ?: return
+        if (p.isPlaying || p.playWhenReady) {
+            p.pause()
+            saveProgress()
+        }
     }
 
     fun resumeFromBackground() {
@@ -1123,6 +1160,7 @@ object PlaybackHost {
             )
         } else p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
         applyQualityCap(p)
+        applyAudioPreference(p)
         p.prepare()
         val t = target
         val resume = when {
@@ -1395,3 +1433,7 @@ object PlaybackHost {
         }
     }
 }
+
+/** The audio language the app player should prefer; null when nothing should be forced. */
+internal fun audioPreferenceCode(edition: String?, lastPicked: String, setting: String): String? =
+    AudioLabels.code(edition) ?: lastPicked.ifBlank { null } ?: AudioLabels.code(setting)

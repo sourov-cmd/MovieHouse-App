@@ -70,6 +70,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.animateScrollBy
 
 /**
  * Clips: the short vertical films, as their own full player.
@@ -266,11 +267,29 @@ fun ClipsScreen(
     var subUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var cueText by remember { mutableStateOf("") }
 
+    /*
+     * ONE SOUND AT A TIME (owner, 2026-09-30: *“শর্টস মানে Clips এবংকি অন্যান্য ভিডিওগুলো একই
+     * সাথে চালানো যায় মনে হয় তাই না”*). Yes, they could: a film left playing in the floating
+     * window went on talking under a clip, because this player never asked Android for audio
+     * focus and the film's player (PlaybackHost, which does) was therefore never told to
+     * stop. Now this one asks too, the way every media app does — starting a clip pauses
+     * the film, and a call or another app pauses the clip — and the film is also paused
+     * directly the moment a clip really starts, so it never depends on one mechanism alone.
+     */
     val player = remember {
-        ExoPlayer.Builder(ctx).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 1f
-        }
+        ExoPlayer.Builder(ctx)
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build().apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+                volume = 1f
+            }
     }
     DisposableEffect(Unit) { onDispose { player.release(); onImmersive(false) } }
     DisposableEffect(player) {
@@ -279,6 +298,10 @@ fun ClipsScreen(
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) dev.sourovstore.moviehouse.ui.player.PlaybackHost.pauseForClip()
             }
 
             override fun onCues(cueGroup: CueGroup) {
@@ -1030,6 +1053,39 @@ fun ClipsScreen(
                 .clickable { onBack() },
             Alignment.Center,
         ) { IconBack(size = 24.dp, tint = Color.White) }
+    }
+
+    /*
+     * FIRST VISIT: HOW TO GET THE NEXT VIDEO (owner, 2026-09-30, round 5) — see ClipsCoach.kt.
+     * While the hand swipes, the feed itself lifts by a sixth of the screen and settles
+     * back, so the next clip's cover peeks in from below exactly as it will on a real swipe.
+     * Shown once; a swipe, a tap or a page change by any other means ends it for good.
+     */
+    val coachOn = !Settings.clipsCoachDone && feed.size >= 2 && sheet == ClipSheet.NONE
+    if (coachOn) {
+        val coachScope = rememberCoroutineScope()
+        val startPage = remember { pager.currentPage }
+        val peekPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.16f).toPx()
+        }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(500)
+            while (true) {
+                // In step with the hand: it presses at 14% of a cycle and is at the top by 62%.
+                kotlinx.coroutines.delay((CLIPS_COACH_CYCLE_MS * 0.14f).toLong())
+                runCatching { pager.animateScrollBy(peekPx, androidx.compose.animation.core.tween((CLIPS_COACH_CYCLE_MS * 0.46f).toInt())) }
+                runCatching { pager.animateScrollBy(-peekPx, androidx.compose.animation.core.tween((CLIPS_COACH_CYCLE_MS * 0.30f).toInt())) }
+                kotlinx.coroutines.delay((CLIPS_COACH_CYCLE_MS * 0.10f).toLong())
+            }
+        }
+        LaunchedEffect(pager.currentPage) { if (pager.currentPage != startPage) Settings.markClipsCoachDone() }
+        ClipsSwipeCoach(
+            onSwipeUp = {
+                Settings.markClipsCoachDone()
+                coachScope.launch { runCatching { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(feed.size - 1)) } }
+            },
+            onTap = { Settings.markClipsCoachDone() },
+        )
     }
 
     // The sheets, over everything.

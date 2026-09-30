@@ -273,6 +273,13 @@ fun InlineStage(
             }
         }
 
+        // Captions on the small picture too (round 5, settings audit): they were drawn by
+        // the full screen and the app's own window only, so captions switched on in full
+        // screen vanished on the way back here. Sized by "Subtitle size", like the others.
+        HostCue(
+            inlineCueSp(Settings.subtitleSize),
+            Modifier.matchParentSize().padding(bottom = if (controls && !Pip.active) 34.dp else 8.dp),
+        )
         /*
          * IN THE MIDDLE, NOT IN A CORNER (owner, 2026-09-18)
          * ---------------------------------------------------------------------------------
@@ -405,12 +412,12 @@ private fun InlineCoach(step: Int, onNext: () -> Unit, onSkip: () -> Unit) {
         if (frame.badgeAlpha > 0.01f) {
             Text(
                 tip.badge,
-                color = Color.White.copy(alpha = frame.badgeAlpha * frame.fade),
+                color = Color.Black.copy(alpha = frame.badgeAlpha * frame.fade),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MhRed.copy(alpha = 0.85f * frame.badgeAlpha * frame.fade))
+                    .background(Color.White.copy(alpha = 0.92f * frame.badgeAlpha * frame.fade))
                     .padding(horizontal = 10.dp, vertical = 3.dp),
             )
         }
@@ -428,7 +435,7 @@ private fun InlineCoach(step: Int, onNext: () -> Unit, onSkip: () -> Unit) {
                         Box(
                             Modifier.padding(end = 4.dp).size(if (i == step) 6.dp else 5.dp)
                                 .clip(CircleShape)
-                                .background(if (i == step) MhRed else Color.White.copy(alpha = 0.35f))
+                                .background(if (i == step) Color.White else Color.White.copy(alpha = 0.35f))
                         )
                     }
                 }
@@ -443,8 +450,8 @@ private fun InlineCoach(step: Int, onNext: () -> Unit, onSkip: () -> Unit) {
             }
             Text(
                 if (step >= INLINE_COACH_STEPS - 1) "Got it" else "Next",
-                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(MhRed)
+                color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White)
                     .clickable { onNext() }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
@@ -614,8 +621,11 @@ fun MiniWindow(onOpen: () -> Unit) {
                 Text(
                     cue,
                     color = Color.White,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
+                    // "Subtitle size" (Settings) reaches the window too (round 5): it was a
+                    // fixed 10sp here whatever the viewer chose. Same three steps as the
+                    // full screen (14/17/20sp), scaled to the window.
+                    fontSize = windowCueSp(Settings.subtitleSize).sp,
+                    lineHeight = (windowCueSp(Settings.subtitleSize) + 2).sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
@@ -625,7 +635,7 @@ fun MiniWindow(onOpen: () -> Unit) {
             }
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp)) {
                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
-                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(MbBarFill))
+                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(HudFill))
             }
         }
     }
@@ -722,6 +732,7 @@ fun PipStage() {
         // SurfaceView at fillMaxSize would stretch the frame into it. Fitted here too, so
         // nothing in the app can ever show a stretched picture.
         FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize())
+        HostCue(windowCueSp(Settings.subtitleSize), Modifier.matchParentSize().padding(bottom = 4.dp))
         /*
          * THE WINDOW SAYS WHEN IT IS LOADING (owner, 2026-09-29)
          * ---------------------------------------------------------------------------
@@ -813,5 +824,41 @@ internal fun ScrubBar(
             val x = (maxWidth - dot) * f
             Box(Modifier.padding(start = x).size(dot).clip(CircleShape).background(Color.White))
         }
+    }
+}
+
+/** The floating window's caption size for the "Subtitle size" setting (full screen: 14/17/20sp). */
+internal fun windowCueSp(setting: String): Int = when (setting) {
+    "Small" -> 9
+    "Large" -> 12
+    else -> 10
+}
+
+/** The small picture's caption size for the "Subtitle size" setting. */
+internal fun inlineCueSp(setting: String): Int = when (setting) {
+    "Small" -> 11
+    "Large" -> 14
+    else -> 12
+}
+
+/** The app player's current caption, bottom-centred, white with a shadow, at [sizeSp]. */
+@Composable
+private fun HostCue(sizeSp: Int, modifier: Modifier) {
+    val cue = PlaybackHost.cueText
+    if (cue.isEmpty()) return
+    Box(modifier, Alignment.BottomCenter) {
+        Text(
+            cue,
+            color = Color.White,
+            fontSize = sizeSp.sp,
+            lineHeight = (sizeSp + 3).sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            style = androidx.compose.ui.text.TextStyle(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 2f), 6f),
+            ),
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
     }
 }

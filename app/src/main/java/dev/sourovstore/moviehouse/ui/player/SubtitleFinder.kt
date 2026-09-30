@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.MbRegion
+import dev.sourovstore.moviehouse.data.OpenSubs
 import dev.sourovstore.moviehouse.data.SubtitleTrack
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconCheck
@@ -144,25 +145,34 @@ fun subtitleRowNote(track: SubtitleTrack): String {
 /** What one row in the results list needs to draw itself. */
 data class SubtitleRow(
     val track: SubtitleTrack,
-    val index: Int,
+    /** This row's file is the caption showing on the picture right now. */
     val playing: Boolean,
-    val saved: Boolean,
-    val saving: Boolean,
+    /** Downloaded already (this visit or an earlier one): a tick instead of the arrow. */
+    val done: Boolean,
+    /** Being downloaded at this moment: a spinner instead of the arrow. */
+    val loading: Boolean,
 )
 
+/**
+ * The "Download subtitle" page of the subtitle sheet, laid out as theirs is (owner's
+ * screen recording, 2026-09-30): the title in a search box with a Search button, a row of
+ * language chips in their own scripts, and a list of subtitle FILE NAMES, each with a
+ * download arrow. A tap downloads that file, switches it on and ticks it; it stays in the
+ * title's subtitle list afterwards. There is no second "save to phone" arrow any more —
+ * their panel has none, and a file that is switched on is already kept (SubtitlePicks).
+ */
 @Composable
 internal fun SubtitleFinderPanel(
     query: String,
     onQuery: (String) -> Unit,
     onSearch: () -> Unit,
     searching: Boolean,
-    language: String,
-    languages: List<String>,
-    onLanguage: (String) -> Unit,
+    langs: List<OpenSubs.Lang>,
+    lang: String,
+    onLang: (OpenSubs.Lang) -> Unit,
     rows: List<SubtitleRow>,
     note: String?,
-    onPlay: (SubtitleRow) -> Unit,
-    onSave: (SubtitleRow) -> Unit,
+    onRow: (SubtitleRow) -> Unit,
     onBack: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -190,7 +200,7 @@ internal fun SubtitleFinderPanel(
                 onValueChange = onQuery,
                 singleLine = true,
                 textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                cursorBrush = SolidColor(MbAccent),
+                cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 modifier = Modifier.weight(1f),
@@ -207,74 +217,66 @@ internal fun SubtitleFinderPanel(
         }
     }
 
-    if (languages.isNotEmpty()) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        ) {
-            items(languages.size + 1) { i ->
-                val name = if (i == 0) "" else languages[i - 1]
-                val on = name.equals(language, true)
-                Text(
-                    if (i == 0) "All" else name,
-                    color = if (on) Color.White else MhTextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(7.dp))
-                        .then(if (on) Modifier.background(MhRed) else Modifier.background(Color.White.copy(alpha = 0.08f)))
-                        .clickable { onLanguage(name) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
-            }
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+    ) {
+        items(langs.size) { i ->
+            val l = langs[i]
+            val on = l.code == lang
+            Text(
+                l.label,
+                color = if (on) Color.Black else Color.White.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(if (on) Color.White else Color.White.copy(alpha = 0.10f))
+                    .clickable { onLang(l) }
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+            )
         }
     }
 
     if (rows.isEmpty()) {
-        Text(
-            if (searching) "Looking for captions" else "No caption file for this search yet",
-            color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp),
-        )
+        Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+            if (searching) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            else Text("No subtitle found for this search", color = MhTextSecondary, fontSize = 12.sp)
+        }
     }
 
-    LazyColumn(Modifier.heightIn(max = 260.dp).padding(top = 8.dp)) {
+    LazyColumn(Modifier.heightIn(max = 280.dp).padding(top = 8.dp)) {
         items(rows.size) { i ->
             val row = rows[i]
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp))
-                    .then(if (row.playing) Modifier.background(MbSelected) else Modifier.background(Color.White.copy(alpha = 0.08f)))
-                    .clickable { onPlay(row) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
+                    .then(if (row.playing) Modifier.background(MbSelected) else Modifier.background(Color.White.copy(alpha = 0.06f)))
+                    .clickable(enabled = !row.loading) { onRow(row) }
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        row.track.label.ifBlank { row.track.language }.take(70),
-                        color = if (row.playing) MbAccent else Color.White.copy(alpha = 0.9f),
-                        fontSize = 13.sp, maxLines = 2,
-                    )
-                    Text(subtitleRowNote(row.track), color = MhTextSecondary, fontSize = 11.sp)
-                }
+                Text(
+                    row.track.label.ifBlank { row.track.language }.take(90),
+                    color = if (row.playing) Color.White else Color.White.copy(alpha = 0.88f),
+                    fontWeight = if (row.playing) FontWeight.SemiBold else FontWeight.Normal,
+                    fontSize = 13.sp, maxLines = 2,
+                    modifier = Modifier.weight(1f),
+                )
                 Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier.size(30.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !row.saving && !row.saved) { onSave(row) },
-                    contentAlignment = Alignment.Center,
-                ) {
+                Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
                     when {
-                        row.saving -> CircularProgressIndicator(
-                            color = MbAccent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp)
+                        row.loading -> CircularProgressIndicator(
+                            color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(15.dp)
                         )
-                        row.saved -> IconCheck(16.dp, MbAccent)
-                        else -> IconDownload(17.dp, Color.White)
+                        row.done || row.playing -> IconCheck(17.dp, Color(0xFF3DDC84))
+                        else -> IconDownload(17.dp, Color.White.copy(alpha = 0.9f))
                     }
                 }
             }
         }
     }
 
-    Text(
-        note ?: "Tap a row to switch the caption on. The arrow saves it to your phone.",
-        color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
-    )
+    note?.let {
+        Text(it, color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+    }
 }
