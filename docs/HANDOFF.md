@@ -1,6 +1,11 @@
 # MovieHouse — HANDOFF
 
-> ## ⬛ CURRENT STATE — 2026-09-30 round-3b (একই PR #48 / 1.2.36 (58), এখনো merge হয়নি)
+> ## ⬛ CURRENT STATE — 2026-09-30 (সবচেয়ে নতুন): PR #48 main-এ merged (af968d6)
+> - মালিকের অনুমোদনে PR #48 merge → main CI run 36649777665 সফল → টেস্ট রিলিজ **v1.2.36+58** (MovieHouse-1.2.36-58.apk)। PR #47-এর সব কমিট #48-এ ছিল, #47 বন্ধ।
+> - **mh-account ডিপ্লয় হয়েছে** (acct 2): লাইভ কোড + শুধু list.js, BUILD `mh-account-2026-09-29-list` (আগে `mh-account-2026-09-15-progress`); ১৪টা binding অপরিবর্তিত। repo-র gateway/account লাইভের থেকে আলাদা (যেমন config `api_auth:"off"`) — ইচ্ছা করে ডিপ্লয় করা হয়নি; আগে লাইভ pull করে diff দেখুন। D1 moviehouse-store-এ `0007_my_list.sql` চালানো হয়েছে (my_list + ix_my_list_recent আছে)। টোকেন ছাড়া /v1/list → 401 যাচাই করা।
+> - **সবার জন্য এখনো ১.২.৪ (26)** — KV/app_config ছোঁয়া হয়নি; মালিক "সবার জন্য রিলিজ" বললে তবেই ops/publish_release.py।
+
+> ## ⬛ round-3b (PR #48 / 1.2.36 (58))
 > - **Series অটো-পরের পর্ব (ছোট পর্দা + PiP):** কারণ প্রমাণিত — Lanterns S1E1 1080p DASH-এর শেষ segment কাটা, 56:33/56:40-এ EOFException (2000), host একই জায়গা বারবার re-prepare করত = অনন্ত লোডিং। `UpNext.isTailError` (শেষ 20 s-এ IO error = শেষ) → host ও full screen দুটোই শেষ ধরে পরের পর্বে যায়। ল্যাবে: `host.tail -> ended` → `bg.nav S1E1 -> S1E2`; full screen: `full.tail` → S1 E2.
 > - **Up next কার্ড** (ui/player/UpNext.kt): শেষ 15 s, নিচে-ডানে see-through, লাইভ countdown, Play/✕। season-এর শেষ পর্ব → "Next season S2 E1" (MediaNav এখন সব season জানে); শেষ season-এর শেষ পর্ব → কিছু না; previous → কার্ড নেই (⏮ আছে)। PlayerScreen-এর পুরোনো auto-next listener-এ `hasNext` প্রথম composition-এ আটকে থাকত → rememberUpdatedState।
 > - **Search পোস্টার**: 16:9 still-এর বদলে পুরো 2:3 পোস্টার (MovieBox layout: rank 50x70, result 72x96)।
