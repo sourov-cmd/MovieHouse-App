@@ -40,7 +40,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle :app:testDebugUnitTest --stacktrace 2>&1 | tee build-tests.log
+          gradle :app:testDebugUnitTest :tv:testDebugUnitTest --stacktrace 2>&1 | tee build-tests.log
 
       # A failed build used to be a dead end for anyone without a browser: the REST API
       # answers the job-log endpoint with a redirect whose body and Location never arrive
@@ -57,6 +57,7 @@ jobs:
           cp build-tests.log "$out/" 2>/dev/null || true
           if [ -d app/build/test-results ]; then cp -r app/build/test-results "$out/test-results"; fi
           if [ -d app/build/reports/tests ]; then cp -r app/build/reports/tests "$out/reports"; fi
+          if [ -d tv/build/test-results ]; then cp -r tv/build/test-results "$out/tv-test-results"; fi
           # Keep it small: the XML and the log are what carry the reason.
           find "$out" -name '*.png' -delete 2>/dev/null || true
           cd "$out"
@@ -71,7 +72,7 @@ jobs:
           echo "pushed to branch ci-logs"
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug :tv:assembleDebug --stacktrace
 
       # Decode the release keystore from the repository secret. If the secret is
       # not set (e.g. a fork without access), release signing is skipped and only
@@ -96,7 +97,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --stacktrace
+        run: gradle :app:assembleRelease :tv:assembleRelease --stacktrace
 
       - name: Rename APKs
         run: |
@@ -105,6 +106,10 @@ jobs:
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk out/MovieHouse-release.apk
           fi
+          cp tv/build/outputs/apk/debug/tv-debug.apk out/MovieHouse-TV-debug.apk
+          if [ -f tv/build/outputs/apk/release/tv-release.apk ]; then
+            cp tv/build/outputs/apk/release/tv-release.apk out/MovieHouse-TV-release.apk
+          fi
           ls -lh out
 
       - name: Verify release APK signature
@@ -112,6 +117,7 @@ jobs:
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs out/MovieHouse-release.apk || true
+          "$BT/apksigner" verify --print-certs out/MovieHouse-TV-release.apk || true
 
       # Artifacts are a convenience, never the archive: the permanent copy of a
       # shipped APK is the GitHub Release below. On 2026-09-09 the account's
@@ -128,6 +134,15 @@ jobs:
           name: MovieHouse-debug-apk
           path: out/MovieHouse-debug.apk
           retention-days: 3
+
+      - name: Upload TV release APK
+        if: steps.keystore.outputs.have_keystore == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: MovieHouse-TV-release-apk
+          path: out/MovieHouse-TV-release.apk
+          retention-days: 30
 
       - name: Upload release APK
         if: steps.keystore.outputs.have_keystore == 'true'
@@ -188,4 +203,50 @@ jobs:
           files: |
             out/MovieHouse-${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}.apk
             out/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+
+      # ---- MovieHouse TV (2026-10-01) -------------------------------------------------
+      # The TV app has its own release line (tv/version.properties) and its own permanent
+      # record, tagged tv-v<versionName>+<versionCode>. Exactly the phone's rule: an existing
+      # record is never replaced, so bump tv/version.properties to record a new TV build.
+      # Nothing here publishes to anybody's TV: that is ops/publish_release.py's job, run by
+      # hand after the owner has tested the build.
+      - name: Read the TV version being shipped
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true'
+        id: tvver
+        run: |
+          CODE=$(grep -E '^versionCode=' tv/version.properties | cut -d= -f2 | tr -d '[:space:]')
+          NAME=$(grep -E '^versionName=' tv/version.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=tv-v$NAME+$CODE" >> "$GITHUB_OUTPUT"
+          cp out/MovieHouse-TV-release.apk "out/MovieHouse-TV-$NAME-$CODE.apk"
+          sha256sum "out/MovieHouse-TV-$NAME-$CODE.apk" | tee out/TV-SHA256SUMS.txt
+
+      - name: Is this TV version already recorded?
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true'
+        id: tvrecorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.tvver.outputs.tag }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ steps.tvver.outputs.tag }} already exists; keeping the TV APK that shipped."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep this TV build forever as a release
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.have_keystore == 'true' && steps.tvrecorded.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tvver.outputs.tag }}
+          name: MovieHouse TV ${{ steps.tvver.outputs.name }} (${{ steps.tvver.outputs.code }})
+          make_latest: false
+          body: |
+            Signed MovieHouse TV APK, built by CI from `${{ github.sha }}`.
+            Android TV / Google TV / Android TV boxes (minSdk 24). Same signing key as the phone app.
+          files: |
+            out/MovieHouse-TV-${{ steps.tvver.outputs.name }}-${{ steps.tvver.outputs.code }}.apk
+            out/TV-SHA256SUMS.txt
           fail_on_unmatched_files: true
