@@ -215,6 +215,7 @@ fun BrowseScreen(
                                 initialFocus = noHero, firstRequester = firstCardReq,
                                 progressOf = { byKey[cardKey(it)]?.progress ?: -1f },
                                 captionOf = { byKey[cardKey(it)]?.caption },
+                                badgeOf = { editionBadge(it.title) },
                                 onFocus = { focused = it },
                                 onClick = { c -> byKey[cardKey(c)]?.let(onResume) },
                             )
@@ -423,7 +424,7 @@ private fun FocusBand(card: Card?, bandH: Dp, start: Dp, kind: String?, wide: Bo
 
 /** The card's own story, else the title page's (asked while the band rested on it). */
 private fun storyOf(card: Card, @Suppress("UNUSED_PARAMETER") recompose: Any?): String =
-    oneLine(card.overview?.takeIf { it.isNotBlank() } ?: card.mbId?.let { HomeStore.details[it]?.overview }.orEmpty())
+    oneLine(storyText(card.overview, card.title) ?: card.mbId?.let { storyText(HomeStore.details[it]?.overview, card.title) }.orEmpty())
 
 /** A story as running text: line breaks (music tracklists) would waste the band's few lines. */
 internal fun oneLine(s: String): String = s.replace(Regex("\\s+"), " ").trim()

@@ -142,6 +142,25 @@ class TvRulesTest {
         assertTrue(act.contains("if (TvPrefs.midnightUnlocked) openTab(t) else askPinFor = t"))
     }
 
+    @Test fun storyIsNotJustTheTitle() {
+        val t = "The Vvaan: Force of the Forrest [Hindi][CAM][Full movie]"
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.storyText(t, t))
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.storyText("The Vvaan: Force of the Forrest", t))
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.storyText("  ", t))
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.storyText(null, t))
+        val real = "In 1980s Secunderabad, a marginalized tribe battles discrimination."
+        assertEquals(real, dev.sourovstore.moviehouse.tv.ui.storyText(real, "The Paradise [Telugu][CAM]"))
+    }
+
+    @Test fun editionBadges() {
+        // The two Punisher cards seen in History on the CI build: one is the Hindi dub.
+        assertEquals("HINDI", dev.sourovstore.moviehouse.tv.ui.editionBadge("The Punisher [Hindi]"))
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.editionBadge("The Punisher S1-S2"))
+        assertEquals("TELUGU", dev.sourovstore.moviehouse.tv.ui.editionBadge("The Paradise [Telugu][CAM]"))
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.editionBadge("Mandaadi[CAM]"))
+        assertEquals(null, dev.sourovstore.moviehouse.tv.ui.editionBadge(null))
+    }
+
     @Test fun historyCaptions() {
         assertEquals("S1 E3 \u00b7 24m left", dev.sourovstore.moviehouse.tv.ui.historyCaption(1, 3, 600_000, 24 * 60_000L))
         assertEquals("1h 5m left", dev.sourovstore.moviehouse.tv.ui.historyCaption(null, null, 60_000, 65 * 60_000L))

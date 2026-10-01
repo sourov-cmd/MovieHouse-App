@@ -14,6 +14,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -48,6 +51,16 @@ fun historyCaption(season: Int?, episode: Int?, posMs: Long, leftMs: Long): Stri
 fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
     var items by remember { mutableStateOf(historyItems()) }
     var confirm by remember { mutableStateOf(false) }
+    // The pressed button leaves the screen when the row swaps, so focus is put back by hand:
+    // onto Cancel when the question opens (the safe answer), back onto "Clear history" after
+    // Cancel. Without this focus fell out to the menu (seen on the CI build).
+    val clearFr = remember { FocusRequester() }
+    val cancelFr = remember { FocusRequester() }
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(confirm) {
+        if (confirm) { asked = true; cancelFr.focusSoon() }
+        else if (asked && items.isNotEmpty()) clearFr.focusSoon()
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { if (runCatching { HistorySync.sync() }.getOrDefault(0) > 0) items = historyItems() }
     val byKey = items.associateBy { cardKey(it.card) }
@@ -55,6 +68,8 @@ fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
         CenterMessage("Nothing watched yet. What you watch on this TV or your phone shows up here.")
         return
     }
+    // BACK while the question is open answers it with Cancel, like the Cancel button.
+    androidx.activity.compose.BackHandler(enabled = confirm) { confirm = false }
     PosterGrid(
         items.map { it.card }, SCREEN, headerHeight = 104.dp,
         header = {
@@ -63,19 +78,20 @@ fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
                     Text("Watch history", style = MaterialTheme.typography.headlineMedium)
                     Text("Synced with your account", style = MaterialTheme.typography.bodyMedium)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!confirm) MhButton("Clear history", TvIcons.Trash) { confirm = true }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.focusGroup()) {
+                    if (!confirm) MhButton("Clear history", TvIcons.Trash, modifier = Modifier.focusRequester(clearFr)) { confirm = true }
                     else {
                         MhButton("Yes, clear all", primary = true) {
                             Settings.clearHistory(); items = emptyList(); confirm = false
                             scope.launch { runCatching { HistorySync.clearRemote() } }
                         }
-                        MhButton("Cancel") { confirm = false }
+                        MhButton("Cancel", modifier = Modifier.focusRequester(cancelFr)) { confirm = false }
                     }
                 }
             }
         },
         progressOf = { byKey[cardKey(it)]?.progress ?: -1f },
+        badgeOf = { editionBadge(it.title) },
         captionOf = { c -> byKey[cardKey(c)]?.let { historyCaption(it.entry.season, it.entry.episode, it.entry.positionMs, it.leftMs) } },
         onClick = { c ->
             val h = byKey[cardKey(c)] ?: return@PosterGrid

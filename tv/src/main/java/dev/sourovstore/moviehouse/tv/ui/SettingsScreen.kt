@@ -215,7 +215,17 @@ private fun PaneItem(p: Pane, selected: Boolean, modifier: Modifier, onFocus: ()
 private fun AccountPane(onSignOut: () -> Unit) {
     var confirmOut by remember { mutableStateOf(false) }
     val cancelFr = remember { FocusRequester() }
-    LaunchedEffect(confirmOut) { if (confirmOut) cancelFr.focusSoon() }
+    val outFr = remember { FocusRequester() }
+    // The pressed button leaves the screen when the row swaps, so focus is put back by hand
+    // both ways: onto Cancel when the question opens, and back onto "Sign out of this TV"
+    // after Cancel. Without the second half focus fell out to the menu (seen on the CI build).
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(confirmOut) {
+        if (confirmOut) { asked = true; cancelFr.focusSoon() }
+        else if (asked) outFr.focusSoon()
+    }
+    // BACK while the question is open answers it with Cancel, like the Cancel button.
+    androidx.activity.compose.BackHandler(enabled = confirmOut) { confirmOut = false }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val email = Account.email.orEmpty()
@@ -234,7 +244,7 @@ private fun AccountPane(onSignOut: () -> Unit) {
         Text("Your list and watch history are the same on your phone and this TV.", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.focusGroup()) {
-            if (!confirmOut) MhButton("Sign out of this TV") { confirmOut = true }
+            if (!confirmOut) MhButton("Sign out of this TV", modifier = Modifier.focusRequester(outFr)) { confirmOut = true }
             else {
                 MhButton("Yes, sign out", primary = true) { onSignOut() }
                 MhButton("Cancel", modifier = Modifier.focusRequester(cancelFr)) { confirmOut = false }

@@ -194,7 +194,7 @@ fun DetailScreen(
                     if (genres.isNotEmpty()) Text(genres.take(4).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        (card.overview?.takeIf { it.isNotBlank() } ?: detail?.overview).orEmpty(),
+                        (storyText(card.overview, card.title) ?: storyText(detail?.overview, card.title)).orEmpty(),
                         style = MaterialTheme.typography.bodyLarge, color = Mh.TextSecondary,
                         maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )

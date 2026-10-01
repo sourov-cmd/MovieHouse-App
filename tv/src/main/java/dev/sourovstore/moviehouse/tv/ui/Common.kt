@@ -180,6 +180,29 @@ fun CoverImage(
     }
 }
 
+/**
+ * Pure, tested: the audio edition a watched title is, as a corner tag — "The Punisher [Hindi]"
+ * → "HINDI", the plain original → null. History and Continue watching keep each edition apart
+ * (each has its own place in the episode), and the caption there is the episode and time, so
+ * without this two editions of one show looked like the same card twice. A print marker such
+ * as [CAM] is not an edition and gives no tag.
+ */
+fun editionBadge(title: String?): String? =
+    MovieBoxCards.languageTag(title ?: "")?.uppercase()
+
+/**
+ * Pure, tested: a story worth showing, or null. Some catalogue uploads carry their own file
+ * name as the "description" — "The Vvaan: Force of the Forrest [Hindi][CAM][Full movie]" was
+ * printed as the billboard story on the CI build. A story that is only the title again
+ * (once its [tags] are off) says nothing, so it is treated as no story at all.
+ */
+fun storyText(overview: String?, title: String?): String? {
+    val o = overview?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val a = MovieBoxCards.norm(MovieBoxCards.plainTitle(o))
+    if (a.isEmpty() || a == MovieBoxCards.norm(MovieBoxCards.plainTitle(title.orEmpty()))) return null
+    return o
+}
+
 /** Pure, tested: may a cover of shape [ar] fill a card of shape [target] without visible change? */
 fun coverFills(ar: Float, target: Float): Boolean = kotlin.math.abs(ar / target - 1f) <= 0.04f
 
@@ -196,6 +219,7 @@ fun PosterCard(
     width: Dp = CardSize.PosterW,
     progress: Float = -1f,
     caption: String? = null,
+    badge: String? = null,
     aspect: Float = 2f / 3f,
     autoFocus: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -234,6 +258,14 @@ fun PosterCard(
                     Text(
                         "SOON", style = MaterialTheme.typography.labelSmall, color = Color.White,
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                            .background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                if (badge != null) {
+                    Text(
+                        badge, style = MaterialTheme.typography.labelSmall, color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                             .background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
@@ -290,6 +322,7 @@ fun Shelf(
     ranked: Boolean = false,
     progressOf: (MhCard) -> Float = { -1f },
     captionOf: (MhCard) -> String? = { null },
+    badgeOf: (MhCard) -> String? = { null },
     initialFocus: Boolean = false,
     firstRequester: FocusRequester? = null,
     onNeedMore: (() -> Unit)? = null,
@@ -352,7 +385,7 @@ fun Shelf(
                     } else {
                         PosterCard(
                             c, screen, width = fit.cardW, progress = progressOf(c), caption = captionOf(c),
-                            aspect = aspect, autoFocus = initialFocus && i == 0,
+                            badge = badgeOf(c), aspect = aspect, autoFocus = initialFocus && i == 0,
                             focusRequester = if (i == 0) firstRequester else null,
                             onFocus = onFocus, onClick = onClick,
                         )
@@ -591,6 +624,7 @@ fun PosterGrid(
     header: @Composable () -> Unit = {},
     progressOf: (MhCard) -> Float = { -1f },
     captionOf: (MhCard) -> String? = { null },
+    badgeOf: (MhCard) -> String? = { null },
     autoFocusFirst: Boolean = true,
     onNeedMore: (() -> Unit)? = null,
     onClick: (MhCard) -> Unit,
@@ -628,7 +662,7 @@ fun PosterGrid(
                     itemsIndexed(cards, key = { i, c -> cardKey(c) + "#" + i }, contentType = { _, _ -> "poster" }) { i, c ->
                         PosterCard(
                             c, screen, width = fit.cardW, progress = progressOf(c), caption = captionOf(c),
-                            autoFocus = autoFocusFirst && i == 0, onClick = onClick,
+                            badge = badgeOf(c), autoFocus = autoFocusFirst && i == 0, onClick = onClick,
                         )
                     }
                 }
