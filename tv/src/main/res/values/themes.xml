@@ -1,0 +1,10 @@
+<resources>
+    <!-- No action bar, no system bars drawn over the 10-foot UI, dark window from the first frame
+         (no white flash on a slow box while Compose starts). -->
+    <style name="Theme.MovieHouseTv" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/mh_bg</item>
+        <item name="android:colorBackground">@color/mh_bg</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>

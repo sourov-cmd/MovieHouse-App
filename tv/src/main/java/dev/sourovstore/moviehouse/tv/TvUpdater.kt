@@ -1,0 +1,110 @@
+package dev.sourovstore.moviehouse.tv
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import dev.sourovstore.moviehouse.data.AppIdentity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/**
+ * THE TV BUILD UPDATES ITSELF — AND ONLY FROM A TV ANSWER (2026-10-01)
+ * -----------------------------------------------------------------------------------------
+ * Same flow as the phone's Updater (download, verify sha256, hand to the system installer),
+ * with one hard rule: the answer must say `"app":"tv"`. Today's live mh-account ignores the
+ * `?app=tv` query and answers with the PHONE release; a TV that trusted that answer would
+ * download the phone APK. So until the server has a TV release line (a separate, reviewed
+ * deploy), this check simply finds nothing — it can never install the wrong app.
+ */
+object TvUpdater {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+    private val client = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+
+    var latest by mutableStateOf<TvRelease?>(null); private set
+    var progress by mutableFloatStateOf(0f); private set
+    var state by mutableStateOf("idle"); private set
+    var error by mutableStateOf<String?>(null); private set
+
+    @Serializable
+    data class TvRelease(
+        val ok: Boolean = false,
+        val app: String = "",
+        val versionCode: Int = 0,
+        val versionName: String = "",
+        val minVersion: Int = 0,
+        val url: String = "",
+        val sha256: String? = null,
+        val notes: String = "",
+        val mandatory: Boolean = false,
+    )
+
+    suspend fun check(): TvRelease? = withContext(Dispatchers.IO) {
+        val r = runCatching {
+            val req = Request.Builder()
+                .url(BuildConfig.ACCOUNT_BASE + "/v1/app/latest?app=tv")
+                .header("User-Agent", AppIdentity.userAgent)
+                .header("X-App-Variant", "tv")
+                .header("X-Client-Version", BuildConfig.VERSION_CODE.toString())
+                .build()
+            client.newCall(req).execute().use { json.decodeFromString<TvRelease>(it.body?.string() ?: "{}") }
+        }.getOrNull()?.takeIf { it.ok && it.app == "tv" && it.url.startsWith("https://") }
+        latest = r
+        r
+    }
+
+    fun updateAvailable(): Boolean = (latest?.versionCode ?: 0) > BuildConfig.VERSION_CODE
+    fun mustUpdate(): Boolean = (latest?.minVersion ?: 0) > BuildConfig.VERSION_CODE
+
+    suspend fun downloadAndInstall(ctx: Context) {
+        val rel = latest ?: return
+        error = null; state = "downloading"; progress = 0f
+        val dir = File(ctx.filesDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val out = File(dir, "MovieHouse-TV-${rel.versionCode}.apk")
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                client.newCall(Request.Builder().url(rel.url).build()).execute().use { res ->
+                    if (!res.isSuccessful) error("HTTP ${res.code}")
+                    val total = res.body?.contentLength() ?: -1L
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var read = 0L
+                    out.outputStream().use { s ->
+                        val buf = ByteArray(64 * 1024)
+                        val src = res.body!!.byteStream()
+                        while (true) {
+                            val n = src.read(buf); if (n <= 0) break
+                            s.write(buf, 0, n); digest.update(buf, 0, n); read += n
+                            if (total > 0) progress = (read.toFloat() / total).coerceIn(0f, 1f)
+                        }
+                    }
+                    val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (rel.sha256.isNullOrBlank() || !hex.equals(rel.sha256, true)) error("checksum_mismatch")
+                    true
+                }
+            }.getOrElse {
+                error = if (it.message == "checksum_mismatch") "The update failed its security check." else "Download failed. Check the connection."
+                false
+            }
+        }
+        if (!ok) { state = "failed"; out.delete(); return }
+        state = "ready"
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", out)
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }.onFailure { error = "Allow installs from MovieHouse in the TV's settings, then try again."; state = "failed" }
+    }
+}

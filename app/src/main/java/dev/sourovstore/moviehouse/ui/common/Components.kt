@@ -222,7 +222,9 @@ fun PosterCard(
         // edition. Text comes verbatim from the catalogue row; nothing is composed here.
         if (!blocked && !card.corner.isNullOrBlank()) {
             Text(
-                card.corner,
+                // orEmpty(): Card now lives in :core, and Kotlin does not smart-cast a property
+                // from another module. The branch above already proved it is not blank.
+                card.corner.orEmpty(),
                 color = Color.White,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,

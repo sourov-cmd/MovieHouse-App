@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MovieHouse network rules.
+  * cleartextTrafficPermitted="false" — plain HTTP is refused everywhere, so nothing
+    the app says can be read or rewritten on an open Wi-Fi.
+  * On Android 7+ a user-installed CA is NOT trusted, which is what defeats the usual
+    "open the app in HTTP Toolkit / Charles and read the API" attack.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">sourovstore.dev</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

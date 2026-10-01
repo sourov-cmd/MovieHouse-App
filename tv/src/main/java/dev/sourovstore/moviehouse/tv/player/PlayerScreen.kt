@@ -1,0 +1,531 @@
+package dev.sourovstore.moviehouse.tv.player
+
+import android.view.KeyEvent as AKey
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import dev.sourovstore.moviehouse.data.MovieBoxCards
+import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.tv.ui.Mh
+import dev.sourovstore.moviehouse.tv.ui.MhButton
+import dev.sourovstore.moviehouse.tv.ui.PlayRequest
+import dev.sourovstore.moviehouse.tv.ui.Spinner
+import dev.sourovstore.moviehouse.tv.ui.TvIcons
+import dev.sourovstore.moviehouse.ui.player.rungLabel
+import dev.sourovstore.moviehouse.tv.ui.focusSoon
+import kotlinx.coroutines.delay
+
+private enum class Menu { NONE, QUALITY, AUDIO, SUBTITLES, PICTURE }
+
+/**
+ * THE TV PLAYER — remote first.
+ *
+ *  Controls hidden:  OK = pause/play (and show controls) · Left/Right = -10 s / +10 s (held:
+ *                    faster), with the seek bar and the time shown while you move ·
+ *                    Up/Down = show controls · Back = leave.
+ *  Controls shown:   normal focus moves between the seek bar and the buttons; they hide
+ *                    after 5 s without a key. Back hides them first.
+ *  Media keys (play, pause, fast-forward, rewind, next) work everywhere.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
+    val ctx = LocalContext.current
+    val pb = remember(request) { TvPlayback(ctx.applicationContext, request) }
+    DisposableEffect(pb) {
+        pb.start()
+        onDispose { pb.release() }
+    }
+    var controls by remember { mutableStateOf(true) }
+    var menu by remember { mutableStateOf(Menu.NONE) }
+    var lastKeyAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var upNextDismissed by remember(pb.season, pb.episode) { mutableStateOf(false) }
+    // Seeking with the controls hidden (v1.2, owner 2026-10-01: "কতটুকু কাটলাম তা দেখায় না"):
+    // the bar, the time and how far this run of presses moved stay up for a moment after the
+    // last press, like every big player.
+    var seekFlashAt by remember { mutableLongStateOf(0L) }
+    var seekRun by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(seekFlashAt) {
+        if (seekFlashAt == 0L) return@LaunchedEffect
+        delay(1_800)
+        seekFlashAt = 0L; seekRun = 0L
+    }
+    fun flashSeek(by: Long) { pb.seekBy(by); seekRun += by; seekFlashAt = System.currentTimeMillis() }
+    var picture by remember { mutableStateOf(dev.sourovstore.moviehouse.tv.TvPrefs.picture(ctx)) }
+    var rootOnly by remember { mutableStateOf(false) }
+    val rootFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    // Closing a side menu puts focus back on the button that opened it.
+    val menuFocus = remember { Menu.entries.associateWith { FocusRequester() } }
+    var lastMenu by remember { mutableStateOf(Menu.NONE) }
+    LaunchedEffect(menu) {
+        if (menu != Menu.NONE) { lastMenu = menu; return@LaunchedEffect }
+        if (lastMenu == Menu.NONE) return@LaunchedEffect
+        controls = true
+        if (!menuFocus.getValue(lastMenu).focusSoon(30)) playFocus.focusSoon()
+        lastMenu = Menu.NONE
+    }
+
+    // Auto-hide.
+    LaunchedEffect(controls, lastKeyAt, menu, pb.phase) {
+        if (!controls || menu != Menu.NONE || pb.phase != TvPlayback.Phase.PLAYING) return@LaunchedEffect
+        delay(5_000)
+        controls = false
+        rootFocus.focusSoon()
+    }
+    LaunchedEffect(controls) { if (controls) playFocus.focusSoon() else rootFocus.focusSoon() }
+
+    val next = pb.nextEpisode()
+    val remaining = pb.durationMs - pb.positionMs
+    val showUpNext = next != null && !upNextDismissed && pb.durationMs > 120_000 &&
+        (pb.phase == TvPlayback.Phase.ENDED || (remaining in 1..15_000 && pb.phase == TvPlayback.Phase.PLAYING))
+    LaunchedEffect(pb.phase) {
+        if (pb.phase == TvPlayback.Phase.ENDED) {
+            if (next != null && Settings.autoplayNext && !upNextDismissed) { delay(5_000); if (!upNextDismissed) pb.playEpisode(next.first, next.second) }
+            else if (next == null) { delay(1_500); onExit() }
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .focusRequester(rootFocus)
+            .onFocusChanged { rootOnly = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                lastKeyAt = System.currentTimeMillis()
+                val code = ev.nativeKeyEvent.keyCode
+                val repeat = ev.nativeKeyEvent.repeatCount
+                when (code) {
+                    AKey.KEYCODE_MEDIA_PLAY_PAUSE -> { pb.playPause(); controls = true; true }
+                    AKey.KEYCODE_MEDIA_PLAY -> { pb.player.play(); true }
+                    AKey.KEYCODE_MEDIA_PAUSE -> { pb.player.pause(); controls = true; true }
+                    AKey.KEYCODE_MEDIA_FAST_FORWARD -> { if (controls) pb.seekBy(step(repeat)) else flashSeek(step(repeat)); true }
+                    AKey.KEYCODE_MEDIA_REWIND -> { if (controls) pb.seekBy(-step(repeat)) else flashSeek(-step(repeat)); true }
+                    AKey.KEYCODE_MEDIA_NEXT -> { next?.let { pb.playEpisode(it.first, it.second) }; true }
+                    AKey.KEYCODE_BACK, AKey.KEYCODE_ESCAPE -> when {
+                        menu != Menu.NONE -> { menu = Menu.NONE; true }
+                        controls && pb.phase == TvPlayback.Phase.PLAYING -> { controls = false; true }
+                        else -> { onExit(); true }
+                    }
+                    else -> if (!controls && menu == Menu.NONE) when (code) {
+                        AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_NUMPAD_ENTER -> {
+                            if (showUpNext) false else { pb.playPause(); controls = true; true }
+                        }
+                        AKey.KEYCODE_DPAD_LEFT -> { flashSeek(-step(repeat)); true }
+                        AKey.KEYCODE_DPAD_RIGHT -> { flashSeek(step(repeat)); true }
+                        AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_DPAD_DOWN -> { if (showUpNext) false else { controls = true; true } }
+                        else -> false
+                    } else if (controls && menu == Menu.NONE && rootOnly) when (code) {
+                        // The controls are up but nothing in them holds focus (it can be left on
+                        // the page itself for a frame while they appear): any arrow or OK puts it
+                        // on Play instead of being lost (v1.1 lab: "panel shown, nothing works").
+                        AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_NUMPAD_ENTER,
+                        AKey.KEYCODE_DPAD_LEFT, AKey.KEYCODE_DPAD_RIGHT, AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_DPAD_DOWN ->
+                            { runCatching { playFocus.requestFocus() }; true }
+                        else -> false
+                    } else false
+                }
+            }
+    ) {
+        AndroidView(
+            factory = { c ->
+                PlayerView(c).apply {
+                    useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    keepScreenOn = true
+                    resizeMode = resizeOf(picture)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    subtitleView?.apply {
+                        setStyle(CaptionStyleCompat(
+                            android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            android.graphics.Color.BLACK, null,
+                        ))
+                        setFractionalTextSize(when (Settings.subtitleSize) {
+                            "Small" -> 0.045f; "Large" -> 0.07f; else -> 0.056f
+                        })
+                        setBottomPaddingFraction(0.06f)
+                    }
+                    player = pb.player
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            // Subtitles move up above the controls (and the seek bar) while those are on screen,
+            // as on the big apps; they sat behind the buttons (lab TV, 2026-10-02).
+            update = {
+                it.resizeMode = resizeOf(picture)
+                // Moved, not padded: WebVTT cues carry their own line and ignore the padding.
+                val lift = if (controls) 0.16f else if (seekFlashAt > 0L || pb.phase == TvPlayback.Phase.PAUSED) 0.12f else 0f
+                it.subtitleView?.let { sv -> sv.translationY = -it.height * lift }
+            },
+            onRelease = { it.player = null },
+        )
+
+        if (pb.phase == TvPlayback.Phase.RESOLVING || pb.phase == TvPlayback.Phase.BUFFERING) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(56.dp) }
+        }
+        if (pb.phase == TvPlayback.Phase.FAILED) {
+            Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text(pb.message, style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val f = remember { FocusRequester() }
+                        MhButton("Try again", primary = true, modifier = Modifier.focusRequester(f)) { pb.retry() }
+                        MhButton("Back") { onExit() }
+                        LaunchedEffect(Unit) { f.focusSoon() }
+                    }
+                }
+            }
+        } else if (pb.message.isNotBlank()) {
+            Text(
+                pb.message, style = MaterialTheme.typography.bodyMedium, color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)
+                    .background(Color(0xAA000000), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(controls && pb.phase != TvPlayback.Phase.FAILED, enter = fadeIn(), exit = fadeOut()) {
+            Controls(
+                pb, request, next, playFocus, menuFocus, picture,
+                interactive = menu == Menu.NONE,
+                onMenu = { menu = it }, onNext = { n -> pb.playEpisode(n.first, n.second) },
+            )
+        }
+        val seeking = seekFlashAt > 0L
+        if (!controls && pb.phase != TvPlayback.Phase.FAILED && (seeking || pb.phase == TvPlayback.Phase.PAUSED)) {
+            SeekOverlay(pb, if (seeking) seekRun else 0L, Modifier.align(Alignment.BottomCenter))
+        }
+        if (showUpNext && next != null && menu == Menu.NONE) {
+            UpNextCard(next, Modifier.align(Alignment.BottomEnd).padding(48.dp),
+                onPlay = { pb.playEpisode(next.first, next.second) },
+                onDismiss = { upNextDismissed = true })
+        }
+        if (menu != Menu.NONE) {
+            // The page behind is dimmed and can not take focus while a menu is open (v1.2):
+            // in v1.1 Left/Down left the menu for the seek bar and the buttons behind it, and
+            // the next Left seeked the film with the menu still open.
+            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+            SideMenu(
+                pb, menu, picture, Modifier.align(Alignment.CenterEnd),
+                onPicture = { m -> picture = m; dev.sourovstore.moviehouse.tv.TvPrefs.setPicture(ctx, m) },
+            ) { menu = Menu.NONE; controls = true }
+        }
+    }
+    // v1.1 asked the page itself for focus here, AFTER the effect above had put it on Play:
+    // the page won, and the controls opened with nothing focused. Focus now goes to Play when
+    // the controls are up and to the page only when they are hidden (the effect above).
+}
+
+/** The three picture modes: Fit (whole picture), Fill (zoomed to the screen), Stretch. */
+@OptIn(UnstableApi::class)
+private fun resizeOf(mode: String): Int = when (mode) {
+    "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    "Stretch" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+}
+
+/** Bar + time while seeking with the controls hidden (and while paused). */
+@Composable
+private fun SeekOverlay(pb: TvPlayback, run: Long, modifier: Modifier) {
+    Box(modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000))))) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 56.dp, vertical = 28.dp)) {
+            if (run != 0L) {
+                Text(
+                    (if (run > 0) "+" else "-") + fmt(kotlin.math.abs(run)),
+                    style = MaterialTheme.typography.titleMedium, color = Color.White,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
+                        .background(Color(0x33FFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+            }
+            SeekLine(pb.positionMs, pb.bufferedMs, pb.durationMs, focused = true)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Text(fmt(pb.positionMs), style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Spacer(Modifier.weight(1f))
+                Text(if (pb.durationMs > 0) "-" + fmt(pb.durationMs - pb.positionMs) else "", style = MaterialTheme.typography.titleSmall, color = Mh.TextSecondary)
+            }
+        }
+    }
+}
+
+/** Held keys seek further: 10 s, then 20, 30, up to 60 s per step. */
+private fun step(repeat: Int): Long = (10_000L * (1 + repeat / 6)).coerceAtMost(60_000L)
+
+@Composable
+private fun Controls(
+    pb: TvPlayback,
+    request: PlayRequest,
+    next: Pair<Int, Int>?,
+    playFocus: FocusRequester,
+    menuFocus: Map<Menu, FocusRequester>,
+    picture: String,
+    interactive: Boolean,
+    onMenu: (Menu) -> Unit,
+    onNext: (Pair<Int, Int>) -> Unit,
+) {
+    // Nothing here can take focus while a side menu is open.
+    val gate = Modifier.focusProperties { canFocus = interactive }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().height(160.dp).background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(240.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
+        Column(Modifier.padding(start = 56.dp, top = 36.dp)) {
+            Text(MovieBoxCards.plainTitle(request.card.title), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (pb.season != null) Text("Season ${pb.season} · Episode ${pb.episode}", style = MaterialTheme.typography.bodyMedium)
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 56.dp, vertical = 28.dp)) {
+            var seekFocused by remember { mutableStateOf(false) }
+            Box(
+                Modifier.fillMaxWidth().height(28.dp)
+                    .onFocusChanged { seekFocused = it.isFocused }
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.nativeKeyEvent.keyCode) {
+                            AKey.KEYCODE_DPAD_LEFT -> { pb.seekBy(-step(ev.nativeKeyEvent.repeatCount)); true }
+                            AKey.KEYCODE_DPAD_RIGHT -> { pb.seekBy(step(ev.nativeKeyEvent.repeatCount)); true }
+                            AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { pb.playPause(); true }
+                            else -> false
+                        }
+                    }
+                    .then(gate)
+                    .focusable(),
+                contentAlignment = Alignment.Center,
+            ) { SeekLine(pb.positionMs, pb.bufferedMs, pb.durationMs, seekFocused) }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text(fmt(pb.positionMs), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.weight(1f))
+                Text(if (pb.durationMs > 0) "-" + fmt(pb.durationMs - pb.positionMs) else "", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val playing = pb.phase == TvPlayback.Phase.PLAYING || pb.phase == TvPlayback.Phase.BUFFERING
+                RoundButton(if (playing) TvIcons.Pause else TvIcons.Play, Modifier.focusRequester(playFocus).then(gate)) { pb.playPause() }
+                TextButton("-10s", gate) { pb.seekBy(-10_000) }
+                TextButton("+10s", gate) { pb.seekBy(10_000) }
+                if (next != null) TextButton("Next episode", gate) { onNext(next) }
+                Spacer(Modifier.weight(1f))
+                val audioLabel = pb.currentEdition() ?: pb.audios.firstOrNull { it.selected }?.label?.substringBefore(" ·") ?: "Audio"
+                if (pb.audios.size > 1 || pb.editions().size > 1) TextButton("Audio: $audioLabel", Modifier.focusRequester(menuFocus.getValue(Menu.AUDIO)).then(gate)) { onMenu(Menu.AUDIO) }
+                if (pb.captions.isNotEmpty()) TextButton(
+                    pb.captions.getOrNull(pb.captionOn)?.let { "Subtitles: " + shortTrack(it.label, it.language) } ?: "Subtitles",
+                    Modifier.focusRequester(menuFocus.getValue(Menu.SUBTITLES)).then(gate),
+                ) { onMenu(Menu.SUBTITLES) }
+                TextButton(if (pb.heightCap > 0) "Quality: ${rungLabel(pb.heightCap)}" else if (pb.playingHeight > 0) "Auto (${rungLabel(pb.playingHeight)})" else "Quality", Modifier.focusRequester(menuFocus.getValue(Menu.QUALITY)).then(gate)) { onMenu(Menu.QUALITY) }
+                TextButton("Picture: $picture", Modifier.focusRequester(menuFocus.getValue(Menu.PICTURE)).then(gate)) { onMenu(Menu.PICTURE) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekLine(pos: Long, buffered: Long, dur: Long, focused: Boolean) {
+    val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val b = if (dur > 0) (buffered.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val h = if (focused) 8.dp else 4.dp
+    Box(Modifier.fillMaxWidth().height(h).background(Color(0x55FFFFFF), RoundedCornerShape(4.dp))) {
+        Box(Modifier.fillMaxWidth(b).fillMaxHeight().background(Color(0x88FFFFFF), RoundedCornerShape(4.dp)))
+        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Mh.Red, RoundedCornerShape(4.dp)))
+    }
+}
+
+@Composable
+private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, modifier = modifier.size(52.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(26.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0x33FFFFFF), contentColor = Color.White,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+    ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp)) } }
+}
+
+@Composable
+private fun TextButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0x26FFFFFF), contentColor = Color.White,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+    ) {
+        Text(
+            text, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+/**
+ * Pure, tested: a short name for a subtitle on its button. Their files are often named like
+ * "Hey.Sinamika.2022.720p.WEBRip.x264.AAC-[YTS.MX]", which made the focused button run over its
+ * neighbours (lab TV, 2026-10-02): a plain short label stays, a file name becomes its language,
+ * and with no language it is simply "On". The side menu still lists the full names.
+ */
+internal fun shortTrack(label: String, language: String): String {
+    val l = label.trim()
+    val fileLike = l.length > 20 || Regex("\\.\\w{2,5}").findAll(l).count() >= 2 ||
+        Regex("\\d{3,4}p", RegexOption.IGNORE_CASE).containsMatchIn(l)
+    if (l.isNotEmpty() && !fileLike) return l
+    val lang = language.trim()
+    if (lang.isEmpty() || lang.equals("und", true)) return "On"
+    val name = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.ENGLISH)
+    if (!name.isNullOrBlank() && !name.equals(lang, true)) return name
+    return if (lang.length <= 3) lang.uppercase() else lang.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+@Composable
+private fun UpNextCard(next: Pair<Int, Int>, modifier: Modifier, onPlay: () -> Unit, onDismiss: () -> Unit) {
+    val f = remember { FocusRequester() }
+    Column(
+        modifier.width(320.dp).background(Color(0xE61A1B20), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp)).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Next episode", style = MaterialTheme.typography.bodyMedium)
+        Text("Season ${next.first} · Episode ${next.second}", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MhButton("Play now", TvIcons.Next, primary = true, modifier = Modifier.focusRequester(f), onClick = onPlay)
+            MhButton("Cancel", onClick = onDismiss)
+        }
+    }
+    LaunchedEffect(Unit) { f.focusSoon() }
+}
+
+@Composable
+private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modifier, onPicture: (String) -> Unit, onClose: () -> Unit) {
+    data class Row_(val label: String, val on: Boolean, val note: String? = null, val act: () -> Unit)
+    val rows: List<Row_> = when (menu) {
+        Menu.QUALITY -> buildList {
+            add(Row_("Auto", pb.heightCap == 0) { pb.setQuality(0) })
+            val heights = (pb.qualities.map { it.height } + pb.sources.flatMap { dev.sourovstore.moviehouse.ui.player.rungsOf(it) })
+                .filter { it > 0 }.distinct().sortedDescending()
+            heights.forEach { h -> add(Row_(rungLabel(h), pb.heightCap == h) { pb.setQuality(h) }) }
+        }
+        Menu.AUDIO -> buildList {
+            val eds = pb.editions()
+            if (eds.size > 1) eds.forEach { e -> add(Row_(e, pb.currentEdition() == e) { pb.setEdition(e) }) }
+            if (pb.audios.size > 1) pb.audios.forEach { a -> add(Row_(a.label, a.selected) { pb.setAudio(a) }) }
+        }
+        Menu.SUBTITLES -> buildList {
+            add(Row_("Off", pb.captionOn < 0) { pb.setCaption(-1) })
+            pb.captions.forEachIndexed { i, t -> add(Row_(t.label.ifBlank { t.language }, pb.captionOn == i) { pb.setCaption(i) }) }
+        }
+        Menu.PICTURE -> listOf(
+            Row_("Fit", picture == "Fit", "The whole picture, black bars if the shapes differ") { onPicture("Fit") },
+            Row_("Fill", picture == "Fill", "Fills the screen, trims the edges") { onPicture("Fill") },
+            Row_("Stretch", picture == "Stretch", "Fills the screen, stretches the picture") { onPicture("Stretch") },
+        )
+        Menu.NONE -> emptyList()
+    }
+    val first = remember(menu) { FocusRequester() }
+    val firstIndex = rows.indexOfFirst { it.on }.coerceAtLeast(0)
+    Column(
+        modifier.fillMaxHeight().width(380.dp).background(Color(0xF2141519)).padding(vertical = 32.dp, horizontal = 20.dp)
+            // The menu keeps focus until it is closed: Left/Right do nothing here, and Up/Down
+            // stop at its first and last row instead of leaving for the controls behind.
+            .onPreviewKeyEvent { ev ->
+                ev.type == KeyEventType.KeyDown &&
+                    (ev.nativeKeyEvent.keyCode == AKey.KEYCODE_DPAD_LEFT || ev.nativeKeyEvent.keyCode == AKey.KEYCODE_DPAD_RIGHT)
+            }
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup(),
+    ) {
+        Text(
+            when (menu) { Menu.QUALITY -> "Quality"; Menu.AUDIO -> "Audio"; Menu.SUBTITLES -> "Subtitles"; Menu.PICTURE -> "Picture"; else -> "" },
+            style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp),
+        )
+        // A plain scrolling column, not a lazy list: every row exists, so the chosen one can
+        // take focus even when it is far down a long subtitle list.
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEachIndexed { i, r ->
+                Surface(
+                    onClick = { r.act(); onClose() },
+                    modifier = Modifier.fillMaxWidth().then(if (i == firstIndex) Modifier.focusRequester(first) else Modifier),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (r.on) Color(0x33E50914) else Color.Transparent, contentColor = Color.White,
+                        focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (r.note != null) Text(
+                                r.note, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                                color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.72f),
+                            )
+                        }
+                        if (r.on) Icon(TvIcons.Check, null, Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(menu) { first.focusSoon() }
+}
+
+private fun fmt(ms: Long): String {
+    val s = (ms.coerceAtLeast(0) / 1000).toInt()
+    val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
