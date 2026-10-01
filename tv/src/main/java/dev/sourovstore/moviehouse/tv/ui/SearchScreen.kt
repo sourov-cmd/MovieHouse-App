@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -118,70 +122,99 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
     }
 
     val shown = if (query.trim().length >= 2) results else top
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(CardSize.PosterW + 16.dp),
-        modifier = Modifier.fillMaxSize().background(Mh.Bg).focusRestorer().focusGroup(),
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 36.dp, bottom = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "field") {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it.take(80) },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 22.sp),
-                    cursorBrush = SolidColor(Mh.Red),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    // Search key: run it now, put the keyboard away and step down to the results.
-                    keyboardActions = KeyboardActions(onSearch = {
-                        instant = true; now++; keyboard?.hide(); focus.moveFocus(FocusDirection.Down)
-                    }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(fieldFr).onFocusChanged { fieldFocused = it.isFocused }
-                        // With the keyboard closed, Down leaves the field for the suggestions / results
-                        // (a text field otherwise keeps the D-pad for its cursor).
-                        .onPreviewKeyEvent {
-                            if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
-                                focus.moveFocus(FocusDirection.Down); true
-                            } else false
-                        },
-                    decorationBox = { inner ->
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(if (fieldFocused) Color(0x40FFFFFF) else Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 20.dp, vertical = 14.dp)
-                        ) {
-                            if (query.isEmpty()) Text("Search movies and series", style = MaterialTheme.typography.titleLarge, color = Mh.TextDim)
+    // Two panes, the way TV search is laid out: what you type on the left, whole posters on
+    // the right (four across, whole rows only — see PosterGrid).
+    Row(Modifier.fillMaxSize().background(Mh.Bg)) {
+        Column(
+            Modifier.width(300.dp).fillMaxHeight().padding(start = 40.dp, top = 40.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Search", style = MaterialTheme.typography.headlineMedium)
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it.take(80) },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 19.sp, fontFamily = Inter),
+                cursorBrush = SolidColor(Mh.Red),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // Search key: run it now, put the keyboard away and step over to the results.
+                keyboardActions = KeyboardActions(onSearch = {
+                    instant = true; now++; keyboard?.hide(); focus.moveFocus(FocusDirection.Right)
+                }),
+                modifier = Modifier.fillMaxWidth().focusRequester(fieldFr).onFocusChanged { fieldFocused = it.isFocused }
+                    // With the keyboard closed, Down leaves the field for the suggestions
+                    // (a text field otherwise keeps the D-pad for its cursor).
+                    .onPreviewKeyEvent {
+                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
+                            focus.moveFocus(FocusDirection.Down); true
+                        } else false
+                    },
+                decorationBox = { inner ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (fieldFocused) Color(0x40FFFFFF) else Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.tv.material3.Icon(TvIcons.NavSearch, null, tint = Mh.TextSecondary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Box {
+                            if (query.isEmpty()) Text("Movies, series, music", style = MaterialTheme.typography.titleMedium, color = Mh.TextDim)
                             inner()
                         }
-                    },
-                )
-                if (suggestions.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusRestorer().focusGroup()) {
-                        items(suggestions, key = { it }) { s -> Chip(s, false) { query = s } }
                     }
+                },
+            )
+            if (suggestions.isNotEmpty()) {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.focusRestorer().focusGroup(),
+                ) {
+                    items(suggestions.take(7), key = { it }) { sug -> SuggestionRow(sug) { query = sug; instant = true; now++ } }
                 }
+            }
+        }
+        PosterGrid(
+            shown, SCREEN, modifier = Modifier.weight(1f), start = 12.dp, end = 28.dp, headerHeight = 64.dp, columns = 5,
+            autoFocusFirst = query.isBlank(),
+            header = {
                 Text(
                     when {
                         query.trim().length < 2 -> "Popular searches"
-                        loading -> "Searching…"
+                        loading -> "Searching\u2026"
                         results.isEmpty() && failed -> "Search is not answering right now. Check the connection and try again."
                         results.isEmpty() -> "Nothing found for \u201c${query.trim()}\u201d"
-                        else -> "Results"
+                        else -> "Results for \u201c${query.trim()}\u201d"
                     },
                     style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 36.dp),
                 )
-            }
-        }
-        itemsIndexed(shown, key = { i, c -> cardKey(c) + "#" + i }, contentType = { _, _ -> "poster" }) { _, c ->
-            Box(Modifier.width(CardSize.PosterW), contentAlignment = Alignment.TopStart) {
-                PosterCard(c, SCREEN, onClick = onOpen)
-            }
-        }
+            },
+            onClick = onOpen,
+        )
     }
+    // Opening Search does NOT put focus in the field: on a TV that pops the keyboard up at once
+    // and the keyboard then owns the D-pad (Left/Right type letters instead of leaving the page).
+    // Focus starts on the first popular title; Left or Up reaches the field, and OK on it types.
     LaunchedEffect(Unit) {
         FocusMemory.arm(SCREEN)
-        if (FocusMemory.lastOf(SCREEN) == null) fieldFr.focusSoon()
+        if (FocusMemory.lastOf(SCREEN) == null && shown.isEmpty()) fieldFr.focusSoon()
+    }
+}
+
+@Composable
+private fun SuggestionRow(text: String, onClick: () -> Unit) {
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = Mh.TextSecondary,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
     }
 }

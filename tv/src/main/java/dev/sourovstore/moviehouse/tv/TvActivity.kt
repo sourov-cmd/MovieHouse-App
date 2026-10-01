@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,11 +33,19 @@ import dev.sourovstore.moviehouse.data.HistorySync
 import dev.sourovstore.moviehouse.data.MyList
 import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.tv.player.PlayerScreen
-import dev.sourovstore.moviehouse.tv.ui.AccountScreen
+import dev.sourovstore.moviehouse.tv.ui.BrowseScreen
+import dev.sourovstore.moviehouse.tv.ui.CategoriesScreen
+import dev.sourovstore.moviehouse.tv.ui.ClipsScreen
+import dev.sourovstore.moviehouse.tv.ui.HistoryScreen
+import dev.sourovstore.moviehouse.tv.ui.HomeStore
+import dev.sourovstore.moviehouse.tv.ui.NavRailWidth
+import dev.sourovstore.moviehouse.tv.ui.NewScreen
+import dev.sourovstore.moviehouse.tv.ui.PinPad
+import dev.sourovstore.moviehouse.tv.ui.SettingsScreen
+import dev.sourovstore.moviehouse.tv.ui.WhatsNewOverlay
 import dev.sourovstore.moviehouse.tv.ui.CenterMessage
 import dev.sourovstore.moviehouse.tv.ui.DetailScreen
 import dev.sourovstore.moviehouse.tv.ui.FocusMemory
-import dev.sourovstore.moviehouse.tv.ui.HomeScreen
 import dev.sourovstore.moviehouse.tv.ui.LoginScreen
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.MhButton
@@ -114,55 +125,137 @@ class TvActivity : ComponentActivity() {
                 runCatching { MyList.sync() }
             }
         }
+        // "What's new" once per version, after sign-in (TvPrefs.whatsNewSeen).
+        var whatsNew by remember { mutableStateOf(false) }
+        LaunchedEffect(Account.signedIn) {
+            if (Account.signedIn && TvPrefs.whatsNewSeen(this@TvActivity) < BuildConfig.VERSION_CODE) whatsNew = true
+        }
+        // The Midnight PIN, asked once per app session before the 18+ tab opens.
+        // Every pick in the menu, so picking the page you are already on still moves focus into it.
+        var navPicks by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        var askPinFor by remember { mutableStateOf<dev.sourovstore.moviehouse.data.MovieBoxClient.Tab?>(null) }
+
         fun push(r: Route) {
             // A title opened afresh starts at its top on Play, not on the card it was left
             // from last time (that memory is for coming BACK to it).
-            if (r is Route.Detail) dev.sourovstore.moviehouse.tv.ui.FocusMemory.forget("detail:" + r.card.mbId.orEmpty())
+            if (r is Route.Detail) FocusMemory.forget("detail:" + r.card.mbId.orEmpty())
             stack.add(r)
+        }
+        fun screenOf(r: Route): String? = when (r) {
+            is Route.Main -> when (r.section) {
+                Route.Section.HOME -> "browse:home"
+                Route.Section.MOVIES -> "browse:movie"
+                Route.Section.SERIES -> "browse:tv"
+                Route.Section.MUSIC -> "browse:music"
+                Route.Section.MY_LIST -> "mylist"
+                else -> r.section.name.lowercase()
+            }
+            is Route.Browse -> "browse:" + r.tabId
+            is Route.Detail -> "detail:" + r.card.mbId.orEmpty()
+            else -> null
         }
         fun pop() {
             if (stack.size > 1) {
                 stack.removeAt(stack.lastIndex)
-                when (val top = stack.last()) {
-                    is Route.Main -> FocusMemory.arm(if (top.section == Route.Section.MY_LIST) "mylist" else top.section.name.lowercase())
-                    is Route.Detail -> FocusMemory.arm("detail:" + top.card.mbId.orEmpty())
-                    else -> Unit
-                }
+                screenOf(stack.last())?.let { FocusMemory.arm(it) }
             } else finish()
         }
+        fun openTab(tab: dev.sourovstore.moviehouse.data.MovieBoxClient.Tab) { push(Route.Browse(tab.id, tab.title)) }
         val top = stack.last()
-        BackHandler(enabled = top !is Route.Player) {
+        BackHandler(enabled = top !is Route.Player && !whatsNew && askPinFor == null) {
             // Back on a top-level page other than Home goes to Home first, like every TV app.
             if (top is Route.Main && top.section != Route.Section.HOME && stack.size == 1) {
                 stack[0] = Route.Main(Route.Section.HOME)
             } else pop()
         }
+        val onOpen: (dev.sourovstore.moviehouse.data.Card) -> Unit = { push(Route.Detail(it)) }
+        val onPlayCard: (dev.sourovstore.moviehouse.data.Card) -> Unit = { push(Route.Detail(it, autoPlay = true)) }
+        val onResume: (dev.sourovstore.moviehouse.tv.ui.HomeStore.ResumeItem) -> Unit = { r -> push(Route.Detail(r.card, r.season, r.episode)) }
         val holder = rememberSaveableStateHolder()
-        holder.SaveableStateProvider(key = routeKey(top)) {
-            when (top) {
-                Route.Login -> LoginScreen(onSignedIn = { stack.clear(); stack.add(Route.Main(Route.Section.HOME)) })
-                is Route.Main -> Row(Modifier.fillMaxSize().background(Mh.Bg)) {
-                    SideNav(top.section, onSelect = { s -> stack[stack.lastIndex] = Route.Main(s) })
-                    Box(Modifier.weight(1f)) {
-                        when (top.section) {
-                            Route.Section.HOME -> HomeScreen(
-                                onOpen = { push(Route.Detail(it)) },
-                                onResume = { r ->
-                                    push(Route.Detail(r.card, r.season, r.episode))
-                                },
-                            )
-                            Route.Section.SEARCH -> SearchScreen(onOpen = { push(Route.Detail(it)) })
-                            Route.Section.MY_LIST -> MyListScreen(onOpen = { push(Route.Detail(it)) })
-                            Route.Section.ACCOUNT -> AccountScreen(onSignedOut = { stack.clear(); stack.add(Route.Login) })
+        Box(Modifier.fillMaxSize().background(Mh.Bg)) {
+            // An overlay REPLACES the page while it is up: a page left underneath kept its own
+            // focus, and OK went to a card behind "What's new" (found on the lab TV, v1.1).
+            // The page comes back exactly where it was (saveable state + FocusMemory).
+            if (!whatsNew && askPinFor == null) holder.SaveableStateProvider(key = routeKey(top)) {
+                when (top) {
+                    Route.Login -> LoginScreen(onSignedIn = { stack.clear(); stack.add(Route.Main(Route.Section.HOME)) })
+                    is Route.Main, is Route.Browse -> {
+                        val section = (top as? Route.Main)?.section ?: Route.Section.CATEGORIES
+                        // A page chosen from the menu (or reached with Back) gets the focus: most
+                        // pages place it themselves; when one does not within ~3/4 s (a second
+                        // visit, a page with no remembered card), focus is moved into the page
+                        // instead of being left on the menu (lab v1.1: New, Home after Back).
+                        val pageReq = remember { androidx.compose.ui.focus.FocusRequester() }
+                        var pageFocused by remember { mutableStateOf(false) }
+                        LaunchedEffect(routeKey(top), navPicks) {
+                            repeat(45) { androidx.compose.runtime.withFrameNanos { }; if (pageFocused) return@LaunchedEffect }
+                            if (!pageFocused) runCatching { pageReq.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            Box(
+                                Modifier.fillMaxSize().padding(start = NavRailWidth)
+                                    .focusRequester(pageReq)
+                                    .onFocusChanged { pageFocused = it.hasFocus }
+                                    .focusGroup(),
+                            ) {
+                                if (top is Route.Browse) {
+                                    BrowseScreen(top.tabId, home = false, label = top.title, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                } else when (section) {
+                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                    Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                    Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                    Route.Section.MUSIC -> BrowseScreen(HomeStore.MUSIC_ID, home = false, label = "Music", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                    Route.Section.CATEGORIES -> CategoriesScreen(
+                                        onOpenTab = { openTab(it) },
+                                        onMidnight = { t -> if (TvPrefs.midnightUnlocked) openTab(t) else askPinFor = t },
+                                    )
+                                    Route.Section.CLIPS -> ClipsScreen(onOpen = onOpen)
+                                    Route.Section.SEARCH -> SearchScreen(onOpen = onOpen)
+                                    Route.Section.MY_LIST -> MyListScreen(onOpen = onOpen)
+                                    Route.Section.HISTORY -> HistoryScreen(onResume = onResume)
+                                    Route.Section.NEW -> NewScreen(onOpen = onOpen, onWhatsNew = { whatsNew = true })
+                                    Route.Section.SETTINGS -> SettingsScreen(
+                                        onSignedOut = { stack.clear(); stack.add(Route.Login) },
+                                        onWhatsNew = { whatsNew = true },
+                                    )
+                                }
+                            }
+                            SideNav(section, onSelect = { s ->
+                                navPicks++
+                                if (top is Route.Browse) { stack.clear(); stack.add(Route.Main(s)) }
+                                else if (top != Route.Main(s)) stack[stack.lastIndex] = Route.Main(s)
+                            })
                         }
                     }
+                    is Route.Detail -> DetailScreen(
+                        card = top.card, startSeason = top.startSeason, startEpisode = top.startEpisode,
+                        autoPlay = top.autoPlay,
+                        onPlay = { req ->
+                            // Played once: coming back from the player must not start it again.
+                            if (top.autoPlay) stack[stack.lastIndex] = top.copy(autoPlay = false)
+                            push(Route.Player(req))
+                        },
+                        onOpen = onOpen,
+                    )
+                    is Route.Player -> PlayerScreen(top.request, onExit = { pop() })
                 }
-                is Route.Detail -> DetailScreen(
-                    card = top.card, startSeason = top.startSeason, startEpisode = top.startEpisode,
-                    onPlay = { push(Route.Player(it)) },
-                    onOpen = { push(Route.Detail(it)) },
+            }
+            askPinFor?.let { t ->
+                PinPad(
+                    "Midnight is locked", "Enter the 4-digit PIN you set for this TV.",
+                    onDone = { pin ->
+                        if (!TvPrefs.pinMatches(this@TvActivity, pin)) "Wrong PIN."
+                        else { TvPrefs.midnightUnlocked = true; askPinFor = null; openTab(t); null }
+                    },
+                    onCancel = { askPinFor = null },
                 )
-                is Route.Player -> PlayerScreen(top.request, onExit = { pop() })
+                BackHandler { askPinFor = null }
+            }
+            if (whatsNew) {
+                WhatsNewOverlay(BuildConfig.VERSION_NAME) {
+                    whatsNew = false; TvPrefs.setWhatsNewSeen(this@TvActivity, BuildConfig.VERSION_CODE)
+                }
+                BackHandler { whatsNew = false; TvPrefs.setWhatsNewSeen(this@TvActivity, BuildConfig.VERSION_CODE) }
             }
         }
     }
@@ -170,6 +263,7 @@ class TvActivity : ComponentActivity() {
     private fun routeKey(r: Route): String = when (r) {
         Route.Login -> "login"
         is Route.Main -> "main:" + r.section
+        is Route.Browse -> "browse:" + r.tabId
         is Route.Detail -> "detail:" + r.card.mbId + ":" + r.card.id
         is Route.Player -> "player:" + r.request.card.mbId + ":" + r.request.season + ":" + r.request.episode
     }

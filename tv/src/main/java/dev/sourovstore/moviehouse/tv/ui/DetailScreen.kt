@@ -70,6 +70,7 @@ fun DetailScreen(
     card: Card,
     startSeason: Int?,
     startEpisode: Int?,
+    autoPlay: Boolean = false,
     onPlay: (PlayRequest) -> Unit,
     onOpen: (Card) -> Unit,
 ) {
@@ -79,7 +80,7 @@ fun DetailScreen(
     LaunchedEffect(sid) {
         MbRegistry.put(card.id, sid, card.mbPath.orEmpty(), card.title, card.year)
     }
-    var detail by remember(sid) { mutableStateOf(DetailCache.details[sid]) }
+    var detail by remember(sid) { mutableStateOf(DetailCache.details[sid] ?: HomeStore.details[sid]) }
     var seasonMap by remember(sid) { mutableStateOf(DetailCache.seasons[sid]) }
     var more by remember(sid) { mutableStateOf(DetailCache.more[sid].orEmpty()) }
     var editions by remember(sid) { mutableStateOf(DetailCache.editions[sid].orEmpty()) }
@@ -144,14 +145,26 @@ fun DetailScreen(
         startOver = startOver, edition = edition,
     )
 
+    // Play on a billboard opens this page and starts at once, once the page knows what to play
+    // (a series needs its seasons first). Returning from the player does not start it again:
+    // the route is replaced with autoPlay = false when the player opens (TvActivity).
+    LaunchedEffect(sid, autoPlay, seasonMap != null) {
+        if (!autoPlay || comingSoon) return@LaunchedEffect
+        if (isSeries && seasonMap == null) return@LaunchedEffect
+        onPlay(request(resumeEp))
+    }
+
     val playFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var pageHasFocus by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Mh.Bg)) {
-        val art = detail?.still?.takeIf { it.isNotBlank() }?.let { MbImg.wide(it) ?: it }
-            ?: (MbImg.posterBig(card.poster) ?: card.poster)
-        Backdrop(art)
+        // Never cropped (owner, 2026-10-01): their wide still drawn whole at 16:9, or — when a
+        // title has none — the poster drawn whole on its own colours (v1.0 stretched the
+        // poster across the page and cut it).
+        val still = detail?.still?.takeIf { it.isNotBlank() }
+        val art = still?.let { MbImg.wide(it) ?: it } ?: (MbImg.posterBig(card.poster) ?: card.poster)
+        Backdrop(art, wide = still != null, blur = card.blur)
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides remember(listState) { TvScroll.titlePage(listState) }) {
         LazyColumn(
@@ -252,7 +265,11 @@ fun DetailScreen(
                 }
             }
             if (more.isNotEmpty()) item(key = "more") {
-                Shelf("More like this", more, screen, onClick = onOpen)
+                Shelf(
+                    "More like this", more, screen,
+                    RowFit.of(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 56.dp - 28.dp, 7),
+                    startInset = 56.dp, onClick = onOpen,
+                )
             }
         }
         }

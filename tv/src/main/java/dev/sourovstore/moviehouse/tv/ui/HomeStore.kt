@@ -41,9 +41,54 @@ object HomeStore {
         val failed: Boolean = false,
     )
 
-    /** Tabs the TV can show: never the adult tab (no consent flow on TV in this version). */
+    val bannerEvery = mutableStateMapOf<String, Int>()
+
+    /** Every tab of the recipe except the 18+ one (see [midnightTab]). */
     fun tabs(): List<MovieBoxClient.Tab> =
         layout?.tabs.orEmpty().filter { !it.adult && it.id != "adult" }
+
+    /** The tabs that have their own place in the side menu (v1.1): Home, Movies, Series. */
+    val MENU_TABS = listOf("home", "movie", "tv")
+
+    fun tab(id: String): MovieBoxClient.Tab? =
+        layout?.tabs.orEmpty().firstOrNull { it.id == id }
+            ?: if (id == MUSIC_ID) MovieBoxClient.Tab(MUSIC_ID, "Music") else null
+
+    /** Everything else, for the Categories page, in the recipe's own order. */
+    fun categoryTabs(): List<MovieBoxClient.Tab> = tabs().filter { it.id !in MENU_TABS }
+
+    /**
+     * The 18+ tab, only when all three of the phone's locks are open (Family Mode off, the
+     * switch on, age confirmed — Settings.adultOnHome). The TV adds a fourth: a PIN asked
+     * once per app session before the tab opens (MidnightLock), because a TV is a shared
+     * screen in a living room.
+     */
+    fun midnightTab(): MovieBoxClient.Tab? =
+        if (!Settings.adultOnHome()) null
+        else layout?.tabs.orEmpty().firstOrNull { it.adult || it.id == "adult" }
+
+    const val MUSIC_ID = "music"
+
+    /** True once the page knows whether this tab has a billboard (asked, answered or empty). */
+    fun heroKnown(tab: MovieBoxClient.Tab): Boolean = tab.srcTab <= 0 || banners.containsKey(tab.id)
+
+    /**
+     * Title details asked for while browsing (the band's wide still), kept small and shared with
+     * the title page so opening a title that was just in the band costs no second request.
+     */
+    val details: MutableMap<String, dev.sourovstore.moviehouse.data.MovieBoxMobile.Detail> =
+        java.util.Collections.synchronizedMap(object : LinkedHashMap<String, dev.sourovstore.moviehouse.data.MovieBoxMobile.Detail>(64, 0.75f, true) {
+            override fun removeEldestEntry(e: MutableMap.MutableEntry<String, dev.sourovstore.moviehouse.data.MovieBoxMobile.Detail>?) = size > 80
+        })
+
+    /** The wide still of a title, or null when it has none (asked once, then remembered). */
+    suspend fun stillOf(card: Card): String? {
+        val sid = card.mbId ?: return null
+        details[sid]?.let { return it.still?.takeIf { s -> s.isNotBlank() } }
+        val d = runCatching { MovieBoxClient.detailOf(sid) }.getOrNull() ?: return null
+        details[sid] = d
+        return d.still?.takeIf { it.isNotBlank() }
+    }
 
     suspend fun loadLayout() {
         if (layout != null) return
@@ -55,18 +100,42 @@ object HomeStore {
     fun retryLayout() { layout = null; layoutFailed = false }
 
     suspend fun loadTab(tab: MovieBoxClient.Tab) {
+        if (tab.id == MUSIC_ID) { loadMusic(); return }
+        val adultTab = tab.adult || tab.id == "adult"
+        if (adultTab && !Settings.adultOnHome()) return
         if (!shelves.containsKey(tab.id)) {
             val theirs = if (tab.srcTab > 0) retrying { MovieBoxClient.shelfRails(tab) }.orEmpty() else emptyList()
             val ours = layout?.rails.orEmpty().filter { it.tab == tab.id }
             val alsoTheirs = theirs.map { MovieBoxCards.norm(it.title) }.toSet()
             val all = HomeShelves.forTab(tab.id, theirs + ours.filter { MovieBoxCards.norm(it.title) !in alsoTheirs })
-            shelves[tab.id] = all.filter { !it.adult && it.subjectType in TV_TYPES }
+            // The 18+ tab is made of adult rows by definition; every other tab never shows one.
+            shelves[tab.id] = all.filter { (adultTab || !it.adult) && it.subjectType in TV_TYPES }
         }
         if (!banners.containsKey(tab.id) && tab.srcTab > 0) {
-            val b = runCatching { MovieBoxClient.bannersOf(tab).first }.getOrNull().orEmpty()
+            val got = runCatching { MovieBoxClient.bannersOf(tab) }.getOrNull()
+            val b = got?.first.orEmpty()
             banners[tab.id] = b.filter { it.hit != null && it.hit!!.subjectType in TV_TYPES }
+                .filter { val c = MovieBoxCards.card(it.hit!!); !Settings.hidden(c.adult, c.mature, c.unrated) && (adultTab || !c.adult) }
+            bannerEvery[tab.id] = got?.second ?: 0
         }
     }
+
+    /** Music: their music channel's own shelves (recipe `music`), the phone's MusicHome source. */
+    private suspend fun loadMusic() {
+        if (shelves.containsKey(MUSIC_ID)) return
+        val got = retrying { MovieBoxClient.musicShelves() }.orEmpty()
+        shelves[MUSIC_ID] = got.filter { !it.adult }.ifEmpty {
+            // Their music channel answered nothing: the phone falls back to the flat section;
+            // so does the TV, as one shelf of the music section paged to the end.
+            listOf(MovieBoxClient.Rail(id = "music:all", title = "Music", subjectType = 6))
+        }
+    }
+
+    /** "New on MovieHouse": their catalogue, newest first, films and series. */
+    val NEW_RAILS = listOf(
+        MovieBoxClient.Rail(id = "new:movie", title = "Recently added movies", subjectType = 1, sort = "Latest"),
+        MovieBoxClient.Rail(id = "new:tv", title = "Recently added series", subjectType = 2, sort = "Latest"),
+    )
 
     private fun lock(id: String) = synchronized(locks) { locks.getOrPut(id) { Mutex() } }
 
@@ -106,7 +175,11 @@ object HomeStore {
     }
 
     /** Continue watching: the account's history with a position to go back to. */
-    data class ResumeItem(val card: Card, val season: Int?, val episode: Int?, val progress: Float)
+    data class ResumeItem(val card: Card, val season: Int?, val episode: Int?, val progress: Float, val leftMs: Long = 0L) {
+        /** "S1 E3 · Title" for an episode, the title for a film. */
+        val caption: String get() =
+            (if (season != null && episode != null) "S$season E$episode · " else "") + MovieBoxCards.plainTitle(card.title)
+    }
 
     fun continueWatching(): List<ResumeItem> =
         Settings.history().asSequence()
@@ -120,7 +193,7 @@ object HomeStore {
                     id = h.id, type = h.type, title = h.title, poster = h.poster, backdrop = h.poster,
                     year = known?.year, mbId = h.mbId, mbPath = known?.detailPath,
                 )
-                ResumeItem(card, h.season, h.episode, (pos.toFloat() / dur).coerceIn(0.02f, 1f))
+                ResumeItem(card, h.season, h.episode, (pos.toFloat() / dur).coerceIn(0.02f, 1f), (dur - pos).coerceAtLeast(0L))
             }
             .distinctBy { cardKey(it.card) }
             .take(20)

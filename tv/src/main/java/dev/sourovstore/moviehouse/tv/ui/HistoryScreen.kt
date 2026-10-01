@@ -1,0 +1,104 @@
+package dev.sourovstore.moviehouse.tv.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.HistoryEntry
+import dev.sourovstore.moviehouse.data.HistorySync
+import dev.sourovstore.moviehouse.data.MbRegistry
+import dev.sourovstore.moviehouse.data.Settings
+import kotlinx.coroutines.launch
+
+private const val SCREEN = "history"
+
+/** One history row as the TV can open it (rows from the old TMDB-only sources cannot be). */
+data class HistoryItem(val entry: HistoryEntry, val card: Card, val progress: Float, val leftMs: Long)
+
+/** Pure, tested: "S1 E3 · 24m left", "1h 5m left", or "Watched". */
+fun historyCaption(season: Int?, episode: Int?, posMs: Long, leftMs: Long): String {
+    val ep = if (season != null && episode != null) "S$season E$episode \u00b7 " else ""
+    if (posMs <= 3_000L || leftMs <= 0L) return ep + "Watched"
+    val m = leftMs / 60_000L
+    val t = if (m >= 60) "${m / 60}h ${m % 60}m" else "${m.coerceAtLeast(1)}m"
+    return ep + t + " left"
+}
+
+/**
+ * WATCH HISTORY (v1.1, phone parity) — everything watched on this account, newest first,
+ * with how far it got. Signed in, the account's rows from the phone are merged in when the
+ * page opens (HistorySync), exactly like the phone's HistoryScreen. Clear asks first and also
+ * clears the account's copy, or the next sync would bring every row back.
+ */
+@Composable
+fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
+    var items by remember { mutableStateOf(historyItems()) }
+    var confirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { if (runCatching { HistorySync.sync() }.getOrDefault(0) > 0) items = historyItems() }
+    val byKey = items.associateBy { cardKey(it.card) }
+    if (items.isEmpty()) {
+        CenterMessage("Nothing watched yet. What you watch on this TV or your phone shows up here.")
+        return
+    }
+    PosterGrid(
+        items.map { it.card }, SCREEN, headerHeight = 104.dp,
+        header = {
+            Row(Modifier.fillMaxWidth().padding(top = 36.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text("Watch history", style = MaterialTheme.typography.headlineMedium)
+                    Text("Synced with your account", style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!confirm) MhButton("Clear history", TvIcons.Trash) { confirm = true }
+                    else {
+                        MhButton("Yes, clear all", primary = true) {
+                            Settings.clearHistory(); items = emptyList(); confirm = false
+                            scope.launch { runCatching { HistorySync.clearRemote() } }
+                        }
+                        MhButton("Cancel") { confirm = false }
+                    }
+                }
+            }
+        },
+        progressOf = { byKey[cardKey(it)]?.progress ?: -1f },
+        captionOf = { c -> byKey[cardKey(c)]?.let { historyCaption(it.entry.season, it.entry.episode, it.entry.positionMs, it.leftMs) } },
+        onClick = { c ->
+            val h = byKey[cardKey(c)] ?: return@PosterGrid
+            onResume(HomeStore.ResumeItem(h.card, h.entry.season, h.entry.episode, h.progress, h.leftMs))
+        },
+    )
+    LaunchedEffect(Unit) { FocusMemory.arm(SCREEN) }
+}
+
+private fun historyItems(): List<HistoryItem> =
+    Settings.history().asSequence()
+        .filter { !it.mbId.isNullOrBlank() }
+        .map { h ->
+            val known = MbRegistry.get(h.id)
+            val card = Card(
+                id = h.id, type = h.type, title = h.title, poster = h.poster, backdrop = h.poster,
+                year = known?.year, mbId = h.mbId, mbPath = known?.detailPath,
+            )
+            val pos = Settings.loadProgress(h.type, h.id, h.season, h.episode, h.mbId)
+            val dur = Settings.loadDuration(h.type, h.id, h.season, h.episode, h.mbId)
+            val p = if (pos > 0 && dur > 0) (pos.toFloat() / dur).coerceIn(0.02f, 1f) else -1f
+            HistoryItem(h, card, p, if (dur > 0) (dur - pos).coerceAtLeast(0) else 0L)
+        }
+        .distinctBy { cardKey(it.card) }
+        .take(200)
+        .toList()

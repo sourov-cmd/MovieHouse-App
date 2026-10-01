@@ -3,6 +3,8 @@ package dev.sourovstore.moviehouse.tv
 import dev.sourovstore.moviehouse.data.AppIdentity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -89,5 +91,91 @@ class TvRulesTest {
         assertTrue(src.contains("gatherCaptions(first, shaped)"))
         assertTrue(src.contains("tried.size >= 3"))
         assertTrue(src.contains("Api.subtitles(type, subsId, season, episode)"))
+    }
+
+    // ---- v1.1 (2026-10-01) ------------------------------------------------------------------
+
+    /** Owner: "Poster গুলো কখনোই কেটে যাবে না". A cover fills its card only when the change is invisible. */
+    @Test fun coversAreNeverCropped() {
+        val poster = 2f / 3f
+        assertTrue(dev.sourovstore.moviehouse.tv.ui.coverFills(1080f / 1609f, poster))   // their 1080x1609 masters
+        assertTrue(dev.sourovstore.moviehouse.tv.ui.coverFills(500f / 750f, poster))
+        assertFalse(dev.sourovstore.moviehouse.tv.ui.coverFills(16f / 9f, poster))       // a wide cover is drawn whole (Fit)
+        assertFalse(dev.sourovstore.moviehouse.tv.ui.coverFills(1f, poster))             // square: drawn whole
+        assertFalse(dev.sourovstore.moviehouse.tv.ui.coverFills(0.6f, poster))
+        // No poster in any TV page is drawn with ContentScale.Crop any more.
+        File("src/main/java/dev/sourovstore/moviehouse/tv/ui").listFiles()!!.filter { it.name.endsWith(".kt") }.forEach { f ->
+            assertFalse(f.name + " crops a picture", f.readText().contains("ContentScale.Crop"))
+        }
+    }
+
+    /** Rows hold whole cards: N cards and N-1 gaps fill the row exactly, and one move = one card. */
+    @Test fun rowsAreMadeOfWholeCards() {
+        val fit = dev.sourovstore.moviehouse.tv.ui.RowFit.of(816.dp, 7)
+        assertEquals(816f, (fit.cardW * 7 + fit.gap * 6).value, 0.01f)
+        assertEquals(fit.cardW.value * 1.5f, fit.cardH.value, 0.01f)
+        val pad = 8f
+        val spec = dev.sourovstore.moviehouse.tv.ui.TvScroll.keepInside(pad)
+        val w = fit.cardW.value; val g = fit.gap.value
+        val container = fit.viewport.value + 2 * pad
+        // The 8th card (index 7) is just past the right edge: the row moves by exactly one stride.
+        val off = pad + 7 * (w + g)
+        assertEquals(w + g, spec.calculateScrollDistance(off, w, container), 0.01f)
+        // A card already inside does not move the row.
+        assertEquals(0f, spec.calculateScrollDistance(pad + 3 * (w + g), w, container), 0.01f)
+        // The card left of the first: back by exactly one stride.
+        assertEquals(-(w + g), spec.calculateScrollDistance(pad - (w + g), w, container), 0.01f)
+    }
+
+    @Test fun midnightPin() {
+        assertTrue(dev.sourovstore.moviehouse.tv.ui.pinValid("1234"))
+        assertFalse(dev.sourovstore.moviehouse.tv.ui.pinValid("123"))
+        assertFalse(dev.sourovstore.moviehouse.tv.ui.pinValid("12a4"))
+        // Stored salted: the same PIN under two salts never looks the same, and the digits never appear.
+        val a = TvPrefs.hash("aa", "1234"); val b = TvPrefs.hash("bb", "1234")
+        assertNotEquals(a, b)
+        assertFalse(a.contains("1234"))
+        // Midnight is behind every phone lock AND the PIN: the tab only exists when adultOnHome().
+        val store = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeStore.kt").readText()
+        assertTrue(store.contains("if (!Settings.adultOnHome()) null"))
+        val act = File("src/main/java/dev/sourovstore/moviehouse/tv/TvActivity.kt").readText()
+        assertTrue(act.contains("if (TvPrefs.midnightUnlocked) openTab(t) else askPinFor = t"))
+    }
+
+    @Test fun historyCaptions() {
+        assertEquals("S1 E3 \u00b7 24m left", dev.sourovstore.moviehouse.tv.ui.historyCaption(1, 3, 600_000, 24 * 60_000L))
+        assertEquals("1h 5m left", dev.sourovstore.moviehouse.tv.ui.historyCaption(null, null, 60_000, 65 * 60_000L))
+        assertEquals("Watched", dev.sourovstore.moviehouse.tv.ui.historyCaption(null, null, 0, 0))
+    }
+
+    @Test fun clipsPlayTheRungTheBoxCanAfford() {
+        val v = { r: String -> dev.sourovstore.moviehouse.data.MovieBoxMobile.ClipVariant("u$r", 0, 0, r, 0) }
+        val clip = dev.sourovstore.moviehouse.data.MovieBoxMobile.Clip(
+            "m", "s", 1, 1, "default", null, 120, listOf(v("1080"), v("720"), v("480"), v("360")),
+        )
+        assertEquals("u720", dev.sourovstore.moviehouse.tv.ui.clipUrlFor(clip, 720))
+        assertEquals("u1080", dev.sourovstore.moviehouse.tv.ui.clipUrlFor(clip, 1080))
+        val bare = dev.sourovstore.moviehouse.data.MovieBoxMobile.Clip("m", "s", 1, 1, "default", null, 120)
+        assertEquals("default", dev.sourovstore.moviehouse.tv.ui.clipUrlFor(bare, 720))
+    }
+
+    /** Owner: never emoji, and never a second MovieHouse logo — the brand mark is the app's own. */
+    @Test fun noEmojiAndOnlyTheRealBrandMark() {
+        val emoji = Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{1F000}-\\x{1F2FF}]")
+        File("src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.forEach { f ->
+            assertFalse(f.name + " contains an emoji", emoji.containsMatchIn(f.readText()))
+        }
+        val nav = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/Nav.kt").readText()
+        assertTrue(nav.contains("painterResource(R.drawable.mh_glyph)"))
+        // The glyph and launcher icons are byte-identical to the phone app's.
+        listOf("drawable-nodpi/mh_glyph.png", "mipmap-xxxhdpi/ic_launcher.png", "mipmap-xxxhdpi/ic_launcher_foreground.png").forEach { r ->
+            assertTrue(r, File("src/main/res/$r").readBytes().contentEquals(File("../app/src/main/res/$r").readBytes()))
+        }
+    }
+
+    @Test fun versionIsTheTvLine() {
+        val p = File("version.properties").readText()
+        assertTrue(p.contains("versionCode=2"))
+        assertTrue(p.contains("versionName=1.1.0"))
     }
 }

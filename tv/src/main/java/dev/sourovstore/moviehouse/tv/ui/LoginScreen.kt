@@ -122,6 +122,10 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                 when (stage) { Stage.EMAIL -> "Sign in to MovieHouse"; Stage.PASSWORD -> "Enter your password"; Stage.DEVICES -> "Too many devices" },
                 style = MaterialTheme.typography.headlineMedium,
             )
+            if (stage == Stage.EMAIL) Text(
+                "Use the same e-mail and password as the MovieHouse phone app. Your list and history come with you.",
+                style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
             when (stage) {
                 Stage.EMAIL, Stage.PASSWORD -> {
                     if (stage == Stage.PASSWORD) Text(mail.trim(), style = MaterialTheme.typography.bodyMedium)
@@ -171,7 +175,7 @@ private fun Field(
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true,
-        textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
+        textStyle = TextStyle(color = Color.White, fontSize = 20.sp, fontFamily = Inter),
         cursorBrush = SolidColor(Mh.Red),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(

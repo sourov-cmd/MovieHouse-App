@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -40,11 +44,17 @@ import dev.sourovstore.moviehouse.tv.R
 
 /** Every place the TV app can show. */
 sealed interface Route {
-    /** The four top-level pages behind the side menu. */
-    enum class Section { HOME, SEARCH, MY_LIST, ACCOUNT }
+    /** The top-level pages behind the side menu, in menu order. */
+    enum class Section(val label: String) {
+        SEARCH("Search"), HOME("Home"), MOVIES("Movies"), SERIES("Series"), CATEGORIES("Categories"),
+        CLIPS("Clips"), MUSIC("Music"), MY_LIST("My List"), HISTORY("History"), NEW("New"),
+        SETTINGS("Settings"),
+    }
 
     data class Main(val section: Section) : Route
-    data class Detail(val card: Card, val startSeason: Int? = null, val startEpisode: Int? = null) : Route
+    /** One recipe tab opened from Categories (Anime, Bengali, Kids, Cricket, Midnight …). */
+    data class Browse(val tabId: String, val title: String) : Route
+    data class Detail(val card: Card, val startSeason: Int? = null, val startEpisode: Int? = null, val autoPlay: Boolean = false) : Route
     data class Player(val request: PlayRequest) : Route
     data object Login : Route
 }
@@ -62,14 +72,33 @@ data class PlayRequest(
     val edition: String? = null,
 )
 
+private fun iconOf(s: Route.Section): ImageVector = when (s) {
+    Route.Section.SEARCH -> TvIcons.NavSearch
+    Route.Section.HOME -> TvIcons.NavHome
+    Route.Section.MOVIES -> TvIcons.NavMovies
+    Route.Section.SERIES -> TvIcons.NavSeries
+    Route.Section.CATEGORIES -> TvIcons.NavCategories
+    Route.Section.CLIPS -> TvIcons.NavClips
+    Route.Section.MUSIC -> TvIcons.NavMusic
+    Route.Section.MY_LIST -> TvIcons.NavList
+    Route.Section.HISTORY -> TvIcons.NavHistory
+    Route.Section.NEW -> TvIcons.NavNew
+    Route.Section.SETTINGS -> TvIcons.NavSettings
+}
+
+/** Collapsed width of the menu; pages start right of it. */
+val NavRailWidth: Dp = 76.dp
+
 /**
- * The side menu: icons only until it has focus, then it opens with labels over the page
- * (the standard Google TV / big-OTT pattern). Pressing Left from any page's first column
- * reaches it, Right goes back into the page.
+ * THE ONE MENU (v1.1). v1.0 had two — icons on the left AND a tab strip on top that ran into
+ * the artwork and off the screen. Now there is only this rail: icons until it has focus, then
+ * it opens OVER the page with labels (the Google TV / big-OTT pattern). Left from any page's
+ * first column reaches it, Right goes back into the page. The brand at the top is the app's
+ * own MovieHouse mark (R.drawable.mh_glyph), never a redrawn one.
  */
 @Composable
 fun SideNav(
-    current: Route.Section,
+    current: Route.Section?,
     onSelect: (Route.Section) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -77,54 +106,74 @@ fun SideNav(
     // Entering the menu (Left from a page) lands on the page you are on, not on whichever
     // icon happens to sit level with the focused card.
     val req = remember { Route.Section.entries.associateWith { FocusRequester() } }
-    Column(
-        modifier
-            .fillMaxHeight()
-            .background(
-                if (open) Brush.horizontalGradient(0f to Mh.Page, 0.8f to Mh.Page.copy(alpha = 0.96f), 1f to Color.Transparent)
-                else Brush.horizontalGradient(0f to Mh.Page.copy(alpha = 0.9f), 1f to Color.Transparent)
-            )
-            .onFocusChanged { open = it.hasFocus }
-            .focusProperties { onEnter = { req.getValue(current).requestFocus() } }
-            .focusGroup()
-            .animateContentSize()
-            .padding(horizontal = 12.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Image(
-            painterResource(R.drawable.mh_glyph), contentDescription = "MovieHouse",
-            modifier = Modifier.padding(start = 8.dp, bottom = 26.dp).height(28.dp),
+    val width by androidx.compose.animation.core.animateDpAsState(if (open) 232.dp else NavRailWidth, label = "nav")
+    Box(modifier.fillMaxHeight().width(width)) {
+        // The scrim is wider than the menu so the page darkens softly under it.
+        // Drawn past the menu's own width (unbounded), so the labels always sit on solid ground
+        // and the page fades out softly beyond them (lab v1.1: the page's title showed through).
+        Box(
+            Modifier.wrapContentWidth(Alignment.Start, unbounded = true).fillMaxHeight()
+                .width(if (open) 470.dp else NavRailWidth + 24.dp).background(
+                    if (open) Brush.horizontalGradient(0f to Mh.Page, 0.5f to Mh.Page, 1f to Color.Transparent)
+                    else Brush.horizontalGradient(0f to Mh.Page.copy(alpha = 0.92f), 0.7f to Mh.Page.copy(alpha = 0.6f), 1f to Color.Transparent)
+                )
         )
-        NavItem(TvIcons.Search, "Search", current == Route.Section.SEARCH, open, req.getValue(Route.Section.SEARCH)) { onSelect(Route.Section.SEARCH) }
-        NavItem(TvIcons.Home, "Home", current == Route.Section.HOME, open, req.getValue(Route.Section.HOME)) { onSelect(Route.Section.HOME) }
-        NavItem(TvIcons.Bookmark, "My List", current == Route.Section.MY_LIST, open, req.getValue(Route.Section.MY_LIST)) { onSelect(Route.Section.MY_LIST) }
-        NavItem(TvIcons.Person, "Account", current == Route.Section.ACCOUNT, open, req.getValue(Route.Section.ACCOUNT)) { onSelect(Route.Section.ACCOUNT) }
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .onFocusChanged { open = it.hasFocus }
+                .focusProperties { onEnter = { current?.let { req.getValue(it).requestFocus() } } }
+                .focusGroup()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            Row(Modifier.padding(start = 6.dp, bottom = 18.dp).height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.mh_glyph), contentDescription = "MovieHouse", modifier = Modifier.height(24.dp))
+                if (open) {
+                    Spacer(Modifier.width(12.dp))
+                    Text("MovieHouse", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                }
+            }
+            val main = Route.Section.entries.filter { it != Route.Section.SETTINGS }
+            main.forEach { s ->
+                NavItem(iconOf(s), s.label, current == s, open, req.getValue(s)) { onSelect(s) }
+            }
+            // A fixed gap, not a weight: with a flexible gap the platform's focus search did not
+            // reach Settings from the item above it on the lab TV (v1.1).
+            Spacer(Modifier.height(14.dp))
+            NavItem(iconOf(Route.Section.SETTINGS), Route.Section.SETTINGS.label, current == Route.Section.SETTINGS, open, req.getValue(Route.Section.SETTINGS)) {
+                onSelect(Route.Section.SETTINGS)
+            }
+        }
     }
 }
 
 @Composable
 private fun NavItem(icon: ImageVector, label: String, selected: Boolean, open: Boolean, requester: FocusRequester, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.focusRequester(requester),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(24.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Color(0x26FFFFFF) else Color.Transparent,
-            contentColor = if (selected) Color.White else Mh.TextSecondary,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp).then(if (open) Modifier.width(150.dp) else Modifier),
-            verticalAlignment = Alignment.CenterVertically,
+    Box(contentAlignment = Alignment.CenterStart) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.focusRequester(requester).padding(vertical = 1.dp),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = Color.Transparent,
+                contentColor = if (selected) Color.White else Mh.TextSecondary,
+                focusedContainerColor = Color.White,
+                focusedContentColor = Color.Black,
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
-            if (open) {
-                Spacer(Modifier.width(14.dp))
-                Text(label, style = MaterialTheme.typography.titleSmall)
+            Row(
+                Modifier.height(38.dp).padding(horizontal = 12.dp).then(if (open) Modifier.width(180.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
+                if (open) {
+                    Spacer(Modifier.width(16.dp))
+                    Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                }
             }
         }
+        // The page you are on: a short red bar at the left edge, visible open or closed.
+        if (selected) Box(Modifier.offset(x = (-9).dp).width(3.dp).height(16.dp).background(Mh.Red, RoundedCornerShape(2.dp)))
     }
 }

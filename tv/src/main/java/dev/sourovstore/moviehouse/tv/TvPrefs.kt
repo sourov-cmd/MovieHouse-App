@@ -1,6 +1,8 @@
 package dev.sourovstore.moviehouse.tv
 
 import android.content.Context
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 /** TV-only switches (the shared ones live in :core Settings). */
 object TvPrefs {
@@ -13,4 +15,39 @@ object TvPrefs {
      */
     fun tunneling(ctx: Context): Boolean = sp(ctx).getBoolean("tunneling", false)
     fun setTunneling(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("tunneling", on).apply() }
+
+    /**
+     * THE MIDNIGHT (18+) PIN — the TV's fourth lock (v1.1)
+     * --------------------------------------------------------------------------------------
+     * The phone's three locks (Family Mode off, the 18+ switch, the age confirmation) are kept
+     * as they are. A TV is a shared screen in a living room, so the TV adds a 4-digit PIN that
+     * is set when 18+ is turned on and asked once per app session before Midnight opens.
+     * Stored only as a salted SHA-256, never as the digits. Signing out clears it (and with it
+     * the 18+ switch), which is also the way back for a forgotten PIN.
+     */
+    fun hasPin(ctx: Context): Boolean = !sp(ctx).getString("pin_hash", null).isNullOrBlank()
+
+    fun setPin(ctx: Context, pin: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        sp(ctx).edit().putString("pin_salt", salt).putString("pin_hash", hash(salt, pin)).apply()
+    }
+
+    fun pinMatches(ctx: Context, pin: String): Boolean {
+        val salt = sp(ctx).getString("pin_salt", null) ?: return false
+        val want = sp(ctx).getString("pin_hash", null) ?: return false
+        return MessageDigest.isEqual(hash(salt, pin).toByteArray(), want.toByteArray())
+    }
+
+    fun clearPin(ctx: Context) { sp(ctx).edit().remove("pin_salt").remove("pin_hash").apply() }
+
+    internal fun hash(salt: String, pin: String): String =
+        MessageDigest.getInstance("SHA-256").digest((salt + ":" + pin).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    /** Unlocked for this process only: a restart of the app asks again. */
+    @Volatile var midnightUnlocked: Boolean = false
+
+    /** The newest version whose "What's new" the viewer has already seen. */
+    fun whatsNewSeen(ctx: Context): Int = sp(ctx).getInt("whatsnew_seen", 0)
+    fun setWhatsNewSeen(ctx: Context, code: Int) { sp(ctx).edit().putInt("whatsnew_seen", code).apply() }
 }

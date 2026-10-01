@@ -5,6 +5,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -30,17 +32,15 @@ fun MyListScreen(onOpen: (Card) -> Unit) {
         CenterMessage("Your list is empty. Add films and series with \u201cMy List\u201d on their page.")
         return
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(CardSize.PosterW + 16.dp),
-        modifier = Modifier.fillMaxSize().background(Mh.Bg).focusRestorer().focusGroup(),
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 36.dp, bottom = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
-            Text("My List", style = MaterialTheme.typography.headlineMedium)
-        }
-        itemsIndexed(items, key = { i, c -> cardKey(c) + "#" + i }) { i, c -> PosterCard(c, SCREEN, autoFocus = i == 0, onClick = onOpen) }
-    }
+    PosterGrid(
+        items, SCREEN,
+        header = {
+            Column(Modifier.padding(top = 36.dp)) {
+                Text("My List", style = MaterialTheme.typography.headlineMedium)
+                Text("${items.size} title${if (items.size == 1) "" else "s"} \u00b7 the same list as on your phone", style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        onClick = onOpen,
+    )
     LaunchedEffect(Unit) { FocusMemory.arm(SCREEN) }
 }
