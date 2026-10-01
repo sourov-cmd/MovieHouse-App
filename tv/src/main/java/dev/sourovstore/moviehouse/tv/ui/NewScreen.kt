@@ -114,7 +114,7 @@ data class WhatsNewItem(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 val TV_WHATS_NEW = listOf(
     WhatsNewItem(TvIcons.NavHome, "A new home", "A big billboard with Play, More info and My List, Top 10 charts, and one simple menu on the left."),
     WhatsNewItem(TvIcons.NavClips, "Clips on TV", "Short episodes, one after another. Up and Down on the remote change the clip."),
-    WhatsNewItem(TvIcons.NavMusic, "Music", "Their music channel, with every shelf, right in the menu."),
+    WhatsNewItem(TvIcons.NavMusic, "Music", "A full music section, with every shelf, right in the menu."),
     WhatsNewItem(TvIcons.NavCategories, "All categories", "Bengali, Hindi, Kids, Cricket, Football and every other category on one page."),
     WhatsNewItem(TvIcons.NavHistory, "Watch history and New", "Everything you watched, synced with your phone, and the newest arrivals."),
     WhatsNewItem(TvIcons.Lock, "Parental controls", "Family Mode, and an 18+ section that needs your own PIN on this TV."),

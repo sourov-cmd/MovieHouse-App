@@ -173,6 +173,15 @@ class TvRulesTest {
         }
     }
 
+    @Test fun bandStoryIsRunningTextAndMusicIsLabelled() {
+        assertEquals("Tracklist: 00:00:00 - Apna Bana Le", dev.sourovstore.moviehouse.tv.ui.oneLine("Tracklist:\n00:00:00 - Apna Bana Le\n"))
+        val home = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeScreen.kt").readText()
+        assertTrue(home.contains("\"Music video\""))
+        // No user-facing copy names the upstream source.
+        val news = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/NewScreen.kt").readText()
+        assertFalse(news.contains("Their music"))
+    }
+
     @Test fun versionIsTheTvLine() {
         val p = File("version.properties").readText()
         assertTrue(p.contains("versionCode=2"))

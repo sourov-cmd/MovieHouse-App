@@ -101,6 +101,8 @@ fun BrowseScreen(
     // shelves are drawn with wide cards, five across, so a cover is never a small picture
     // floating in a tall poster frame.
     val wideCards = tabId == HomeStore.MUSIC_ID
+    // A music video is neither a movie nor a series: its facts line says so.
+    val kind: String? = if (tabId == HomeStore.MUSIC_ID) "Music video" else null
     LaunchedEffect(Unit) { HomeStore.loadLayout() }
     val layout = HomeStore.layout
     if (layout == null) {
@@ -169,11 +171,11 @@ fun BrowseScreen(
                 val cur = slides.getOrNull(slide.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
                 if (heroMode && cur != null) {
                     HeroBand(
-                        cur, slide, slides.size, bandH, start, heroReq, label,
+                        cur, slide, slides.size, bandH, start, heroReq, label, kind,
                         onPlay = { onPlay(cur.card) }, onInfo = { onOpen(cur.card) },
                     )
                 } else if (!heroMode) {
-                    FocusBand(shown ?: focused, bandH, start)
+                    FocusBand(shown ?: focused, bandH, start, kind, wide = wideCards)
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (shelves == null) Spinner() }
                 }
@@ -288,6 +290,7 @@ private fun HeroBand(
     start: Dp,
     playReq: FocusRequester,
     label: String?,
+    kind: String?,
     onPlay: () -> Unit,
     onInfo: () -> Unit,
 ) {
@@ -335,7 +338,7 @@ private fun HeroBand(
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(10.dp))
-            FactsLine(s.card)
+            FactsLine(s.card, kind)
             Spacer(Modifier.height(10.dp))
             Text(
                 story, style = MaterialTheme.typography.bodyMedium,
@@ -370,7 +373,7 @@ private fun HeroBand(
  * story on the left.
  */
 @Composable
-private fun FocusBand(card: Card?, bandH: Dp, start: Dp) {
+private fun FocusBand(card: Card?, bandH: Dp, start: Dp, kind: String?, wide: Boolean = false) {
     val ctx = LocalContext.current
     var still by remember(card?.mbId) { mutableStateOf(card?.mbId?.let { HomeStore.details[it]?.still?.takeIf { s -> s.isNotBlank() } }) }
     LaunchedEffect(card?.mbId) {
@@ -382,7 +385,9 @@ private fun FocusBand(card: Card?, bandH: Dp, start: Dp) {
     Box(Modifier.fillMaxSize()) {
         if (card == null) return@Box
         val px = pxFor(bandH * (16f / 9f))
-        val st = still
+        // A 16:9 cover (music) is itself the wide picture: drawn whole in the 16:9 frame,
+        // never shrunk into a tall poster frame.
+        val st = still ?: card.poster?.takeIf { wide && it.isNotBlank() }
         if (st != null) {
             val url = remember(st, px) { MbImg.sized(st, px, 84) ?: st }
             val req = remember(url) { ImageRequest.Builder(ctx).data(url).memoryCacheKey(url).build() }
@@ -406,7 +411,7 @@ private fun FocusBand(card: Card?, bandH: Dp, start: Dp) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(10.dp))
-            FactsLine(card)
+            FactsLine(card, kind)
             Spacer(Modifier.height(10.dp))
             Text(
                 storyOf(card, still), style = MaterialTheme.typography.bodyMedium,
@@ -418,11 +423,14 @@ private fun FocusBand(card: Card?, bandH: Dp, start: Dp) {
 
 /** The card's own story, else the title page's (asked while the band rested on it). */
 private fun storyOf(card: Card, @Suppress("UNUSED_PARAMETER") recompose: Any?): String =
-    card.overview?.takeIf { it.isNotBlank() } ?: card.mbId?.let { HomeStore.details[it]?.overview }.orEmpty()
+    oneLine(card.overview?.takeIf { it.isNotBlank() } ?: card.mbId?.let { HomeStore.details[it]?.overview }.orEmpty())
+
+/** A story as running text: line breaks (music tracklists) would waste the band's few lines. */
+internal fun oneLine(s: String): String = s.replace(Regex("\\s+"), " ").trim()
 
 /** "(drawn star) 8.1 · 2026 · Movie · Action / Drama · 16+" — plain text facts, never invented. */
 @Composable
-fun FactsLine(card: Card) {
+fun FactsLine(card: Card, kind: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val score = card.score?.takeIf { it > 0 }
         if (score != null) {
@@ -432,7 +440,7 @@ fun FactsLine(card: Card) {
         }
         val rest = listOfNotNull(
             card.year,
-            if (card.type == "tv") "Series" else "Movie",
+            kind ?: if (card.type == "tv") "Series" else "Movie",
             card.mbGenres.take(2).joinToString(" / ").ifBlank { null },
         )
         rest.forEachIndexed { i, t ->
