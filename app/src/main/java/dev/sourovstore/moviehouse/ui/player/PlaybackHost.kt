@@ -1433,7 +1433,3 @@ object PlaybackHost {
         }
     }
 }
-
-/** The audio language the app player should prefer; null when nothing should be forced. */
-internal fun audioPreferenceCode(edition: String?, lastPicked: String, setting: String): String? =
-    AudioLabels.code(edition) ?: lastPicked.ifBlank { null } ?: AudioLabels.code(setting)

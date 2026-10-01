@@ -31,16 +31,25 @@ class MiniTvLanguageRuleTest {
     private val asset: String = read(
         "src/main/assets/mb_recipe.json",
         "app/src/main/assets/mb_recipe.json",
+        // :core since 2026-10-01 (shared with the TV app)
+        "../core/src/main/assets/mb_recipe.json",
+        "core/src/main/assets/mb_recipe.json",
     )
 
     private val client: String = read(
         "src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt",
         "app/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt",
+        // :core since 2026-10-01 (shared with the TV app)
+        "../core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt",
+        "core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt",
     )
 
     private val region: String = read(
         "src/main/java/dev/sourovstore/moviehouse/data/MbRegion.kt",
         "app/src/main/java/dev/sourovstore/moviehouse/data/MbRegion.kt",
+        // :core since 2026-10-01 (shared with the TV app)
+        "../core/src/main/java/dev/sourovstore/moviehouse/data/MbRegion.kt",
+        "core/src/main/java/dev/sourovstore/moviehouse/data/MbRegion.kt",
     )
 
     /** Every language row's own JSON object, as the single-line recipe writes it. */

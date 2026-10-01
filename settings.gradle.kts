@@ -7,3 +7,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MovieHouse"
 include(":app")
+include(":core")
+include(":tv")

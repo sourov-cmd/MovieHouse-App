@@ -48,7 +48,10 @@ class NoEmojiInUiTest {
         val root = File("src/main/java")
         assertTrue("source tree not found from ${File(".").absolutePath}", root.isDirectory)
         val found = mutableListOf<String>()
-        root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+        // The shared module and the TV app are held to the same rule (2026-10-01).
+        val trees = listOf(root, File("../core/src/main/java"), File("../tv/src/main/java"))
+        trees.forEach { assertTrue("tree not found: ${it.path}", it.isDirectory) }
+        trees.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile && it.extension == "kt" }.forEach { f ->
             val bad = offenders(f.readText())
             if (bad.isNotEmpty()) found += "${f.path}: ${bad.distinct().joinToString(", ")}"
         }

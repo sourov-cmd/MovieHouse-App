@@ -27,7 +27,11 @@ class NoSourceNameInUiTest {
         val root = File("src/main/java/dev/sourovstore/moviehouse/ui")
         assertTrue("ui tree not found from ${File(".").absolutePath}", root.isDirectory)
         val found = mutableListOf<String>()
-        root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
+        // Every tree that can put text on a screen: the phone's ui, the shared module's ui
+        // helpers, and the whole TV app (2026-10-01). A missing tree is a failure, not a pass.
+        val trees = listOf(root, File("../core/src/main/java/dev/sourovstore/moviehouse/ui"), File("../tv/src/main/java"))
+        trees.forEach { assertTrue("tree not found: ${it.path}", it.isDirectory) }
+        trees.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile && it.extension == "kt" }.forEach { f ->
             literals(f.readText()).forEach { lit ->
                 val low = lit.lowercase()
                 banned.filter { low.contains(it) }.forEach { found += "${f.name}: \"$lit\"" }
@@ -38,7 +42,7 @@ class NoSourceNameInUiTest {
 
     @Test
     fun `no rail title in the fallback recipe names it either`() {
-        val f = File("src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt")
+        val f = File("../core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt")
         assertTrue(f.isFile)
         val titles = Regex("""Rail\("[^"]+",\s*"([^"]+)"""").findAll(f.readText()).map { it.groupValues[1] }
         assertTrue("fallback rails exist", titles.count() > 0)

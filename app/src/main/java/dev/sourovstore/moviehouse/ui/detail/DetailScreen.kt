@@ -1312,7 +1312,7 @@ private fun TrailersAndAbout(d: TitleDetail, onTrailer: (String?) -> Unit) {
                     .clip(RoundedCornerShape(3.dp)).background(MhCard)
             ) {
                 if (playingTrailer) {
-                    TrailerSurface(youtubeUrl = d.trailer, modifier = Modifier.matchParentSize(), poster = d.backdrop)
+                    TrailerSurface(youtubeUrl = d.trailer.orEmpty(), modifier = Modifier.matchParentSize(), poster = d.backdrop)
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp)
                             .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
