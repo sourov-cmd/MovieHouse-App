@@ -47,6 +47,11 @@ object TvPrefs {
     /** Unlocked for this process only: a restart of the app asks again. */
     @Volatile var midnightUnlocked: Boolean = false
 
+    /** Picture mode of the player (v1.2): "Fit" (whole picture), "Fill" (zoom), "Stretch". */
+    fun picture(ctx: Context): String = sp(ctx).getString("picture", "Fit")?.takeIf { it in PICTURES } ?: "Fit"
+    fun setPicture(ctx: Context, mode: String) { if (mode in PICTURES) sp(ctx).edit().putString("picture", mode).apply() }
+    val PICTURES = listOf("Fit", "Fill", "Stretch")
+
     /** The newest version whose "What's new" the viewer has already seen. */
     fun whatsNewSeen(ctx: Context): Int = sp(ctx).getInt("whatsnew_seen", 0)
     fun setWhatsNewSeen(ctx: Context, code: Int) { sp(ctx).edit().putInt("whatsnew_seen", code).apply() }

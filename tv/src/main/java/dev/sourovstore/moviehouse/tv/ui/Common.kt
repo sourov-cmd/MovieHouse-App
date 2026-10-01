@@ -37,6 +37,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -427,12 +430,16 @@ fun MhButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    // The focused look follows the real focus state (onFocusChanged), not only the button's
+    // own focus interaction: a button focused from code right after a page change kept the
+    // unfocused colour although it held focus (Sign in with your phone, lab TV, 2026-10-02).
+    var hasFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { hasFocus = it.isFocused },
         colors = ButtonDefaults.colors(
-            containerColor = if (primary) Mh.Red else Color(0x33FFFFFF),
-            contentColor = Color.White,
+            containerColor = if (hasFocus) Color.White else if (primary) Mh.Red else Color(0x33FFFFFF),
+            contentColor = if (hasFocus) Color.Black else Color.White,
             focusedContainerColor = Color.White,
             focusedContentColor = Color.Black,
         ),
@@ -483,10 +490,14 @@ fun Backdrop(url: String?, wide: Boolean, blur: String? = null, modifier: Modifi
         if (!url.isNullOrBlank()) {
             val req = remember(url) { ImageRequest.Builder(ctx).data(url).memoryCacheKey(url).build() }
             if (wide) {
-                Box(Modifier.align(Alignment.TopEnd).height(height).aspectRatio(16f / 9f)) {
-                    AsyncImage(req, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                    EdgeFades()
+                // Full width like the home page (and the big apps' title pages): the still is
+                // whole at 16:9 and the words sit on a dark scrim. The old 400dp still on the
+                // right put the description over the bright middle of the picture (Naruto, lab
+                // TV, 2026-10-02).
+                Box(Modifier.align(Alignment.TopEnd).fillMaxWidth().aspectRatio(16f / 9f)) {
+                    WholeArt(req)
                 }
+                PageScrims()
             } else {
                 Box(Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 56.dp).height(height - 80.dp).aspectRatio(2f / 3f)) {
                     CoverImage(url, blur, null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
@@ -494,6 +505,49 @@ fun Backdrop(url: String?, wide: Boolean, blur: String? = null, modifier: Modifi
             }
         }
     }
+}
+
+/** Fades a picture to nothing at all four edges (an off-screen layer masked with DstIn). */
+internal fun Modifier.softEdges(edge: Float = 0.14f): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val stops = arrayOf(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
+        drawRect(Brush.horizontalGradient(*stops), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        drawRect(Brush.verticalGradient(*stops), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
+
+/**
+ * A picture drawn WHOLE (never cut, owner's rule) inside a 16:9 box. A picture that is not 16:9
+ * (a 4:3 or square thumbnail) used to show hard edges in the middle of the page (Fight Zone and
+ * Naruto, lab TV, 2026-10-02); such a picture now melts into the page on every side.
+ */
+@Composable
+fun WholeArt(req: ImageRequest) {
+    var ratio by remember(req) { mutableStateOf<Float?>(null) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val r = ratio
+        val off = r != null && kotlin.math.abs(r - 16f / 9f) > 0.04f
+        val m = when {
+            r == null || !off -> Modifier.fillMaxSize()
+            r > 16f / 9f -> Modifier.fillMaxWidth().aspectRatio(r).softEdges()
+            else -> Modifier.fillMaxHeight().aspectRatio(r).softEdges()
+        }
+        AsyncImage(
+            req, null, contentScale = ContentScale.Fit, modifier = m,
+            onSuccess = { st ->
+                val sz = st.painter.intrinsicSize
+                if (sz.width > 0f && sz.height > 0f) ratio = sz.width / sz.height
+            },
+        )
+    }
+}
+
+/** The page's scrims: dark behind the words on the left and behind the rows at the bottom. */
+@Composable
+fun PageScrims() {
+    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Mh.Bg, 0.22f to Mh.Bg.copy(alpha = 0.93f), 0.42f to Mh.Bg.copy(alpha = 0.62f), 0.62f to Mh.Bg.copy(alpha = 0.12f), 0.78f to Color.Transparent)))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.56f to Mh.Bg.copy(alpha = 0.82f), 0.70f to Mh.Bg)))
 }
 
 /** Left and bottom fades over a picture, into the page colour. Nothing of the picture is cut. */

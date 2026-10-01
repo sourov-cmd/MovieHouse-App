@@ -68,18 +68,29 @@ import dev.sourovstore.moviehouse.data.MyList
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.tv.MemoryProfile
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** One clip in the feed: the title it belongs to and the file that plays. */
 class TvClip(val card: Card, val clip: MovieBoxMobile.Clip)
 
 /** The feed survives opening a title and coming back (same idea as the phone's ClipsMemory). */
-private object TvClipsMemory {
+private class ClipsMemory {
     var subjects: List<Card> = emptyList()
     var feed: List<TvClip> = emptyList()
     var page = 0
     var next = 0
     var more = true
     var at = 0
+}
+
+/** The Clips page's own feed (the menu's Clips). A shelf of shorts gets its own (v1.2). */
+private val TvClipsMemory = ClipsMemory()
+
+/** A shelf of shorts opened on TV (v1.2, phone parity): the feed is that shelf, from the card. */
+private fun seededMemory(cards: List<Card>, at: Int): ClipsMemory = ClipsMemory().apply {
+    val i = at.coerceIn(0, (cards.size - 1).coerceAtLeast(0))
+    subjects = cards.drop(i) + cards.take(i)
+    more = false
 }
 
 /**
@@ -109,8 +120,9 @@ fun clipUrlFor(clip: MovieBoxMobile.Clip, cap: Int): String {
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun ClipsScreen(onOpen: (Card) -> Unit) {
+fun ClipsScreen(onOpen: (Card) -> Unit, seed: List<Card>? = null, seedAt: Int = 0, onDead: (Card) -> Unit = onOpen) {
     val ctx = LocalContext.current
+    val TvClipsMemory = remember(seed) { if (seed == null) TvClipsMemory else seededMemory(seed, seedAt) }
     var subjects by remember { mutableStateOf(TvClipsMemory.subjects) }
     var feed by remember { mutableStateOf(TvClipsMemory.feed) }
     var at by remember { mutableIntStateOf(TvClipsMemory.at) }
@@ -175,6 +187,9 @@ fun ClipsScreen(onOpen: (Card) -> Unit) {
             fill(6)
             working = false
             failed = feed.isEmpty()
+            // A shelf whose titles have no short file: open the picked title's page instead of
+            // a dead end (the full player plays it).
+            if (failed && seed != null) seed.getOrNull(seedAt)?.let { onDead(it) }
         }
     }
     LaunchedEffect(at, feed.size) {
@@ -225,6 +240,19 @@ fun ClipsScreen(onOpen: (Card) -> Unit) {
         onDispose { owner.lifecycle.removeObserver(obs); player.release() }
     }
 
+    // LIKE (v1.2, phone parity): the same counts every MovieHouse viewer sees on the phone,
+    // kept by our own gateway (Api.clipReactions / Api.clipReact), asked for the next stretch
+    // of the feed in one call, and this TV's own like remembered like the phone's.
+    val likes = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+    var mine by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(at, feed.size) {
+        val window = feed.drop(at).take(20).map { it.clip.miniId }.filter { it.isNotBlank() && it !in likes }
+        if (window.isEmpty()) return@LaunchedEffect
+        val got = runCatching { dev.sourovstore.moviehouse.data.Api.clipReactions(window) }.getOrNull().orEmpty()
+        for (id in window) likes[id] = got[id]?.get("like") ?: 0
+    }
+    LaunchedEffect(current?.clip?.miniId) { mine = current?.clip?.miniId?.let { Settings.clipReaction(it) } }
     val playFr = remember { FocusRequester() }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -254,8 +282,8 @@ fun ClipsScreen(onOpen: (Card) -> Unit) {
         // centred clip with the panel pinned to the right edge overlapped the video).
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             // Left: where you are and how to move.
-            Column(Modifier.weight(1f).padding(start = 40.dp, end = 20.dp)) {
-                Text("Clips", style = MaterialTheme.typography.headlineSmall)
+            Column(Modifier.weight(0.75f).padding(start = 40.dp, end = 20.dp)) {
+                Text(if (seed == null) "Clips" else "Shorts", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(4.dp))
                 Text("${at + 1} of ${feed.size}${if (TvClipsMemory.more) "+" else ""}", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(22.dp))
@@ -289,7 +317,7 @@ fun ClipsScreen(onOpen: (Card) -> Unit) {
                 }
             }
             // Right: the title, and what you can do with it.
-            Column(Modifier.weight(1f).padding(start = 24.dp, end = 32.dp)) {
+            Column(Modifier.weight(1.25f).padding(start = 20.dp, end = 24.dp)) {
                 Text(
                     MovieBoxCards.plainTitle(current.card.title), style = MaterialTheme.typography.titleLarge,
                     maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -306,7 +334,17 @@ fun ClipsScreen(onOpen: (Card) -> Unit) {
                         if (player.isPlaying) player.pause() else player.play()
                         paused = !player.isPlaying
                     }
-                    HeroButton("Full title", TvIcons.Info, solid = false) { player.pause(); onOpen(current.card) }
+                    val liked = mine == "like"
+                    val n = likes[current.clip.miniId] ?: 0
+                    HeroButton(if (n > 0) likeCount(n) else null, if (liked) TvIcons.HeartFilled else TvIcons.Heart, solid = false) {
+                        val id = current.clip.miniId
+                        val on = !liked
+                        mine = if (on) "like" else null
+                        Settings.setClipReaction(id, if (on) "like" else null)
+                        likes[id] = ((likes[id] ?: 0) + if (on) 1 else -1).coerceAtLeast(0)
+                        scope.launch { dev.sourovstore.moviehouse.data.Api.clipReact(id, "like", on)["like"]?.let { likes[id] = it } }
+                    }
+                    HeroButton("Details", TvIcons.Info, solid = false) { player.pause(); onOpen(current.card) }
                     var inList by remember(current.card.mbId) { mutableStateOf(MyList.contains(current.card)) }
                     HeroButton(null, if (inList) TvIcons.Tick else TvIcons.Plus, solid = false) { inList = MyList.toggle(current.card) }
                 }
@@ -314,6 +352,14 @@ fun ClipsScreen(onOpen: (Card) -> Unit) {
         }
     }
     LaunchedEffect(current != null) { if (current != null) playFr.focusSoon() }
+}
+
+/** 950, 1.2K, 12K, 1.3M — the phone's count style. */
+internal fun likeCount(n: Int): String = when {
+    n < 1_000 -> n.toString()
+    n < 10_000 -> "%.1fK".format(n / 1_000f).replace(".0K", "K")
+    n < 1_000_000 -> "${n / 1_000}K"
+    else -> "%.1fM".format(n / 1_000_000f).replace(".0M", "M")
 }
 
 @Composable

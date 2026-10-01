@@ -112,13 +112,59 @@ data class WhatsNewItem(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** What changed in this TV version. Written for viewers, shipped in the APK (works offline). */
 val TV_WHATS_NEW = listOf(
-    WhatsNewItem(TvIcons.NavHome, "A new home", "A big billboard with Play, More info and My List, Top 10 charts, and one simple menu on the left."),
-    WhatsNewItem(TvIcons.NavClips, "Clips on TV", "Short episodes, one after another. Up and Down on the remote change the clip."),
-    WhatsNewItem(TvIcons.NavMusic, "Music", "A full music section, with every shelf, right in the menu."),
-    WhatsNewItem(TvIcons.NavCategories, "All categories", "Bengali, Hindi, Kids, Cricket, Football and every other category on one page."),
-    WhatsNewItem(TvIcons.NavHistory, "Watch history and New", "Everything you watched, synced with your phone, and the newest arrivals."),
-    WhatsNewItem(TvIcons.Lock, "Parental controls", "Family Mode, and an 18+ section that needs your own PIN on this TV."),
+    WhatsNewItem(TvIcons.Phone, "Sign in with your phone", "Scan the code on the TV and sign in, create an account or reset a password on your phone."),
+    WhatsNewItem(TvIcons.NavCategories, "Every category is full", "Cricket, Football, Fight Zone, Sports, Game and ShortTV now have all their shelves."),
+    WhatsNewItem(TvIcons.Play, "A better player", "The controls work from the first second, menus keep focus, and seeking shows the time. Picture: Fit, Fill or Stretch."),
+    WhatsNewItem(TvIcons.NavHome, "A bigger home", "The title's picture across the whole screen, and Back no longer closes the app by accident."),
+    WhatsNewItem(TvIcons.NavSearch, "Search made for the remote", "Letters on the screen, results as you type, and voice where the TV has it."),
+    WhatsNewItem(TvIcons.NavClips, "Like clips, clearer settings", "Like a clip with one press, same count as the phone. Switches and lists in Settings."),
 )
+
+/**
+ * A NEW TV VERSION IS READY (v1.2). The phone app tells its viewers about an update inside the
+ * app; v1.1 on TV only found one when someone opened Settings, About, Check for update. Shown
+ * once per app start on the browse pages (never over a film), with the server's notes.
+ */
+@Composable
+fun UpdateOverlay(onLater: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val rel = dev.sourovstore.moviehouse.tv.TvUpdater.latest ?: return
+    val nowFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    Box(Modifier.fillMaxSize().background(Color(0xF70B0C0F)), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(560.dp)) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(dev.sourovstore.moviehouse.tv.R.drawable.mh_glyph), "MovieHouse",
+                modifier = Modifier.height(30.dp),
+            )
+            Spacer(Modifier.height(18.dp))
+            Text("MovieHouse TV ${rel.versionName} is ready", style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(rel.notes.ifBlank { "A new version with fixes and improvements." }, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(22.dp))
+            val st = dev.sourovstore.moviehouse.tv.TvUpdater.state
+            if (st == "downloading") {
+                Text("Downloading ${(dev.sourovstore.moviehouse.tv.TvUpdater.progress * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF))) {
+                    Box(Modifier.fillMaxWidth(dev.sourovstore.moviehouse.tv.TvUpdater.progress).height(4.dp).background(Mh.Red))
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MhButton("Update now", primary = true, modifier = Modifier.focusRequester(nowFr)) {
+                        scope.launch { dev.sourovstore.moviehouse.tv.TvUpdater.downloadAndInstall(ctx) }
+                    }
+                    MhButton("Later") { onLater() }
+                }
+                dev.sourovstore.moviehouse.tv.TvUpdater.error?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFF8A8A))
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { nowFr.focusSoon() }
+}
 
 /** The once-per-version "What's new" page (also reachable from New and Settings). */
 @Composable

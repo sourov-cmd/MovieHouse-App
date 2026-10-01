@@ -203,7 +203,69 @@ class TvRulesTest {
 
     @Test fun versionIsTheTvLine() {
         val p = File("version.properties").readText()
-        assertTrue(p.contains("versionCode=2"))
-        assertTrue(p.contains("versionName=1.1.0"))
+        assertTrue(p.contains("versionCode=3"))
+        assertTrue(p.contains("versionName=1.2.0"))
+    }
+
+    /** v1.2: every kind of shelf is shown (v1.1 dropped all but films and series). */
+    @Test fun everyCategoryHasItsShelves() {
+        val store = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeStore.kt").readText()
+        assertFalse(store.contains("TV_TYPES"))
+        assertTrue(store.contains("subjectType != 4"))
+    }
+
+    /** v1.2: the player opens with Play focused, and a side menu keeps focus until closed. */
+    @Test fun playerFocusRules() {
+        val p = File("src/main/java/dev/sourovstore/moviehouse/tv/player/PlayerScreen.kt").readText()
+        assertFalse(p.contains("LaunchedEffect(Unit) { rootFocus.focusSoon() }"))
+        assertTrue(p.contains("onExit = { cancelFocusChange() }"))
+        assertTrue(p.contains("canFocus = interactive"))
+        assertTrue(p.contains("SeekOverlay("))
+    }
+
+    @Test fun likeCounts() {
+        assertEquals("950", dev.sourovstore.moviehouse.tv.ui.likeCount(950))
+        assertEquals("1.2K", dev.sourovstore.moviehouse.tv.ui.likeCount(1_234))
+        assertEquals("2K", dev.sourovstore.moviehouse.tv.ui.likeCount(2_000))
+        assertEquals("12K", dev.sourovstore.moviehouse.tv.ui.likeCount(12_345))
+        assertEquals("1.3M", dev.sourovstore.moviehouse.tv.ui.likeCount(1_300_000))
+    }
+
+    @Test fun pictureModes() {
+        assertEquals(listOf("Fit", "Fill", "Stretch"), TvPrefs.PICTURES)
+    }
+
+    @Test fun subtitleButtonNamesStayShort() {
+        assertEquals("English", dev.sourovstore.moviehouse.tv.player.shortTrack("English", "en"))
+        assertEquals("English", dev.sourovstore.moviehouse.tv.player.shortTrack("Hey.Sinamika.2022.720p.WEBRip.x264.AAC-[YTS.MX]", "en"))
+        assertEquals("On", dev.sourovstore.moviehouse.tv.player.shortTrack("Hey.Sinamika.2022.720p.WEBRip.x264.AAC-[YTS.MX]", ""))
+        assertEquals("On", dev.sourovstore.moviehouse.tv.player.shortTrack("", "und"))
+        assertEquals("French", dev.sourovstore.moviehouse.tv.player.shortTrack("", "fr"))
+        assertEquals("English", dev.sourovstore.moviehouse.tv.player.shortTrack("Some.Movie.2022.1080p.WEB", "english"))
+    }
+
+    /** Search keyboard (v1.2): a-z then 1-9,0, six across; spaces and deletes behave. */
+    @Test fun searchKeyboardRules() {
+        val k = dev.sourovstore.moviehouse.tv.ui.SearchKeys
+        assertEquals(36, k.LETTERS.size)
+        assertEquals("abcdef", k.LETTERS.take(6).joinToString(""))
+        assertEquals("567890", k.LETTERS.takeLast(6).joinToString(""))
+        assertEquals("", k.space(""))
+        assertEquals("ab ", k.space("ab"))
+        assertEquals("ab ", k.space("ab "))
+        assertEquals("a", k.delete("ab"))
+        assertEquals("", k.delete(""))
+        assertEquals(80, k.type("x".repeat(80), 'y').length)
+        assertEquals('k', k.charOf('K'.code))
+        assertEquals('7', k.charOf('7'.code))
+        assertEquals(' ', k.charOf(' '.code))
+        assertEquals(null, k.charOf(0))
+        assertEquals(null, k.charOf('\n'.code))
+        assertEquals("spider", k.shown("spider"))
+        assertEquals(24, k.shown("a".repeat(40)).length)
+        assertTrue(k.shown("a".repeat(40)).startsWith("\u2026"))
+        val sug = listOf("hindi", "xxx sex videos hindi", "Sex anime hindi", "romantic movies hindi")
+        assertEquals(listOf("romantic movies hindi"), k.suggestionsFor(sug, "hindi", adultOk = false))
+        assertEquals(3, k.suggestionsFor(sug, "hindi", adultOk = true).size)
     }
 }

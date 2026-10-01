@@ -24,8 +24,15 @@ import kotlinx.coroutines.sync.withLock
  */
 object HomeStore {
 
-    /** Films and series. Clips, shorts and music are vertical/phone formats (phone app only for now). */
-    private val TV_TYPES = setOf(1, 2)
+    /**
+     * v1.1 kept only films and series (subjectType 1, 2) and so left Cricket, Football, Fight
+     * Zone, Sports, Game and ShortTV completely empty (lab 2026-10-01). v1.2 shows every kind,
+     * exactly like the phone (HomeShelves.forTab already applies the phone's front-page trim):
+     * a shelf of shorts opens the vertical player at the card picked (HomeShelves.drawsAsClipsRow),
+     * every other card opens its title page. Only their audiobook section (type 4, no picture)
+     * stays off a TV.
+     */
+    private fun tvShows(subjectType: Int): Boolean = subjectType != 4
 
     var layout by mutableStateOf<MovieBoxClient.Layout?>(null); private set
     var layoutFailed by mutableStateOf(false); private set
@@ -109,12 +116,12 @@ object HomeStore {
             val alsoTheirs = theirs.map { MovieBoxCards.norm(it.title) }.toSet()
             val all = HomeShelves.forTab(tab.id, theirs + ours.filter { MovieBoxCards.norm(it.title) !in alsoTheirs })
             // The 18+ tab is made of adult rows by definition; every other tab never shows one.
-            shelves[tab.id] = all.filter { (adultTab || !it.adult) && it.subjectType in TV_TYPES }
+            shelves[tab.id] = all.filter { (adultTab || !it.adult) && tvShows(it.subjectType) }
         }
         if (!banners.containsKey(tab.id) && tab.srcTab > 0) {
             val got = runCatching { MovieBoxClient.bannersOf(tab) }.getOrNull()
             val b = got?.first.orEmpty()
-            banners[tab.id] = b.filter { it.hit != null && it.hit!!.subjectType in TV_TYPES }
+            banners[tab.id] = b.filter { it.hit != null && tvShows(it.hit!!.subjectType) }
                 .filter { val c = MovieBoxCards.card(it.hit!!); !Settings.hidden(c.adult, c.mature, c.unrated) && (adultTab || !c.adult) }
             bannerEvery[tab.id] = got?.second ?: 0
         }

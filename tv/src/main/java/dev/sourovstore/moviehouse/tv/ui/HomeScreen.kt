@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -45,6 +47,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +69,15 @@ import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.tv.MemoryProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Back on Home (v1.2): TvActivity asks the page to go back to its top ([toTop]) and reads
+ * whether it is already there ([atTop]) before offering "Press Back again to exit".
+ */
+object BrowseBack {
+    var toTop by mutableIntStateOf(0)
+    var atTop by mutableStateOf(true)
+}
 
 /** What the top band of a browse page holds: their billboard slide, or a first-shelf title. */
 private data class HeroSlide(val card: Card, val art: String?, val wide: Boolean)
@@ -95,14 +107,22 @@ fun BrowseScreen(
     onOpen: (Card) -> Unit,
     onPlay: (Card) -> Unit,
     onResume: (HomeStore.ResumeItem) -> Unit,
+    onClips: (List<Card>, Int) -> Unit = { c, i -> c.getOrNull(i)?.let(onOpen) },
 ) {
     val screen = "browse:$tabId"
     // Their music channel publishes 16:9 video covers (measured on the lab TV, v1.1): those
     // shelves are drawn with wide cards, five across, so a cover is never a small picture
     // floating in a tall poster frame.
-    val wideCards = tabId == HomeStore.MUSIC_ID
+    // Sports and game videos are 16:9 too (lab v1.2, Cricket): wide cards, the billboard whole.
+    val wideCards = tabId == HomeStore.MUSIC_ID || tabId in setOf("cricket", "football", "fight", "sports", "game")
     // A music video is neither a movie nor a series: its facts line says so.
-    val kind: String? = if (tabId == HomeStore.MUSIC_ID) "Music video" else null
+    val kind: String? = when (tabId) {
+        HomeStore.MUSIC_ID -> "Music video"
+        "cricket", "football", "fight", "sports" -> "Sports"
+        "game" -> "Gaming"
+        "shorttv" -> "Short drama"
+        else -> null
+    }
     LaunchedEffect(Unit) { HomeStore.loadLayout() }
     val layout = HomeStore.layout
     if (layout == null) {
@@ -159,7 +179,27 @@ fun BrowseScreen(
     var focusedShelf by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(heroWanted) { if (heroWanted > 0) heroReq.focusSoon() }
     val firstCardReq = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    val topShelf = if (resume.isNotEmpty()) "resume" else shelves?.firstOrNull()?.id
+    if (home) {
+        val atTop = heroMode || (slides.isEmpty() && (focusedShelf == null || focusedShelf == topShelf))
+        androidx.compose.runtime.SideEffect { BrowseBack.atTop = atTop }
+        val seen = remember { mutableIntStateOf(BrowseBack.toTop) }
+        LaunchedEffect(BrowseBack.toTop) {
+            if (BrowseBack.toTop == seen.intValue) return@LaunchedEffect
+            seen.intValue = BrowseBack.toTop
+            runCatching { listState.scrollToItem(0) }
+            if (slides.isNotEmpty()) { heroMode = true; heroWanted++ } else firstCardReq.focusSoon()
+        }
+    }
+    // THE PAGE'S PICTURE (v1.2). v1.1 drew the billboard in the right 58% of the band only, so
+    // the right half under it was an empty dark area (lab, Home). The big TV apps draw the
+    // title's wide picture across the whole screen behind the page. A 16:9 picture on a 16:9
+    // screen is drawn WHOLE — nothing is cut (owner's rule) — and fades into the page on the
+    // left (behind the words) and at the bottom (behind the shelves).
+    var art by remember(tab.id) { mutableStateOf<Pair<String, String?>?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Mh.Bg)) {
+        PageArt(art, maxWidth, maxHeight)
         val start = 40.dp
         val end = 28.dp
         val fit = if (wideCards) RowFit.of(maxWidth - start - end, 5, aspect = 16f / 9f) else RowFit.of(maxWidth - start - end, 7)
@@ -173,9 +213,10 @@ fun BrowseScreen(
                     HeroBand(
                         cur, slide, slides.size, bandH, start, heroReq, label, kind,
                         onPlay = { onPlay(cur.card) }, onInfo = { onOpen(cur.card) },
+                        onArt = { a -> art = a },
                     )
                 } else if (!heroMode) {
-                    FocusBand(shown ?: focused, bandH, start, kind, wide = wideCards)
+                    FocusBand(shown ?: focused, bandH, start, kind, wide = wideCards, onArt = { a -> art = a })
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (shelves == null) Spinner() }
                 }
@@ -183,11 +224,9 @@ fun BrowseScreen(
             if (shelves == null) {
                 Box(Modifier.fillMaxWidth().height(listH)) { ShelfPlaceholder(fit, start) }
             } else {
-                val listState = rememberLazyListState()
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val pivot = remember(density) { with(density) { TvScroll.shelfPivot((ShelfHeader + FocusRoom).toPx()) } }
                 val scope = rememberCoroutineScope()
-                val topShelf = if (resume.isNotEmpty()) "resume" else shelves.firstOrNull()?.id
                 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pivot) {
                     LazyColumn(
@@ -205,6 +244,10 @@ fun BrowseScreen(
                             }
                             .focusRestorer().focusGroup(),
                         verticalArrangement = Arrangement.spacedBy(gap),
+                        // Room under the last shelf so it can sit where every other shelf sits.
+                        // Without it the last shelf dropped to the bottom and the captions of the
+                        // shelf above peeked out over the picture (Cricket, lab TV, 2026-10-02).
+                        contentPadding = PaddingValues(bottom = gap + ShelfHeader),
                     ) {
                         val noHero = HomeStore.heroKnown(tab) && slides.isEmpty()
                         if (resume.isNotEmpty()) item(key = "resume", contentType = "shelf") {
@@ -234,7 +277,13 @@ fun BrowseScreen(
                                         firstRequester = if (resume.isEmpty() && i == 0) firstCardReq else null,
                                         onNeedMore = { scope.launch { HomeStore.loadMore(rail) } },
                                         onFocus = { focused = it },
-                                        onClick = onOpen,
+                                        // A shelf of short DRAMAS plays as shorts (the phone's rule). Their
+                                        // sports-clip shelves (type 9) are ordinary videos on a TV: the
+                                        // short feed has no file for them (measured on the lab TV, Cricket
+                                        // "Videos"), the title page plays them in the full player.
+                                        onClick = if (rail.subjectType == 7 && dev.sourovstore.moviehouse.ui.home.HomeShelves.drawsAsClipsRow(tab.id, rail.title, rail.subjectType)) {
+                                            { c -> onClips(st.cards, st.cards.indexOf(c).coerceAtLeast(0)) }
+                                        } else onOpen,
                                     )
                                 } else if (st.failed) {
                                     Text(
@@ -259,6 +308,28 @@ fun BrowseScreen(
         FocusMemory.arm(screen)
         // First visit: Play on the hero. Coming back: the remembered card takes focus itself.
         if (FocusMemory.lastOf(screen) == null && slides.isNotEmpty() && FocusMemory.takeInitial(screen)) heroReq.focusSoon()
+    }
+}
+
+/** The wide picture behind the whole page, whole at 16:9, fading into the page. */
+@Composable
+private fun PageArt(art: Pair<String, String?>?, w: Dp, h: Dp) {
+    val ctx = LocalContext.current
+    val low = MemoryProfile.current.tier == MemoryProfile.Tier.LOW
+    val px = pxFor(if (low) w * 0.67f else w)
+    androidx.compose.animation.Crossfade(art, animationSpec = androidx.compose.animation.core.tween(if (low) 0 else 450), label = "art") { a ->
+        if (a == null) return@Crossfade
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+            // As wide as the page (right of the menu), so the picture is whole, never cut.
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                AmbientWash(a.second, Modifier.fillMaxSize(), alpha = 0.5f)
+                val url = remember(a.first, px) { MbImg.sized(a.first, px, 84) ?: a.first }
+                val req = remember(url) { ImageRequest.Builder(ctx).data(url).memoryCacheKey(url).build() }
+                WholeArt(req)
+            }
+            // Behind the words on the left, and behind the shelves at the bottom.
+            PageScrims()
+        }
     }
 }
 
@@ -294,9 +365,11 @@ private fun HeroBand(
     kind: String?,
     onPlay: () -> Unit,
     onInfo: () -> Unit,
+    onArt: (Pair<String, String?>?) -> Unit,
 ) {
     val ctx = LocalContext.current
     val px = pxFor(bandH * (16f / 9f))
+    LaunchedEffect(s.art, s.wide) { onArt(if (s.wide && !s.art.isNullOrBlank()) s.art!! to s.card.blur else null) }
     var story by remember(s.card.mbId) { mutableStateOf(storyOf(s.card, null)) }
     LaunchedEffect(s.card.mbId) {
         if (story.isNotBlank()) return@LaunchedEffect
@@ -306,16 +379,7 @@ private fun HeroBand(
     }
     Box(Modifier.fillMaxSize()) {
         if (s.wide && !s.art.isNullOrBlank()) {
-            val url = remember(s.art, px) { MbImg.sized(s.art, px, 84) ?: s.art }
-            val req = remember(url) { ImageRequest.Builder(ctx).data(url).memoryCacheKey(url).build() }
-            // At most 58% of the page wide, so the name and the buttons never sit on the picture.
-            Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.58f), contentAlignment = Alignment.TopEnd) {
-              Box(Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)) {
-                AmbientWash(s.card.blur, Modifier.fillMaxSize(), alpha = 0.5f)
-                AsyncImage(req, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                EdgeFades(left = 0.42f, bottom = 0.28f)
-              }
-            }
+            // Drawn by the page behind everything (PageArt).
         } else {
             AmbientWash(s.card.blur, Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.62f), alpha = 0.55f)
             Box(Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 40.dp, bottom = 14.dp).fillMaxHeight().aspectRatio(2f / 3f)) {
@@ -324,7 +388,7 @@ private fun HeroBand(
             }
         }
         Column(
-            Modifier.align(Alignment.TopStart).padding(start = start, top = 26.dp).fillMaxWidth(0.5f),
+            Modifier.align(Alignment.TopStart).padding(start = start, top = 22.dp).fillMaxWidth(0.5f),
         ) {
             if (label != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -334,18 +398,21 @@ private fun HeroBand(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            // One line, smaller for a long name: two lines of display type pushed the buttons
+            // into the first shelf's name (lab v1.1, Anime: "Trending Now" touched Play).
+            val name = MovieBoxCards.plainTitle(s.card.title)
             Text(
-                MovieBoxCards.plainTitle(s.card.title), style = MaterialTheme.typography.displaySmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                name, style = if (name.length > 26) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             FactsLine(s.card, kind)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 story, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusGroup()) {
                 if (!s.card.comingSoon) HeroButton("Play", TvIcons.Play, solid = true, modifier = Modifier.focusRequester(playReq), onClick = onPlay)
                 HeroButton("More info", TvIcons.Info, solid = false, modifier = if (s.card.comingSoon) Modifier.focusRequester(playReq) else Modifier, onClick = onInfo)
@@ -353,7 +420,7 @@ private fun HeroBand(
                 HeroButton(null, if (inList) TvIcons.Tick else TvIcons.Plus, solid = false) { inList = MyList.toggle(s.card) }
             }
             if (count > 1) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(count) { i ->
                         Box(
@@ -374,7 +441,7 @@ private fun HeroBand(
  * story on the left.
  */
 @Composable
-private fun FocusBand(card: Card?, bandH: Dp, start: Dp, kind: String?, wide: Boolean = false) {
+private fun FocusBand(card: Card?, bandH: Dp, start: Dp, kind: String?, wide: Boolean = false, onArt: (Pair<String, String?>?) -> Unit) {
     val ctx = LocalContext.current
     var still by remember(card?.mbId) { mutableStateOf(card?.mbId?.let { HomeStore.details[it]?.still?.takeIf { s -> s.isNotBlank() } }) }
     LaunchedEffect(card?.mbId) {
@@ -385,20 +452,12 @@ private fun FocusBand(card: Card?, bandH: Dp, start: Dp, kind: String?, wide: Bo
     }
     Box(Modifier.fillMaxSize()) {
         if (card == null) return@Box
-        val px = pxFor(bandH * (16f / 9f))
         // A 16:9 cover (music) is itself the wide picture: drawn whole in the 16:9 frame,
         // never shrunk into a tall poster frame.
         val st = still ?: card.poster?.takeIf { wide && it.isNotBlank() }
+        LaunchedEffect(st) { onArt(st?.let { it to card.blur }) }
         if (st != null) {
-            val url = remember(st, px) { MbImg.sized(st, px, 84) ?: st }
-            val req = remember(url) { ImageRequest.Builder(ctx).data(url).memoryCacheKey(url).build() }
-            Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.58f), contentAlignment = Alignment.TopEnd) {
-                Box(Modifier.aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)) {
-                    AmbientWash(card.blur, Modifier.fillMaxSize(), alpha = 0.45f)
-                    AsyncImage(req, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                    EdgeFades(left = 0.45f, bottom = 0.3f)
-                }
-            }
+            // Drawn by the page behind everything (PageArt).
         } else {
             AmbientWash(card.blur, Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.62f), alpha = 0.5f)
             Box(Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 40.dp, bottom = 14.dp).fillMaxHeight().aspectRatio(2f / 3f)) {
@@ -472,13 +531,18 @@ fun HeroButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    // Focused look follows the real focus state too (see MhButton).
+    var hasFocus by remember { mutableStateOf(false) }
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { hasFocus = it.isFocused },
         shape = ButtonDefaults.shape(RoundedCornerShape(8.dp)),
         colors = ButtonDefaults.colors(
-            containerColor = if (solid) Color(0xF2FFFFFF) else Color(0x33FFFFFF),
-            contentColor = if (solid) Color.Black else Color.White,
+            // Unfocused, the main button is only a little brighter than the others: a white Play next
+            // to a focused white "+" left two white buttons and no way to tell which one had focus
+            // (lab TV, 2026-10-02). Focused: Play is red, every other button white.
+            containerColor = if (hasFocus) (if (solid) Mh.Red else Color.White) else if (solid) Color(0x59FFFFFF) else Color(0x33FFFFFF),
+            contentColor = if (hasFocus) (if (solid) Color.White else Color.Black) else Color.White,
             focusedContainerColor = if (solid) Mh.Red else Color.White,
             focusedContentColor = if (solid) Color.White else Color.Black,
         ),

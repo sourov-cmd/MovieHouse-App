@@ -55,6 +55,9 @@ import dev.sourovstore.moviehouse.tv.ui.PlayRequest
 import dev.sourovstore.moviehouse.tv.ui.Route
 import dev.sourovstore.moviehouse.tv.ui.SearchScreen
 import dev.sourovstore.moviehouse.tv.ui.SideNav
+import dev.sourovstore.moviehouse.tv.ui.BrowseBack
+import dev.sourovstore.moviehouse.tv.ui.WelcomeScreen
+import dev.sourovstore.moviehouse.tv.ui.ExitHint
 import kotlinx.coroutines.launch
 
 class TvActivity : ComponentActivity() {
@@ -114,10 +117,10 @@ class TvActivity : ComponentActivity() {
             return
         }
         val stack = remember {
-            mutableStateListOf<Route>(if (Account.signedIn) Route.Main(Route.Section.HOME) else Route.Login)
+            mutableStateListOf<Route>(if (Account.signedIn) Route.Main(Route.Section.HOME) else Route.Welcome)
         }
         LaunchedEffect(Account.signedIn) {
-            if (!Account.signedIn && stack.lastOrNull() != Route.Login) { stack.clear(); stack.add(Route.Login) }
+            if (!Account.signedIn && stack.lastOrNull() != Route.Login && stack.lastOrNull() != Route.Welcome) { stack.clear(); stack.add(Route.Welcome) }
             // Just signed in on this TV: bring the account's history and list over at once, so
             // Continue watching shows what was watched on the phone.
             if (Account.signedIn) {
@@ -130,6 +133,8 @@ class TvActivity : ComponentActivity() {
         LaunchedEffect(Account.signedIn) {
             if (Account.signedIn && TvPrefs.whatsNewSeen(this@TvActivity) < BuildConfig.VERSION_CODE) whatsNew = true
         }
+        // A new TV version (v1.2): offered once per app start, on the browse pages only.
+        var updateLater by remember { mutableStateOf(false) }
         // The Midnight PIN, asked once per app session before the 18+ tab opens.
         // Every pick in the menu, so picking the page you are already on still moves focus into it.
         var navPicks by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -162,23 +167,41 @@ class TvActivity : ComponentActivity() {
         }
         fun openTab(tab: dev.sourovstore.moviehouse.data.MovieBoxClient.Tab) { push(Route.Browse(tab.id, tab.title)) }
         val top = stack.last()
-        BackHandler(enabled = top !is Route.Player && !whatsNew && askPinFor == null) {
+        val showUpdate = !updateLater && !whatsNew && askPinFor == null && top is Route.Main &&
+            TvUpdater.updateAvailable() && TvUpdater.state != "ready"
+        // BACK ON HOME NEVER CLOSES THE APP BY ACCIDENT (v1.2, owner 2026-10-01). v1.1 closed it
+        // on the first press. Now: from the shelves, Back goes up to the billboard first; from
+        // the top of Home (or the menu), the first press shows "Press Back again to exit" and
+        // only a second press within 2.5 s leaves — the big TV apps' rule.
+        var exitHintAt by remember { mutableStateOf(0L) }
+        var navFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(routeKey(top)) { navFocused = false }
+        LaunchedEffect(exitHintAt) { if (exitHintAt > 0L) { kotlinx.coroutines.delay(2_500); exitHintAt = 0L } }
+        BackHandler(enabled = top !is Route.Player && !whatsNew && askPinFor == null && !showUpdate) {
             // Back on a top-level page other than Home goes to Home first, like every TV app.
             if (top is Route.Main && top.section != Route.Section.HOME && stack.size == 1) {
                 stack[0] = Route.Main(Route.Section.HOME)
+            } else if (top is Route.Main && top.section == Route.Section.HOME && stack.size == 1) {
+                val now = SystemClock.uptimeMillis()
+                if (!navFocused && !BrowseBack.atTop) BrowseBack.toTop++
+                else if (exitHintAt > 0L && now - exitHintAt < 2_500) finish()
+                else exitHintAt = now
             } else pop()
         }
         val onOpen: (dev.sourovstore.moviehouse.data.Card) -> Unit = { push(Route.Detail(it)) }
         val onPlayCard: (dev.sourovstore.moviehouse.data.Card) -> Unit = { push(Route.Detail(it, autoPlay = true)) }
         val onResume: (dev.sourovstore.moviehouse.tv.ui.HomeStore.ResumeItem) -> Unit = { r -> push(Route.Detail(r.card, r.season, r.episode)) }
+        val onClips: (List<dev.sourovstore.moviehouse.data.Card>, Int) -> Unit = { cards, at -> push(Route.ClipFeed("shelf", cards, at)) }
         val holder = rememberSaveableStateHolder()
         Box(Modifier.fillMaxSize().background(Mh.Bg)) {
             // An overlay REPLACES the page while it is up: a page left underneath kept its own
             // focus, and OK went to a card behind "What's new" (found on the lab TV, v1.1).
             // The page comes back exactly where it was (saveable state + FocusMemory).
-            if (!whatsNew && askPinFor == null) holder.SaveableStateProvider(key = routeKey(top)) {
+            if (!whatsNew && askPinFor == null && !showUpdate) holder.SaveableStateProvider(key = routeKey(top)) {
                 when (top) {
+                    Route.Welcome -> WelcomeScreen(onStart = { push(Route.Login) })
                     Route.Login -> LoginScreen(onSignedIn = { stack.clear(); stack.add(Route.Main(Route.Section.HOME)) })
+                    is Route.ClipFeed -> ClipsScreen(onOpen = onOpen, seed = top.cards, seedAt = top.at, onDead = { c -> stack[stack.lastIndex] = Route.Detail(c) })
                     is Route.Main, is Route.Browse -> {
                         val section = (top as? Route.Main)?.section ?: Route.Section.CATEGORIES
                         // A page chosen from the menu (or reached with Back) gets the focus: most
@@ -199,12 +222,12 @@ class TvActivity : ComponentActivity() {
                                     .focusGroup(),
                             ) {
                                 if (top is Route.Browse) {
-                                    BrowseScreen(top.tabId, home = false, label = top.title, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                    BrowseScreen(top.tabId, home = false, label = top.title, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                 } else when (section) {
-                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
-                                    Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
-                                    Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
-                                    Route.Section.MUSIC -> BrowseScreen(HomeStore.MUSIC_ID, home = false, label = "Music", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume)
+                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
+                                    Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
+                                    Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
+                                    Route.Section.MUSIC -> BrowseScreen(HomeStore.MUSIC_ID, home = false, label = "Music", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.CATEGORIES -> CategoriesScreen(
                                         onOpenTab = { openTab(it) },
                                         onMidnight = { t -> if (TvPrefs.midnightUnlocked) openTab(t) else askPinFor = t },
@@ -215,12 +238,12 @@ class TvActivity : ComponentActivity() {
                                     Route.Section.HISTORY -> HistoryScreen(onResume = onResume)
                                     Route.Section.NEW -> NewScreen(onOpen = onOpen, onWhatsNew = { whatsNew = true })
                                     Route.Section.SETTINGS -> SettingsScreen(
-                                        onSignedOut = { stack.clear(); stack.add(Route.Login) },
+                                        onSignedOut = { stack.clear(); stack.add(Route.Welcome) },
                                         onWhatsNew = { whatsNew = true },
                                     )
                                 }
                             }
-                            SideNav(section, onSelect = { s ->
+                            SideNav(section, modifier = Modifier.onFocusChanged { navFocused = it.hasFocus }, onSelect = { s ->
                                 navPicks++
                                 if (top is Route.Browse) { stack.clear(); stack.add(Route.Main(s)) }
                                 else if (top != Route.Main(s)) stack[stack.lastIndex] = Route.Main(s)
@@ -251,6 +274,11 @@ class TvActivity : ComponentActivity() {
                 )
                 BackHandler { askPinFor = null }
             }
+            if (exitHintAt > 0L) ExitHint(Modifier.align(Alignment.BottomCenter))
+            if (showUpdate) {
+                dev.sourovstore.moviehouse.tv.ui.UpdateOverlay(onLater = { updateLater = true })
+                BackHandler { updateLater = true }
+            }
             if (whatsNew) {
                 WhatsNewOverlay(BuildConfig.VERSION_NAME) {
                     whatsNew = false; TvPrefs.setWhatsNewSeen(this@TvActivity, BuildConfig.VERSION_CODE)
@@ -262,6 +290,8 @@ class TvActivity : ComponentActivity() {
 
     private fun routeKey(r: Route): String = when (r) {
         Route.Login -> "login"
+        Route.Welcome -> "welcome"
+        is Route.ClipFeed -> "clipfeed:" + r.railId + ":" + r.at
         is Route.Main -> "main:" + r.section
         is Route.Browse -> "browse:" + r.tabId
         is Route.Detail -> "detail:" + r.card.mbId + ":" + r.card.id

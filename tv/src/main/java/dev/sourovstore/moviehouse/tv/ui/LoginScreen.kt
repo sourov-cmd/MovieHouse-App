@@ -27,8 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
@@ -39,6 +43,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.sourovstore.moviehouse.account.Account
@@ -47,19 +53,24 @@ import dev.sourovstore.moviehouse.account.VerifyResult
 import dev.sourovstore.moviehouse.tv.R
 import kotlinx.coroutines.launch
 
-private enum class Stage { EMAIL, PASSWORD, DEVICES }
+private enum class Stage { PHONE, EMAIL, PASSWORD, DEVICES }
 
 /**
- * SIGN IN ON THE TV — e-mail, then password, with the system keyboard.
+ * SIGN IN ON THE TV (v1.2) — with the phone first, e-mail and password second.
+ * ======================================================================================
+ * The big TV apps never make anyone type an e-mail and a password with a remote. The first
+ * thing this page shows is a QR code and a short code: the phone's camera opens the link page
+ * (account.sourovstore.dev/link), where the viewer signs in — or CREATES an account, or
+ * resets a forgotten password — with the phone's own keyboard, and this TV signs itself in
+ * the moment that is done (Account.linkStart / linkPoll). The session is this TV's own
+ * device slot, exactly as if the password had been typed here.
  *
- * The same account endpoints and the same device slots as the phone (the TV takes one slot).
- * Creating an account or setting a first password needs an e-mail code, which is far easier on
- * a phone, so the TV sends those viewers to the phone app instead of a 6-step form on a remote.
- * (A QR / code pairing sign-in is planned and needs a small server addition.)
+ * E-mail and password on the remote stay one button away, the same endpoints and the same
+ * device slots as the phone (the TV takes one slot).
  */
 @Composable
 fun LoginScreen(onSignedIn: () -> Unit) {
-    var stage by remember { mutableStateOf(Stage.EMAIL) }
+    var stage by remember { mutableStateOf(Stage.PHONE) }
     var mail by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -67,6 +78,7 @@ fun LoginScreen(onSignedIn: () -> Unit) {
     var devices by remember { mutableStateOf<List<DeviceInfo>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val fieldFocus = remember { FocusRequester() }
+    val submitFocus = remember { FocusRequester() }
 
     fun handle(r: VerifyResult) {
         busy = false
@@ -99,8 +111,8 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                     when {
                         r.ok && r.next == "password" -> { stage = Stage.PASSWORD; pw = "" }
                         r.ok && (r.next == "set" || r.next == "create") ->
-                            error = if (r.next == "create") "No MovieHouse account uses this e-mail. Create one in the MovieHouse phone app, then sign in here."
-                            else "This account has no password yet. Set one in the MovieHouse phone app, then sign in here."
+                            error = if (r.next == "create") "No MovieHouse account uses this e-mail. Go back and scan the code with your phone to create one."
+                            else "This account has no password yet. Go back and scan the code with your phone to set one."
                         r.error == "network" -> error = "No connection. Check the internet and try again."
                         else -> error = r.message ?: "Could not continue (" + (r.errorCode ?: r.error ?: "unknown") + ")."
                     }
@@ -111,15 +123,22 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                 busy = true
                 scope.launch { handle(Account.passwordLogin(mail.trim(), pw)) }
             }
-            Stage.DEVICES -> Unit
+            Stage.DEVICES, Stage.PHONE -> Unit
         }
     }
 
+    androidx.activity.compose.BackHandler(enabled = stage != Stage.PHONE) {
+        error = null; stage = if (stage == Stage.EMAIL) Stage.PHONE else Stage.EMAIL
+    }
+    if (stage == Stage.PHONE) {
+        PhoneSignIn(onSignedIn = onSignedIn, onUseEmail = { error = null; stage = Stage.EMAIL })
+        return
+    }
     Box(Modifier.fillMaxSize().background(Mh.Bg), contentAlignment = Alignment.Center) {
         Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(painterResource(R.drawable.mh_glyph), "MovieHouse", Modifier.height(56.dp))
             Text(
-                when (stage) { Stage.EMAIL -> "Sign in to MovieHouse"; Stage.PASSWORD -> "Enter your password"; Stage.DEVICES -> "Too many devices" },
+                when (stage) { Stage.EMAIL, Stage.PHONE -> "Sign in to MovieHouse"; Stage.PASSWORD -> "Enter your password"; Stage.DEVICES -> "Too many devices" },
                 style = MaterialTheme.typography.headlineMedium,
             )
             if (stage == Stage.EMAIL) Text(
@@ -134,14 +153,16 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                         onChange = { if (stage == Stage.EMAIL) mail = it.take(120) else pw = it.take(128) },
                         hint = if (stage == Stage.EMAIL) "E-mail" else "Password",
                         password = stage == Stage.PASSWORD,
-                        modifier = Modifier.focusRequester(fieldFocus),
+                        modifier = Modifier.focusRequester(fieldFocus).focusProperties { down = submitFocus },
                         onDone = { submit() },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MhButton(if (busy) "Please wait…" else if (stage == Stage.EMAIL) "Continue" else "Sign in", primary = true) { submit() }
+                        MhButton(if (busy) "Please wait…" else if (stage == Stage.EMAIL) "Continue" else "Sign in", primary = true, modifier = Modifier.focusRequester(submitFocus)) { submit() }
                         if (stage == Stage.PASSWORD) MhButton("Change e-mail") { stage = Stage.EMAIL; error = null }
+                        if (stage == Stage.EMAIL) MhButton("Sign in with your phone", TvIcons.Phone) { stage = Stage.PHONE; error = null }
                     }
                 }
+                Stage.PHONE -> Unit
                 Stage.DEVICES -> {
                     LazyColumn(Modifier.height(260.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(devices, key = { it.id }) { d ->
@@ -164,8 +185,115 @@ fun LoginScreen(onSignedIn: () -> Unit) {
             error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFF8A8A)) }
         }
     }
-    LaunchedEffect(stage) { fieldFocus.focusSoon() }
+    LaunchedEffect(stage) { if (stage == Stage.EMAIL || stage == Stage.PASSWORD) fieldFocus.focusSoon() }
 }
+
+/** The QR + code page. Gets a code, shows it, asks every few seconds, renews it when it runs out. */
+@Composable
+private fun PhoneSignIn(onSignedIn: () -> Unit, onUseEmail: () -> Unit) {
+    var link by remember { mutableStateOf<dev.sourovstore.moviehouse.account.LinkStart?>(null) }
+    var trouble by remember { mutableStateOf<String?>(null) }
+    var round by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val emailFr = remember { FocusRequester() }
+    LaunchedEffect(round) {
+        while (true) {
+            val s = Account.linkStart()
+            if (!s.ok || s.code.isBlank() || s.poll.isBlank()) {
+                link = null
+                trouble = if (s.error == "network") "No connection. Check the internet; trying again." else "Could not get a code right now; trying again."
+                kotlinx.coroutines.delay(6_000)
+                continue
+            }
+            trouble = null
+            link = s
+            val until = android.os.SystemClock.elapsedRealtime() + (s.expiresIn.coerceIn(60, 1800) - 5) * 1000L
+            var expired = false
+            while (!expired && android.os.SystemClock.elapsedRealtime() < until) {
+                kotlinx.coroutines.delay(s.interval.coerceIn(2, 10) * 1000L)
+                val p = Account.linkPoll(s.code, s.poll)
+                when {
+                    p.ok && p.status == "done" && Account.signedIn -> { onSignedIn(); return@LaunchedEffect }
+                    p.error == "expired" || p.error == "not_found" -> expired = true
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Mh.Bg)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 72.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 48.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.mh_glyph), "MovieHouse", Modifier.height(32.dp))
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+                    Text("MovieHouse", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(26.dp))
+                Text("Sign in with your phone", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(22.dp))
+                Step(1, "Scan the code with your phone's camera.")
+                Step(2, "Sign in on your phone. New here? Create your account there; forgot the password? Reset it there.")
+                Step(3, "This TV signs in by itself. Nothing to type with the remote.")
+                androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
+                Text("No camera? On any phone or computer go to", style = MaterialTheme.typography.bodyMedium, color = Mh.TextSecondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("account.sourovstore.dev/link", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                    Text("and enter", style = MaterialTheme.typography.bodyMedium, color = Mh.TextSecondary)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                val code = link?.code.orEmpty()
+                Text(
+                    if (code.length == 8) code.take(4) + " " + code.drop(4) else if (code.isNotBlank()) code else "- - - -",
+                    style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 6.sp), color = Color.White,
+                    modifier = Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 18.dp, vertical = 6.dp),
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.height(26.dp))
+                MhButton("Use e-mail and password", modifier = Modifier.focusRequester(emailFr)) { onUseEmail() }
+                trouble?.let {
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFF8A8A))
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(300.dp).background(Color.White, RoundedCornerShape(18.dp)).padding(18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val url = link?.url
+                    if (url.isNullOrBlank()) Spinner(40.dp)
+                    else {
+                        val bmp = remember(url) { qrImage(url, 560) }
+                        if (bmp != null) Image(bmp, "QR code", Modifier.fillMaxSize(), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+                    }
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
+                Text("The code renews itself every few minutes.", style = MaterialTheme.typography.bodySmall, color = Mh.TextDim)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { emailFr.focusSoon() }
+}
+
+@Composable
+private fun Step(n: Int, text: String) {
+    Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(28.dp).background(Mh.Red, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            Text(n.toString(), style = MaterialTheme.typography.titleSmall, color = Color.White)
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
+        Text(text, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** A QR code as a picture: black modules on white, one quiet module around. */
+internal fun qrImage(text: String, size: Int): androidx.compose.ui.graphics.ImageBitmap? = runCatching<androidx.compose.ui.graphics.ImageBitmap> {
+    val hints = mapOf(
+        com.google.zxing.EncodeHintType.MARGIN to 1,
+        com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+    )
+    val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints)
+    val px = IntArray(size * size) { i -> if (m.get(i % size, i / size)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+    android.graphics.Bitmap.createBitmap(px, size, size, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}.getOrNull()
 
 @Composable
 private fun Field(
@@ -173,6 +301,8 @@ private fun Field(
     modifier: Modifier = Modifier, onDone: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true,
         textStyle = TextStyle(color = Color.White, fontSize = 20.sp, fontFamily = Inter),
@@ -183,7 +313,20 @@ private fun Field(
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        // A text field keeps Up/Down for its own cursor, so after Back hides the keyboard the
+        // remote could not leave the field to reach Continue (found on the lab TV, 2026-10-01).
+        // Up/Down now move focus like everywhere else; OK opens the keyboard again.
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                val key = e.key
+                val down = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                when (key) {
+                    androidx.compose.ui.input.key.Key.DirectionDown -> { if (down) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down); true }
+                    androidx.compose.ui.input.key.Key.DirectionUp -> { if (down) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up); true }
+                    androidx.compose.ui.input.key.Key.DirectionCenter -> { if (!down) keyboard?.show(); true }
+                    else -> false
+                }
+            },
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth()

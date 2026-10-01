@@ -56,7 +56,11 @@ sealed interface Route {
     data class Browse(val tabId: String, val title: String) : Route
     data class Detail(val card: Card, val startSeason: Int? = null, val startEpisode: Int? = null, val autoPlay: Boolean = false) : Route
     data class Player(val request: PlayRequest) : Route
+    /** A shelf of shorts, played as shorts from the card picked (v1.2). */
+    data class ClipFeed(val railId: String, val cards: List<Card>, val at: Int) : Route
     data object Login : Route
+    /** The first page a signed-out TV shows (v1.2): what MovieHouse is, then Get started. */
+    data object Welcome : Route
 }
 
 /** What the player is asked to play. Everything it needs, so it never has to look back. */

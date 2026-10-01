@@ -33,6 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +83,19 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
     var step by remember { mutableStateOf(AdultStep.NONE) }
     var firstPin by remember { mutableStateOf("") }
     val paneFr = remember { Pane.entries.associateWith { FocusRequester() } }
+    // A choice with more than two values opens a picker on the right (v1.2): the v1.1 row of
+    // buttons ran off the screen ("Preferred audio": Telugu cut in half, the rest unreachable
+    // by sight). On/off settings are switches.
+    var picker by remember { mutableStateOf<PickerSpec?>(null) }
+    val rowFr = remember { HashMap<String, FocusRequester>() }
+    fun fr(key: String) = rowFr.getOrPut(key) { FocusRequester() }
+    var reopenRow by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(picker, reopenRow) {
+        if (picker == null) reopenRow?.let { k -> fr(k).focusSoon(); reopenRow = null }
+    }
+    fun pick(key: String, title: String, values: List<String>, current: String, onPick: (String) -> Unit) {
+        picker = PickerSpec(key, title, values, current, onPick)
+    }
 
     if (step == AdultStep.NONE) Row(Modifier.fillMaxSize().background(Mh.Bg)) {
         Column(
@@ -92,8 +111,8 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxHeight()) {
             LazyColumn(
                 Modifier.fillMaxSize().focusRestorer().focusGroup(),
-                contentPadding = PaddingValues(start = 44.dp, top = 44.dp, end = 44.dp, bottom = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(28.dp),
+                contentPadding = PaddingValues(start = 44.dp, top = 44.dp, end = 56.dp, bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (pane) {
                     Pane.ACCOUNT -> item(key = "acct") { AccountPane(onSignOut = {
@@ -105,37 +124,61 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
                         }
                     }) }
                     Pane.PLAYBACK -> {
-                        item(key = "q") { Options("Streaming quality", listOf("Auto", "High", "Medium", "Low"), Settings.streamQuality) { Settings.updateStreamQuality(it) } }
-                        item(key = "a") { Options("Preferred audio", listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu"), Settings.preferredAudio) { Settings.updatePreferredAudio(it) } }
-                        item(key = "n") { Options("Play the next episode automatically", listOf("On", "Off"), if (Settings.autoplayNext) "On" else "Off") { Settings.updateAutoplayNext(it == "On") } }
+                        item(key = "q") {
+                            ChoiceRow("Streaming quality", Settings.streamQuality, "Auto picks the best your connection can hold.", Modifier.focusRequester(fr("q"))) {
+                                pick("q", "Streaming quality", listOf("Auto", "High", "Medium", "Low"), Settings.streamQuality) { Settings.updateStreamQuality(it) }
+                            }
+                        }
+                        item(key = "a") {
+                            ChoiceRow("Preferred audio", Settings.preferredAudio, "Used when a title has more than one language.", Modifier.focusRequester(fr("a"))) {
+                                pick("a", "Preferred audio", listOf("Original", "English", "Hindi", "Bengali", "Tamil", "Telugu"), Settings.preferredAudio) { Settings.updatePreferredAudio(it) }
+                            }
+                        }
+                        item(key = "pic") {
+                            var pic by remember { mutableStateOf(TvPrefs.picture(ctx)) }
+                            ChoiceRow("Picture", pic, "Fit shows the whole picture. Fill and Stretch fill the screen.", Modifier.focusRequester(fr("pic"))) {
+                                pick("pic", "Picture", TvPrefs.PICTURES, pic) { pic = it; TvPrefs.setPicture(ctx, it) }
+                            }
+                        }
+                        item(key = "n") {
+                            ToggleRow("Play the next episode automatically", Settings.autoplayNext, null, Modifier.focusRequester(fr("n"))) { Settings.updateAutoplayNext(!Settings.autoplayNext) }
+                        }
                         item(key = "t") {
                             var tunneling by remember { mutableStateOf(TvPrefs.tunneling(ctx)) }
-                            Options(
-                                "Tunneled playback", listOf("On", "Off"), if (tunneling) "On" else "Off",
-                                note = "Smoother 4K on good boxes. Turn it off if picture and sound drift apart.",
-                            ) { tunneling = it == "On"; TvPrefs.setTunneling(ctx, tunneling) }
+                            ToggleRow(
+                                "Tunneled playback", tunneling,
+                                "Smoother 4K on good boxes. Turn it off if picture and sound drift apart.",
+                                Modifier.focusRequester(fr("t")),
+                            ) { tunneling = !tunneling; TvPrefs.setTunneling(ctx, tunneling) }
                         }
                     }
                     Pane.SUBTITLES -> {
                         item(key = "sl") {
                             // The player stores the track's own language ("en", "eng", "English"…); show it on
-                            // the chip it means (lab 2026-10-01: after picking English in the player, no chip
+                            // the value it means (lab 2026-10-01: after picking English in the player, no chip
                             // was lit here).
                             val subOptions = listOf("Off", "English", "Bengali", "Hindi", "Arabic")
                             val cur = Settings.subtitleLanguage
                             val lit = subOptions.firstOrNull { it.equals(cur, true) }
                                 ?: subOptions.drop(1).firstOrNull { cur != "Off" && dev.sourovstore.moviehouse.ui.player.langBase(it) == dev.sourovstore.moviehouse.ui.player.langBase(cur) }
                                 ?: cur
-                            Options("Subtitle language", subOptions, lit) { Settings.updateSubtitleLanguage(it) }
+                            ChoiceRow("Subtitle language", lit, "Turned on by itself when a title has it.", Modifier.focusRequester(fr("sl"))) {
+                                pick("sl", "Subtitle language", subOptions, lit) { Settings.updateSubtitleLanguage(it) }
+                            }
                         }
-                        item(key = "ss") { Options("Subtitle size", listOf("Small", "Medium", "Large"), Settings.subtitleSize) { Settings.updateSubtitleSize(it) } }
+                        item(key = "ss") {
+                            ChoiceRow("Subtitle size", Settings.subtitleSize, null, Modifier.focusRequester(fr("ss"))) {
+                                pick("ss", "Subtitle size", listOf("Small", "Medium", "Large"), Settings.subtitleSize) { Settings.updateSubtitleSize(it) }
+                            }
+                        }
                     }
                     Pane.PARENTAL -> {
                         item(key = "fam") {
-                            Options(
-                                "Family Mode", listOf("On", "Off"), if (Settings.familyMode) "On" else "Off",
-                                note = "Hides 18+ titles and titles nobody has rated, everywhere in the app.",
-                            ) { Settings.updateFamilyMode(it == "On") }
+                            ToggleRow(
+                                "Family Mode", Settings.familyMode,
+                                "Hides 18+ titles and titles nobody has rated, everywhere in the app.",
+                                Modifier.focusRequester(fr("fam")),
+                            ) { Settings.updateFamilyMode(!Settings.familyMode) }
                         }
                         item(key = "adult") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -165,6 +208,11 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
         }
     }
 
+    picker?.let { p ->
+        PickerPanel(p, onPick = { v -> p.onPick(v); reopenRow = p.key; picker = null }, onClose = { reopenRow = p.key; picker = null })
+        androidx.activity.compose.BackHandler { reopenRow = p.key; picker = null }
+    }
+
     // ---- the 18+ steps, each a full-screen overlay so nothing behind can take focus ----------
     when (step) {
         AdultStep.NONE -> Unit
@@ -187,7 +235,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
         AdultStep.CHANGE_NEW -> PinPad("New PIN", "Choose 4 new digits.", onDone = { firstPin = it; step = AdultStep.PIN2; null }, onCancel = { step = AdultStep.NONE })
     }
     androidx.activity.compose.BackHandler(enabled = step != AdultStep.NONE) { step = AdultStep.NONE }
-    LaunchedEffect(step == AdultStep.NONE) { if (step == AdultStep.NONE) paneFr.getValue(pane).focusSoon() }
+    LaunchedEffect(step == AdultStep.NONE) { if (step == AdultStep.NONE && reopenRow == null) paneFr.getValue(pane).focusSoon() }
 }
 
 @Composable
@@ -316,13 +364,105 @@ private fun AgeConfirm(onYes: () -> Unit, onNo: () -> Unit) {
     LaunchedEffect(Unit) { noFr.focusSoon() }
 }
 
+private class PickerSpec(val key: String, val title: String, val values: List<String>, val current: String, val onPick: (String) -> Unit)
+
+/** One setting as one wide row: its name and note on the left, its value and an arrow on the right. */
 @Composable
-private fun Options(title: String, values: List<String>, current: String, note: String? = null, onPick: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 560.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.focusRestorer().focusGroup()) {
-            items(values, key = { it }) { v -> Chip(v, v.equals(current, true)) { onPick(v) } }
+private fun ChoiceRow(title: String, value: String, note: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    SettingSurface(modifier, onClick) { focused ->
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = if (focused) Color(0xFF3A3B40) else Mh.TextSecondary)
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(value, style = MaterialTheme.typography.titleSmall, color = if (focused) Color.Black else Mh.TextSecondary)
+        Spacer(Modifier.width(8.dp))
+        Icon(TvIcons.ChevronRight, null, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** An on/off setting: the whole row is the switch. */
+@Composable
+private fun ToggleRow(title: String, on: Boolean, note: String?, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    SettingSurface(modifier, onToggle) { focused ->
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = if (focused) Color(0xFF3A3B40) else Mh.TextSecondary)
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(on, focused)
+    }
+}
+
+@Composable
+private fun SettingSurface(modifier: Modifier, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().widthIn(max = 720.dp).onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0x0FFFFFFF), contentColor = Color.White,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+    ) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { content(focused) }
+    }
+}
+
+/** A drawn switch: red track and the knob on the right when on. */
+@Composable
+private fun Switch(on: Boolean, focused: Boolean) {
+    val track = when {
+        on -> Mh.Red
+        focused -> Color(0x33000000)
+        else -> Color(0x33FFFFFF)
+    }
+    Box(Modifier.width(46.dp).height(26.dp).background(track, RoundedCornerShape(13.dp)).padding(3.dp)) {
+        Box(
+            Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(20.dp)
+                .background(Color.White, CircleShape)
+        )
+    }
+}
+
+/** The values of one setting, on a panel at the right; the chosen one has a tick and takes focus. */
+@Composable
+private fun PickerPanel(p: PickerSpec, onPick: (String) -> Unit, onClose: () -> Unit) {
+    val first = remember(p.key) { FocusRequester() }
+    val sel = p.values.indexOfFirst { it.equals(p.current, true) }.coerceAtLeast(0)
+    Box(Modifier.fillMaxSize().background(Color(0x99000000))) {
+        Column(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(400.dp).background(Color(0xFA16171B))
+                .padding(horizontal = 22.dp, vertical = 40.dp)
+                .onPreviewKeyEvent { ev ->
+                    ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
+                }
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(p.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 10.dp, bottom = 18.dp))
+            p.values.forEachIndexed { i, v ->
+                val on = v.equals(p.current, true)
+                Surface(
+                    onClick = { onPick(v) },
+                    modifier = Modifier.fillMaxWidth().then(if (i == sel) Modifier.focusRequester(first) else Modifier),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (on) Color(0x26E50914) else Color.Transparent, contentColor = Color.White,
+                        focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(v, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        if (on) Icon(TvIcons.Check, null, Modifier.size(20.dp))
+                    }
+                }
+            }
         }
     }
+    LaunchedEffect(p.key) { first.focusSoon() }
 }

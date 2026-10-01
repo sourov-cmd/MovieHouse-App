@@ -16,6 +16,8 @@ junit = "4.13.2"
 robolectric = "4.16.1"
 roborazzi = "1.72.0"
 tvMaterial = "1.1.0"
+# QR code for the TV's phone sign-in (TV app only, 2026-10-01). Encoder only, no camera.
+zxing = "3.5.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -33,6 +35,7 @@ androidx-compose-runtime = { group = "androidx.compose.runtime", name = "runtime
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 # Compose for TV (TV app only): focus-first Material components for the 10-foot screen.
 androidx-tv-material = { group = "androidx.tv", name = "tv-material", version.ref = "tvMaterial" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-datastore = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }

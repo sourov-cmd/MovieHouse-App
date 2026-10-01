@@ -1,0 +1,631 @@
+/**
+ * MovieHouse — অ্যাডমিন প্যানেলের API (`/v1/admin/*`)
+ * =============================================================================
+ * নিয়ম:
+ *   • শুধু env.ADMIN_EMAILS-এ থাকা ঠিকানাগুলো ঢুকতে পারে। অন্য কেউ ইমেইল দিলে
+ *     উত্তর হুবহু একই ({ok:true}) — কিন্তু কোনো কোড যায় না। কে অ্যাডমিন, সেটা
+ *     বাইরে থেকে বোঝার উপায় নেই।
+ *   • লগইন সেই একই OTP পদ্ধতিতে, কিন্তু আলাদা purpose ('admin') ও আলাদা
+ *     সেশন টেবিল — অ্যাপের সেশন দিয়ে কখনোই অ্যাডমিন API ছোঁয়া যায় না।
+ *   • প্রতিটা পরিবর্তন `admin_audit`-এ লেখা হয় (কে, কখন, কী, কোন IP)।
+ *   • সব ডেস্ট্রাক্টিভ কাজ soft — ইউজার ডিলিট মানে status='deleted' + সেশন বাতিল,
+ *     সারি মোছা হয় না (owner rule: কিছু হারানো যাবে না)।
+ */
+
+import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
+import { mhSecret } from "./secrets.js";
+import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
+
+// অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
+// অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
+const AD_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const AD_CODE_TTL_MS = 10 * 60 * 1000;
+const AD_RESEND_MS = 60 * 1000;
+const AD_MAX_ATTEMPTS = 5;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+const adJson = (o, s = 200) =>
+  new Response(JSON.stringify(o), {
+    status: s,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+
+const adNow = () => Date.now();
+const adUuid = () => crypto.randomUUID();
+
+function adToken() {
+  const a = new Uint8Array(32);
+  crypto.getRandomValues(a);
+  return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function adEq(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+async function adBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return {};
+  }
+}
+
+/** env.ADMIN_EMAILS = কমা দিয়ে আলাদা তালিকা */
+export function adAdminList(env) {
+  return String(env.ADMIN_EMAILS || "")
+    .split(/[,\s]+/)
+    .map((e) => mhNormEmail(e))
+    .filter((e) => e.includes("@"));
+}
+
+const adIsAdmin = (env, email) => adAdminList(env).includes(mhNormEmail(email));
+
+async function adEnsure(env) {
+  await env.STORE.prepare(
+    `CREATE TABLE IF NOT EXISTS admin_sessions (
+       token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, ip TEXT,
+       created INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+       expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0)`
+  ).run();
+  await env.STORE.prepare(
+    `CREATE TABLE IF NOT EXISTS admin_audit (
+       id TEXT PRIMARY KEY, at INTEGER NOT NULL, email TEXT NOT NULL,
+       action TEXT NOT NULL, target TEXT, detail TEXT, ip TEXT)`
+  ).run();
+}
+
+async function adAudit(env, sess, action, target, detail, ip) {
+  try {
+    await env.STORE.prepare(
+      "INSERT INTO admin_audit (id,at,email,action,target,detail,ip) VALUES (?,?,?,?,?,?,?)"
+    )
+      .bind(adUuid(), adNow(), sess?.email || "system", action, target || null, detail ? String(detail).slice(0, 400) : null, ip || null)
+      .run();
+  } catch {
+    /* অডিট লিখতে না পারলেও মূল কাজ আটকাবে না */
+  }
+}
+
+/* ------------------------------------------------------------------ login */
+async function adLoginRequest(request, env) {
+  const b = await adBody(request);
+  const email = mhNormEmail(b.email);
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const now = adNow();
+
+  // অ্যাডমিন না হলেও একই উত্তর — অ্যাডমিন কারা তা ফাঁস হয় না
+  if (!email.includes("@") || !adIsAdmin(env, email)) {
+    await adAudit(env, null, "admin_login_denied", email, "not in ADMIN_EMAILS", ip);
+    return adJson({ ok: true, expiresInMs: AD_CODE_TTL_MS });
+  }
+
+  const recent = await env.STORE.prepare(
+    "SELECT MAX(created) AS last FROM auth_codes WHERE email = ? AND purpose = 'admin' AND created > ?"
+  )
+    .bind(email, now - HOUR)
+    .first();
+  if (recent && recent.last && now - recent.last < AD_RESEND_MS)
+    return adJson({ ok: false, error: "too_soon", retryAfterMs: AD_RESEND_MS - (now - recent.last) }, 429);
+
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  const code = String(a[0] % 1000000).padStart(6, "0");
+  await env.STORE.prepare(
+    "INSERT INTO auth_codes (id,email,code_hash,purpose,ip,created,expires) VALUES (?,?,?,'admin',?,?,?)"
+  )
+    .bind(adUuid(), email, await mhSha256(code + (env.AUTH_SALT || "")), ip, now, now + AD_CODE_TTL_MS)
+    .run();
+
+  const sent = await mhSendLoginCode(env, email, code, "admin");
+  if (!sent.ok) return adJson({ ok: false, error: "mail_failed", detail: sent.why }, 502);
+  await adAudit(env, { email }, "admin_login_code", email, null, ip);
+  return adJson({ ok: true, expiresInMs: AD_CODE_TTL_MS });
+}
+
+async function adLoginVerify(request, env) {
+  const b = await adBody(request);
+  const email = mhNormEmail(b.email);
+  const code = String(b.code || "").trim();
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const now = adNow();
+  if (!/^\d{6}$/.test(code) || !adIsAdmin(env, email))
+    return adJson({ ok: false, error: "wrong_code" }, 400);
+
+  const row = await env.STORE.prepare(
+    "SELECT * FROM auth_codes WHERE email = ? AND purpose = 'admin' AND used = 0 AND expires > ? ORDER BY created DESC LIMIT 1"
+  )
+    .bind(email, now)
+    .first();
+  if (!row) return adJson({ ok: false, error: "code_expired" }, 400);
+  if (row.attempts >= AD_MAX_ATTEMPTS) return adJson({ ok: false, error: "too_many_attempts" }, 429);
+
+  const hash = await mhSha256(code + (env.AUTH_SALT || ""));
+  if (!adEq(hash, row.code_hash)) {
+    await env.STORE.prepare("UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?").bind(row.id).run();
+    await adAudit(env, { email }, "admin_login_failed", email, `attempt ${row.attempts + 1}`, ip);
+    return adJson({ ok: false, error: "wrong_code", left: AD_MAX_ATTEMPTS - row.attempts - 1 }, 400);
+  }
+  await env.STORE.prepare("UPDATE auth_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+
+  const token = adToken();
+  await env.STORE.prepare(
+    "INSERT INTO admin_sessions (token_hash,email,ip,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+  )
+    .bind(await mhSha256(token + (env.AUTH_SALT || "")), email, ip, now, now, now + AD_SESSION_TTL_MS)
+    .run();
+  await adAudit(env, { email }, "admin_login", email, null, ip);
+  return adJson({ ok: true, token, email, expiresAt: now + AD_SESSION_TTL_MS });
+}
+
+async function adSession(env, request) {
+  const h = request.headers.get("authorization") || "";
+  const m = h.match(/^Bearer\s+([a-f0-9]{64})$/i);
+  if (!m) return null;
+  const s = await env.STORE.prepare(
+    "SELECT * FROM admin_sessions WHERE token_hash = ? AND revoked = 0 AND expires > ?"
+  )
+    .bind(await mhSha256(m[1] + (env.AUTH_SALT || "")), adNow())
+    .first();
+  if (!s) return null;
+  if (!adIsAdmin(env, s.email)) return null; // তালিকা থেকে বাদ দিলে সেশনও অচল
+  return s;
+}
+
+/* --------------------------------------------------------------- overview */
+async function adOverview(env) {
+  const now = adNow();
+  const one = async (sql, ...args) => {
+    try {
+      const r = await env.STORE.prepare(sql).bind(...args).first();
+      return r ? Number(Object.values(r)[0]) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const [users, newToday, new7d, banned, activeSessions, devices, dlActive, dlToday, codes1h, failed1h] =
+    await Promise.all([
+      one("SELECT COUNT(*) FROM users WHERE status != 'deleted'"),
+      one("SELECT COUNT(*) FROM users WHERE created > ?", now - DAY),
+      one("SELECT COUNT(*) FROM users WHERE created > ?", now - 7 * DAY),
+      one("SELECT COUNT(*) FROM users WHERE status = 'banned'"),
+      one("SELECT COUNT(*) FROM sessions WHERE revoked = 0 AND expires > ?", now),
+      one("SELECT COUNT(*) FROM devices WHERE revoked = 0"),
+      one("SELECT COUNT(*) FROM downloads WHERE status = 'active'"),
+      one("SELECT COUNT(*) FROM downloads WHERE created > ?", now - DAY),
+      one("SELECT COUNT(*) FROM auth_codes WHERE created > ?", now - HOUR),
+      one("SELECT COALESCE(SUM(attempts),0) FROM auth_codes WHERE created > ?", now - HOUR),
+    ]);
+
+  let topIps = [];
+  let topTitles = [];
+  try {
+    topIps = (
+      await env.STORE.prepare(
+        "SELECT ip, COUNT(*) AS n, COUNT(DISTINCT email) AS emails FROM auth_codes WHERE created > ? AND ip IS NOT NULL GROUP BY ip ORDER BY n DESC LIMIT 5"
+      )
+        .bind(now - DAY)
+        .all()
+    ).results || [];
+    topTitles = (
+      await env.STORE.prepare(
+        "SELECT type, tmdb_id, COUNT(*) AS n FROM downloads WHERE created > ? GROUP BY type, tmdb_id ORDER BY n DESC LIMIT 8"
+      )
+        .bind(now - 7 * DAY)
+        .all()
+    ).results || [];
+  } catch {
+    /* খালি থাকলে ড্যাশবোর্ড শূন্য দেখাবে, ক্র্যাশ নয় */
+  }
+
+  return adJson({
+    ok: true,
+    stats: { users, newToday, new7d, banned, activeSessions, devices, dlActive, dlToday, codes1h, failed1h },
+    topIps,
+    topTitles,
+    config: await mhConfig(env, true),
+    time: new Date().toISOString(),
+  });
+}
+
+/* ------------------------------------------------------------------ users */
+async function adUsers(request, env, url) {
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+  const limit = Math.min(Number(url.searchParams.get("limit")) || 25, 100);
+  const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
+  const like = `%${q}%`;
+  const rows = q
+    ? await env.STORE.prepare(
+        "SELECT id,email,status,created,last_seen,country FROM users WHERE email LIKE ? ORDER BY created DESC LIMIT ? OFFSET ?"
+      )
+        .bind(like, limit, offset)
+        .all()
+    : await env.STORE.prepare(
+        "SELECT id,email,status,created,last_seen,country FROM users ORDER BY created DESC LIMIT ? OFFSET ?"
+      )
+        .bind(limit, offset)
+        .all();
+  return adJson({ ok: true, users: rows.results || [], limit, offset });
+}
+
+async function adUserDetail(env, id) {
+  const user = await env.STORE.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
+  if (!user) return adJson({ ok: false, error: "not_found" }, 404);
+  const now = adNow();
+  const [devices, sessions, downloads, ent] = await Promise.all([
+    env.STORE.prepare(
+      "SELECT id,name,platform,app_version,device_key,first_seen,last_seen,revoked FROM devices WHERE user_id = ? ORDER BY last_seen DESC LIMIT 20"
+    )
+      .bind(id)
+      .all(),
+    env.STORE.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND revoked = 0 AND expires > ?")
+      .bind(id, now)
+      .first(),
+    env.STORE.prepare(
+      "SELECT id,type,tmdb_id,season,episode,quality,status,created FROM downloads WHERE user_id = ? ORDER BY created DESC LIMIT 20"
+    )
+      .bind(id)
+      .all(),
+    env.STORE.prepare("SELECT * FROM v_entitlement WHERE user_id = ?").bind(id).first(),
+  ]);
+  return adJson({
+    ok: true,
+    user,
+    devices: devices.results || [],
+    activeSessions: sessions ? sessions.n : 0,
+    downloads: downloads.results || [],
+    entitlement: ent || null,
+  });
+}
+
+/**
+ * POST /v1/admin/users/create { email, password }
+ * অ্যাডমিন নিজে হাতে একটা অ্যাকাউন্ট বানান — ইমেইল প্রমাণিত ধরে নিয়ে, পাসওয়ার্ড
+ * বসিয়ে, **একটাও মেইল না পাঠিয়ে**। ইউজার শুধু ইমেইল + পাসওয়ার্ড দিয়েই ঢুকবে।
+ */
+async function adUserCreate(request, env, sess, ip) {
+  const b = await adBody(request);
+  const email = mhNormEmail(b.email);
+  const pw = String(b.password || "");
+  if (!email.includes("@") || email.length < 6) return adJson({ ok: false, error: "bad_email" }, 400);
+  const bad = mhPwFails(pw);
+  if (bad.length) return adJson({ ok: false, error: "weak_password", rules: bad }, 400);
+
+  const now = adNow();
+  const existing = await env.STORE.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  const hash = await mhPwHash(pw);
+  if (existing) {
+    await env.STORE.prepare(
+      "UPDATE users SET password_hash = ?, email_verified = 1, status = 'active', last_seen = ? WHERE id = ?"
+    ).bind(hash, now, existing.id).run();
+  } else {
+    await env.STORE.prepare(
+      "INSERT INTO users (id,email,email_verified,auth_provider,password_hash,created,last_seen) VALUES (?,?,1,'email',?,?,?)"
+    ).bind(adUuid(), email, hash, now, now).run();
+  }
+  await mhGuardClear(env, "login:" + email);
+  const row = await env.STORE.prepare("SELECT id,email FROM users WHERE email = ?").bind(email).first();
+  await adAudit(env, sess, existing ? "user_set_password" : "user_create", email, "no mail sent", ip);
+  return adJson({ ok: true, user: row, existed: !!existing });
+}
+
+async function adUserAction(request, env, sess, id, ip) {
+  const b = await adBody(request);
+  const action = String(b.action || "");
+  const now = adNow();
+  const user = await env.STORE.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
+  if (!user) return adJson({ ok: false, error: "not_found" }, 404);
+
+  // নিজের বা অন্য অ্যাডমিনের অ্যাকাউন্টে ব্যান/ডিলিট চলবে না
+  const targetIsAdmin = adIsAdmin(env, user.email);
+  if (targetIsAdmin && ["ban", "delete"].includes(action))
+    return adJson({ ok: false, error: "admin_protected" }, 403);
+
+  switch (action) {
+    case "ban":
+    case "unban": {
+      const status = action === "ban" ? "banned" : "active";
+      await env.STORE.prepare("UPDATE users SET status = ? WHERE id = ?").bind(status, id).run();
+      if (action === "ban")
+        await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ?").bind(id).run();
+      break;
+    }
+    case "logout":
+      await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ?").bind(id).run();
+      break;
+    case "reset_devices":
+      await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE user_id = ?").bind(id).run();
+      await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ?").bind(id).run();
+      break;
+    case "delete":
+      await env.STORE.prepare("UPDATE users SET status = 'deleted' WHERE id = ?").bind(id).run();
+      await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ?").bind(id).run();
+      await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE user_id = ?").bind(id).run();
+      break;
+    /**
+     * মেইল না খরচ করে কাউকে ঢোকানোর পথগুলো (v8, মালিকের চাওয়া)।
+     * -------------------------------------------------------------------------
+     * Brevo-র ফ্রি কোটা শেষ হলে বা কারো মেইল না এলে অ্যাডমিন এখান থেকেই কাজ
+     * সারতে পারেন — একটাও ইমেইল যায় না:
+     *   set_password   → অ্যাডমিন নিজেই পাসওয়ার্ড বসিয়ে দেন, ইউজার সেটা দিয়েই ঢোকে
+     *   clear_password → পাসওয়ার্ড মুছে দেওয়া (ইউজার আবার নিজের মতো বসাবে)
+     *   verify_email   → ইমেইল প্রমাণিত ধরে নেওয়া (অর্ধেক সাইন-আপ উদ্ধার)
+     *   otp_exempt     → এই ইউজার যেকোনো ফোন থেকে কোড ছাড়াই পাসওয়ার্ড বসাতে পারবে
+     *   revoke_device  → একটাই ডিভাইস সরানো (device_limit-এ আটকে গেলে)
+     */
+    case "set_password": {
+      const pw = String(b.password || "");
+      const bad = mhPwFails(pw);
+      if (bad.length) return adJson({ ok: false, error: "weak_password", rules: bad }, 400);
+      await env.STORE.prepare(
+        "UPDATE users SET password_hash = ?, email_verified = 1, status = CASE WHEN status = 'deleted' THEN 'active' ELSE status END WHERE id = ?"
+      )
+        .bind(await mhPwHash(pw), id)
+        .run();
+      await mhGuardClear(env, "login:" + user.email);
+      break;
+    }
+    case "clear_password":
+      await env.STORE.prepare("UPDATE users SET password_hash = NULL WHERE id = ?").bind(id).run();
+      break;
+    case "verify_email":
+      await env.STORE.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(id).run();
+      break;
+    case "otp_exempt": {
+      const on = b.on === false || b.on === 0 || b.on === "0" ? 0 : 1;
+      await env.STORE.prepare("UPDATE users SET otp_exempt = ? WHERE id = ?").bind(on, id).run();
+      break;
+    }
+    case "revoke_device": {
+      const dev = String(b.deviceId || "");
+      if (!dev) return adJson({ ok: false, error: "bad_input" }, 400);
+      await env.STORE.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
+        .bind(dev, id)
+        .run();
+      await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ? AND user_id = ?")
+        .bind(dev, id)
+        .run();
+      break;
+    }
+    case "plan": {
+      const plan = String(b.plan || "free");
+      const known = await env.STORE.prepare("SELECT code FROM plans WHERE code = ?").bind(plan).first();
+      if (!known) return adJson({ ok: false, error: "unknown_plan" }, 400);
+      await env.STORE.prepare("UPDATE subscriptions SET status = 'cancelled', updated = ? WHERE user_id = ? AND status = 'active'")
+        .bind(now, id)
+        .run();
+      if (plan !== "free") {
+        const days = Number(b.days) || 30;
+        await env.STORE.prepare(
+          "INSERT INTO subscriptions (id,user_id,plan,status,source,started,expires,auto_renew,created,updated) VALUES (?,?,?,'active','manual',?,?,0,?,?)"
+        )
+          .bind(adUuid(), id, plan, now, now + days * DAY, now, now)
+          .run();
+      }
+      break;
+    }
+    default:
+      return adJson({ ok: false, error: "unknown_action" }, 400);
+  }
+  /* অডিটে পাসওয়ার্ড কখনো লেখা হবে না — শুধু কী করা হলো সেটাই */
+  const safe = { ...b };
+  if (safe.password) safe.password = "***";
+  await adAudit(env, sess, "user_" + action, user.email, JSON.stringify(safe).slice(0, 200), ip);
+  return adJson({ ok: true });
+}
+
+/* -------------------------------------------------------------- downloads */
+async function adDownloads(env, url) {
+  const limit = Math.min(Number(url.searchParams.get("limit")) || 30, 100);
+  const rows = await env.STORE.prepare(
+    `SELECT d.id, d.type, d.tmdb_id, d.season, d.episode, d.quality, d.status, d.created, u.email
+     FROM downloads d LEFT JOIN users u ON u.id = d.user_id
+     ORDER BY d.created DESC LIMIT ?`
+  )
+    .bind(limit)
+    .all();
+  return adJson({ ok: true, downloads: rows.results || [] });
+}
+
+async function adDownloadRevoke(env, sess, id, ip) {
+  const row = await env.STORE.prepare("SELECT * FROM downloads WHERE id = ?").bind(id).first();
+  if (!row) return adJson({ ok: false, error: "not_found" }, 404);
+  await env.STORE.prepare("UPDATE downloads SET status = 'deleted' WHERE id = ?").bind(id).run();
+  await adAudit(env, sess, "download_revoke", id, `tmdb ${row.tmdb_id}`, ip);
+  return adJson({ ok: true });
+}
+
+/* ----------------------------------------------------------------- config */
+async function adSetConfig(request, env, sess, ip) {
+  const b = await adBody(request);
+  const changed = [];
+  for (const [k, v] of Object.entries(b)) {
+    if (k in MH_CONFIG_DEFAULTS && (await mhConfigSet(env, k, v))) changed.push(`${k}=${v}`);
+  }
+  if (!changed.length) return adJson({ ok: false, error: "nothing_changed" }, 400);
+  await adAudit(env, sess, "config", null, changed.join(", "), ip);
+  return adJson({ ok: true, config: await mhConfig(env, true), changed });
+}
+
+/* ------------------------------------------------------------------ audit */
+async function adAuditList(env, url) {
+  const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200);
+  const rows = await env.STORE.prepare(
+    "SELECT at,email,action,target,detail,ip FROM admin_audit ORDER BY at DESC LIMIT ?"
+  )
+    .bind(limit)
+    .all();
+  return adJson({ ok: true, audit: rows.results || [] });
+}
+
+/** শেষ ২৪ ঘণ্টার লগইন-চেষ্টা: abuse নজরে রাখার জন্য */
+async function adSecurity(env) {
+  const now = adNow();
+  const [recent, blocked] = await Promise.all([
+    env.STORE.prepare(
+      "SELECT email, ip, created, used, attempts, purpose FROM auth_codes WHERE created > ? ORDER BY created DESC LIMIT 50"
+    )
+      .bind(now - DAY)
+      .all(),
+    env.STORE.prepare(
+      "SELECT ip, COUNT(DISTINCT email) AS emails, COUNT(*) AS codes FROM auth_codes WHERE created > ? AND ip IS NOT NULL GROUP BY ip HAVING emails >= 3 ORDER BY emails DESC LIMIT 10"
+    )
+      .bind(now - DAY)
+      .all(),
+  ]);
+  return adJson({ ok: true, recent: recent.results || [], suspicious: blocked.results || [] });
+}
+
+
+/**
+ * POST /v1/admin/login/session — অ্যাপে সাইন-ইন করা অ্যাডমিন সোজা প্যানেলে ঢোকে।
+ * =============================================================================
+ * অ্যাপের নিজের সেশন টোকেনটাই প্রমাণ; ঐ টোকেনের ইউজার ADMIN_EMAILS-এ থাকলে
+ * অ্যাডমিন সেশন তৈরি হয় — **একটাও ইমেইল খরচ হয় না**। মালিকের অভিযোগ ঠিক এখানেই
+ * ছিল: প্যানেল খুলতেই বারবার OTP। অ্যাপের সেশন না থাকলে আগের OTP পথ আছেই।
+ */
+async function adLoginFromSession(request, env) {
+  const s = await mhUserSession(env, request);
+  if (!s) return adJson({ ok: false, error: "unauthorized" }, 401);
+  const user = await env.STORE.prepare("SELECT email, status FROM users WHERE id = ?")
+    .bind(s.user_id)
+    .first();
+  if (!user || user.status !== "active" || !adIsAdmin(env, user.email))
+    return adJson({ ok: false, error: "unauthorized" }, 401);
+
+  const now = adNow();
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const token = adToken();
+  await env.STORE.prepare(
+    "INSERT INTO admin_sessions (token_hash,email,ip,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+  )
+    .bind(await mhSha256(token + (env.AUTH_SALT || "")), mhNormEmail(user.email), ip, now, now, now + AD_SESSION_TTL_MS)
+    .run();
+  await adAudit(env, { email: user.email }, "admin_login_session", user.email, "no email sent", ip);
+  return adJson({ ok: true, token, email: user.email, expiresAt: now + AD_SESSION_TTL_MS });
+}
+
+
+/**
+ * POST /v1/admin/login/password — প্যানেলের নিজের পাসওয়ার্ড, **শূন্য মেইল**।
+ * =============================================================================
+ * মালিকের নিয়ম: প্যানেলে ঢুকতে একটাও মেইল খরচ হবে না, আর ADMIN_EMAILS-এর বাইরে
+ * কেউ প্যানেলের নামও দেখবে না।
+ *
+ * কে আমি — সেটা প্রমাণ হয় দুটোর যেকোনো একটায়:
+ *   • অ্যাপের সেশন টোকেন (Authorization: Bearer <app token>) — সাধারণ পথ, অথবা
+ *   • body-তে `email` (তখন শুধু পাসওয়ার্ডই একমাত্র পাহারা)
+ * পাসওয়ার্ড কোডে নেই, D1-তেও নেই — Worker secret `ADMIN_PASSWORD_HASH`-এ
+ * PBKDF2 হ্যাশ হিসেবে আছে (`pbkdf2$sha256$…`)। তাই রিপো বা ব্যাকআপ ফাঁস হলেও
+ * পাসওয়ার্ড বেরোয় না। ৫ বার ভুল = ১৫ মিনিট বন্ধ।
+ */
+async function adLoginPassword(request, env) {
+  const b = await adBody(request);
+  const pw = String(b.password || "");
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const now = adNow();
+
+  let email = mhNormEmail(b.email || "");
+  const s = await mhUserSession(env, request);
+  if (s) {
+    const u = await env.STORE.prepare("SELECT email, status FROM users WHERE id = ?").bind(s.user_id).first();
+    if (u && u.status === "active") email = mhNormEmail(u.email);
+  }
+  if (!email.includes("@") || !pw) return adJson({ ok: false, error: "bad_input" }, 400);
+  // অ্যাডমিন না হলে পাসওয়ার্ড ঠিক-বেঠিক কিছুই বলা হয় না — কারা অ্যাডমিন ফাঁস হয় না
+  if (!adIsAdmin(env, email)) {
+    await adAudit(env, null, "admin_login_denied", email, "not in ADMIN_EMAILS", ip);
+    return adJson({ ok: false, error: "bad_password" }, 401);
+  }
+
+  await mhEnsurePwGuard(env);
+  const key = "adminpw:" + email;
+  const g = await mhGuard(env, key, 6, 15 * 60 * 1000, 15 * 60 * 1000);
+  if (!g.ok) return adJson({ ok: false, error: "too_many_attempts", retryInMs: g.retryInMs }, 429);
+
+  const stored = await mhSecret(env, "ADMIN_PASSWORD_HASH");
+  if (!stored) return adJson({ ok: false, error: "not_configured" }, 503);
+  if (!(await mhPwOk(pw, stored))) {
+    await adAudit(env, { email }, "admin_login_failed", email, "wrong panel password", ip);
+    return adJson({ ok: false, error: "bad_password", left: Math.max(0, g.left ?? 0) }, 401);
+  }
+
+  await mhGuardClear(env, key);
+  const token = adToken();
+  await env.STORE.prepare(
+    "INSERT INTO admin_sessions (token_hash,email,ip,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+  ).bind(await mhSha256(token + (env.AUTH_SALT || "")), email, ip, now, now, now + AD_SESSION_TTL_MS).run();
+  await adAudit(env, { email }, "admin_login_password", email, "no email sent", ip);
+  return adJson({ ok: true, token, email, expiresAt: now + AD_SESSION_TTL_MS });
+}
+
+/* --------------------------------------------------------------- dispatch */
+export async function adminRoute(request, env, ctx, p) {
+  if (env.USE_ADMIN !== "1") return adJson({ error: "not_found" }, 404);
+  if (!env.STORE) return adJson({ ok: false, error: "store_unavailable" }, 503);
+
+  if (request.method === "OPTIONS")
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "authorization,content-type",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+      },
+    });
+
+  const url = new URL(request.url);
+  const ip = request.headers.get("cf-connecting-ip") || null;
+  const POST = request.method === "POST";
+  const GET = request.method === "GET";
+
+  // মালিকের নিয়ম: অ্যাডমিন প্যানেল কোনো ওয়েবসাইট নয়, শুধু অ্যাপের ভেতরে।
+  // তাই /admin ব্রাউজারে খুললে কিছুই নেই — শুধু নিচের JSON API-গুলো আছে,
+  // আর সেগুলো অ্যাডমিন টোকেন ছাড়া খোলে না।
+
+  // /admin বা অন্য কিছু — ব্রাউজারের জন্য এখানে কিছুই নেই
+  if (!p.startsWith("/v1/admin")) return new Response("Not found", { status: 404 });
+
+  await adEnsure(env);
+
+  if (p === "/v1/admin/login/request" && POST) return adLoginRequest(request, env);
+  if (p === "/v1/admin/login/verify" && POST) return adLoginVerify(request, env);
+  if (p === "/v1/admin/login/session" && POST) return adLoginFromSession(request, env);
+  if (p === "/v1/admin/login/password" && POST) return adLoginPassword(request, env);
+
+  const sess = await adSession(env, request);
+  if (!sess) return adJson({ ok: false, error: "unauthorized" }, 401);
+  await env.STORE.prepare("UPDATE admin_sessions SET last_seen = ? WHERE token_hash = ?")
+    .bind(adNow(), sess.token_hash)
+    .run();
+
+  if (p === "/v1/admin/me" && GET) return adJson({ ok: true, email: sess.email, expiresAt: sess.expires });
+  if (p === "/v1/admin/logout" && POST) {
+    await env.STORE.prepare("UPDATE admin_sessions SET revoked = 1 WHERE token_hash = ?").bind(sess.token_hash).run();
+    return adJson({ ok: true });
+  }
+  if (p === "/v1/admin/overview" && GET) return adOverview(env);
+  if (p === "/v1/admin/users" && GET) return adUsers(request, env, url);
+  if (p === "/v1/admin/downloads" && GET) return adDownloads(env, url);
+  if (p === "/v1/admin/audit" && GET) return adAuditList(env, url);
+  if (p === "/v1/admin/security" && GET) return adSecurity(env);
+  if (p === "/v1/admin/config" && GET) return adJson({ ok: true, config: await mhConfig(env, true) });
+  if (p === "/v1/admin/config" && POST) return adSetConfig(request, env, sess, ip);
+
+  if (p === "/v1/admin/users/create" && POST) return adUserCreate(request, env, sess, ip);
+
+  let m = p.match(/^\/v1\/admin\/users\/([A-Za-z0-9-]{6,64})$/);
+  if (m && GET) return adUserDetail(env, m[1]);
+  m = p.match(/^\/v1\/admin\/users\/([A-Za-z0-9-]{6,64})\/action$/);
+  if (m && POST) return adUserAction(request, env, sess, m[1], ip);
+  m = p.match(/^\/v1\/admin\/downloads\/([A-Za-z0-9-]{6,64})\/revoke$/);
+  if (m && POST) return adDownloadRevoke(env, sess, m[1], ip);
+
+  return adJson({ error: "not_found" }, 404);
+}
+
+export default { adminRoute, adAdminList };

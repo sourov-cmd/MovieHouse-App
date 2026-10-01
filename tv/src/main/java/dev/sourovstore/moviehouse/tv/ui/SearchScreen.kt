@@ -1,6 +1,18 @@
 package dev.sourovstore.moviehouse.tv.ui
 
 import androidx.compose.foundation.background
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.tv.material3.LocalContentColor
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,13 +58,11 @@ import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
 import kotlinx.coroutines.delay
@@ -67,8 +77,51 @@ private object SearchMemory {
 }
 
 /**
- * SEARCH — the system keyboard (which on Android TV / Google TV also gives voice), live
- * suggestions, and results from the same catalogue search the phone uses.
+ * The on-screen keyboard's rules, kept apart from the UI so they are unit-tested.
+ * Letters a-z then digits, six across (the layout Netflix / YouTube TV use), lower case
+ * because catalogue search ignores case.
+ */
+internal object SearchKeys {
+    const val MAX = 80
+    const val COLUMNS = 6
+    val LETTERS: List<Char> = ('a'..'z') + ('1'..'9') + '0'
+    fun type(q: String, ch: Char): String = (q + ch).take(MAX)
+    /** One space between words; never a leading or doubled space. */
+    fun space(q: String): String = if (q.isEmpty() || q.endsWith(' ')) q else (q + ' ').take(MAX)
+    fun delete(q: String): String = q.dropLast(1)
+    /** A key from a real keyboard or the remote's number pad: what it types, or null. */
+    fun charOf(unicode: Int): Char? {
+        if (unicode <= 0) return null
+        val c = unicode.toChar()
+        return when {
+            c == ' ' -> ' '
+            c.isLetterOrDigit() -> c.lowercaseChar()
+            c in "-'&.:" -> c
+            else -> null
+        }
+    }
+    private val EXPLICIT = listOf("sex", "xxx", "porn", "nude", "naked", "hentai", "erotic", "nsfw", "18+", "boob", "ullu")
+    /**
+     * Their suggestion words are not rated. On a family TV a phrase like "xxx …" never shows
+     * unless this TV has opted in to adult titles (Settings.adultOnHome: Family Mode off,
+     * consent given, age confirmed) — the same gate the adult shelves use.
+     */
+    fun explicit(s: String): Boolean { val l = s.lowercase(); return EXPLICIT.any { it in l } }
+    fun suggestionsFor(all: List<String>, typed: String, adultOk: Boolean): List<String> =
+        all.filter { !it.equals(typed, true) && (adultOk || !explicit(it)) }
+    /** The box shows the end of a long query, the way a TV search box scrolls. */
+    fun shown(q: String, room: Int = 24): String = if (q.length <= room) q else "\u2026" + q.takeLast(room - 1)
+}
+
+/**
+ * SEARCH, BUILT FOR THE REMOTE (v1.2, 2026-10-02)
+ * --------------------------------------------------------------------------------------
+ * The big TV apps never send a remote to the phone-style system keyboard: it covers half the
+ * screen and takes over the D-pad. Here the keyboard is part of the page — letters and digits
+ * six across, then Space / Delete / Clear, then Voice (when the TV has voice input) and
+ * Keyboard (the system keyboard, for Bangla and other scripts). Results update as you type;
+ * Right goes from the keys to the posters, Left comes back to the same key. A real keyboard
+ * or the remote's number keys type straight in.
  */
 @Composable
 fun SearchScreen(onOpen: (Card) -> Unit) {
@@ -79,11 +132,28 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(0) }
     var instant by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
+    var editing by remember { mutableStateOf(false) }
+    var inside by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     var top by remember { mutableStateOf(SearchMemory.top) }
-    var fieldFocused by remember { mutableStateOf(false) }
-    val fieldFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    val fieldFr = remember { FocusRequester() }
+    val firstKey = remember { FocusRequester() }
+    val sysKey = remember { FocusRequester() }
+    val ctx = LocalContext.current
+    val voiceIntent = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a film, series or song")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    }
+    // Shown only where the TV really has voice input (Google TV, most Android TV boxes);
+    // plain AOSP boxes without a recogniser get no dead button.
+    val canVoice = remember { runCatching { voiceIntent.resolveActivity(ctx.packageManager) != null }.getOrDefault(false) }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+        if (said.isNotEmpty()) { query = said.take(SearchKeys.MAX); instant = true; now++ }
+    }
+    fun set(q: String, now0: Boolean = false) { query = q; if (now0) { instant = true; now++ } }
 
     LaunchedEffect(Unit) {
         if (top.isEmpty()) {
@@ -93,19 +163,20 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
         }
     }
     // Typing pauses for 600 ms before a search goes out: one request per word, not per letter.
-    // The keyboard's Search key skips the pause ([now] changes).
+    // Search / a suggestion / voice skip the pause ([now] changes).
     // Their search answers at most 20 a page (MovieBoxMobile.PER_PAGE_MAX — more is refused
     // with HTTP 400 LIMIT_EXCEED, which is why asking for 30 once showed "Nothing found"),
     // so the first page shows at once and the second is added behind it.
     LaunchedEffect(query, now) {
         SearchMemory.query = query
         val q = query.trim()
-        if (q.length < 2) { results = emptyList(); suggestions = emptyList(); failed = false; return@LaunchedEffect }
+        if (q.length < 2) { results = emptyList(); suggestions = emptyList(); failed = false; loading = false; return@LaunchedEffect }
         if (!instant) delay(600)
         instant = false
         loading = true; failed = false
-        suggestions = runCatching { MovieBoxClient.searchSuggest(q, 8) }.getOrNull().orEmpty()
-            .filter { !it.equals(q, true) }
+        suggestions = SearchKeys.suggestionsFor(
+            runCatching { MovieBoxClient.searchSuggest(q, 8) }.getOrNull().orEmpty(), q, Settings.adultOnHome(),
+        )
         val first = runCatching { MovieBoxClient.catalogueSearch(q, MovieBoxMobile.PER_PAGE_MAX, "All", 1) }
         failed = first.isFailure
         var got = MovieBoxCards.cards(first.getOrNull().orEmpty(), collapseEditions = false)
@@ -120,63 +191,129 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
             if (more.isNotEmpty() && query.trim() == q) { got = got + more; results = got; SearchMemory.results = got }
         }
     }
+    // Keyboard key: the system keyboard comes up in the box; Search / Up / Down bring the
+    // remote back to the on-screen keys.
+    LaunchedEffect(editing) {
+        if (editing) { if (fieldFr.focusSoon()) keyboard?.show() else editing = false }
+    }
+    fun leaveField() { keyboard?.hide(); runCatching { sysKey.requestFocus() }; editing = false }
 
     val shown = if (query.trim().length >= 2) results else top
-    // Two panes, the way TV search is laid out: what you type on the left, whole posters on
-    // the right (four across, whole rows only — see PosterGrid).
-    Row(Modifier.fillMaxSize().background(Mh.Bg)) {
+    val key = 38.dp
+    val gap = 5.dp
+    Row(
+        Modifier.fillMaxSize().background(Mh.Bg)
+            .onFocusChanged { inside = it.hasFocus }
+            // A real keyboard, or the remote's number keys, types straight in from anywhere on
+            // the page (not while the system keyboard owns the box — it types there itself).
+            .onPreviewKeyEvent {
+                if (editing || it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (it.key == Key.Backspace) { set(SearchKeys.delete(query)); return@onPreviewKeyEvent true }
+                val ch = SearchKeys.charOf(it.nativeKeyEvent.unicodeChar) ?: return@onPreviewKeyEvent false
+                set(if (ch == ' ') SearchKeys.space(query) else SearchKeys.type(query, ch)); true
+            },
+    ) {
         Column(
-            Modifier.width(300.dp).fillMaxHeight().padding(start = 40.dp, top = 40.dp, end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.width(key * SearchKeys.COLUMNS + gap * (SearchKeys.COLUMNS - 1) + 48.dp).fillMaxHeight()
+                .padding(start = 32.dp, top = 24.dp, end = 16.dp),
         ) {
-            Text("Search", style = MaterialTheme.typography.headlineMedium)
+            // The search box: shows what is typed; focusable only after Keyboard is pressed.
             BasicTextField(
                 value = query,
-                onValueChange = { query = it.take(80) },
+                onValueChange = { set(it.take(SearchKeys.MAX)) },
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 19.sp, fontFamily = Inter),
+                textStyle = TextStyle(color = Color.White, fontSize = 18.sp, fontFamily = Inter),
                 cursorBrush = SolidColor(Mh.Red),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                // Search key: run it now, put the keyboard away and step over to the results.
-                keyboardActions = KeyboardActions(onSearch = {
-                    instant = true; now++; keyboard?.hide(); focus.moveFocus(FocusDirection.Right)
-                }),
-                modifier = Modifier.fillMaxWidth().focusRequester(fieldFr).onFocusChanged { fieldFocused = it.isFocused }
-                    // With the keyboard closed, Down leaves the field for the suggestions
-                    // (a text field otherwise keeps the D-pad for its cursor).
+                keyboardActions = KeyboardActions(onSearch = { instant = true; now++; leaveField() }),
+                modifier = Modifier.fillMaxWidth()
+                    .focusProperties { canFocus = editing }
+                    .focusRequester(fieldFr)
+                    .onFocusChanged { if (!it.isFocused && editing) editing = false }
                     .onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
-                            focus.moveFocus(FocusDirection.Down); true
+                        if (it.type == KeyEventType.KeyDown && (it.key == Key.DirectionDown || it.key == Key.DirectionUp)) {
+                            leaveField(); true
                         } else false
                     },
                 decorationBox = { inner ->
                     Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (fieldFocused) Color(0x40FFFFFF) else Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().height(44.dp)
+                            .background(if (editing) Color(0x40FFFFFF) else Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         androidx.tv.material3.Icon(TvIcons.NavSearch, null, tint = Mh.TextSecondary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
-                        Box {
-                            if (query.isEmpty()) Text("Movies, series, music", style = MaterialTheme.typography.titleMedium, color = Mh.TextDim)
-                            inner()
+                        Box(Modifier.weight(1f)) {
+                            if (editing) inner()
+                            else if (query.isEmpty()) Text("Movies, series, music", style = MaterialTheme.typography.titleMedium, color = Mh.TextDim, maxLines = 1)
+                            else Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(SearchKeys.shown(query), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1)
+                                Box(Modifier.padding(start = 2.dp).width(2.dp).height(20.dp).background(Mh.Red))
+                            }
                         }
                     }
                 },
             )
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier.focusRestorer().focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                SearchKeys.LETTERS.chunked(SearchKeys.COLUMNS).forEachIndexed { r, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        row.forEachIndexed { c, ch ->
+                            KeyCap(
+                                width = key, height = key,
+                                modifier = if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier,
+                                onClick = { set(SearchKeys.type(query, ch)) },
+                            ) { Text(ch.toString(), style = MaterialTheme.typography.titleMedium, color = LocalContentColor.current) }
+                        }
+                    }
+                }
+                val span3 = key * 3 + gap * 2
+                val span2 = key * 2 + gap
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    KeyCap(span2, key, onClick = { set(SearchKeys.space(query)) }) { KeyLabel("Space") }
+                    KeyCap(span2, key, onClick = { set(SearchKeys.delete(query)) }, label = "Delete") {
+                        androidx.tv.material3.Icon(TvIcons.Backspace, "Delete", modifier = Modifier.size(22.dp), tint = LocalContentColor.current)
+                    }
+                    KeyCap(span2, key, onClick = { set("") }) { KeyLabel("Clear") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    if (canVoice) {
+                        KeyCap(span3, key, onClick = { runCatching { voice.launch(voiceIntent) } }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.tv.material3.Icon(TvIcons.Mic, null, modifier = Modifier.size(20.dp), tint = LocalContentColor.current)
+                                Spacer(Modifier.width(6.dp)); KeyLabel("Voice")
+                            }
+                        }
+                    }
+                    KeyCap(
+                        if (canVoice) span3 else key * 6 + gap * 5, key,
+                        modifier = Modifier.focusRequester(sysKey),
+                        onClick = { editing = true },
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.tv.material3.Icon(TvIcons.Keyboard, null, modifier = Modifier.size(20.dp), tint = LocalContentColor.current)
+                            Spacer(Modifier.width(6.dp)); KeyLabel("Keyboard")
+                        }
+                    }
+                }
+            }
             if (suggestions.isNotEmpty()) {
-                androidx.compose.foundation.lazy.LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.focusRestorer().focusGroup(),
                 ) {
-                    items(suggestions.take(7), key = { it }) { sug -> SuggestionRow(sug) { query = sug; instant = true; now++ } }
+                    suggestions.take(3).forEach { sug -> SuggestionRow(sug) { set(sug, now0 = true) } }
                 }
             }
         }
         PosterGrid(
             shown, SCREEN, modifier = Modifier.weight(1f), start = 12.dp, end = 28.dp, headerHeight = 64.dp, columns = 5,
-            autoFocusFirst = query.isBlank(),
+            autoFocusFirst = false,
             header = {
                 Text(
                     when {
@@ -187,18 +324,54 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
                         else -> "Results for \u201c${query.trim()}\u201d"
                     },
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 36.dp),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 32.dp),
                 )
             },
             onClick = onOpen,
         )
     }
-    // Opening Search does NOT put focus in the field: on a TV that pops the keyboard up at once
-    // and the keyboard then owns the D-pad (Left/Right type letters instead of leaving the page).
-    // Focus starts on the first popular title; Left or Up reaches the field, and OK on it types.
+    // First visit: focus on "a", the way TV search opens. Coming back from a result: that
+    // poster takes focus again (FocusMemory); if it is no longer there, "a" does.
     LaunchedEffect(Unit) {
-        FocusMemory.arm(SCREEN)
-        if (FocusMemory.lastOf(SCREEN) == null && shown.isEmpty()) fieldFr.focusSoon()
+        // The memory is armed only for this moment: left armed, a remembered poster would
+        // grab focus later, whenever it reappeared in the results (seen in the lab after Clear).
+        if (FocusMemory.lastOf(SCREEN) == null) { FocusMemory.disarm(SCREEN); firstKey.focusSoon() }
+        else {
+            FocusMemory.arm(SCREEN)
+            delay(900)
+            FocusMemory.disarm(SCREEN)
+            if (!inside) firstKey.focusSoon()
+        }
+    }
+}
+
+@Composable
+private fun KeyLabel(text: String) =
+    Text(text, style = MaterialTheme.typography.titleSmall, color = LocalContentColor.current, maxLines = 1)
+
+/** One key of the on-screen keyboard: dim at rest, white when the remote is on it. */
+@Composable
+private fun KeyCap(
+    width: Dp, height: Dp,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color(0x1AFFFFFF), contentColor = Color.White,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+            pressedContainerColor = Color(0xFFDDDDDD), pressedContentColor = Color.Black,
+        ),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        modifier = modifier.width(width).height(height)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
     }
 }
 
@@ -215,6 +388,6 @@ private fun SuggestionRow(text: String, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
     }
 }

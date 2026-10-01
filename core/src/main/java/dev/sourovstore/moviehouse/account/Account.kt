@@ -320,6 +320,26 @@ object Account {
         return res
     }
 
+    /**
+     * SIGN IN WITH THE PHONE (TV, 2026-10-01). The TV asks mh-account for a short code and a
+     * QR (`/v1/tvlink/start`, with this device's identity, so the session the phone approves
+     * is THIS device's slot), then asks every few seconds (`/v1/tvlink/poll`) until the phone
+     * has signed in on the link page. The session that comes back is adopted exactly like a
+     * password sign-in. Additive only: the phone app never calls these.
+     */
+    suspend fun linkStart(): LinkStart = runCatching {
+        json.decodeFromString<LinkStart>(call("/v1/tvlink/start", "{\"device\":${deviceJson()}}", auth = null))
+    }.getOrElse { LinkStart(ok = false, error = "network") }
+
+    suspend fun linkPoll(code: String, poll: String): LinkPoll {
+        val raw = runCatching {
+            call("/v1/tvlink/poll", "{\"code\":${q(code)},\"poll\":${q(poll)}}", auth = null)
+        }.getOrElse { return LinkPoll(ok = false, error = "network") }
+        val p = runCatching { json.decodeFromString<LinkPoll>(raw) }.getOrElse { LinkPoll(ok = false, error = "bad_answer") }
+        if (p.ok && p.status == "done" && p.session != null && !p.email.isNullOrBlank()) adopt(p.session, p.email)
+        return p
+    }
+
     /** সেশন পাওয়া গেলে সেটা ফোনে বসিয়ে দেওয়া — সব পথের শেষ ধাপ একই। */
     private fun adopt(res: VerifyResult, mail: String): VerifyResult {
         if (res.ok && res.token != null) {
@@ -438,6 +458,30 @@ data class VerifyResult(
     val next: String? = null,
     /** device_limit হলে — কোন কোন ফোন স্লট নিয়ে আছে */
     val deviceList: List<DeviceInfo> = emptyList(),
+)
+
+/** `/v1/tvlink/start` (TV sign-in with the phone). */
+@Serializable
+data class LinkStart(
+    val ok: Boolean = false,
+    val code: String = "",
+    val poll: String = "",
+    val url: String = "",
+    val expiresAt: Long = 0,
+    /** Seconds the code lives — counted on the TV's own clock, which may be wrong by hours. */
+    val expiresIn: Int = 600,
+    val interval: Int = 3,
+    val error: String? = null,
+)
+
+/** `/v1/tvlink/poll`: "waiting" until the phone signs in, then "done" with the session. */
+@Serializable
+data class LinkPoll(
+    val ok: Boolean = false,
+    val status: String = "",
+    val email: String? = null,
+    val session: VerifyResult? = null,
+    val error: String? = null,
 )
 
 /** device_limit-এর উত্তরে সার্ভার যে ফোনগুলোর তালিকা পাঠায় (ইউজার একটা বেছে সরাবে) */
