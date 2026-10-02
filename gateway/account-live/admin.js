@@ -482,31 +482,29 @@ async function adSecurity(env) {
 
 
 /**
- * POST /v1/admin/login/session — অ্যাপে সাইন-ইন করা অ্যাডমিন সোজা প্যানেলে ঢোকে।
+ * POST /v1/admin/login/session — বন্ধ করা হয়েছে (২০২৬-০৯-০৯)।
  * =============================================================================
- * অ্যাপের নিজের সেশন টোকেনটাই প্রমাণ; ঐ টোকেনের ইউজার ADMIN_EMAILS-এ থাকলে
- * অ্যাডমিন সেশন তৈরি হয় — **একটাও ইমেইল খরচ হয় না**। মালিকের অভিযোগ ঠিক এখানেই
- * ছিল: প্যানেল খুলতেই বারবার OTP। অ্যাপের সেশন না থাকলে আগের OTP পথ আছেই।
+ * আগে এটা অ্যাপের সেশন টোকেন দেখেই পুরো অ্যাডমিন প্যানেল খুলে দিত। সুবিধা ছিল,
+ * কিন্তু ফাঁকটা মারাত্মক: মালিকের ফোন বা তার একটা সেশন টোকেন যদি একবার কারো
+ * হাতে পড়ে, তাহলে তার হাতে চলে যায় ইউজার ব্যান, পাসওয়ার্ড বসানো, প্ল্যান বদল,
+ * এমনকি রানটাইম কনফিগ — কোনো দ্বিতীয় প্রমাণ ছাড়াই। বড় প্লাটফর্মে অ্যাডমিন কাজে
+ * ঢোকার সময় আবার পাসওয়ার্ড চাওয়া হয় (step-up) ঠিক এই কারণেই।
+ *
+ * এখন প্যানেলের দরজা দুটোই দ্বিতীয় প্রমাণ চায়:
+ *   • `/v1/admin/login/password` — প্যানেলের নিজের পাসওয়ার্ড (কোনো মেইল নয়)
+ *   • `/v1/admin/login/request` + `/verify` — শুধু পাসওয়ার্ড হারালে, শেষ ভরসা
+ * চেষ্টাটা audit-এ লেখা থাকে, যাতে কেউ পুরনো পথ ধরে দেখলে সেটা চোখে পড়ে।
  */
 async function adLoginFromSession(request, env) {
-  const s = await mhUserSession(env, request);
-  if (!s) return adJson({ ok: false, error: "unauthorized" }, 401);
-  const user = await env.STORE.prepare("SELECT email, status FROM users WHERE id = ?")
-    .bind(s.user_id)
-    .first();
-  if (!user || user.status !== "active" || !adIsAdmin(env, user.email))
-    return adJson({ ok: false, error: "unauthorized" }, 401);
-
-  const now = adNow();
   const ip = request.headers.get("cf-connecting-ip") || null;
-  const token = adToken();
-  await env.STORE.prepare(
-    "INSERT INTO admin_sessions (token_hash,email,ip,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
-  )
-    .bind(await mhSha256(token + (env.AUTH_SALT || "")), mhNormEmail(user.email), ip, now, now, now + AD_SESSION_TTL_MS)
-    .run();
-  await adAudit(env, { email: user.email }, "admin_login_session", user.email, "no email sent", ip);
-  return adJson({ ok: true, token, email: user.email, expiresAt: now + AD_SESSION_TTL_MS });
+  const s = await mhUserSession(env, request);
+  let email = null;
+  if (s) {
+    const user = await env.STORE.prepare("SELECT email FROM users WHERE id = ?").bind(s.user_id).first();
+    email = user ? mhNormEmail(user.email) : null;
+  }
+  await adAudit(env, email ? { email } : null, "admin_login_session_blocked", email, "step-up required", ip);
+  return adJson({ ok: false, error: "password_required" }, 401);
 }
 
 

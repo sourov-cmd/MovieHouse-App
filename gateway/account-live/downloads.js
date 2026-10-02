@@ -90,7 +90,7 @@ function dlAllowed(entQuality, srcQuality) {
 }
 
 /** গেটওয়ের /v1/play থেকে ডাউনলোডযোগ্য (single-file) সোর্স বাছাই */
-async function dlPickSource(env, type, id, season, episode, wantQuality, entQuality) {
+async function dlPickSource(env, type, id, season, episode, wantQuality, entQuality, auth) {
   const base = (env.API_BASE || "https://api.sourovstore.dev").replace(/\/$/, "");
   let url = `${base}/v1/play/${encodeURIComponent(type)}/${encodeURIComponent(id)}?full=1`;
   if (season) url += `&season=${encodeURIComponent(season)}`;
@@ -98,7 +98,10 @@ async function dlPickSource(env, type, id, season, episode, wantQuality, entQual
 
   // The gateway only answers a MovieHouse app UA or an ops key (worker.js, isOurs), so
   // "MovieHouse-Downloads/1" was answered 403 and every call here failed with play_403.
-  const r = await fetch(url, { headers: { "user-agent": "MovieHouse-Android/1.1.5 (downloads)" } });
+  // api_auth="on" হলে /v1/play অ্যাকাউন্ট চায় — যে ইউজার চাইছে তার নিজের টোকেনটাই পাঠানো হয়।
+  const h = { "user-agent": "MovieHouse-Android/1.1.5 (downloads)" };
+  if (auth && /^Bearer\s+[a-f0-9]{64}$/i.test(auth)) h.authorization = auth;
+  const r = await fetch(url, { headers: h });
   if (!r.ok) return { error: `play_${r.status}` };
   const data = await r.json();
 
@@ -169,7 +172,7 @@ async function dlAuthorize(request, env) {
     .bind(s.user_id, type, Number(id) || 0, season || 0, episode || 0)
     .first();
 
-  const picked = await dlPickSource(env, type, id, season, episode, b.quality, ent.download_quality);
+  const picked = await dlPickSource(env, type, id, season, episode, b.quality, ent.download_quality, request.headers.get("authorization"));
   if (picked.error)
     return dlJson(
       { ok: false, error: picked.error, hint: "This title has no downloadable (single-file) source right now." },
@@ -298,7 +301,8 @@ async function dlRefresh(request, env) {
 
   const ent = await dlEntitlement(env, s.user_id);
   const picked = await dlPickSource(
-    env, row.type, String(row.tmdb_id), row.season, row.episode, row.quality, ent.download_quality
+    env, row.type, String(row.tmdb_id), row.season, row.episode, row.quality, ent.download_quality,
+    request.headers.get("authorization")
   );
   if (picked.error) return dlJson({ ok: false, error: picked.error }, 409);
   return dlJson({
