@@ -203,8 +203,8 @@ class TvRulesTest {
 
     @Test fun versionIsTheTvLine() {
         val p = File("version.properties").readText()
-        assertTrue(p.contains("versionCode=3"))
-        assertTrue(p.contains("versionName=1.2.0"))
+        assertTrue(p.contains("versionCode=4"))
+        assertTrue(p.contains("versionName=1.2.1"))
     }
 
     /** v1.2: every kind of shelf is shown (v1.1 dropped all but films and series). */
@@ -267,5 +267,14 @@ class TvRulesTest {
         val sug = listOf("hindi", "xxx sex videos hindi", "Sex anime hindi", "romantic movies hindi")
         assertEquals(listOf("romantic movies hindi"), k.suggestionsFor(sug, "hindi", adultOk = false))
         assertEquals(3, k.suggestionsFor(sug, "hindi", adultOk = true).size)
+        // v1.2.1: up to eight, trimmed, no repeats (any case), never the typed words themselves.
+        val many = (1..12).map { "spider $it" } + listOf("Spider 1", " spider ", "")
+        val out = k.suggestionsFor(many, "spider", adultOk = false)
+        assertEquals(k.SUGGESTIONS, out.size)
+        assertEquals(out.map { it.lowercase() }.distinct(), out.map { it.lowercase() })
+        assertTrue(out.none { it.isBlank() || it.equals("spider", true) })
+        // One title in several spellings shows once, in its properly written form.
+        val dup = listOf("spider-man brand new day", "Spider-Man: Brand New Day", "Spider", "spider man", "Spider-Man")
+        assertEquals(listOf("Spider-Man: Brand New Day", "Spider-Man"), k.suggestionsFor(dup, "spider", adultOk = false))
     }
 }

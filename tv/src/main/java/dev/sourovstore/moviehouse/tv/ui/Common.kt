@@ -680,6 +680,8 @@ fun PosterGrid(
     captionOf: (MhCard) -> String? = { null },
     badgeOf: (MhCard) -> String? = { null },
     autoFocusFirst: Boolean = true,
+    /** Lets the screen move the remote to the first card (Search after a suggestion). */
+    firstFocus: FocusRequester? = null,
     onNeedMore: (() -> Unit)? = null,
     onClick: (MhCard) -> Unit,
 ) {
@@ -716,7 +718,8 @@ fun PosterGrid(
                     itemsIndexed(cards, key = { i, c -> cardKey(c) + "#" + i }, contentType = { _, _ -> "poster" }) { i, c ->
                         PosterCard(
                             c, screen, width = fit.cardW, progress = progressOf(c), caption = captionOf(c),
-                            badge = badgeOf(c), autoFocus = autoFocusFirst && i == 0, onClick = onClick,
+                            badge = badgeOf(c), autoFocus = autoFocusFirst && i == 0,
+                            focusRequester = if (i == 0) firstFocus else null, onClick = onClick,
                         )
                     }
                 }

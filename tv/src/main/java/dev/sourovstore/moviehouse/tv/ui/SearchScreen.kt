@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -107,8 +110,26 @@ internal object SearchKeys {
      * consent given, age confirmed) — the same gate the adult shelves use.
      */
     fun explicit(s: String): Boolean { val l = s.lowercase(); return EXPLICIT.any { it in l } }
-    fun suggestionsFor(all: List<String>, typed: String, adultOk: Boolean): List<String> =
-        all.filter { !it.equals(typed, true) && (adultOk || !explicit(it)) }
+    /** How many suggestions the chip row shows (v1.2.1: all that are asked for, not three). */
+    const val SUGGESTIONS = 8
+    /** Letters and digits only, lower case: "Spider-Man: Brand New Day" == "spider-man brand new day". */
+    fun same(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+    /**
+     * Their list often repeats one title in other spellings; each title shows once, in the
+     * properly written form when there is one (the variant with capitals), in their order.
+     */
+    fun suggestionsFor(all: List<String>, typed: String, adultOk: Boolean): List<String> {
+        val t = same(typed)
+        val groups = LinkedHashMap<String, String>()
+        for (raw in all) {
+            val s = raw.trim()
+            val k = same(s)
+            if (k.isEmpty() || k == t || (!adultOk && explicit(s))) continue
+            val had = groups[k]
+            if (had == null || (had.none { it.isUpperCase() } && s.any { it.isUpperCase() })) groups[k] = s
+        }
+        return groups.values.take(SUGGESTIONS)
+    }
     /** The box shows the end of a long query, the way a TV search box scrolls. */
     fun shown(q: String, room: Int = 24): String = if (q.length <= room) q else "\u2026" + q.takeLast(room - 1)
 }
@@ -139,6 +160,10 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
     val fieldFr = remember { FocusRequester() }
     val firstKey = remember { FocusRequester() }
     val sysKey = remember { FocusRequester() }
+    val firstPoster = remember { FocusRequester() }
+    // A suggestion was chosen: when its results come in, the remote goes to the first poster
+    // (the chosen chip itself disappears from the new suggestions, so focus must not stay on it).
+    var toResults by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val voiceIntent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -170,12 +195,14 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
     LaunchedEffect(query, now) {
         SearchMemory.query = query
         val q = query.trim()
-        if (q.length < 2) { results = emptyList(); suggestions = emptyList(); failed = false; loading = false; return@LaunchedEffect }
+        if (q.length < 2) { results = emptyList(); suggestions = emptyList(); failed = false; loading = false; toResults = false; return@LaunchedEffect }
         if (!instant) delay(600)
         instant = false
         loading = true; failed = false
-        suggestions = SearchKeys.suggestionsFor(
-            runCatching { MovieBoxClient.searchSuggest(q, 8) }.getOrNull().orEmpty(), q, Settings.adultOnHome(),
+        // Kept aside until the results are in: the chip row (and the chip the remote may be on)
+        // stays as it was while "Searching…" shows, then both change together.
+        val nextSuggestions = SearchKeys.suggestionsFor(
+            runCatching { MovieBoxClient.searchSuggest(q, SearchKeys.SUGGESTIONS) }.getOrNull().orEmpty(), q, Settings.adultOnHome(),
         )
         val first = runCatching { MovieBoxClient.catalogueSearch(q, MovieBoxMobile.PER_PAGE_MAX, "All", 1) }
         failed = first.isFailure
@@ -183,6 +210,11 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
             .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
         results = got; SearchMemory.results = got
         loading = false
+        if (toResults) {
+            toResults = false
+            if (got.isNotEmpty()) firstPoster.focusSoon() else firstKey.focusSoon()
+        }
+        suggestions = nextSuggestions
         if (got.size >= MovieBoxMobile.PER_PAGE_MAX / 2) {
             val second = runCatching { MovieBoxClient.catalogueSearch(q, MovieBoxMobile.PER_PAGE_MAX, "All", 2) }.getOrNull().orEmpty()
             val have = got.map { cardKey(it) }.toSet()
@@ -247,8 +279,14 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
                         Box(Modifier.weight(1f)) {
                             if (editing) inner()
                             else if (query.isEmpty()) Text("Movies, series, music", style = MaterialTheme.typography.titleMedium, color = Mh.TextDim, maxLines = 1)
-                            else Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(SearchKeys.shown(query), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1)
+                            // A query wider than the box shows its end (where the typing is), the
+                            // way TV search boxes scroll; a short one starts at the left.
+                            else Row(
+                                Modifier.clipToBounds()
+                                    .wrapContentWidth(Alignment.End, unbounded = true),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(SearchKeys.shown(query), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, softWrap = false)
                                 Box(Modifier.padding(start = 2.dp).width(2.dp).height(20.dp).background(Mh.Red))
                             }
                         }
@@ -301,20 +339,17 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
                     }
                 }
             }
-            if (suggestions.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.focusRestorer().focusGroup(),
-                ) {
-                    suggestions.take(3).forEach { sug -> SuggestionRow(sug) { set(sug, now0 = true) } }
-                }
-            }
         }
+        // Suggestions sit in one row above the results (the Google TV / Prime Video layout): all
+        // of them fit, long names are never cut, and nothing competes with the keyboard for room
+        // on TVs with a large font. Right from the top keys, or Up from the first posters, lands here.
+        val chips = query.trim().length >= 2 && suggestions.isNotEmpty()
         PosterGrid(
-            shown, SCREEN, modifier = Modifier.weight(1f), start = 12.dp, end = 28.dp, headerHeight = 64.dp, columns = 5,
-            autoFocusFirst = false,
+            shown, SCREEN, modifier = Modifier.weight(1f), start = 12.dp, end = 28.dp,
+            headerHeight = if (chips) 120.dp else 64.dp, columns = 5,
+            autoFocusFirst = false, firstFocus = firstPoster,
             header = {
+              Column {
                 Text(
                     when {
                         query.trim().length < 2 -> "Popular searches"
@@ -327,6 +362,18 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 32.dp),
                 )
+                if (chips) {
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().focusRestorer().focusGroup(),
+                    ) {
+                        items(suggestions, key = { it }) { sug ->
+                            SuggestionChip(sug) { toResults = true; set(sug, now0 = true) }
+                        }
+                    }
+                }
+              }
             },
             onClick = onOpen,
         )
@@ -375,19 +422,28 @@ private fun KeyCap(
     }
 }
 
+/** One suggestion: a pill with a search mark, white when the remote is on it. */
 @Composable
-private fun SuggestionRow(text: String, onClick: () -> Unit) {
+private fun SuggestionChip(text: String, onClick: () -> Unit) {
     androidx.tv.material3.Surface(
         onClick = onClick,
-        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent, contentColor = Mh.TextSecondary,
+            containerColor = Color(0x1FFFFFFF), contentColor = Mh.TextSecondary,
             focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+            pressedContainerColor = Color(0xFFDDDDDD), pressedContentColor = Color.Black,
         ),
         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        modifier = Modifier.fillMaxWidth(),
+        // At least 36 dp, taller when the TV's font is large: the name is never clipped.
+        modifier = Modifier.heightIn(min = 36.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+        Row(
+            Modifier.heightIn(min = 36.dp).padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.tv.material3.Icon(TvIcons.NavSearch, null, modifier = Modifier.size(16.dp), tint = LocalContentColor.current)
+            Spacer(Modifier.width(8.dp))
+            Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 1, color = LocalContentColor.current)
+        }
     }
 }
