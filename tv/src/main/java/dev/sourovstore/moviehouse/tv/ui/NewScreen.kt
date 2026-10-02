@@ -116,7 +116,7 @@ val TV_WHATS_NEW = listOf(
     WhatsNewItem(TvIcons.NavCategories, "Every category is full", "Cricket, Football, Fight Zone, Sports, Game and ShortTV now have all their shelves."),
     WhatsNewItem(TvIcons.Play, "A better player", "The controls work from the first second, menus keep focus, and seeking shows the time. Picture: Fit, Fill or Stretch."),
     WhatsNewItem(TvIcons.NavHome, "A bigger home", "The title's picture across the whole screen, and Back no longer closes the app by accident."),
-    WhatsNewItem(TvIcons.NavSearch, "Search made for the remote", "Letters on the screen, results as you type, and voice where the TV has it."),
+    WhatsNewItem(TvIcons.NavSearch, "Search made for the remote", "Letters on the screen, results as you type, all suggestions in one row above them, and voice where the TV has it."),
     WhatsNewItem(TvIcons.NavClips, "Like clips, clearer settings", "Like a clip with one press, same count as the phone. Switches and lists in Settings."),
 )
 
