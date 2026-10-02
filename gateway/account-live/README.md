@@ -1,7 +1,31 @@
 # account.sourovstore.dev, exactly as deployed
 
 This folder is the source of the Cloudflare Worker `mh-account` (account 2a32b6fb…) **as it
-runs live**, build `mh-account-2026-10-02-tvlink`, deployed 2026-10-01 20:59 UTC.
+runs live**, build `mh-account-2026-10-02-hardening`, deployed 2026-10-02 05:16 UTC
+(previous build `mh-account-2026-10-02-tvlink`, 2026-10-01 20:59 UTC).
+
+## 2026-10-02 hardening (owner-approved)
+
+Downloaded from Cloudflare first, patched, tested, deployed, then downloaded again and
+compared byte for byte with this folder.
+
+- `admin.js`: `/v1/admin/login/session` is closed. An app token from an `ADMIN_EMAILS`
+  account no longer gives an admin session; the answer is 401 `password_required` and the
+  attempt is written to the audit log. The phone app (1.1.1+) never used this route; the
+  owner signs in with the panel password or the e-mail code as before.
+- `auth.js` + `account-worker.js`: `/v1/internal/session-check` (POST, Bearer token) for
+  moviehouse-api. 200 `{ok,userId,deviceId}` for a real session, 401 otherwise. It is routed
+  before the version gate, so tokens from older app versions are still judged correctly.
+- `config.js`: `api_auth` default `"off"` (the api reads it from D1 `app_config`).
+- `downloads.js`: `dlPickSource` forwards the caller's Bearer token to `/v1/play`, so the
+  download routes keep working when `api_auth` is `on`.
+- Tests: `hardening.test.mjs` (36 checks; 17 of them fail against the previous build, which
+  proves the two problems were real).
+
+Do not switch `api_auth` to `on` before the phone app calls `Account.init` in
+`MovieHouseApp.onCreate`: in a cold background process `DownloadRefresher` has no token yet.
+
+## Earlier deploy (tvlink)
 
 It was downloaded from Cloudflare before the deploy, compared with the repo, and only then
 changed. The deploy added:
@@ -23,8 +47,8 @@ changed. The deploy added:
   - The TV download route.
   - Changes in `admin.js` (about 20 lines).
   - The daily download guard at 200.
-- `main` has code that was **never deployed**: `/v1/internal/session-check` (auth.js
-  `mhSessionCheck`) and `config.api_auth`.
+- `main` had code that was never deployed: `/v1/internal/session-check` and
+  `config.api_auth`. Both are deployed now (see above), with `api_auth` still `off`.
 
 Copying either side over the other would silently drop real work. So the deployed truth is
 kept here, and `gateway/account/` is left untouched until the two are reconciled on purpose.
@@ -37,11 +61,8 @@ Bindings (no secret values are in this repo):
 - KV `APK`, D1 `STORE`.
 - compatibility_date 2025-04-01.
 
-Tests: `node --test *.test.mjs` (app, downloads, downloads.sync, progress, tvlink: all pass
-against this code).
+Tests: run each with `node --experimental-sqlite <file>.test.mjs` (admin, app, auth, downloads,
+downloads.sync, hardening, progress, tvlink: all pass against this code).
 
-`admin.test.mjs` and `auth.test.mjs` are left in `gateway/account/` only. They test main's
-undeployed code: `auth.test` imports `mhSessionCheck`, which live does not have. Run
-against live, `admin.test` fails the same 3 checks before and after this deploy. Main has a
-hardening that live lacks: an app session alone must not unlock the admin panel. That one
-should be shipped on purpose, with the owner's approval.
+`admin.test.mjs` and `auth.test.mjs` now pass against the deployed code too (the admin
+hardening from `main` is live).

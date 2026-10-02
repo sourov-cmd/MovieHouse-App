@@ -15,7 +15,7 @@
  *   /v1/account/health— স্ট্যাটাস (কোন ফ্ল্যাগ চালু, D1 ঠিক আছে কিনা)
  */
 
-import { authRoute } from "./auth.js";
+import { authRoute, mhSessionCheck } from "./auth.js";
 import { downloadsRoute } from "./downloads.js";
 import { mhLogoResponse, MH_BRAND } from "./brand-assets.js";
 import { mhSecret } from "./secrets.js";
@@ -25,7 +25,7 @@ import { progressRoute } from "./progress.js";
 import { listRoute } from "./list.js";
 import { tvlinkRoute } from "./tvlink.js";
 
-const BUILD = "mh-account-2026-10-02-tvlink";
+const BUILD = "mh-account-2026-10-02-hardening";
 
 export default {
   async fetch(request, env, ctx) {
@@ -98,6 +98,10 @@ export default {
 
     // অ্যাডমিন প্যানেল এখন সম্পূর্ণ অ্যাপের ভেতরে — এখানে শুধু JSON API।
     if (p.startsWith("/v1/admin")) return adminRoute(request, env, ctx, p);
+
+    // moviehouse-api জিজ্ঞেস করে "এই সেশনটা সত্যি?" — ভার্সন গেটের বাইরে,
+    // নইলে পুরনো ভার্সনের বৈধ টোকেনও যাচাই করা যেত না। (মালিকের অনুমতি, ২০২৬-১০-০২)
+    if (p === "/v1/internal/session-check") return mhSessionCheck(request, env);
 
     // পুরনো ভার্সন হলে এখানেই থামে: অ্যাকাউন্ট বা ডাউনলোডের কিছুই কাজ করবে না।
     if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads") || p.startsWith("/v1/progress")) {
