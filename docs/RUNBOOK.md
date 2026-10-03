@@ -87,6 +87,40 @@ SELECT app_version, COUNT(*) FROM devices GROUP BY app_version ORDER BY app_vers
 
 ---
 
+## ১ক. TV অ্যাপের নতুন ভার্সন রিলিজ করা (২০২৬-১০-০৩ থেকে এক কমান্ডে)
+
+TV-র রিলিজ-লাইন ফোনের থেকে আলাদা: `tv/version.properties`, GitHub Release `tv-v<name>+<code>`,
+আর KV-র `tv/latest.json` (namespace `moviehouse-apk`) — `account.sourovstore.dev/tv` (ডাউনলোড) আর
+`/v1/app/latest?app=tv` (TV অ্যাপের আপডেট-চেক) দুটোই এই একটা রেকর্ড পড়ে। ফোনের `app_config` /
+`/download` এতে একটুও বদলায় না।
+
+```
+tv/version.properties বদলাও ─▶ main এ merge ─▶ CI: GitHub Release tv-v<name>+<code>
+   ─▶ APK নামাও ─▶ python3 ops/publish_tv_release.py <apk> ─▶ TV-তে দেখো
+```
+
+1. **ভার্সন বাড়াও** — `tv/version.properties`-এ `versionCode` ১ বাড়াও, `versionName` ঠিক করো।
+2. **main-এ নাও।** CI signed TV APK বানিয়ে Release `tv-v<name>+<code>`-এ `MovieHouse-TV-<name>-<code>.apk` রাখে।
+3. **APK নামাও** — `gh release download tv-v<name>+<code> --repo sourov-cmd/MovieHouse-App --dir <dir>`।
+4. **প্রকাশ** — `python3 ops/publish_tv_release.py <dir>/MovieHouse-TV-<name>-<code>.apk [--notes-file notes.txt]`
+   এটা নিজেই: APK-র ভিতরের package/versionCode/versionName পড়ে (`ops/apkinfo.py`, SDK লাগে না) →
+   `tv/version.properties`-এর সাথে মেলায় → সই মেলায় (একই keystore, SHA-256 `05ca9aac…`) →
+   KV-তে `tv/MovieHouse-TV-<name>-<code>.apk` তোলে → **KV থেকেই আবার নামিয়ে sha256 মেলায়** →
+   তারপরই `tv/latest.json` লেখে (এই এক লেখাতেই সব TV নতুনটা দেখে, আধা-বদলানো অবস্থা নেই) →
+   শেষে `https://account.sourovstore.dev/tv` আর `/v1/app/latest?app=tv` আবার পড়ে মিলিয়ে দেখে।
+   **না মিললে ফেল করে**, আর `tv/latest.json` লেখার আগে ফেল করলে TV-রা কিছুই টের পায় না।
+   - `--min <code>`: TV-র নিজের গেট (`min`); এর নিচের TV অ্যাকাউন্ট API থেকে 426 পায়। না দিলে আগেরটাই থাকে।
+   - `--mandatory 1`: TV-তে আপডেট বাধ্যতামূলক দেখায়। না দিলে আগেরটাই থাকে।
+   - `--part-size 700000`: আগের মতো টুকরোয় তুলতে চাইলে (Worker দুটোই বোঝে; ডিফল্ট এক কী)।
+   - `--dry-run`: সব যাচাই করে রেকর্ডটা দেখায়, কিছুই তোলে না। `--verify`: শুধু লাইভ অবস্থা মেলায়।
+5. **টোকেন** — ফোনের মতোই `CF_API_TOKEN` (অ্যাকাউন্ট ২)। হাতে না থাকলে (যেমন Viktor-এর সেশনে)
+   `CF_API_BASE` দিয়ে টোকেন-ধরা একটা লোকাল প্রক্সিতে পাঠানো যায়: `CF_API_TOKEN=proxy
+   CF_API_BASE=http://127.0.0.1:8782/client/v4` — `ops/cfapi.py` এখন এটা বোঝে, তাই এই ফোল্ডারের
+   সব স্ক্রিপ্ট (publish_release.py, publish_whatsnew.py সহ) ওভাবেই চলে।
+6. **TV-তে দেখো** — TV অ্যাপ খুললে আপডেট কার্ড (notes সহ), আপডেটের পর ভার্সন।
+
+---
+
 ## ২. আপডেটের লেখা বা ছবি ভুল হলে (APK ছাড়াই ঠিক করা)
 
 `release/whatsnew.json` ঠিক করো → কমিট → `python3 ops/publish_whatsnew.py`।
