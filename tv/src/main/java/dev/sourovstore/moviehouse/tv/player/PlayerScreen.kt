@@ -93,6 +93,21 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
     }
     var controls by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(Menu.NONE) }
+    /*
+     * HOME STOPS THE SOUND (owner, 2026-10-04): "TV এর Home দিয়ে বের হয়ে গেলে … সাউন্ড শোনাই
+     * যাচ্ছে". Until 1.2.2 nothing here listened to the activity: the launcher came up and the film
+     * kept playing underneath, sound and all (reproduced on the lab TV: launcher in front, the
+     * app's AudioTrack still started). ON_STOP now pauses and saves the position; coming back
+     * finds the film paused with the controls up, like the phone app (WatchActivity.onStop).
+     */
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(pb, owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { pb.pause(); controls = true }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     var lastKeyAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var upNextDismissed by remember(pb.season, pb.episode) { mutableStateOf(false) }
     // Seeking with the controls hidden (v1.2, owner 2026-10-01: "কতটুকু কাটলাম তা দেখায় না"):

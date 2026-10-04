@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Sign in on TV (2026-10-05): the camera reads the TV's QR code. Asked for only on that page. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- অ্যাপের ভেতর থেকেই আপডেট ইনস্টল — ইউজার কখনো ব্রাউজারে যাবে না -->
@@ -52,6 +55,25 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="moviehouse" android:host="t" />
+            </intent-filter>
+            <!--
+                 SIGN IN ON TV (owner, 2026-10-05). The TV's QR holds account.sourovstore.dev/link?c=CODE.
+                 Verified App Link: any camera or scanner opens it here when the app is installed
+                 (the server lists this package and certificate in /.well-known/assetlinks.json);
+                 without the app the same link is the web page. `moviehouse://link` is what that
+                 page's "Open it in the app" button sends. See TvLink / TvSignInScreen.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="account.sourovstore.dev" android:path="/link" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="moviehouse" android:host="link" />
             </intent-filter>
         </activity>
         <!--

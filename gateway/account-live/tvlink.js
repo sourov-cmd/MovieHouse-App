@@ -10,9 +10,18 @@
  *
  *   POST /v1/tvlink/start  { device }          (TV)  → { code, poll, url, expiresIn, interval }
  *   POST /v1/tvlink/poll   { code, poll }      (TV)  → waiting | done (+ the session, once)
- *   POST /v1/tvlink/check  { code }            (page) → is this code alive?
+ *   POST /v1/tvlink/cancel { code, poll }      (TV)  → the TV left the page: the code dies now
+ *   POST /v1/tvlink/check  { code }            (page, app) → is this code alive? which TV?
  *   POST /v1/tvlink/act    { code, action, … } (page) → one auth step for that TV
+ *   POST /v1/tvlink/approve { code }  + Bearer (phone app) → sign that TV into MY account
  *   GET  /link[?c=CODE]                         (page) the phone page itself
+ *
+ * 2026-10-05 (owner's round): ONE live code per TV — a new `start` from the same device
+ * deletes its older waiting codes (before, every restart of the page left the old code
+ * alive for its full 10 minutes, measured live); `cancel` so a TV that leaves the page
+ * kills its code at once; `approve` so the MovieHouse phone app, already signed in, signs
+ * the TV in with one tap (QR scanned inside the app, or by any camera: the link is an
+ * Android App Link, see account-worker.js). The web page stays for phones without the app.
  *
  * SECURITY
  *   - The session is issued for the TV's OWN device identity (sent by the TV at start), so it
@@ -25,8 +34,11 @@
  *     path to anything else: only the auth steps listed in ACTIONS are reachable.
  */
 
-import { authRoute } from "./auth.js";
+import { authRoute, mhUserSession, mhIssueSession, mhSha256, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
+import { mhVersionGate } from "./app.js";
 import { MH_BRAND } from "./brand-assets.js";
+
+const TL_PKG = "dev.sourovstore.moviehouse";
 
 const TL_TTL_MS = 10 * 60 * 1000;
 const TL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -87,6 +99,38 @@ async function tlRow(env, code) {
   return env.STORE.prepare("SELECT * FROM tv_links WHERE code = ?").bind(code).first();
 }
 
+/**
+ * Forget a row. If the phone had already signed the TV in but the TV never collected the
+ * session (it left first), that session is revoked too — nothing stays usable that nobody holds.
+ */
+async function tlDropRow(env, row) {
+  if (!row) return;
+  if (row.status === "done" && row.result) {
+    try {
+      const j = JSON.parse(row.result);
+      if (j && typeof j.token === "string" && j.token.length >= 32)
+        await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE token_hash = ?")
+          .bind(await mhSha256(j.token + (env.AUTH_SALT || "")))
+          .run();
+    } catch {
+      /* a row we cannot read is simply dropped */
+    }
+  }
+  await env.STORE.prepare("DELETE FROM tv_links WHERE code = ?").bind(row.code).run();
+}
+
+/** Every code this device (TV) still has: the older ones die when a new one is drawn. */
+async function tlDropDevice(env, deviceId) {
+  if (!deviceId) return;
+  const rows =
+    (
+      await env.STORE.prepare("SELECT * FROM tv_links WHERE json_extract(device, '$.id') = ?")
+        .bind(deviceId)
+        .all()
+    ).results || [];
+  for (const r of rows) await tlDropRow(env, r);
+}
+
 /** The TV's identity, as the apps send it (`device` in /v1/auth/password/login). */
 function tlDevice(d) {
   const o = d && typeof d === "object" ? d : {};
@@ -110,6 +154,8 @@ async function tlStart(request, env) {
     "SELECT COUNT(*) AS n FROM tv_links WHERE ip = ? AND created > ?"
   ).bind(ip, now - 10 * 60 * 1000).first();
   if (recent && recent.n >= 30) return tlJson({ ok: false, error: "rate_limited" }, 429);
+  // One live code per TV: whatever this device started before is over now.
+  await tlDropDevice(env, dev.id);
 
   const poll = tlSecret();
   let code = "";
@@ -235,6 +281,83 @@ async function tlAct(request, env, ctx) {
   return tlJson(out, res.status);
 }
 
+/** POST /v1/tvlink/cancel { code, poll } — the TV left the sign-in page; its code dies now. */
+async function tlCancel(request, env) {
+  const b = await tlBody(request);
+  const code = tlNormCode(b.code);
+  const row = await tlRow(env, code);
+  // Always "ok": a code that is already gone is exactly what the TV wants.
+  if (!row) return tlJson({ ok: true });
+  if (!b.poll || (await tlSha("poll:" + String(b.poll))) !== row.poll_hash)
+    return tlJson({ ok: false, error: "not_found" }, 404);
+  await tlDropRow(env, row);
+  return tlJson({ ok: true });
+}
+
+/**
+ * POST /v1/tvlink/approve { code } with the PHONE's session (Bearer).
+ * The phone app is signed in already; it scanned the TV's QR (or typed the code) and the
+ * viewer confirmed "sign in <TV> as <me>". The TV gets a session of its own, issued through
+ * the very same door as a password typed on it (mhIssueSession): device limit, bans, plan —
+ * all the app's rules. `device_limit` comes back as the app knows it (with `deviceList`), so
+ * the phone can free a slot with /v1/auth/devices/revoke and try again.
+ * Under the app version gate like every other app call (the page's routes are not: a browser
+ * has no app version).
+ */
+async function tlApprove(request, env) {
+  const gate = await mhVersionGate(request, env);
+  if (gate) return gate;
+  const s = await mhUserSession(env, request);
+  if (!s) return tlJson({ ok: false, error: "unauthorized", errorCode: "unauthorized" }, 401);
+  await mhEnsurePwGuard(env);
+  const ip = request.headers.get("cf-connecting-ip") || "noip";
+  const gk = "tvapprove:" + ip;
+  const g = await mhGuard(env, gk, 20, 10 * 60 * 1000, 10 * 60 * 1000);
+  if (!g.ok) return tlJson({ ok: false, error: "too_many_attempts", errorCode: "too_many_attempts", retryInMs: g.retryInMs }, 429);
+  const b = await tlBody(request);
+  const code = tlNormCode(b.code);
+  const row = await tlRow(env, code);
+  if (!row || row.expires < tlNow()) return tlJson({ ok: false, error: "link_expired", errorCode: "link_expired" }, 410);
+  if (row.status === "done") return tlJson({ ok: false, error: "link_used", errorCode: "link_used" }, 409);
+  const user = await env.STORE.prepare("SELECT * FROM users WHERE id = ?").bind(s.user_id).first();
+  if (!user || user.status !== "active") return tlJson({ ok: false, error: "unauthorized", errorCode: "unauthorized" }, 401);
+  let dev;
+  try {
+    dev = tlDevice(JSON.parse(row.device));
+  } catch {
+    return tlJson({ ok: false, error: "link_expired", errorCode: "link_expired" }, 410);
+  }
+  const res = await mhIssueSession(request, env, user, dev);
+  let j = {};
+  try {
+    j = await res.json();
+  } catch {
+    j = {};
+  }
+  if (j && j.ok && typeof j.token === "string" && j.token.length >= 32) {
+    const upd = await env.STORE.prepare(
+      "UPDATE tv_links SET status = 'done', email = ?, result = ? WHERE code = ? AND status = 'waiting'"
+    ).bind(String(user.email || "").toLowerCase(), JSON.stringify(j), code).run();
+    const changed = upd && upd.meta ? upd.meta.changes : (upd && upd.changes != null ? upd.changes : 1);
+    if (!changed) {
+      // Someone else finished this code in between: the session we just made is nobody's.
+      await env.STORE.prepare("UPDATE sessions SET revoked = 1 WHERE token_hash = ?")
+        .bind(await mhSha256(j.token + (env.AUTH_SALT || ""))).run();
+      return tlJson({ ok: false, error: "link_used", errorCode: "link_used" }, 409);
+    }
+    await mhGuardClear(env, gk);
+    return tlJson({ ok: true, done: true, device: dev.name, email: String(user.email || "").toLowerCase() });
+  }
+  // The app's own answer (device_limit with deviceList, banned, …) — never a token.
+  const out = { ok: false };
+  for (const k of ["error", "errorCode", "plan", "maxDevices", "devices", "deviceList", "message", "retryInMs"]) {
+    if (j[k] !== undefined) out[k] = j[k];
+  }
+  if (!out.error) out.error = "failed";
+  if (!out.errorCode) out.errorCode = out.error;
+  return tlJson(out, res.status || 400);
+}
+
 export async function tvlinkRoute(request, env, ctx, p) {
   const lp = p.toLowerCase();
   if ((lp === "/link" || lp === "/tv/link") && (request.method === "GET" || request.method === "HEAD")) {
@@ -256,8 +379,10 @@ export async function tvlinkRoute(request, env, ctx, p) {
   await tlEnsure(env);
   if (p === "/v1/tvlink/start") return tlStart(request, env);
   if (p === "/v1/tvlink/poll") return tlPoll(request, env);
+  if (p === "/v1/tvlink/cancel") return tlCancel(request, env);
   if (p === "/v1/tvlink/check") return tlCheck(request, env);
   if (p === "/v1/tvlink/act") return tlAct(request, env, ctx);
+  if (p === "/v1/tvlink/approve") return tlApprove(request, env);
   return tlJson({ ok: false, error: "not_found" }, 404);
 }
 
@@ -282,7 +407,8 @@ input:focus{border-color:${red};box-shadow:0 0 0 3px rgba(229,9,20,.25)}
 input.code{text-transform:uppercase;letter-spacing:6px;font-size:24px;text-align:center;font-weight:600}
 button{width:100%;margin-top:20px;padding:15px;border:0;border-radius:12px;background:${red};color:#fff;font-size:17px;font-weight:600;cursor:pointer}
 button:disabled{opacity:.55}
-button.ghost{background:transparent;border:1px solid #2a2b31;color:#fff;margin-top:12px}
+button.ghost,a.btn{background:transparent;border:1px solid #2a2b31;color:#fff;margin-top:12px}
+a.btn{display:block;width:100%;padding:14px;border-radius:12px;text-align:center;text-decoration:none;font-size:16px;font-weight:600}
 a.link{color:#fff;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .err{color:#ff8a8a;margin-top:14px;min-height:1px}.note{color:#7a7b83;font-size:13px;margin-top:16px}
 .rules{list-style:none;padding:0;margin:10px 0 0;color:#7a7b83;font-size:13px;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
@@ -321,10 +447,15 @@ function err(t){var e=document.getElementById("err");if(e)e.textContent=t||""}
 function busy(on){S.busy=on;var b=v.querySelectorAll("button");for(var i=0;i<b.length;i++)b[i].disabled=on}
 function form(onsubmit){var f=v.querySelector("form");if(f)f.onsubmit=function(e){e.preventDefault();if(!S.busy)onsubmit()}}
 function who(){return '<div class="who">'+esc(S.email)+"</div>"}
+// Android with the MovieHouse app: one tap opens the same code inside the app (signed in there
+// already = one confirmation, no password). Without the app the browser comes back here.
+var NOAPP=/[?&]noapp=1/.test(location.search), ANDROID=/Android/i.test(navigator.userAgent);
+function appBtn(){if(!ANDROID||NOAPP||!S.code)return "";var back=location.origin+"/link?c="+S.code+"&noapp=1";
+return '<a class="ghost btn" href="intent://link?c='+S.code+'#Intent;scheme=moviehouse;package=${TL_PKG};S.browser_fallback_url='+encodeURIComponent(back)+';end">Have the MovieHouse app? Open it there</a>'}
 
 function stepCode(prefill){render('<h1>Sign in on your TV</h1><p class="sub">Enter the code shown on your TV.</p><form><label for="c">TV code</label><input id="c" class="code" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" value="'+esc(prefill||"")+'"><button>Continue</button><div class="err" id="err"></div></form>');
 form(function(){var c=norm(document.getElementById("c").value);if(c.length!==8){err("The code has 8 letters and numbers.");return}busy(true);post("/v1/tvlink/check",{code:c}).then(function(r){busy(false);if(!r.ok){err(r.error==="used"?"This TV is already signed in.":"This code has run out. Check the code on your TV.");return}S.code=c;S.device=r.device||"TV";stepEmail()})})}
-function stepEmail(){render('<h1>Sign in or create your account</h1><p class="sub">Your TV ('+esc(S.device)+') signs in as soon as you finish here.</p><form><label for="e">E-mail</label><input id="e" type="email" autocomplete="email" inputmode="email" value="'+esc(S.email)+'"><button>Continue</button><div class="err" id="err"></div></form>');
+function stepEmail(){render('<h1>Sign in or create your account</h1><p class="sub">Your TV ('+esc(S.device)+') signs in as soon as you finish here.</p><form><label for="e">E-mail</label><input id="e" type="email" autocomplete="email" inputmode="email" value="'+esc(S.email)+'"><button>Continue</button><div class="err" id="err"></div></form>'+appBtn());
 form(function(){S.email=document.getElementById("e").value.trim();if(S.email.indexOf("@")<1){err("Enter your e-mail address.");return}busy(true);act("start").then(function(r){busy(false);if(!r.ok){err(msg(r));return}S.next=r.next;if(r.next==="password")stepPassword();else if(r.next==="create")stepNewPassword("create");else stepNewPassword("set")})})}
 function stepPassword(){render('<h1>Enter your password</h1>'+who()+'<form><label for="p">Password</label><input id="p" type="password" autocomplete="current-password"><button>Sign in on TV</button><div class="err" id="err"></div></form><p class="note"><a class="link" id="fg">Forgot password?</a> &nbsp;&middot;&nbsp; <a class="link" id="ch">Use another e-mail</a></p>');
 document.getElementById("fg").onclick=forgot;document.getElementById("ch").onclick=stepEmail;

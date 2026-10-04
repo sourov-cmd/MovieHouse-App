@@ -1249,6 +1249,7 @@ export async function authRoute(request, env, ctx, p) {
 
 export {
   ahSession as mhUserSession,
+  ahIssueSession as mhIssueSession,
   ahPwOk as mhPwOk,
   ahPwHash as mhPwHash,
   ahPwFails as mhPwFails,

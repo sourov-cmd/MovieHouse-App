@@ -141,6 +141,12 @@ dependencies {
     implementation(libs.coil.network)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    // "Sign in on TV" (2026-10-05): the camera reads the TV's QR code inside the app.
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
+    implementation(libs.zxing.core)
 
     // The gesture engine is driven for real through Compose's own pointer pipeline on the
     // JVM, so volume, brightness, pinch and double tap are proved without a device.

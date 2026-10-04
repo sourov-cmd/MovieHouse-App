@@ -67,7 +67,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * platform appears here the day it ships, framed like the others, with no app update.
  */
 @Composable
-fun PlatformsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
+fun PlatformsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit, onTvSignIn: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { Platforms.load(); Site.load() }
     val list = Platforms.forDevice(tv = false)
@@ -91,6 +91,26 @@ fun PlatformsScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
                 color = MhTextSecondary, fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
             )
+        }
+        // Already have the TV app? Signing it in is one scan from here (owner, 2026-10-05; TvLink).
+        item(key = "tvsignin") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(MhCard)
+                    .clickable { onTvSignIn() }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF2E2F36)), contentAlignment = Alignment.Center) {
+                    Glyph("tv", 19.dp)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Sign in on TV", color = Color.White, fontSize = 15.sp)
+                    Text("Scan the code on your TV's sign-in page. Nothing to type with the remote.", color = MhTextSecondary, fontSize = 12.sp)
+                }
+                IconChevron(16.dp)
+            }
         }
         ready.forEach { p -> item(key = p.id) { BigCard(p, onDownload = { openUrl(context, p.download) }) } }
         if (soon.isNotEmpty()) {

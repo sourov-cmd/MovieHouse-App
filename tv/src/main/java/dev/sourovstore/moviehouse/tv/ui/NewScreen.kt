@@ -112,12 +112,11 @@ data class WhatsNewItem(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** What changed in this TV version. Written for viewers, shipped in the APK (works offline). */
 val TV_WHATS_NEW = listOf(
-    WhatsNewItem(TvIcons.Phone, "Sign in with your phone", "Scan the code on the TV and sign in, create an account or reset a password on your phone."),
-    WhatsNewItem(TvIcons.NavCategories, "Every category is full", "Cricket, Football, Fight Zone, Sports, Game and ShortTV now have all their shelves."),
-    WhatsNewItem(TvIcons.Play, "A better player", "The controls work from the first second, menus keep focus, and seeking shows the time. Picture: Fit, Fill or Stretch."),
-    WhatsNewItem(TvIcons.NavHome, "A bigger home", "The title's picture across the whole screen, and Back no longer closes the app by accident."),
-    WhatsNewItem(TvIcons.NavSearch, "Search made for the remote", "Letters on the screen, results as you type, all suggestions in one row above them, and voice where the TV has it."),
-    WhatsNewItem(TvIcons.NavClips, "Like clips, clearer settings", "Like a clip with one press, same count as the phone. Switches and lists in Settings."),
+    // 1.2.3 (2026-10-05). Keep this list to THIS version: the overlay is shown once per update.
+    WhatsNewItem(TvIcons.Phone, "Sign in from the MovieHouse app", "Signed in on your phone? Open the app, Profile, Sign in on TV, scan the code and tap once. No e-mail, no password, nothing typed on the remote."),
+    WhatsNewItem(TvIcons.Lock, "One code, only while you look at it", "The TV's sign-in code works only while its page is open. Leave the page and it is cancelled at once; come back and a fresh one is drawn."),
+    WhatsNewItem(TvIcons.Home, "Home pauses the film", "Press Home while watching and the film pauses and keeps your place. It no longer plays on with the sound under the launcher."),
+    WhatsNewItem(TvIcons.Person, "Sign out asks first", "Sign out of this TV now opens a clear question with Cancel and Sign out, like the phone app."),
 )
 
 /**

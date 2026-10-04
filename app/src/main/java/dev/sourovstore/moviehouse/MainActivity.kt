@@ -323,6 +323,13 @@ class MainActivity : ComponentActivity() {
             dev.sourovstore.moviehouse.share.ShareLink.pending = it
             intent.data = null
         }
+        // The TV's QR was scanned with any camera (or the link page's "Open it in the app"):
+        // the "Sign in on TV" page with that code, once the shell is up — after the usual
+        // sign-in if the phone is not signed in yet (see TvLink).
+        dev.sourovstore.moviehouse.tvlink.TvLink.parse(intent.data)?.let {
+            dev.sourovstore.moviehouse.tvlink.TvLink.pending = it
+            intent.data = null
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -674,6 +681,12 @@ class MainActivity : ComponentActivity() {
                         byViewer = true, poster = c.poster,
                     )
                 }
+                LaunchedEffect(dev.sourovstore.moviehouse.tvlink.TvLink.pending, stack.last()) {
+                    val c = dev.sourovstore.moviehouse.tvlink.TvLink.pending ?: return@LaunchedEffect
+                    if (stack.last() != Screen.Shell) return@LaunchedEffect
+                    dev.sourovstore.moviehouse.tvlink.TvLink.pending = null
+                    push(Screen.TvSignIn(c))
+                }
                 LaunchedEffect(WidgetNav.title, stack.last()) {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect
@@ -927,6 +940,7 @@ class MainActivity : ComponentActivity() {
                                 onMyList = { push(Screen.MyListPage) },
                                 onDownloads = { tab = Tab.DOWNLOADS },
                                 onPlatforms = { push(Screen.PlatformsPage) },
+                                onTvSignIn = { push(Screen.TvSignIn()) },
                                 onLegal = { page -> push(Screen.Legal(page)) },
                                 // Continue watching: the same resume as Watch history.
                                 onResume = { h ->
@@ -990,6 +1004,14 @@ class MainActivity : ComponentActivity() {
                     )
 
                     Screen.PlatformsPage -> dev.sourovstore.moviehouse.ui.about.PlatformsScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                        onTvSignIn = { push(Screen.TvSignIn()) },
+                    )
+
+                    is Screen.TvSignIn -> dev.sourovstore.moviehouse.tvlink.TvSignInScreen(
+                        initialCode = cur.code,
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { pop() },

@@ -340,6 +340,35 @@ object Account {
         return p
     }
 
+    /**
+     * SIGN THE TV IN FROM THE PHONE (2026-10-05, owner's round).
+     * The phone, signed in already, scanned the TV's QR (or typed its 8-character code):
+     *   linkCheck   → is the code alive, and which TV is it ("Living room TV")?
+     *   linkApprove → the server issues the TV a session of its own, through the same door as a
+     *                 password typed on it (device limit, bans, plan — all the usual rules), with
+     *                 THIS phone's session as the proof. No e-mail, no password on the phone.
+     *   linkCancel  → the TV left its sign-in page: its code dies at once (TV app only).
+     *   revokeDevice → free a slot from the device-limit answer, then approve again.
+     */
+    suspend fun linkCheck(code: String): LinkCheck = runCatching {
+        json.decodeFromString<LinkCheck>(call("/v1/tvlink/check", "{\"code\":${q(code.trim())}}", auth = null))
+    }.getOrElse { LinkCheck(ok = false, error = "network") }
+
+    suspend fun linkApprove(code: String): LinkApprove {
+        val t = token ?: return LinkApprove(ok = false, error = "unauthorized", errorCode = "unauthorized")
+        return runCatching {
+            json.decodeFromString<LinkApprove>(call("/v1/tvlink/approve", "{\"code\":${q(code.trim())}}", auth = t))
+        }.getOrElse { LinkApprove(ok = false, error = "network", errorCode = "network") }
+    }
+
+    suspend fun linkCancel(code: String, poll: String) {
+        runCatching { call("/v1/tvlink/cancel", "{\"code\":${q(code)},\"poll\":${q(poll)}}", auth = null) }
+    }
+
+    suspend fun revokeDevice(deviceId: String): SimpleResult = runCatching {
+        json.decodeFromString<SimpleResult>(call("/v1/auth/devices/revoke", "{\"deviceId\":${q(deviceId)}}"))
+    }.getOrElse { SimpleResult(ok = false, error = "network") }
+
     /** সেশন পাওয়া গেলে সেটা ফোনে বসিয়ে দেওয়া — সব পথের শেষ ধাপ একই। */
     private fun adopt(res: VerifyResult, mail: String): VerifyResult {
         if (res.ok && res.token != null) {
@@ -482,6 +511,31 @@ data class LinkPoll(
     val email: String? = null,
     val session: VerifyResult? = null,
     val error: String? = null,
+)
+
+/** `/v1/tvlink/check` — the code is alive and belongs to this TV. */
+@Serializable
+data class LinkCheck(
+    val ok: Boolean = false,
+    val device: String = "TV",
+    val expiresIn: Int = 0,
+    /** "expired" | "used" | "network" */
+    val error: String? = null,
+)
+
+/** `/v1/tvlink/approve` — done, or the app's own refusal (device_limit with the list, …). */
+@Serializable
+data class LinkApprove(
+    val ok: Boolean = false,
+    val done: Boolean = false,
+    val device: String = "TV",
+    val email: String? = null,
+    val error: String? = null,
+    val errorCode: String? = null,
+    val message: String? = null,
+    val maxDevices: Int? = null,
+    val retryInMs: Long = 0,
+    val deviceList: List<DeviceInfo> = emptyList(),
 )
 
 /** device_limit-এর উত্তরে সার্ভার যে ফোনগুলোর তালিকা পাঠায় (ইউজার একটা বেছে সরাবে) */

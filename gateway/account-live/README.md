@@ -1,8 +1,28 @@
 # account.sourovstore.dev, exactly as deployed
 
 This folder is the source of the Cloudflare Worker `mh-account` (account 2a32b6fb…) **as it
-runs live**, build `mh-account-2026-10-02-hardening`, deployed 2026-10-02 05:16 UTC
-(previous build `mh-account-2026-10-02-tvlink`, 2026-10-01 20:59 UTC).
+runs live**, build `mh-account-2026-10-05-tvlink2`, deployed 2026-10-05
+(previous builds `mh-account-2026-10-02-hardening`, 2026-10-02 05:16 UTC, and
+`mh-account-2026-10-02-tvlink`, 2026-10-01 20:59 UTC).
+
+## 2026-10-05 tvlink2 (owner-approved, with phone 1.2.41 / TV 1.2.3)
+
+Downloaded from Cloudflare first and compared with this folder (identical), then patched,
+tested, deployed, downloaded again and compared.
+
+- `tvlink.js`: one live code per TV (`start` deletes the device's older rows; measured live
+  before: both codes stayed alive), `POST /v1/tvlink/cancel {code,poll}` (the TV leaves the
+  page → code dies; an approved-but-uncollected session is revoked), `POST /v1/tvlink/approve
+  {code}` with the phone's Bearer session (the signed-in phone app signs the TV in with one
+  tap; same `ahIssueSession` door, so device limit / bans / plan apply; under the app version
+  gate). The `/link` page offers "Have the MovieHouse app? Open it there" on Android
+  (`intent://link?c=…` → `moviehouse://link`, browser fallback back to the page).
+- `account-worker.js`: `/.well-known/assetlinks.json` for the release package and signing
+  certificate (same as share.sourovstore.dev) so `https://account.sourovstore.dev/link?c=…`
+  opens straight in the app from any camera or scanner (Android App Links).
+- `auth.js`: exports `ahIssueSession` as `mhIssueSession`. No behaviour change.
+- Tests: `tvlink.test.mjs` 74 checks (section 7 is the new behaviour), `hardening.test.mjs`
+  build string updated.
 
 ## 2026-10-02 hardening (owner-approved)
 

@@ -93,6 +93,7 @@ fun ProfileScreen(
     onDownloads: () -> Unit = {},
     onResume: (HistoryEntry) -> Unit = {},
     onPlatforms: () -> Unit = {},
+    onTvSignIn: () -> Unit = {},
     onLegal: (SiteDocs.Page) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -222,6 +223,9 @@ fun ProfileScreen(
                  * still being built, each in a frame with the real picture — see PlatformsScreen.
                  */
                 Line("MovieHouse on TV & other screens", onPlatforms, note = "TV · Web · Desktop") { Glyph("screens", 20.dp) }
+                // SIGN IN ON TV (owner, 2026-10-05): scan the TV's QR or type its code here; the TV
+                // signs in as this account with one tap — nothing typed on the remote (TvLink).
+                Line("Sign in on TV", onTvSignIn, note = "Scan the TV's code") { Glyph("tv", 20.dp) }
                 // অ্যাডমিন সারিটা শুধু তখনই বসে যখন সার্ভার বলে এই অ্যাকাউন্ট অ্যাডমিন।
                 // অন্য কারো ফোনে এই অপশনটার অস্তিত্বই নেই।
                 Line("App Settings", onSettings, last = !Account.isAdmin) { IconGear(20.dp, Color.White) }
