@@ -40,7 +40,7 @@ import dev.sourovstore.moviehouse.account.SetPasswordScreen
 import dev.sourovstore.moviehouse.admin.AdminApi
 import dev.sourovstore.moviehouse.admin.AdminScreen
 import dev.sourovstore.moviehouse.security.Guard
-import dev.sourovstore.moviehouse.update.UpdateScreen
+import dev.sourovstore.moviehouse.update.UpdateDialog
 import dev.sourovstore.moviehouse.update.Updater
 import dev.sourovstore.moviehouse.update.WhatsNewScreen
 import dev.sourovstore.moviehouse.data.HistorySync
@@ -750,20 +750,15 @@ class MainActivity : ComponentActivity() {
                 // থাকলেই একবার দেখানো হয়, “Later” চাপলে ওই ভার্সনের জন্য আর জ্বালানো
                 // হয় না (ফোনেই মনে থাকে), আর Settings-এ সারিটা থেকে যায় যাতে যেকোনো
                 // সময় নিজে থেকে আপডেট করা যায়।
+                //
+                // ২০২৬-১০-০৪ (মালিক): এটা আর পুরো পাতা নয়, পপ-আপ — পাসওয়ার্ড বসানোর
+                // পপ-আপটার মতোই: ইউজার যেখানে ছিল সেখানেই থাকে, পেছনটা ঝাপসা হয়, উপরে
+                // কার্ড ওঠে ([UpdateDialog])। বাধ্যতামূলক হলে কার্ডটা সরানো যায় না — নিয়ম
+                // একই, শুধু চেহারা বদলেছে। কার্ডটা নিচে, পর্দার সবার উপরে আঁকা হয়।
                 val newVersion = Updater.latest?.versionCode ?: 0
                 val optionalUpdate = Updater.updateAvailable() && !updateSkipped &&
                     newVersion > Settings.skippedUpdate
-                if (startupDone && (forceUpdate || optionalUpdate)) {
-                    UpdateScreen(
-                        topInset = topInset,
-                        mandatory = forceUpdate,
-                        onSkip = {
-                            updateSkipped = true
-                            if (newVersion > 0) Settings.updateSkippedUpdate(newVersion)
-                        },
-                    )
-                    return@MovieHouseTheme
-                }
+                val showUpdate = startupDone && (forceUpdate || optionalUpdate)
 
                 // ২.৫) পুরনো ইউজার, পাসওয়ার্ড এখনো বসায়নি — মালিকের নিয়ম: পাসওয়ার্ড
                 // বসানোর আগে অ্যাপ চালানো যাবে না। কেউ লগআউট হয় না, কোনো মেইলও যায় না;
@@ -775,14 +770,15 @@ class MainActivity : ComponentActivity() {
                 // পেছনের পর্দাটা ঝাপসা হয় আর তার উপরে পপ-আপ ওঠে — মালিকের চাওয়া
                 // ঠিক এটাই। পপ-আপ বাইরে চাপ দিয়ে বা back চেপে বন্ধ করা যায় না,
                 // তাই “পাসওয়ার্ড না বসিয়ে অ্যাপ চালানো যাবে না” নিয়মটা অটুট থাকে।
-                val mustSetPassword = startupDone && Account.needsPassword
+                // (আপডেটের পপ-আপ উঠে থাকলে পাসওয়ার্ডেরটা অপেক্ষা করে — একসাথে দুটো পপ-আপ নয়।)
+                val mustSetPassword = startupDone && Account.needsPassword && !showUpdate
 
                 Box(
                     Modifier
                         .fillMaxSize()
                         // blur() Android 12+ (API 31) থেকে কাজ করে; নিচের ভার্শনে সেটা
                         // চুপচাপ কিছু করে না, তাই সেখানে কালো পর্দাটাই আড়াল করে।
-                        .then(if (mustSetPassword) Modifier.blur(18.dp) else Modifier)
+                        .then(if (mustSetPassword || showUpdate) Modifier.blur(18.dp) else Modifier)
                 ) {
                 /*
                  * THE SYSTEM'S FLOATING WINDOW HOLDS THE PICTURE, NOTHING ELSE.
@@ -930,6 +926,8 @@ class MainActivity : ComponentActivity() {
                                 onAdmin = { push(Screen.Admin) },
                                 onMyList = { push(Screen.MyListPage) },
                                 onDownloads = { tab = Tab.DOWNLOADS },
+                                onPlatforms = { push(Screen.PlatformsPage) },
+                                onLegal = { page -> push(Screen.Legal(page)) },
                                 // Continue watching: the same resume as Watch history.
                                 onResume = { h ->
                                     lastPoster = h.poster
@@ -944,7 +942,7 @@ class MainActivity : ComponentActivity() {
                         // where the launcher cannot pin a widget at all.
                         val canOfferWidget = remember { MhWidget.canPin(this@MainActivity) }
                         if (!Settings.widgetOffered && canOfferWidget && feed != null &&
-                            tab == Tab.HOME && !mustSetPassword
+                            tab == Tab.HOME && !mustSetPassword && !showUpdate
                         ) {
                             WidgetOffer(
                                 onAdd = {
@@ -989,6 +987,19 @@ class MainActivity : ComponentActivity() {
                             Settings.updateSkippedUpdate(0)
                             updateSkipped = false
                         },
+                    )
+
+                    Screen.PlatformsPage -> dev.sourovstore.moviehouse.ui.about.PlatformsScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                    )
+
+                    is Screen.Legal -> dev.sourovstore.moviehouse.ui.about.LegalScreen(
+                        page = cur.page,
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
                     )
 
                     Screen.MyListPage -> dev.sourovstore.moviehouse.ui.history.MyListScreen(
@@ -1054,6 +1065,16 @@ class MainActivity : ComponentActivity() {
                 }
                 }
 
+                if (showUpdate) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+                    UpdateDialog(
+                        mandatory = forceUpdate,
+                        onSkip = {
+                            updateSkipped = true
+                            if (newVersion > 0) Settings.updateSkippedUpdate(newVersion)
+                        },
+                    )
+                }
                 if (mustSetPassword) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
                     SetPasswordDialog(

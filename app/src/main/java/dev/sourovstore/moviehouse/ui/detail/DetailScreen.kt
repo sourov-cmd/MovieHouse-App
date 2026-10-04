@@ -62,6 +62,8 @@ fun DetailScreen(
      */
     mbCard: Card? = null,
     onBack: () -> Unit,
+    /** "View downloads": the host activity takes the viewer to the shelf (see WatchActivity.showDownloads). */
+    onViewDownloads: () -> Unit = { DownloadNav.openShelf = true },
     onOpen: (Card) -> Unit,
     onPlay: (TitleDetail, Int?, Int?) -> Unit,
     onEpisodesLoaded: (List<Episode>) -> Unit = {},
@@ -842,7 +844,7 @@ fun DetailScreen(
                                 DownloadTarget(season, want, e?.name, e?.runtime)
                             } else DownloadTarget(null, null, null, null)
                         },
-                        onViewDownloads = { DownloadNav.openShelf = true },
+                        onViewDownloads = onViewDownloads,
                     )
                 }
                 item {

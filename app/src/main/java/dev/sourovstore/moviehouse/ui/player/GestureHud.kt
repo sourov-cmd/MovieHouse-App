@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -210,8 +211,21 @@ fun SkipBurstFrame(side: Int, seconds: Int, p: Float) {
     val alpha = if (p < 0.66f) 1f else ((1f - p) / 0.34f).coerceIn(0f, 1f)
     val ripple = FastOutSlowInEasing.transform((p / 0.8f).coerceIn(0f, 1f))
     val left = side < 0
+    /*
+     * CLIPPED TO THE PICTURE (owner, 2026-10-03)
+     * ---------------------------------------------------------------------------------
+     * *"ছোটো পর্দায় যখন ডাবল ট্যাব করে করে কেটে দেখা হয় এখানে যে এনিমেশনটা দেখায় সেটা ছোটো
+     * পর্দার ভিডিও স্ক্রিন পার হয়েও যায়"* — his recording shows the half-moon spilling
+     * below the small player, over the title and the action row. The Canvas below draws a
+     * circle whose radius is 0.95× the band's HEIGHT (or more), centred on the band's outer
+     * edge, so above and below the band it reaches ~0.45× the height past each edge. A
+     * Compose Canvas does not clip by itself; in the full screen the spill lands outside
+     * the display and nobody sees it, on the small player it lands on the page. Clipping
+     * the whole burst to its own bounds — the player slot it is drawn into — ends that
+     * on both screens without changing a pixel inside the picture.
+     */
     Box(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().clipToBounds(),
         contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
         Box(

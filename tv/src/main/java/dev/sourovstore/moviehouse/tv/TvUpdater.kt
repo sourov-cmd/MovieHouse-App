@@ -99,6 +99,22 @@ object TvUpdater {
         }
         if (!ok) { state = "failed"; out.delete(); return }
         state = "ready"
+        downloaded = out
+        install(ctx)
+    }
+
+    private var downloaded: File? = null
+
+    /**
+     * The installer can be opened again (2026-10-04): Cancel on the TV's installer or on its
+     * "allow this source" prompt used to leave the card on a dead end. Install re-opens the
+     * installer on the verified file; if the file is gone it downloads again.
+     */
+    suspend fun install(ctx: Context) {
+        val out = downloaded?.takeIf { it.isFile && it.length() > 0 }
+        if (out == null) { downloadAndInstall(ctx); return }
+        error = null
+        state = "ready"
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", out)
         runCatching {
             ctx.startActivity(Intent(Intent.ACTION_VIEW).apply {

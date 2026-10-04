@@ -58,6 +58,23 @@ object TvIcons {
     )
 
     // ---- page (line) -------------------------------------------------------------------
+    // ---- other screens / legal (2026-10-03) — the website's device glyphs, on this grid ----------
+    val Tv = line("tv", "M4.5,4h15a2,2 0 0,1 2,2v9a2,2 0 0,1 -2,2h-15a2,2 0 0,1 -2,-2v-9a2,2 0 0,1 2,-2z", "M8,21h8", "M12,17v4")
+    val Android = line("android", "M5,16.5a7,7 0 0,1 14,0z", "M7,7.5l-1.5,-2.5", "M17,7.5l1.5,-2.5", "M9.5,12.6v0.8", "M14.5,12.6v0.8")
+    val Apple = line("apple", "M15.5,7.6c-1.6,0 -2.3,0.8 -3.4,0.8s-2,-0.8 -3.4,-0.8C6.8,7.6 5,9.4 5,12.6c0,3.3 2.4,7.4 4.1,7.4c1,0 1.5,-0.7 2.9,-0.7s1.8,0.7 2.9,0.7c1.8,0 4.1,-4.2 4.1,-5.7c-2.6,-1.2 -2.8,-5.1 0.5,-6.2c-0.8,-1.3 -2.3,-1.6 -4,-1.5z", "M12.2,7c-0.2,-1.9 1.3,-3.6 3,-3.8c0.2,1.9 -1.4,3.7 -3,3.8z")
+    val Windows = line("windows", "M3.5,5.5L11,4.5v7H3.5z", "M12.5,4.3L20.5,3v8.5h-8z", "M3.5,12.5H11v7l-7.5,-1z", "M12.5,12.5h8V21l-8,-1.3z")
+    val Linux = line("linux", "M12,3c-2.6,0 -4,2.2 -4,5c0,1.4 -0.6,2.3 -1.5,3.6C5.5,13 5,14.6 5,16c0,0.9 0.6,1.3 1.3,1.3c0.5,1.8 1.9,3.2 3.3,3.2h4.8c1.4,0 2.8,-1.4 3.3,-3.2c0.7,0 1.3,-0.4 1.3,-1.3c0,-1.4 -0.5,-3 -1.5,-4.4C16.6,10.3 16,9.4 16,8c0,-2.8 -1.4,-5 -4,-5z", "M10,8.5h0.01", "M14,8.5h0.01", "M10.5,11.5h3")
+    val Desktop = line("desktop", "M6,5h12a2,2 0 0,1 2,2v7a2,2 0 0,1 -2,2h-12a2,2 0 0,1 -2,-2v-7a2,2 0 0,1 2,-2z", "M2,19h20")
+    val Shield = line("shield", "M12,3L5,6v5.5c0,4.2 3,7.6 7,8.5c4,-0.9 7,-4.3 7,-8.5V6z", "M9.2,12l2,2l3.8,-4")
+    val Screens = line("screens", "M3,6h12a1.5,1.5 0 0,1 1.5,1.5v7a1.5,1.5 0 0,1 -1.5,1.5H3a1.5,1.5 0 0,1 -1.5,-1.5v-7A1.5,1.5 0 0,1 3,6z", "M19,9h2.5a1,1 0 0,1 1,1v9a1,1 0 0,1 -1,1H19a1,1 0 0,1 -1,-1v-9a1,1 0 0,1 1,-1z", "M6,20h6")
+
+    /** The glyph `platforms.json` names, or the globe for one this build does not know. */
+    fun forPlatform(name: String): ImageVector = when (name) {
+        "tv" -> Tv; "android" -> Android; "apple" -> Apple; "windows" -> Windows
+        "linux" -> Linux; "desktop" -> Desktop; "phone" -> Phone
+        else -> Globe
+    }
+
     val Info = line("info", "M12,3.5a8.5,8.5 0 1,0 0,17a8.5,8.5 0 1,0 0,-17z", "M12,11v5.5", "M12,7.7v0.1")
     val Plus = line("plus", "M12,5v14", "M5,12h14")
     val Tick = line("tick", "M5,12.5l4.5,4.5l9.5,-10")

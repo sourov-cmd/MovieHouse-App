@@ -125,6 +125,25 @@ object Updater {
         if (!ok) { state = State.FAILED; out.delete(); return }
 
         state = State.READY
+        downloaded = out
+        install(ctx)
+    }
+
+    /** যাচাই হয়ে যাওয়া ফাইলটা — ইনস্টলার বন্ধ করে ফিরে এলে আবার খোলা যায়, নতুন করে না নামিয়ে। */
+    private var downloaded: File? = null
+
+    /**
+     * THE INSTALLER CAN BE OPENED AGAIN (2026-10-04). Android's installer is a separate screen;
+     * when the viewer presses Cancel on it (or on the "allow this source" prompt) and comes back,
+     * the app used to sit on "Opening the installer…" with nothing to press. Now the card offers
+     * Install again, which re-opens the installer on the file already downloaded and verified —
+     * or downloads afresh if that file is gone.
+     */
+    suspend fun install(ctx: Context) {
+        val out = downloaded?.takeIf { it.isFile && it.length() > 0 }
+        if (out == null) { downloadAndInstall(ctx); return }
+        error = null
+        state = State.READY
         val uri: Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", out)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

@@ -36,9 +36,11 @@ android {
             "String", "WHATSNEW_URL",
             "\"https://raw.githubusercontent.com/sourov-cmd/moviehouse-releases/main/whatsnew.json\"",
         )
-        // সাপোর্ট — মালিকের দেওয়া দুটো চ্যানেল, অ্যাপের ভেতরেই দেখানো হয়।
-        buildConfigField("String", "SUPPORT_TELEGRAM", "\"https://t.me/moviehousebdpro\"")
-        buildConfigField("String", "SUPPORT_FACEBOOK", "\"https://facebook.com/moviehousebdpro\"")
+        // সাপোর্ট — the channels live in :core (SupportLinks.DEFAULT, verified 2026-10-03) and in the
+        // public whatsnew.json `support` block. These two constants are kept only so nothing
+        // that reads BuildConfig breaks; both earlier values (…/moviehousebdpro) were dead links.
+        buildConfigField("String", "SUPPORT_TELEGRAM", "\"https://t.me/moviehouse_release\"")
+        buildConfigField("String", "SUPPORT_FACEBOOK", "\"https://www.facebook.com/moviehousebangladesh\"")
     }
 
     // Release signing.

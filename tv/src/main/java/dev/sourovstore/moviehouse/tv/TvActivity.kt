@@ -43,7 +43,6 @@ import dev.sourovstore.moviehouse.tv.ui.NewScreen
 import dev.sourovstore.moviehouse.tv.ui.PinPad
 import dev.sourovstore.moviehouse.tv.ui.SettingsScreen
 import dev.sourovstore.moviehouse.tv.ui.WhatsNewOverlay
-import dev.sourovstore.moviehouse.tv.ui.CenterMessage
 import dev.sourovstore.moviehouse.tv.ui.DetailScreen
 import dev.sourovstore.moviehouse.tv.ui.FocusMemory
 import dev.sourovstore.moviehouse.tv.ui.LoginScreen
@@ -110,10 +109,13 @@ class TvActivity : ComponentActivity() {
             }
             return
         }
+        // THE TV CANNOT BE USED WITHOUT THE UPDATE (owner, 2026-10-04). The server's `min`
+        // (tv/latest.json, published with --min) names the oldest build still allowed; below it,
+        // the account API answers 426 and this screen is all there is: the full update card —
+        // progress, installer hand-off, errors — with no "Later" and Back doing nothing.
         if (TvUpdater.mustUpdate()) {
-            CenterMessage("A new version of MovieHouse TV is required.") {
-                MhButton("Update now", primary = true) { lifecycleScope.launch { TvUpdater.downloadAndInstall(this@TvActivity) } }
-            }
+            dev.sourovstore.moviehouse.tv.ui.UpdateOverlay(onLater = {}, mandatory = true)
+            BackHandler { /* nothing: this build may not be used any more */ }
             return
         }
         val stack = remember {
