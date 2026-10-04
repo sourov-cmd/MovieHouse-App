@@ -42,6 +42,7 @@ import dev.sourovstore.moviehouse.data.SeasonRef
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.DownloadNav
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.nav.Screen
@@ -355,6 +356,7 @@ class WatchActivity : ComponentActivity() {
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { back() },
+                        onViewDownloads = { showDownloads() },
                         onOpen = { c -> openTitle(c) },
                         onPlay = { d, s2, e ->
                             lastPoster = d.poster
@@ -465,7 +467,34 @@ class WatchActivity : ComponentActivity() {
      * - Otherwise the page closes; a film that had not started yet ends with it
      *   (owner, 2026-09-25: nothing plays on where nobody can see it).
      */
-    private fun back() {
+    /**
+     * "VIEW DOWNLOADS" ON THE PAGE GOES TO THE SHELF — NOW, NOT AFTER BACK (owner, 2026-10-03)
+     * -------------------------------------------------------------------------
+     * *"যখন ছোটো পর্দা থেকে আমি View Download এ ক্লিক করতেছি তখনই নিয়ে যাওয়া উচিৎ ছিলো … আর
+     * ডাউনলোড না করেও View Download কাজ করে না"*. He is right, and the cause was in the
+     * shape of 1.2.34: the pill only set [DownloadNav.openShelf], and the one place that
+     * reads it is MainActivity — the activity UNDER this one, in another task, which does
+     * not recompose while it is covered. So nothing happened until Back uncovered it
+     * (measured on the lab phone, 2026-10-03: five seconds after the tap this activity
+     * still had the focus; the tab switched only once home was in front again).
+     *
+     * Now the tap does what Back does and then some: every other watch page is closed
+     * (the viewer asked for the shelf, not for the page under this one), THIS page floats
+     * as the window when its film is playing — the way Back floats it — or closes when
+     * nothing plays, and home is brought in front in both cases, where it reads the flag
+     * on the spot and lands on Downloads.
+     */
+    private fun showDownloads() {
+        Perf.mark("watch.viewDownloads live=${PlaybackHost.live} alive=${Watch.alive().size} stack=${stack.size}")
+        DownloadNav.openShelf = true
+        Watch.alive().filter { it !== this }.forEach { it.finishQuietly() }
+        // The page is the root of what is left: Back from a full screen player on top of it
+        // would only pop, and the viewer would still be here.
+        while (stack.size > 1) stack.removeAt(0)
+        back(toShelf = true)
+    }
+
+    private fun back(toShelf: Boolean = false) {
         openedForward = null
         val leaving = stack.lastOrNull() ?: run { finish(); return }
         val playingNow = PlaybackHost.target
@@ -516,7 +545,7 @@ class WatchActivity : ComponentActivity() {
                 // MovieHouse's home — also when this page was last expanded from a window over
                 // the launcher, which left the launcher, not home, underneath (measured
                 // 2026-09-29, t87). Home keeps the launcher; only Back brings home forward.
-                if (stack.size == 1 && Watch.alive().size == 1) Watch.homeToFront(this)
+                if (toShelf || (stack.size == 1 && Watch.alive().size == 1)) Watch.homeToFront(this)
                 return
             }
         }
@@ -533,6 +562,7 @@ class WatchActivity : ComponentActivity() {
             WatchWindow.from = leaving as? Screen.Detail
             WatchWindow.useDrawnWindow()
             closingQuietly = true
+            if (toShelf) Watch.homeToFront(this)
             finish()
             return
         }
@@ -551,6 +581,9 @@ class WatchActivity : ComponentActivity() {
         }
         if (holdsTheFilm) PlaybackHost.close()
         closingQuietly = true
+        // The shelf was asked for: home must be what this page uncovers, whatever task it was
+        // opened over (a shared link, the launcher, a notification).
+        if (toShelf) Watch.homeToFront(this)
         finish()
     }
 

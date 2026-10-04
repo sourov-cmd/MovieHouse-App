@@ -53,6 +53,12 @@ internal sealed interface Screen {
     /** The account's own list (owner, 2026-09-29 — see MyList). */
     data object MyListPage : Screen
 
+    /** MovieHouse on every other screen — TV, web, desktop (owner, 2026-10-03; see Platforms). */
+    data object PlatformsPage : Screen
+
+    /** Privacy Policy / Terms of Use / Copyright, the site's own text read in the app (SiteDocs). */
+    data class Legal(val page: dev.sourovstore.moviehouse.data.SiteDocs.Page) : Screen
+
     /** [mbCard] is set only for a title that exists in MovieBox's catalogue and not
      *  in TMDB's, where there is no /v1/title to ask and the card itself is the data. */
     data class Detail(
@@ -100,7 +106,9 @@ internal sealed interface Screen {
         val ALL: List<Screen>
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
-                SettingsPage, History, MyListPage, Detail("movie", 1), Play("movie", 1, null, null, ""),
+                SettingsPage, History, MyListPage, PlatformsPage,
+                Legal(dev.sourovstore.moviehouse.data.SiteDocs.Page.PRIVACY),
+                Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
             )
 
@@ -138,6 +146,7 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.Play -> "play:${s.type}:${s.id}:${s.season}:${s.episode}"
     is Screen.PlayOffline -> "offline:${s.downloadId}"
     is Screen.OfflineWatch -> "offlinepage:${s.downloadId}"
+    is Screen.Legal -> "legal:${s.page.name}"
     else -> s::class.simpleName ?: "screen"
 }
 

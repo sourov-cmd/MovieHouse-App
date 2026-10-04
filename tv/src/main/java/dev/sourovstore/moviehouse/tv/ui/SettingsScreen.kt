@@ -63,6 +63,10 @@ private enum class Pane(val label: String, val icon: ImageVector) {
     PLAYBACK("Playback", TvIcons.Play),
     SUBTITLES("Subtitles", TvIcons.Captions),
     PARENTAL("Parental controls", TvIcons.Lock),
+    /** MovieHouse on the phone and the screens still being built (owner, 2026-10-03; AboutPanes). */
+    SCREENS("Other screens", TvIcons.Screens),
+    /** Privacy Policy, Terms, Copyright and every channel, readable from the sofa (AboutPanes). */
+    LEGAL("Privacy & terms", TvIcons.Shield),
     ABOUT("About & updates", TvIcons.Info),
 }
 
@@ -90,6 +94,8 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
     val rowFr = remember { HashMap<String, FocusRequester>() }
     fun fr(key: String) = rowFr.getOrPut(key) { FocusRequester() }
     var reopenRow by remember { mutableStateOf<String?>(null) }
+    /** A legal page open full screen over the settings (LegalReader); Back closes it. */
+    var reader by remember { mutableStateOf<dev.sourovstore.moviehouse.data.SiteDocs.Page?>(null) }
     LaunchedEffect(picker, reopenRow) {
         if (picker == null) reopenRow?.let { k -> fr(k).focusSoon(); reopenRow = null }
     }
@@ -202,6 +208,8 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
                             }
                         }
                     }
+                    Pane.SCREENS -> item(key = "screens") { ScreensPane() }
+                    Pane.LEGAL -> item(key = "legal") { LegalPane(onRead = { reader = it }) }
                     Pane.ABOUT -> item(key = "about") { AboutPane(onWhatsNew) }
                 }
             }
@@ -211,6 +219,11 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
     picker?.let { p ->
         PickerPanel(p, onPick = { v -> p.onPick(v); reopenRow = p.key; picker = null }, onClose = { reopenRow = p.key; picker = null })
         androidx.activity.compose.BackHandler { reopenRow = p.key; picker = null }
+    }
+    reader?.let { page ->
+        LegalReader(page) { reader = null }
+        // Back from the page: focus returns to the pane list, not to nowhere.
+        androidx.compose.runtime.DisposableEffect(page) { onDispose { scope.launch { paneFr.getValue(pane).focusSoon() } } }
     }
 
     // ---- the 18+ steps, each a full-screen overlay so nothing behind can take focus ----------

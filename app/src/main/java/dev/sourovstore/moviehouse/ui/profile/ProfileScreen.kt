@@ -60,7 +60,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.HistoryEntry
 import dev.sourovstore.moviehouse.ui.common.IconShare
-import dev.sourovstore.moviehouse.update.WhatsNew
+import dev.sourovstore.moviehouse.data.Site
+import dev.sourovstore.moviehouse.data.SiteDocs
+import dev.sourovstore.moviehouse.ui.common.Glyph
+import androidx.compose.runtime.LaunchedEffect
 
 /*
  * MY SPACE, PREMIUM (owner, 2026-09-29 and again 2026-09-30: *"My Space এর ভিতরে যত কিছু … আরো
@@ -89,6 +92,8 @@ fun ProfileScreen(
     onMyList: () -> Unit = {},
     onDownloads: () -> Unit = {},
     onResume: (HistoryEntry) -> Unit = {},
+    onPlatforms: () -> Unit = {},
+    onLegal: (SiteDocs.Page) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -104,6 +109,9 @@ fun ProfileScreen(
     val email = Account.email
     val initial = email?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString()
     var askSignOut by remember { mutableStateOf(false) }
+    // The team's channels: the server's list where it has answered, the compiled fallback until then.
+    LaunchedEffect(Unit) { Site.load() }
+    val links = Site.links
 
     LazyColumn(Modifier.fillMaxSize().background(MhBg)) {
         item {
@@ -209,18 +217,46 @@ fun ProfileScreen(
         item {
             Group {
                 Line("Notifications", onNotifications) { IconBell(20.dp, Color.White) }
+                /*
+                 * MOVIEHOUSE ON EVERY SCREEN (owner, 2026-10-03): the TV app, and the screens
+                 * still being built, each in a frame with the real picture — see PlatformsScreen.
+                 */
+                Line("MovieHouse on TV & other screens", onPlatforms, note = "TV · Web · Desktop") { Glyph("screens", 20.dp) }
                 // অ্যাডমিন সারিটা শুধু তখনই বসে যখন সার্ভার বলে এই অ্যাকাউন্ট অ্যাডমিন।
                 // অন্য কারো ফোনে এই অপশনটার অস্তিত্বই নেই।
                 Line("App Settings", onSettings, last = !Account.isAdmin) { IconGear(20.dp, Color.White) }
                 if (Account.isAdmin) Line("Admin", onAdmin, last = true) { IconLock(20.dp, MhRed) }
             }
         }
+        /*
+         * EVERY CHANNEL, AND THE RIGHT LINKS (owner, 2026-10-03)
+         * -----------------------------------------------------------------------------------
+         * *"এখনো মনে হয় Facebook, Tiktok, YouTube, Email ইত্যাদি এরকম সবগুলোই দেখানো হয় নাই (আর
+         * লিংক বর্তমানে আলাদাও হতে পারে)"*. Two rows became six, and the addresses come from the
+         * server's `support` block (Site) — the two that were compiled in before were dead.
+         */
         item { SectionTitle("Share & help") }
         item {
             Group {
                 Line("Share MovieHouse", { shareApp(context) }) { IconShare(19.dp, Color.White) }
-                Line("Telegram", { openLink(context, WhatsNew.telegram()) }) { TelegramGlyph(19.dp) }
-                Line("Facebook", { openLink(context, WhatsNew.facebook()) }, last = true) { FacebookGlyph(19.dp) }
+                Line("Telegram", { openLink(context, links.telegram) }, note = links.handle(links.telegram)) { Glyph("telegram", 19.dp) }
+                Line("YouTube", { openLink(context, links.youtube) }, note = links.handle(links.youtube).substringAfterLast('/')) { Glyph("youtube", 19.dp) }
+                Line("TikTok", { openLink(context, links.tiktok) }, note = links.handle(links.tiktok).substringAfterLast('/')) { Glyph("tiktok", 19.dp) }
+                Line("Facebook", { openLink(context, links.facebook) }, note = links.handle(links.facebook).substringAfterLast('/')) { Glyph("facebook", 19.dp) }
+                Line("Email support", { openLink(context, links.emailUrl) }, last = true, note = links.email) { Glyph("mail", 19.dp) }
+            }
+        }
+        /*
+         * THE LEGAL PAGES, IN THE APP (owner, 2026-10-03): *"app এও কি privacy policy, User
+         * Agreement ইত্যাদি … দেখানো উচিৎ না"*. The site's own text, read in place (LegalScreen).
+         */
+        item { SectionTitle("About") }
+        item {
+            Group {
+                Line("Privacy Policy", { onLegal(SiteDocs.Page.PRIVACY) }) { Glyph("shield", 19.dp) }
+                Line("Terms of Use", { onLegal(SiteDocs.Page.TERMS) }) { Glyph("doc", 19.dp) }
+                Line("Copyright", { onLegal(SiteDocs.Page.COPYRIGHT) }) { Glyph("copyright", 19.dp) }
+                Line("Website", { openLink(context, links.website) }, last = true, note = links.handle(links.website)) { Glyph("globe", 19.dp) }
             }
         }
         item {
@@ -348,30 +384,6 @@ private fun PlayGlyph(size: Dp) {
     }
 }
 
-/** Telegram's paper plane, drawn (the app ships no brand bitmaps). */
-@Composable
-private fun TelegramGlyph(size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width; val h = this.size.height
-        drawPath(
-            Path().apply {
-                moveTo(w * 0.04f, h * 0.46f); lineTo(w * 0.96f, h * 0.10f); lineTo(w * 0.80f, h * 0.90f)
-                lineTo(w * 0.52f, h * 0.68f); lineTo(w * 0.38f, h * 0.84f); lineTo(w * 0.36f, h * 0.62f); close()
-            },
-            Color.White,
-        )
-        drawLine(Color(0xFF2E2F36), Offset(w * 0.36f, h * 0.62f), Offset(w * 0.80f, h * 0.24f), strokeWidth = w * 0.07f)
-    }
-}
-
-/** Facebook's lower-case f, drawn. */
-@Composable
-private fun FacebookGlyph(size: Dp) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Text("f", color = Color.White, fontSize = (size.value * 0.95f).sp, fontWeight = FontWeight.Bold)
-    }
-}
-
 private fun openLink(context: android.content.Context, url: String) {
     val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
     if (context !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -429,11 +441,13 @@ private fun Line(
     onClick: () -> Unit,
     last: Boolean = false,
     count: Int? = null,
+    /** A small second line — the handle behind a channel, what a page holds. */
+    note: String? = null,
     icon: @Composable () -> Unit,
 ) {
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = if (note != null) 11.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -441,7 +455,10 @@ private fun Line(
                 contentAlignment = Alignment.Center,
             ) { icon() }
             Spacer(Modifier.width(14.dp))
-            Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Color.White, fontSize = 15.sp)
+                if (note != null) Text(note, color = MhTextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (count != null && count > 0) {
                 Text(
                     count.toString(), color = MhTextSecondary, fontSize = 13.sp,

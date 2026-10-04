@@ -1,0 +1,94 @@
+{
+  "_comment": "MovieHouse apps read this list (My Space > MovieHouse on TV & other screens). To launch a platform: set status to \"available\", add image (absolute URL under /app/img/), frame (tv|phone|desktop), download, address and install steps. Version/size come from /api/latest, never from here. Icons the apps can draw: android, tv, apple, windows, linux, globe, desktop, phone.",
+  "version": 1,
+  "platforms": [
+    {
+      "id": "android",
+      "name": "Android phones and tablets",
+      "app": "MovieHouse for Android",
+      "status": "available",
+      "icon": "android",
+      "blurb": "The full app: downloads, the floating window, Clips and Music.",
+      "points": [
+        "Android 7.0 or later",
+        "Works on tablets too",
+        "Downloads for offline",
+        "Floating mini player"
+      ],
+      "image": "https://moviehouse.bond/app/img/phone-home.webp",
+      "frame": "phone",
+      "latest": "phone",
+      "download": "https://moviehouse.bond/api/dl?app=phone",
+      "address": "moviehouse.bond",
+      "install": [
+        "On the phone, open moviehouse.bond and tap Download.",
+        "Open the file and allow this one install when Android asks.",
+        "Sign in with the same account. Your list and progress are already there."
+      ]
+    },
+    {
+      "id": "tv",
+      "name": "Android TV and Google TV",
+      "app": "MovieHouse for TV",
+      "status": "available",
+      "icon": "tv",
+      "blurb": "A separate app built around the remote, not a stretched phone layout.",
+      "points": [
+        "Built for the remote",
+        "Voice search",
+        "Sign in with your phone",
+        "Any Android TV box or set"
+      ],
+      "image": "https://moviehouse.bond/app/img/tv-home.webp",
+      "frame": "tv",
+      "latest": "tv",
+      "download": "https://moviehouse.bond/api/dl?app=tv",
+      "address": "moviehouse.bond/tv",
+      "install": [
+        "On the TV, open a browser or the Downloader app.",
+        "Enter moviehouse.bond/tv. The TV app downloads straight away.",
+        "Open the file, allow the install, then sign in with your phone."
+      ]
+    },
+    {
+      "id": "ios",
+      "name": "iPhone and iPad",
+      "app": "iOS app",
+      "status": "soon",
+      "icon": "apple",
+      "blurb": "The same account, your list and your progress, on the day it ships."
+    },
+    {
+      "id": "windows",
+      "name": "Windows",
+      "app": "Desktop app",
+      "status": "soon",
+      "icon": "windows",
+      "blurb": "A desktop app for Windows PCs and laptops."
+    },
+    {
+      "id": "macos",
+      "name": "macOS",
+      "app": "Desktop app",
+      "status": "soon",
+      "icon": "apple",
+      "blurb": "A desktop app for Mac."
+    },
+    {
+      "id": "linux",
+      "name": "Linux",
+      "app": "Desktop app",
+      "status": "soon",
+      "icon": "linux",
+      "blurb": "A desktop app for Linux."
+    },
+    {
+      "id": "web",
+      "name": "Web browser",
+      "app": "moviehouse.cyou",
+      "status": "soon",
+      "icon": "globe",
+      "blurb": "Watch in any browser, with nothing to install."
+    }
+  ]
+}

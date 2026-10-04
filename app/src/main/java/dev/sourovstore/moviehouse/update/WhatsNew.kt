@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sourovstore.moviehouse.BuildConfig
+import dev.sourovstore.moviehouse.data.Site
+import dev.sourovstore.moviehouse.data.SupportLinks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -57,14 +59,22 @@ object WhatsNew {
             }.getOrNull()
         }
         loading = false
-        if (r != null) doc = r
+        if (r != null) {
+            doc = r
+            Site.setFromDoc(r.support)
+        }
         return r
     }
 
-    /** সাপোর্ট লিংক — সার্ভার যা বলে, নইলে APK-র ভেতরের মান। কখনোই খালি নয়। */
-    fun telegram(): String = doc?.support?.telegram?.ifBlank { null } ?: BuildConfig.SUPPORT_TELEGRAM
+    /**
+     * সাপোর্ট লিংক — সার্ভার যা বলে, নইলে APK-র ভেতরের মান। কখনোই খালি নয়।
+     * 2026-10-03: the compiled fallbacks moved to the shared [Site] (SupportLinks.DEFAULT) —
+     * the ones that were here, t.me/moviehousebdpro and facebook.com/moviehousebdpro, were
+     * both dead — and the server's block is the same `support` object, read once, here.
+     */
+    fun telegram(): String = Site.links.telegram
 
-    fun facebook(): String = doc?.support?.facebook?.ifBlank { null } ?: BuildConfig.SUPPORT_FACEBOOK
+    fun facebook(): String = Site.links.facebook
 }
 
 @Serializable
@@ -83,18 +93,13 @@ data class WhatsNewRelease(
     val highlights: List<WhatsNewItem> = emptyList(),
 )
 
-@Serializable
-data class WhatsNewSupport(
-    val telegram: String = "",
-    val facebook: String = "",
-)
 
 @Serializable
 data class WhatsNewDoc(
     /** ছবির নাম আপেক্ষিক হলে এর সাথে জোড়া লাগে, তাই হোস্ট বদলালেও অ্যাপ বদলাতে হয় না। */
     val baseUrl: String = "",
     val releases: List<WhatsNewRelease> = emptyList(),
-    val support: WhatsNewSupport = WhatsNewSupport(),
+    val support: SupportLinks = SupportLinks(),
 )
 
 /**

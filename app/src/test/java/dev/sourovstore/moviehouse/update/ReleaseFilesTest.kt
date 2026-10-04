@@ -70,8 +70,12 @@ class ReleaseFilesTest {
     @Test
     fun `support links are the owner's own channels`() {
         val d = doc
-        assertEquals("https://t.me/moviehousebdpro", d.support.telegram)
-        assertEquals("https://facebook.com/moviehousebdpro", d.support.facebook)
+        assertEquals("https://t.me/moviehouse_release", d.support.telegram)
+        assertEquals("https://www.facebook.com/moviehousebangladesh", d.support.facebook)
+        assertEquals("https://www.youtube.com/@moviehouse_bd", d.support.youtube)
+        assertEquals("https://www.tiktok.com/@moviehouse_bd", d.support.tiktok)
+        assertEquals("support@moviehouse.bond", d.support.email)
+        assertEquals("https://moviehouse.bond", d.support.website)
     }
 
     @Test

@@ -125,8 +125,14 @@ val TV_WHATS_NEW = listOf(
  * app; v1.1 on TV only found one when someone opened Settings, About, Check for update. Shown
  * once per app start on the browse pages (never over a film), with the server's notes.
  */
+/**
+ * mandatory = true (owner, 2026-10-04: "TV তেও যেনো কখনোই App Update ছাড়া ব্যাবহার করা না যায়"):
+ * the same card without "Later" — the server's `min` says this TV build is no longer allowed,
+ * so the only way forward is Update now. Progress, "Opening the installer…" and any error are
+ * shown right here, so the viewer is never left looking at a button that seems to do nothing.
+ */
 @Composable
-fun UpdateOverlay(onLater: () -> Unit) {
+fun UpdateOverlay(onLater: () -> Unit, mandatory: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val rel = dev.sourovstore.moviehouse.tv.TvUpdater.latest ?: return
@@ -138,8 +144,19 @@ fun UpdateOverlay(onLater: () -> Unit) {
                 modifier = Modifier.height(30.dp),
             )
             Spacer(Modifier.height(18.dp))
-            Text("MovieHouse TV ${rel.versionName} is ready", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                if (mandatory) "Update required" else "MovieHouse TV ${rel.versionName} is ready",
+                style = MaterialTheme.typography.headlineMedium,
+            )
             Spacer(Modifier.height(8.dp))
+            if (mandatory) {
+                Text(
+                    "MovieHouse TV ${rel.versionName} is required to keep watching. " +
+                        "The update installs from inside the app — it only takes a moment.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Text(rel.notes.ifBlank { "A new version with fixes and improvements." }, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(22.dp))
             val st = dev.sourovstore.moviehouse.tv.TvUpdater.state
@@ -149,12 +166,26 @@ fun UpdateOverlay(onLater: () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF))) {
                     Box(Modifier.fillMaxWidth(dev.sourovstore.moviehouse.tv.TvUpdater.progress).height(4.dp).background(Mh.Red))
                 }
+            } else if (st == "ready") {
+                Text("Opening the installer…", style = MaterialTheme.typography.titleSmall, color = Color(0xFF46D369))
+                Spacer(Modifier.height(6.dp))
+                Text("If it did not open, or you closed it, press Install.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MhButton("Install", primary = true, modifier = Modifier.focusRequester(nowFr)) {
+                        scope.launch { dev.sourovstore.moviehouse.tv.TvUpdater.install(ctx) }
+                    }
+                    if (!mandatory) MhButton("Later") { onLater() }
+                }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MhButton("Update now", primary = true, modifier = Modifier.focusRequester(nowFr)) {
+                    MhButton(
+                        if (dev.sourovstore.moviehouse.tv.TvUpdater.error != null) "Try again" else "Update now",
+                        primary = true, modifier = Modifier.focusRequester(nowFr),
+                    ) {
                         scope.launch { dev.sourovstore.moviehouse.tv.TvUpdater.downloadAndInstall(ctx) }
                     }
-                    MhButton("Later") { onLater() }
+                    if (!mandatory) MhButton("Later") { onLater() }
                 }
                 dev.sourovstore.moviehouse.tv.TvUpdater.error?.let {
                     Spacer(Modifier.height(10.dp))
@@ -163,7 +194,10 @@ fun UpdateOverlay(onLater: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { nowFr.focusSoon() }
+    // Focus lands on the button whenever one is on screen — also when the card comes back
+    // from Downloading to Install, so the remote's OK always has something to press.
+    val focusKey = dev.sourovstore.moviehouse.tv.TvUpdater.state
+    LaunchedEffect(focusKey) { if (focusKey != "downloading") nowFr.focusSoon() }
 }
 
 /** The once-per-version "What's new" page (also reachable from New and Settings). */
