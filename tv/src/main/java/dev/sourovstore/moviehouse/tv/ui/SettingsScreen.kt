@@ -94,6 +94,14 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
     val rowFr = remember { HashMap<String, FocusRequester>() }
     fun fr(key: String) = rowFr.getOrPut(key) { FocusRequester() }
     var reopenRow by remember { mutableStateOf<String?>(null) }
+    /**
+     * SIGN OUT ASKS IN A POP-UP (owner, 2026-10-04): "বর্তমানেরটা বুঝার কোনো উপায়েই থাকে না ফলে
+     * ইউজাররা মনে করবে এটা মনে হয় কাজ করেই না". Until 1.2.2 the button quietly swapped itself for
+     * "Yes, sign out / Cancel" in the same row — nothing moved on the screen and viewers thought
+     * the button was dead. Now the question is a dialog over a dimmed screen, like the phone app,
+     * with Cancel focused first and Back meaning Cancel (TvSignOutDialog).
+     */
+    var askOut by remember { mutableStateOf(false) }
     /** A legal page open full screen over the settings (LegalReader); Back closes it. */
     var reader by remember { mutableStateOf<dev.sourovstore.moviehouse.data.SiteDocs.Page?>(null) }
     LaunchedEffect(picker, reopenRow) {
@@ -121,14 +129,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (pane) {
-                    Pane.ACCOUNT -> item(key = "acct") { AccountPane(onSignOut = {
-                        scope.launch {
-                            Account.signOut()
-                            // A signed-out TV forgets its 18+ choice and PIN (the way back for a forgotten PIN).
-                            Settings.updateAdultConsent(false); TvPrefs.clearPin(ctx); TvPrefs.midnightUnlocked = false
-                            onSignedOut()
-                        }
-                    }) }
+                    Pane.ACCOUNT -> item(key = "acct") { AccountPane(Modifier.focusRequester(fr("signout")), onSignOut = { askOut = true }) }
                     Pane.PLAYBACK -> {
                         item(key = "q") {
                             ChoiceRow("Streaming quality", Settings.streamQuality, "Auto picks the best your connection can hold.", Modifier.focusRequester(fr("q"))) {
@@ -220,6 +221,22 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
         PickerPanel(p, onPick = { v -> p.onPick(v); reopenRow = p.key; picker = null }, onClose = { reopenRow = p.key; picker = null })
         androidx.activity.compose.BackHandler { reopenRow = p.key; picker = null }
     }
+    if (askOut) {
+        TvSignOutDialog(
+            email = Account.email,
+            onCancel = { askOut = false; reopenRow = "signout" },
+            onConfirm = {
+                askOut = false
+                scope.launch {
+                    Account.signOut()
+                    // A signed-out TV forgets its 18+ choice and PIN (the way back for a forgotten PIN).
+                    Settings.updateAdultConsent(false); TvPrefs.clearPin(ctx); TvPrefs.midnightUnlocked = false
+                    onSignedOut()
+                }
+            },
+        )
+        androidx.activity.compose.BackHandler { askOut = false; reopenRow = "signout" }
+    }
     reader?.let { page ->
         LegalReader(page) { reader = null }
         // Back from the page: focus returns to the pane list, not to nowhere.
@@ -273,20 +290,7 @@ private fun PaneItem(p: Pane, selected: Boolean, modifier: Modifier, onFocus: ()
 }
 
 @Composable
-private fun AccountPane(onSignOut: () -> Unit) {
-    var confirmOut by remember { mutableStateOf(false) }
-    val cancelFr = remember { FocusRequester() }
-    val outFr = remember { FocusRequester() }
-    // The pressed button leaves the screen when the row swaps, so focus is put back by hand
-    // both ways: onto Cancel when the question opens, and back onto "Sign out of this TV"
-    // after Cancel. Without the second half focus fell out to the menu (seen on the CI build).
-    var asked by remember { mutableStateOf(false) }
-    LaunchedEffect(confirmOut) {
-        if (confirmOut) { asked = true; cancelFr.focusSoon() }
-        else if (asked) outFr.focusSoon()
-    }
-    // BACK while the question is open answers it with Cancel, like the Cancel button.
-    androidx.activity.compose.BackHandler(enabled = confirmOut) { confirmOut = false }
+private fun AccountPane(outModifier: Modifier, onSignOut: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val email = Account.email.orEmpty()
@@ -304,14 +308,42 @@ private fun AccountPane(onSignOut: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text("Your list and watch history are the same on your phone and this TV.", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.focusGroup()) {
-            if (!confirmOut) MhButton("Sign out of this TV", modifier = Modifier.focusRequester(outFr)) { confirmOut = true }
-            else {
-                MhButton("Yes, sign out", primary = true) { onSignOut() }
-                MhButton("Cancel", modifier = Modifier.focusRequester(cancelFr)) { confirmOut = false }
+        // The question itself is a dialog (TvSignOutDialog) — see SettingsScreen.askOut.
+        MhButton("Sign out of this TV", modifier = outModifier) { onSignOut() }
+    }
+}
+
+/**
+ * "Sign out of this TV?" over a dimmed screen. Cancel has focus first, so an accidental OK
+ * changes nothing; Left/Right move between the two buttons; Back is Cancel. Focus cannot leave
+ * the card while it is open.
+ */
+@Composable
+private fun TvSignOutDialog(email: String?, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val cancelFr = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(560.dp).background(Color(0xFF1C1D22), RoundedCornerShape(18.dp))
+                .padding(horizontal = 32.dp, vertical = 28.dp)
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup(),
+        ) {
+            Text("Sign out of this TV?", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                (if (!email.isNullOrBlank()) "You are signed in as $email. " else "") +
+                    "Your list and watch history stay in your account. Midnight (18+) and its PIN are turned off on this TV. " +
+                    "To come back, sign in again with your phone or your e-mail and password.",
+                style = MaterialTheme.typography.bodyMedium, color = Mh.TextSecondary,
+            )
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.align(Alignment.End)) {
+                MhButton("Cancel", modifier = Modifier.focusRequester(cancelFr)) { onCancel() }
+                MhButton("Sign out", primary = true) { onConfirm() }
             }
         }
     }
+    LaunchedEffect(Unit) { cancelFr.focusSoon() }
 }
 
 @Composable

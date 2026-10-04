@@ -175,7 +175,43 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     }
 
     // After [listener] exists: property initialisers run top to bottom (lab crash 2026-10-01).
-    init { player.addListener(listener) }
+    init {
+        player.addListener(listener)
+        if (dev.sourovstore.moviehouse.tv.BuildConfig.DEBUG) player.addAnalyticsListener(SeekProbe())
+    }
+
+    /**
+     * LAB ONLY (debug builds): what happens in the first moments after a seek — when the
+     * audio starts moving, when the first picture is shown, how many frames were dropped.
+     * `adb logcat -s MHTV.seek`. Owner 2026-10-04: "10 সেকেন্ড স্কিপ করলে সাউন্ড আসার পরেও
+     * একটু ভিডিও স্থির থাকে" — this is how the claim is measured instead of guessed.
+     */
+    private inner class SeekProbe : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        private var seekAt = 0L
+        private fun t() = android.os.SystemClock.elapsedRealtime()
+        private fun since() = if (seekAt == 0L) -1 else t() - seekAt
+        override fun onPositionDiscontinuity(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) seekAt = t()
+                Log.i("MHTV.seek", "discontinuity reason=$reason from=${old.positionMs} to=${new.positionMs} +${since()}ms")
+            }
+        }
+        override fun onPlaybackStateChanged(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, state: Int) {
+            Log.i("MHTV.seek", "state=$state +${since()}ms")
+        }
+        override fun onAudioPositionAdvancing(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+            Log.i("MHTV.seek", "AUDIO advancing +${since()}ms")
+        }
+        override fun onRenderedFirstFrame(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+            Log.i("MHTV.seek", "VIDEO first frame +${since()}ms")
+        }
+        override fun onDroppedVideoFrames(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, dropped: Int, elapsedMs: Long) {
+            Log.i("MHTV.seek", "dropped=$dropped in ${elapsedMs}ms +${since()}ms")
+        }
+        override fun onVideoFrameProcessingOffset(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, totalProcessingOffsetUs: Long, frameCount: Int) {
+            Log.i("MHTV.seek", "frames=$frameCount avgOffset=${if (frameCount > 0) totalProcessingOffsetUs / frameCount / 1000 else 0}ms +${since()}ms")
+        }
+    }
 
     // ------------------------------------------------------------------ start / resolve
 
@@ -352,6 +388,8 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     // ------------------------------------------------------------------ controls
 
     fun playPause() { if (player.isPlaying) player.pause() else { if (phase == Phase.ENDED) player.seekTo(0); player.play() } }
+    /** The TV left the app (Home, sleep): stop the sound now and keep the second (PlayerScreen). */
+    fun pause() { if (player.playWhenReady) { player.pause(); saveProgress(force = true) } }
     fun seekBy(ms: Long) {
         val d = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         player.seekTo((player.currentPosition + ms).coerceIn(0, d - 1000))

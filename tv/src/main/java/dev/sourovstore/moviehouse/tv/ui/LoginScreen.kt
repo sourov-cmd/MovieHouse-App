@@ -188,33 +188,67 @@ fun LoginScreen(onSignedIn: () -> Unit) {
     LaunchedEffect(stage) { if (stage == Stage.EMAIL || stage == Stage.PASSWORD) fieldFocus.focusSoon() }
 }
 
-/** The QR + code page. Gets a code, shows it, asks every few seconds, renews it when it runs out. */
+/**
+ * The QR + code page. Gets a code, shows it, asks every few seconds, renews it when it runs out.
+ *
+ * ONE LIVE CODE PER TV (owner, 2026-10-04): a code is alive only while this page is on the
+ * screen. Leaving it — "Use e-mail and password", Back, Home, the TV going to sleep — cancels
+ * the code on the server at once (Account.linkCancel), and coming back draws a fresh one. The
+ * server also drops a TV's older codes whenever it asks for a new one. Before, every code lived
+ * its full ten minutes wherever the TV went (measured live, 2026-10-05).
+ */
 @Composable
 private fun PhoneSignIn(onSignedIn: () -> Unit, onUseEmail: () -> Unit) {
     var link by remember { mutableStateOf<dev.sourovstore.moviehouse.account.LinkStart?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var round by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val emailFr = remember { FocusRequester() }
-    LaunchedEffect(round) {
-        while (true) {
-            val s = Account.linkStart()
-            if (!s.ok || s.code.isBlank() || s.poll.isBlank()) {
-                link = null
-                trouble = if (s.error == "network") "No connection. Check the internet; trying again." else "Could not get a code right now; trying again."
-                kotlinx.coroutines.delay(6_000)
-                continue
+    // On screen = the activity is started. Home or sleep stops it; the loop below ends and the
+    // code is cancelled; ON_START runs the loop again with a new code.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var onScreen by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> onScreen = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> onScreen = false
+                else -> {}
             }
-            trouble = null
-            link = s
-            val until = android.os.SystemClock.elapsedRealtime() + (s.expiresIn.coerceIn(60, 1800) - 5) * 1000L
-            var expired = false
-            while (!expired && android.os.SystemClock.elapsedRealtime() < until) {
-                kotlinx.coroutines.delay(s.interval.coerceIn(2, 10) * 1000L)
-                val p = Account.linkPoll(s.code, s.poll)
-                when {
-                    p.ok && p.status == "done" && Account.signedIn -> { onSignedIn(); return@LaunchedEffect }
-                    p.error == "expired" || p.error == "not_found" -> expired = true
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(round, onScreen) {
+        if (!onScreen) { link = null; return@LaunchedEffect }
+        var current: dev.sourovstore.moviehouse.account.LinkStart? = null
+        try {
+            while (true) {
+                val s = Account.linkStart()
+                if (!s.ok || s.code.isBlank() || s.poll.isBlank()) {
+                    link = null; current = null
+                    trouble = if (s.error == "network") "No connection. Check the internet; trying again." else "Could not get a code right now; trying again."
+                    kotlinx.coroutines.delay(6_000)
+                    continue
                 }
+                trouble = null
+                link = s; current = s
+                val until = android.os.SystemClock.elapsedRealtime() + (s.expiresIn.coerceIn(60, 1800) - 5) * 1000L
+                var expired = false
+                while (!expired && android.os.SystemClock.elapsedRealtime() < until) {
+                    kotlinx.coroutines.delay(s.interval.coerceIn(2, 10) * 1000L)
+                    val p = Account.linkPoll(s.code, s.poll)
+                    when {
+                        p.ok && p.status == "done" && Account.signedIn -> { current = null; onSignedIn(); return@LaunchedEffect }
+                        p.error == "expired" || p.error == "not_found" -> expired = true
+                    }
+                }
+                current = null
+            }
+        } finally {
+            // The page is leaving (or the TV went away) with a code still alive: kill it now.
+            val c = current
+            if (c != null && !Account.signedIn) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { Account.linkCancel(c.code, c.poll) }
             }
         }
     }
@@ -229,8 +263,8 @@ private fun PhoneSignIn(onSignedIn: () -> Unit, onUseEmail: () -> Unit) {
                 androidx.compose.foundation.layout.Spacer(Modifier.height(26.dp))
                 Text("Sign in with your phone", style = MaterialTheme.typography.headlineMedium, color = Color.White)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(22.dp))
-                Step(1, "Scan the code with your phone's camera.")
-                Step(2, "Sign in on your phone. New here? Create your account there; forgot the password? Reset it there.")
+                Step(1, "Scan the code with your phone's camera, or in the MovieHouse app: Profile, then Sign in on TV.")
+                Step(2, "Signed in on the phone? Tap once to confirm. No app? The link opens a page to sign in or create your account.")
                 Step(3, "This TV signs in by itself. Nothing to type with the remote.")
                 androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
                 Text("No camera? On any phone or computer go to", style = MaterialTheme.typography.bodyMedium, color = Mh.TextSecondary)
@@ -266,7 +300,7 @@ private fun PhoneSignIn(onSignedIn: () -> Unit, onUseEmail: () -> Unit) {
                     }
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
-                Text("The code renews itself every few minutes.", style = MaterialTheme.typography.bodySmall, color = Mh.TextDim)
+                Text("The code works only while this page is open, and renews itself every few minutes.", style = MaterialTheme.typography.bodySmall, color = Mh.TextDim)
             }
         }
     }

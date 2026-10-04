@@ -16,8 +16,10 @@ junit = "4.13.2"
 robolectric = "4.16.1"
 roborazzi = "1.72.0"
 tvMaterial = "1.1.0"
-# QR code for the TV's phone sign-in (TV app only, 2026-10-01). Encoder only, no camera.
+# QR code for the TV's phone sign-in (2026-10-01). The TV draws it (encoder); since 2026-10-05
+# the phone also reads it (decoder, same library) through CameraX — "Sign in on TV" in the app.
 zxing = "3.5.3"
+camerax = "1.6.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -36,6 +38,10 @@ androidx-compose-foundation = { group = "androidx.compose.foundation", name = "f
 # Compose for TV (TV app only): focus-first Material components for the 10-foot screen.
 androidx-tv-material = { group = "androidx.tv", name = "tv-material", version.ref = "tvMaterial" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+camerax-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 androidx-datastore = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }

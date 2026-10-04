@@ -56,6 +56,9 @@ internal sealed interface Screen {
     /** MovieHouse on every other screen — TV, web, desktop (owner, 2026-10-03; see Platforms). */
     data object PlatformsPage : Screen
 
+    /** Sign the TV in from this phone — scan its QR or type its code (owner, 2026-10-05; see TvLink). */
+    data class TvSignIn(val code: String? = null) : Screen
+
     /** Privacy Policy / Terms of Use / Copyright, the site's own text read in the app (SiteDocs). */
     data class Legal(val page: dev.sourovstore.moviehouse.data.SiteDocs.Page) : Screen
 
@@ -106,7 +109,7 @@ internal sealed interface Screen {
         val ALL: List<Screen>
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
-                SettingsPage, History, MyListPage, PlatformsPage,
+                SettingsPage, History, MyListPage, PlatformsPage, TvSignIn(),
                 Legal(dev.sourovstore.moviehouse.data.SiteDocs.Page.PRIVACY),
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),

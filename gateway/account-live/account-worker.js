@@ -25,7 +25,25 @@ import { progressRoute } from "./progress.js";
 import { listRoute } from "./list.js";
 import { tvlinkRoute } from "./tvlink.js";
 
-const BUILD = "mh-account-2026-10-02-hardening";
+const BUILD = "mh-account-2026-10-05-tvlink2";
+
+/**
+ * Android App Links (2026-10-05). The TV's QR holds `https://account.sourovstore.dev/link?c=…`;
+ * with this file in place Android opens that link straight in the MovieHouse app when it is
+ * installed (any scanner, any camera), and in the browser otherwise. Same package and
+ * signing certificate as share.sourovstore.dev. The debug build has another certificate and
+ * is not listed on purpose.
+ */
+const APP_LINKS = JSON.stringify([{
+  relation: ["delegate_permission/common.handle_all_urls"],
+  target: {
+    namespace: "android_app",
+    package_name: "dev.sourovstore.moviehouse",
+    sha256_cert_fingerprints: [
+      "05:CA:9A:AC:9C:3F:AE:5D:44:04:30:14:DB:76:38:AD:81:22:D7:67:C2:4A:1A:68:C9:03:F3:27:6E:CF:F5:77",
+    ],
+  },
+}]);
 
 export default {
   async fetch(request, env, ctx) {
@@ -33,6 +51,10 @@ export default {
     const p = url.pathname.replace(/\/+$/, "") || "/";
 
     if (p === "/assets/logo.png") return mhLogoResponse();
+    if (p === "/.well-known/assetlinks.json")
+      return new Response(APP_LINKS, {
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" },
+      });
 
     /**
      * স্বাস্থ্য পরীক্ষা। মালিকের নিয়ম: বাইরের কেউ যেন সার্ভার সম্পর্কে কিছু

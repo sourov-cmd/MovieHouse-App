@@ -160,6 +160,113 @@ ok(r.s === 400 && r.j.errorCode === "bad_action", "only listed actions");
 r = await call("GET", "/v1/tvlink/start");
 ok(r.s === 404, "GET on api refused");
 
+// ---- 7. (2026-10-05) one live code per TV, cancel, approve from the phone app
+const PH = { "x-app-version": "62" };
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const X1 = r.j;
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const X2 = r.j;
+ok(X1.ok && X2.ok && X1.code !== X2.code, "two starts, two codes");
+r = await call("POST", "/v1/tvlink/poll", { code: X1.code, poll: X1.poll });
+ok(r.s === 404 && r.j.error === "not_found", "older code of the same TV is gone after a new start");
+r = await call("POST", "/v1/tvlink/check", { code: X1.code });
+ok(r.s === 410, "older code fails check");
+r = await call("POST", "/v1/tvlink/check", { code: X2.code });
+ok(r.j.ok && r.j.device === "Google TV Emulator", "newest code alive");
+ok(db.prepare("SELECT COUNT(*) n FROM tv_links WHERE json_extract(device,'$.id') = ?").get(TVDEV.id).n === 1, "exactly one row for the TV");
+// another TV's code is untouched by this TV's restart
+r = await call("POST", "/v1/tvlink/start", { device: TV2 }, TVH);
+const Y1 = r.j;
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const X3 = r.j;
+r = await call("POST", "/v1/tvlink/check", { code: Y1.code });
+ok(r.j.ok && r.j.device === "Living room TV", "other TV's code survives");
+// cancel
+r = await call("POST", "/v1/tvlink/cancel", { code: X3.code, poll: "0".repeat(64) });
+ok(r.s === 404, "cancel with the wrong secret refused");
+r = await call("POST", "/v1/tvlink/cancel", { code: X3.code, poll: X3.poll });
+ok(r.j.ok, "cancel ok");
+r = await call("POST", "/v1/tvlink/check", { code: X3.code });
+ok(r.s === 410, "cancelled code is dead at once");
+r = await call("POST", "/v1/tvlink/cancel", { code: X3.code, poll: X3.poll });
+ok(r.j.ok, "cancel twice is fine");
+r = await call("POST", "/v1/tvlink/cancel", { code: Y1.code, poll: Y1.poll });
+
+// approve: the phone (signed in) signs the TV in with one call
+await call("POST", "/v1/auth/devices/release", { email: "viewer1@example.com", password: "New#Pass22", deviceId: "phone1" }, PH);
+r = await call("POST", "/v1/auth/password/login", { email: "viewer1@example.com", password: "New#Pass22", device: { id: "phoneA", key: "pkA", name: "Pixel 9", platform: "android", appVersion: 62 } }, PH);
+ok(r.j.ok && r.j.token, "phone signs in " + JSON.stringify(r.j).slice(0, 100));
+const P = r.j.token;
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const Z1 = r.j;
+r = await call("POST", "/v1/tvlink/approve", { code: Z1.code }, PH);
+ok(r.s === 401 && r.j.errorCode === "unauthorized", "approve needs the phone's session");
+r = await call("POST", "/v1/tvlink/approve", { code: "ZZZZ9999" }, { authorization: "Bearer " + P, ...PH });
+ok(r.s === 410 && r.j.errorCode === "link_expired", "approve of an unknown code → link_expired");
+r = await call("POST", "/v1/tvlink/approve", { code: Z1.code.slice(0, 4).toLowerCase() + " " + Z1.code.slice(4) }, { authorization: "Bearer " + P, ...PH });
+ok(r.j.ok && r.j.done && r.j.device === "Google TV Emulator" && r.j.email === "viewer1@example.com" && !("token" in r.j), "approve → done, no token to the phone " + JSON.stringify(r.j));
+r = await call("POST", "/v1/tvlink/approve", { code: Z1.code }, { authorization: "Bearer " + P, ...PH });
+ok(r.s === 409 && r.j.errorCode === "link_used", "approve twice → link_used");
+r = await call("POST", "/v1/tvlink/poll", { code: Z1.code, poll: Z1.poll });
+ok(r.j.status === "done" && r.j.email === "viewer1@example.com" && r.j.session?.token?.length === 64, "TV collects the approved session");
+const tvTok = r.j.session.token;
+r = await call("GET", "/v1/auth/me", null, { authorization: "Bearer " + tvTok, ...TVH });
+ok(r.j.ok && r.j.user.email === "viewer1@example.com" && r.j.deviceId === TVDEV.id, "approved session is the TV's own slot " + JSON.stringify(r.j).slice(0, 100));
+r = await call("GET", "/v1/auth/me", null, { authorization: "Bearer " + P, ...PH });
+ok(r.j.ok && r.j.deviceId === "phoneA", "phone's own session untouched");
+// approved but the TV leaves before collecting: cancel revokes that session
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const Z2 = r.j;
+r = await call("POST", "/v1/tvlink/approve", { code: Z2.code }, { authorization: "Bearer " + P, ...PH });
+ok(r.j.ok && r.j.done, "approve #2");
+const z2row = db.prepare("SELECT result FROM tv_links WHERE code = ?").get(Z2.code);
+const z2tok = JSON.parse(z2row.result).token;
+r = await call("POST", "/v1/tvlink/cancel", { code: Z2.code, poll: Z2.poll });
+ok(r.j.ok, "cancel after approve");
+r = await call("GET", "/v1/auth/me", null, { authorization: "Bearer " + z2tok, ...TVH });
+ok(!r.j.ok, "the uncollected session was revoked by cancel");
+// a new start after an uncollected approve also revokes it
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const Z3 = r.j;
+r = await call("POST", "/v1/tvlink/approve", { code: Z3.code }, { authorization: "Bearer " + P, ...PH });
+const z3tok = JSON.parse(db.prepare("SELECT result FROM tv_links WHERE code = ?").get(Z3.code).result).token;
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+const Z4 = r.j;
+r = await call("GET", "/v1/auth/me", null, { authorization: "Bearer " + z3tok, ...TVH });
+ok(!r.j.ok, "restart after an uncollected approve revokes it");
+// device limit through approve, then free a slot from the phone and approve again
+const uid = db.prepare("SELECT id FROM users WHERE email='viewer1@example.com'").get().id;
+const active = () => db.prepare("SELECT COUNT(*) n FROM devices WHERE user_id = ? AND revoked = 0").get(uid).n;
+let k = 0;
+while (active() < 3 && k < 5) { await call("POST", "/v1/auth/password/login", { email: "viewer1@example.com", password: "New#Pass22", device: { id: "fill" + k, key: "fk" + k, name: "Filler " + k, platform: "android" } }, PH); k++; }
+ok(active() === 3, "three active devices (" + active() + ")");
+const TV5 = { ...TVDEV, id: "and-tvdevice5", key: "tvkey5", name: "Bedroom TV" };
+r = await call("POST", "/v1/tvlink/start", { device: TV5 }, TVH);
+const W1 = r.j;
+r = await call("POST", "/v1/tvlink/approve", { code: W1.code }, { authorization: "Bearer " + P, ...PH });
+ok(r.s === 409 && r.j.errorCode === "device_limit" && r.j.deviceList?.length === 3 && r.j.maxDevices === 3, "approve hits the device limit as the app knows it " + JSON.stringify(r.j).slice(0, 160));
+r = await call("POST", "/v1/tvlink/check", { code: W1.code });
+ok(r.j.ok, "code still alive after a device-limit answer");
+const victim = r.j && (await call("POST", "/v1/tvlink/approve", { code: W1.code }, { authorization: "Bearer " + P, ...PH })).j.deviceList.find((d) => d.id !== "phoneA").id;
+r = await call("POST", "/v1/auth/devices/revoke", { deviceId: victim }, { authorization: "Bearer " + P, ...PH });
+ok(r.j.ok, "phone frees a slot");
+r = await call("POST", "/v1/tvlink/approve", { code: W1.code }, { authorization: "Bearer " + P, ...PH });
+ok(r.j.ok && r.j.done && r.j.device === "Bedroom TV", "approve after freeing a slot " + JSON.stringify(r.j));
+r = await call("POST", "/v1/tvlink/poll", { code: W1.code, poll: W1.poll });
+ok(r.j.status === "done", "TV5 collects");
+// a banned account cannot approve
+db.prepare("UPDATE users SET status='banned' WHERE id = ?").run(uid);
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+r = await call("POST", "/v1/tvlink/approve", { code: r.j.code }, { authorization: "Bearer " + P, ...PH });
+ok(r.s === 401, "banned user cannot approve");
+db.prepare("UPDATE users SET status='active' WHERE id = ?").run(uid);
+// assetlinks on this host
+r = await call("GET", "/.well-known/assetlinks.json");
+ok(r.s === 200 && Array.isArray(r.j) && r.j[0].target.package_name === "dev.sourovstore.moviehouse" && r.j[0].target.sha256_cert_fingerprints[0].startsWith("05:CA:9A:AC"), "assetlinks served " + JSON.stringify(r.j).slice(0, 80));
+// the page offers the app on Android
+r = await call("GET", "/link?c=ABCD2345");
+ok(r.j.includes("intent://link?c=") && r.j.includes("package=dev.sourovstore.moviehouse") && r.j.includes("browser_fallback_url"), "page has the open-in-app intent link");
+
 // ---- 6. TV RELEASE LINE + gates; the phone's answers unchanged
 await mhConfigSet(env, "latest_version", "61"); await mhConfigSet(env, "latest_name", "1.2.39");
 await mhConfigSet(env, "force_all_updates", "1"); await mhConfigSet(env, "apk_sha256", "phone-sha");
@@ -188,6 +295,10 @@ KV.set("tv/latest.json", JSON.stringify({ key: "tv/x.apk", parts: 1, name: "1.2.
 const cold2 = await import("./app.js?cold=2");
 const g2 = await cold2.mhVersionGate(new Request("https://x/v1/auth/me", { headers: TVH }), env);
 ok(g2 && g2.status === 426, "TV gated on its own min");
+// approve is an app call: an old phone is gated like everywhere else
+r = await call("POST", "/v1/tvlink/start", { device: TVDEV }, TVH);
+r = await call("POST", "/v1/tvlink/approve", { code: r.j.code }, { authorization: "Bearer " + P, "x-app-version": "61" });
+ok(r.s === 426 && r.j.error === "update_required", "approve from an old phone → 426");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
