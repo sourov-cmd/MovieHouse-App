@@ -73,8 +73,14 @@ function hasOpsKey(request, env, url) {
   // already carries it has to change.
   return (!!env.OPS_KEY && k === env.OPS_KEY) || (!!env.BEE_KEY && k === env.BEE_KEY);
 }
+/** The web app (moviehouse.cyou, Worker on account 4) talks server-to-server with its own
+ *  secret in `x-mh-web-key` (WEB_KEY). Additive: nothing about the phone/TV gate changes. */
+function hasWebKey(request, env) {
+  const k = request.headers.get("x-mh-web-key") || "";
+  return !!k && !!env.WEB_KEY && k === env.WEB_KEY;
+}
 function isOurs(request, env, url) {
-  return APP_UA.test(request.headers.get("user-agent") || "") || hasOpsKey(request, env, url);
+  return APP_UA.test(request.headers.get("user-agent") || "") || hasOpsKey(request, env, url) || hasWebKey(request, env);
 }
 
 /* ==================== THE SECOND GATE: A REAL ACCOUNT (2026-09-09) ========
@@ -2228,9 +2234,25 @@ async function bumpSearch(env, q) {
   } catch {}
 }
 
-async function routeSearches(env) {
+/*
+ * 2026-10-06: this one query was 70% of everything D1 read in a day (a full scan of the
+ * `searches` table, ~6,300 rows, on every open of the search page: 1.28M rows in three days
+ * against the free tier's 5M a day). The list changes slowly and is the same for everyone,
+ * so it is now held in the edge cache for five minutes per datacentre; the phone sees the
+ * same JSON, at most five minutes behind, and D1 is read a few times an hour instead of a
+ * few hundred times a day. An index on (n, last) is added separately.
+ */
+const SEARCHES_CACHE_KEY = "https://cache.local/v1/searches/v1";
+
+async function routeSearches(env, ctx) {
   const empty = { enough: false, items: [] };
   if (!env.STORE) return json(empty, 200, { "cache-control": "public, max-age=300" });
+  let cache = null;
+  try {
+    cache = caches.default;
+    const hit = await cache.match(SEARCHES_CACHE_KEY);
+    if (hit) return hit;
+  } catch { cache = null; }
   const since = Math.floor(Date.now() / 1000) - 30 * 86400;
   try {
     const rs = await env.STORE.prepare(
@@ -2239,7 +2261,12 @@ async function routeSearches(env) {
     const items = ((rs && rs.results) || []).map((r) => ({ q: r.label, n: r.n }));
     // Six distinct terms with three searches each is the floor for calling anything
     // "everyone". Below it the app says "Trending now" and shows TMDB's list instead.
-    return json({ enough: items.length >= 6, items }, 200, { "cache-control": "public, max-age=300" });
+    const res = json({ enough: items.length >= 6, items }, 200, { "cache-control": "public, max-age=300" });
+    if (cache) {
+      const put = cache.put(SEARCHES_CACHE_KEY, res.clone());
+      if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+    }
+    return res;
   } catch {
     return json(empty, 200, { "cache-control": "public, max-age=60" });
   }
@@ -2564,13 +2591,14 @@ async function routeTitle(env, type, id, country, ctx) {
   // TV credits are richer in aggregate_credits: it spans the whole run, not one episode.
   const rawCast = type === "tv" && d.aggregate_credits?.cast?.length
     ? d.aggregate_credits.cast.map((c) => ({
+        id: c.id,
         name: c.name,
         character: (c.roles || []).map((r) => r.character).filter(Boolean).join(", "),
         episodes: c.total_episode_count || null,
         photo: c.profile_path ? IMG + "/w185" + c.profile_path : null,
       }))
     : (d.credits?.cast || []).map((c) => ({
-        name: c.name, character: c.character || "", episodes: null,
+        id: c.id, name: c.name, character: c.character || "", episodes: null,
         photo: c.profile_path ? IMG + "/w185" + c.profile_path : null,
       }));
 
@@ -6136,7 +6164,9 @@ export default {
       return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
     }
     // THE SECOND GATE: the paths that cost us money want a real account.
-    if (!AUTH_FREE_PATHS.has(p) && !hasOpsKey(request, env, url)) {
+    // The web server is ours and asks for sign-in itself before anything that costs money,
+    // so it passes this gate like the ops key does.
+    if (!AUTH_FREE_PATHS.has(p) && !hasOpsKey(request, env, url) && !hasWebKey(request, env)) {
       const mode = await apiAuthMode(env);
       if (mode !== "off" && !(await hasAccount(request, env)) && mode === "on") {
         return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
@@ -6236,7 +6266,7 @@ export default {
       if (p === "/v1/artwork") return routeArtwork(env, url);
       if (p === "/v1/tamil") return routeTamil(env, url, ctx);
       if (p.startsWith("/v1/tamil/")) return routeTamilDetail(env, p.slice("/v1/tamil/".length), ctx);
-      if (p === "/v1/searches") return routeSearches(env);
+      if (p === "/v1/searches") return routeSearches(env, ctx);
       if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
       if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
       if (p === "/v1/health") return routeHealth();
