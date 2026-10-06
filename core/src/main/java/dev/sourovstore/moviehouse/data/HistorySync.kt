@@ -52,18 +52,78 @@ object HistorySync {
     /** সিঙ্ক এখন করা যায় কি না — সাইন-ইন আছে, আর দর্শক ইতিহাস রাখতে চান। */
     fun possible(): Boolean = Account.signedIn && Account.token != null && Settings.keepHistory
 
+    /*
+     * শুধু যা বদলেছে, সেটাই যায় (২০২৬-১০-০৬)।
+     * -------------------------------------------------------------------------
+     * আগে প্রতিবার অ্যাপ চালু হলে, History খুললে আর প্লেয়ার বন্ধ হলে পুরো ইতিহাস (১০০ সারি
+     * পর্যন্ত) সার্ভারে যেত, আর সার্ভার প্রতিটা সারি আবার লিখত — অপরিবর্তিত হলেও। সব ফোন
+     * মিলিয়ে দিনে এক লাখের বেশি সারি লেখা হতো, যেটা ডেটাবেসের দৈনিক সীমা পেরিয়ে যেত, আর
+     * সীমা পেরোলে সাইন-ইনও আটকে যেত (২০২৬-১০-০৫/০৬-এর সমস্যা)।
+     *
+     * এখন প্রতিটা সারির "শেষ যা পাঠানো হয়েছে" ছাপ (updated + অবস্থান + দৈর্ঘ্য) ফোনেই রাখা
+     * থাকে, অ্যাকাউন্ট অনুযায়ী ([Settings.historyPushedRaw])। যে সারির ছাপ বদলায়নি সেটা
+     * আর যায় না; কিছুই না বদলালে একটা রিকোয়েস্টও হয় না। সার্ভার থেকে যা এল আর এই ফোনে
+     * হুবহু বসল, তা-ও "পাঠানো হয়েছে" ধরা হয় — ফেরত পাঠানোর দরকার নেই।
+     * ছাপটা সার্ভারের উত্তর `ok` এলে তবেই লেখা হয়: ব্যর্থ হলে পরের বার আবার যাবে।
+     */
+
+    /** ইতিহাসের সারির পরিচয় — সার্ভারের primary key-র সাথে এক। */
+    fun keyOf(h: HistoryEntry) = "${h.type}:${h.id}:${h.season ?: 0}:${h.episode ?: 0}"
+
+    /** যা পাঠানো হয় তার ছাপ: updated, অবস্থান, দৈর্ঘ্য — এগুলো না বদলালে সার্ভারে নতুন কিছু নেই। */
+    fun sigOf(h: HistoryEntry, durationMs: Long) = "${h.at}:${h.positionMs}:$durationMs"
+
     /**
-     * এই ফোনের ইতিহাস সার্ভারে তোলা। নতুন ২০০-র মধ্যে যেগুলো আছে সবই যায়, কারণ
-     * সার্ভার নিজেই পুরনো `updated`-কে জিততে দেয় না — তাই একই সারি দুবার গেলেও ক্ষতি নেই।
+     * কোন সারিগুলো যেতে হবে: যার ছাপ শেষ পাঠানোর থেকে আলাদা। [all] নতুন-আগে সাজানো, তাই
+     * সীমা ছাড়ালে সবচেয়ে নতুনগুলোই আগে যায়; বাকিটা পরের ডাকে।
+     */
+    fun changedRows(
+        all: List<HistoryEntry>,
+        pushed: Map<String, String>,
+        durationOf: (HistoryEntry) -> Long,
+        limit: Int = BATCH,
+    ): List<HistoryEntry> =
+        all.asSequence().filter { pushed[keyOf(it)] != sigOf(it, durationOf(it)) }.take(limit).toList()
+
+    /** ছাপের তালিকা: প্রথম লাইন অ্যাকাউন্ট, তারপর `key|sig` — অন্য অ্যাকাউন্টের তালিকা মানা হয় না। */
+    fun parsePushed(raw: String, account: String): MutableMap<String, String> {
+        val lines = raw.split("\n")
+        if (lines.isEmpty() || lines[0] != account) return linkedMapOf()
+        val out = linkedMapOf<String, String>()
+        for (l in lines.drop(1)) {
+            val i = l.indexOf('|')
+            if (i <= 0) continue
+            out[l.substring(0, i)] = l.substring(i + 1)
+        }
+        return out
+    }
+
+    fun encodePushed(account: String, m: Map<String, String>): String =
+        (listOf(account) + m.map { (k, v) -> "$k|$v" }).joinToString("\n")
+
+    private fun accountKey(): String = (Account.user?.id ?: Account.email ?: "").lowercase()
+
+    private fun durationOf(h: HistoryEntry): Long =
+        Settings.loadDuration(h.type, h.id, h.season, h.episode, h.mbId)
+
+    /**
+     * এই ফোনের ইতিহাসের **বদলে যাওয়া** সারিগুলো সার্ভারে তোলা। ফেরত দেয় সার্ভার কতগুলো
+     * সারি নিল; কিছু পাঠানোর না থাকলে ০, কোনো রিকোয়েস্ট ছাড়াই।
      */
     suspend fun push(minGapMs: Long = 0L): Int = withContext(Dispatchers.IO) {
         if (!possible()) return@withContext 0
         val now = System.currentTimeMillis()
         if (minGapMs > 0 && now - lastPushAt < minGapMs) return@withContext 0
-        val rows = Settings.history().take(BATCH)
+        val account = accountKey()
+        val all = Settings.history()
+        val pushed = parsePushed(Settings.historyPushedRaw(), account)
+        val rows = changedRows(all, pushed, ::durationOf)
         if (rows.isEmpty()) return@withContext 0
         val arr = JSONArray()
+        val sigs = HashMap<String, String>()
         for (h in rows) {
+            val dur = durationOf(h)
+            sigs[keyOf(h)] = sigOf(h, dur)
             arr.put(
                 JSONObject()
                     .put("type", h.type)
@@ -71,7 +131,7 @@ object HistorySync {
                     .put("season", h.season ?: 0)
                     .put("episode", h.episode ?: 0)
                     .put("positionMs", h.positionMs)
-                    .put("durationMs", Settings.loadDuration(h.type, h.id, h.season, h.episode, h.mbId))
+                    .put("durationMs", dur)
                     .put("updated", h.at)
                     .put("title", h.title)
                     .put("poster", h.poster.orEmpty())
@@ -80,8 +140,16 @@ object HistorySync {
         }
         val body = JSONObject().put("items", arr).toString()
         val out = runCatching { Account.call(PATH, body) }.getOrNull() ?: return@withContext 0
+        val res = runCatching { JSONObject(out) }.getOrNull() ?: return@withContext 0
+        if (!res.optBoolean("ok", false)) return@withContext 0
         lastPushAt = now
-        runCatching { JSONObject(out).optInt("saved", 0) }.getOrDefault(0)
+        // সার্ভার নিয়েছে — এই সারিগুলো আর যাবে না যতক্ষণ না বদলায়। যে সারি ইতিহাসে আর নেই,
+        // তার ছাপও রাখা হয় না, তাই তালিকাটা ইতিহাসের মতোই ছোট থাকে।
+        val keep = all.mapTo(HashSet()) { keyOf(it) }
+        pushed.putAll(sigs)
+        pushed.keys.retainAll(keep)
+        Settings.setHistoryPushedRaw(encodePushed(account, pushed))
+        res.optInt("saved", 0)
     }
 
     /**
@@ -93,7 +161,27 @@ object HistorySync {
         val text = runCatching { Account.call(PATH, null) }.getOrNull() ?: return@withContext 0
         val rows = runCatching { rowsOf(text) }.getOrNull().orEmpty()
         if (rows.isEmpty()) return@withContext 0
-        Settings.mergeRemoteHistory(rows)
+        val changed = Settings.mergeRemoteHistory(rows)
+        markMirrored(rows)
+        changed
+    }
+
+    /**
+     * সার্ভার থেকে আসা যে সারি এই ফোনে হুবহু (একই updated, একই অবস্থান) বসে আছে, সেটা
+     * সার্ভারে আছেই — "পাঠানো হয়েছে" ধরে নেওয়া হয়, নইলে পরের push-এ ফেরত যেত।
+     */
+    private fun markMirrored(remote: List<HistoryEntry>) {
+        val account = accountKey()
+        val pushed = parsePushed(Settings.historyPushedRaw(), account)
+        val local = Settings.history().associateBy { keyOf(it) }
+        var n = 0
+        for (r in remote) {
+            val mine = local[keyOf(r)] ?: continue
+            if (mine.at != r.at || mine.positionMs != r.positionMs) continue
+            pushed[keyOf(mine)] = sigOf(mine, durationOf(mine))
+            n++
+        }
+        if (n > 0) Settings.setHistoryPushedRaw(encodePushed(account, pushed))
     }
 
     /** সাইন-ইনের পরে বা অ্যাপ চালুর সময়: আগে আনা, তারপর তোলা — দুই দিকই মিলে যায়। */
@@ -106,7 +194,9 @@ object HistorySync {
     /** ইতিহাস মুছলে সার্ভারেও মুছবে — নইলে পরের সিঙ্কে আবার ফিরে আসত। */
     suspend fun clearRemote(): Boolean = withContext(Dispatchers.IO) {
         if (!possible()) return@withContext false
-        runCatching { Account.call("$PATH/clear", "{}") }.isSuccess
+        val ok = runCatching { Account.call("$PATH/clear", "{}") }.isSuccess
+        if (ok) Settings.setHistoryPushedRaw("")
+        ok
     }
 
     /** সার্ভারের উত্তরকে ইতিহাসের সারিতে রূপ দেওয়া। খারাপ সারি চুপচাপ বাদ। */

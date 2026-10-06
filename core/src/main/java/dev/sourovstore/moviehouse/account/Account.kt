@@ -458,6 +458,8 @@ data class SimpleResult(
     val retryInMs: Long = 0,
     val rules: List<String> = emptyList(),
     val next: String? = null,
+    /** সার্ভারের নিজের কথা (maintenance / busy) — থাকলে পর্দায় সেটাই দেখানো হয়। */
+    val message: String? = null,
 )
 
 @Serializable
@@ -487,6 +489,8 @@ data class VerifyResult(
     val next: String? = null,
     /** device_limit হলে — কোন কোন ফোন স্লট নিয়ে আছে */
     val deviceList: List<DeviceInfo> = emptyList(),
+    /** সার্ভারের নিজের কথা (maintenance / busy) — থাকলে পর্দায় সেটাই দেখানো হয়। */
+    val message: String? = null,
 )
 
 /** `/v1/tvlink/start` (TV sign-in with the phone). */

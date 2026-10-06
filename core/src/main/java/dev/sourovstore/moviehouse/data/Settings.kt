@@ -315,6 +315,19 @@ object Settings {
     fun clearHistory() { if (::sp.isInitialized) sp.edit().remove(K_HIST_LIST).apply() }
 
     /**
+     * HistorySync-এর "শেষ যা সার্ভারে পাঠানো হয়েছে" ছাপের তালিকা (২০২৬-১০-০৬)। রূপটা
+     * HistorySync-ই জানে; এখানে শুধু রাখা আর ফেরত দেওয়া। ইতিহাসের মতোই অ্যাপের নিজের
+     * ডেটার সাথে মুছে যায়।
+     */
+    fun historyPushedRaw(): String = if (::sp.isInitialized) sp.getString(K_HIST_PUSHED, "") ?: "" else ""
+
+    fun setHistoryPushedRaw(raw: String) {
+        if (!::sp.isInitialized) return
+        if (raw.isEmpty()) sp.edit().remove(K_HIST_PUSHED).apply()
+        else sp.edit().putString(K_HIST_PUSHED, raw).apply()
+    }
+
+    /**
      * Their identity for a local id, kept so a history row still plays after a restart.
      * Four fields, tab separated, under one key per id — small, and thrown away with the
      * app's own data like everything else here.
@@ -334,6 +347,7 @@ object Settings {
 
     private const val K_MBID = "mbident_"
     private const val K_HIST_LIST = "history_v1"
+    private const val K_HIST_PUSHED = "history_pushed_v1"
 
     /**
      * Where this exact title was left.
