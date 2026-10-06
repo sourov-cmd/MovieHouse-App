@@ -164,7 +164,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     pw = ""; pw2 = ""
                     info = "This email already has an account — enter its password."
                 }
-                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
             }
         }
     }
@@ -182,7 +182,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 r.errorCode == "otp_required" -> { stage = AuthStage.CREATE; info = "Finish creating your account first." }
                 r.errorCode == "bad_password" ->
                     error = "That password is not right." + (r.left?.let { " $it tries left." } ?: "")
-                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices)
+                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
             }
         }
     }
@@ -214,7 +214,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
                 }
                 r.errorCode == "has_password" -> { busy = false; stage = AuthStage.LOGIN; pw = ""; pw2 = ""; info = "This account already has a password." }
-                else -> { busy = false; error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices) }
+                else -> { busy = false; error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices) }
             }
         }
     }
@@ -230,7 +230,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 handleLimit(r, AuthStage.CODE) -> {}
                 r.errorCode == "wrong_code" ->
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
-                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices)
+                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
             }
         }
     }
@@ -254,7 +254,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 info = "A new code is on its way."
                 PendingCode.save(email, kind.name)
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
-            } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+            } else error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
         }
     }
 
@@ -270,7 +270,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 PendingCode.save(email, AuthStage.RESET_CODE.name)
                 info = "We emailed a 6-digit code to ${email.trim()}."
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
-            } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+            } else error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
         }
     }
 
@@ -283,7 +283,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             when {
                 r.ok -> { stage = AuthStage.RESET_PW; pw = ""; pw2 = "" }
                 r.errorCode == "wrong_code" -> error = "That code doesn't match. Check the newest email."
-                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
             }
         }
     }
@@ -300,7 +300,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     stage = AuthStage.RESET_CODE
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
                 }
-                else -> error = authError(r.errorCode ?: r.error, null, r.retryInMs, r.maxDevices)
+                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
             }
         }
     }
@@ -315,7 +315,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 devices = devices.filterNot { it.id == dev.id }
                 info = "Removed. You can sign in on this phone now."
                 stage = afterDevices
-            } else error = authError(r.errorCode ?: r.error, null, r.retryInMs)
+            } else error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
         }
     }
 
