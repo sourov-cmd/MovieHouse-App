@@ -133,9 +133,24 @@ async function pgList(request, env) {
  * ফোন থেকে আসা সারিগুলো জমা — একই কলে একাধিক, কারণ অ্যাপ প্লেব্যাক শেষে বা ফিরে এসে
  * জমা করে, প্রতি সেকেন্ডে নয়।
  *
- * পুরনো `updated`-এর সারি নতুনটাকে হারাতে পারে না: শর্তটা SQL-এই, তাই দুই ফোনের
- * দুটো কল একসাথে এলেও ফল একই।
+ * ২০২৬-১০-০৬-এর ঘটনা (সাইন-ইন বন্ধ, দুই দিন): অ্যাপ প্রতিবার চালু হলে / History খুললে /
+ * প্লেয়ার বন্ধ হলে পুরো ইতিহাস (১০০ সারি পর্যন্ত) পাঠাত, আর এখানে প্রতিটা সারি আলাদা
+ * upsert হয়ে `>=` শর্তে **অপরিবর্তিত সারিও আবার লেখা হতো** (প্রতি upsert-এ ৩ সারি লেখা:
+ * টেবিল + ২টা ইনডেক্স)। ফল: দিনে ১,০৫,০০০–১,২০,০০০ সারি লেখা — D1 ফ্রি টিয়ারের ১,০০,০০০
+ * ছাড়িয়ে যেত, আর তারপর **সব লেখা** (সেশন তৈরি, pw_guard) ব্যর্থ হয়ে সাইন-ইনও মরত।
+ *
+ * এখন:
+ *  • আগে এক পাঠে ঐ ইউজারের সারিগুলোর `updated` পড়া হয়; **কেবল সত্যিই নতুন** সারিই
+ *    লেখা হয় (নতুন কী, বা কড়াকড়ি `updated >` পুরনো)। একই ইতিহাস আবার পাঠালে ০ লেখা।
+ *  • যা লিখতে হবে তা একটাই `batch`-এ যায় (একটা রাউন্ড-ট্রিপ, একটা ট্রানজ্যাকশন)।
+ *  • ছাঁটাই (PG_MAX_ROWS) শুধু তখনই, যখন নতুন সারি ঢুকে সীমা ছাড়াতে পারে।
+ *  • SQL-এর শর্তটাও `>` — দুই ফোন একসাথে পাঠালেও পুরনোটা নতুনকে হারাতে পারে না।
+ *
+ * উত্তরে `saved` = গ্রহণযোগ্য সারি, `written` = সত্যিই লেখা হলো যতগুলো, `rows_written` =
+ * D1-এর হিসাবে লেখা সারি (ইনডেক্স সহ) — মাপার জন্য।
  */
+const pgKey = (r) => `${r.type}|${r.tmdb_id}|${r.season}|${r.episode}`;
+
 async function pgPush(request, env) {
   const s = await pgSession(env, request);
   if (!s) return pgJson({ ok: false, error: "unauthorized" }, 401);
@@ -143,40 +158,71 @@ async function pgPush(request, env) {
   const list = Array.isArray(body?.items) ? body.items.slice(0, PG_MAX_BATCH) : null;
   if (!list) return pgJson({ ok: false, error: "bad_input" }, 400);
   const now = pgNow();
-  let saved = 0;
+
+  // একই কলে একই টাইটেল দুবার এলে সবচেয়ে নতুনটাই থাকে।
+  const rows = new Map();
   for (const raw of list) {
     const row = pgRowOf(raw, now);
     if (!row) continue;
-    await env.STORE.prepare(
-      `INSERT INTO watch_progress
-         (user_id, type, tmdb_id, season, episode, position_ms, duration_ms, updated, mb_id, title, poster)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id, type, tmdb_id, season, episode) DO UPDATE SET
-         position_ms = excluded.position_ms,
-         duration_ms = excluded.duration_ms,
-         updated     = excluded.updated,
-         mb_id       = COALESCE(excluded.mb_id, watch_progress.mb_id),
-         title       = COALESCE(excluded.title, watch_progress.title),
-         poster      = COALESCE(excluded.poster, watch_progress.poster)
-       WHERE excluded.updated >= watch_progress.updated`
-    )
-      .bind(
-        s.user_id, row.type, row.tmdb_id, row.season, row.episode,
-        row.position_ms, row.duration_ms, row.updated, row.mb_id, row.title, row.poster
-      )
-      .run();
-    saved++;
+    const k = pgKey(row);
+    const prev = rows.get(k);
+    if (!prev || row.updated > prev.updated) rows.set(k, row);
   }
-  // সীমার বাইরের পুরনো সারি ছেঁটে ফেলা — টেবিল যেন একটা অ্যাকাউন্টে অসীম না হয়।
-  await env.STORE.prepare(
-    `DELETE FROM watch_progress
-      WHERE user_id = ? AND rowid NOT IN (
-        SELECT rowid FROM watch_progress WHERE user_id = ? ORDER BY updated DESC LIMIT ?
-      )`
+  const saved = rows.size;
+  if (!saved) return pgJson({ ok: true, saved: 0, written: 0, rows_written: 0 });
+
+  // এক পাঠে জানা: কোন সারি আগে থেকেই আছে, আর কতটা নতুন।
+  const have = new Map();
+  const ex = await env.STORE.prepare(
+    "SELECT type, tmdb_id, season, episode, updated FROM watch_progress WHERE user_id = ?"
   )
-    .bind(s.user_id, s.user_id, PG_MAX_ROWS)
-    .run();
-  return pgJson({ ok: true, saved });
+    .bind(s.user_id)
+    .all();
+  for (const x of ex.results || []) have.set(pgKey(x), Number(x.updated) || 0);
+
+  const todo = [];
+  let inserts = 0;
+  for (const [k, row] of rows) {
+    const old = have.get(k);
+    if (old === undefined) inserts++;
+    else if (!(row.updated > old)) continue;   // অপরিবর্তিত বা পুরনো — একটা বাইটও লেখা নয়
+    todo.push(row);
+  }
+  if (!todo.length) return pgJson({ ok: true, saved, written: 0, rows_written: 0 });
+
+  const upsert = env.STORE.prepare(
+    `INSERT INTO watch_progress
+       (user_id, type, tmdb_id, season, episode, position_ms, duration_ms, updated, mb_id, title, poster)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, type, tmdb_id, season, episode) DO UPDATE SET
+       position_ms = excluded.position_ms,
+       duration_ms = excluded.duration_ms,
+       updated     = excluded.updated,
+       mb_id       = COALESCE(excluded.mb_id, watch_progress.mb_id),
+       title       = COALESCE(excluded.title, watch_progress.title),
+       poster      = COALESCE(excluded.poster, watch_progress.poster)
+     WHERE excluded.updated > watch_progress.updated`
+  );
+  const stmts = todo.map((row) =>
+    upsert.bind(
+      s.user_id, row.type, row.tmdb_id, row.season, row.episode,
+      row.position_ms, row.duration_ms, row.updated, row.mb_id, row.title, row.poster
+    )
+  );
+  // সীমার বাইরের পুরনো সারি ছেঁটে ফেলা — শুধু যখন নতুন সারি ঢুকে সীমা ছাড়াতে পারে।
+  if (have.size + inserts > PG_MAX_ROWS)
+    stmts.push(
+      env.STORE.prepare(
+        `DELETE FROM watch_progress
+          WHERE user_id = ? AND rowid NOT IN (
+            SELECT rowid FROM watch_progress WHERE user_id = ? ORDER BY updated DESC LIMIT ?
+          )`
+      ).bind(s.user_id, s.user_id, PG_MAX_ROWS)
+    );
+  const res = await env.STORE.batch(stmts);
+  let rowsWritten = 0;
+  for (const r of res) rowsWritten += Number(r?.meta?.rows_written) || 0;
+  return pgJson({ ok: true, saved, written: todo.length, rows_written: rowsWritten });
 }
 
 /** ইতিহাস মুছে ফেলা — সব, বা শুধু কয়েকটা সারি। */

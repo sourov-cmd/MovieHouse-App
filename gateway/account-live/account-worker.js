@@ -25,7 +25,38 @@ import { progressRoute } from "./progress.js";
 import { listRoute } from "./list.js";
 import { tvlinkRoute } from "./tvlink.js";
 
-const BUILD = "mh-account-2026-10-05-tvlink2";
+const BUILD = "mh-account-2026-10-06-d1quota";
+
+/**
+ * ২০২৬-১০-০৬: D1-এর দৈনিক লেখার সীমা পেরোলে প্রতিটা লেখা `D1_ERROR … daily row write limit`
+ * ছুড়ত, আর worker-এর বাইরে গিয়ে Cloudflare-এর 1101 HTML পাতা হয়ে ফোনে "Could not reach
+ * MovieHouse. Check your connection." দেখাত — ইউজার ভাবত নিজের নেট খারাপ। এখন এমন কিছু
+ * ঘটলে অ্যাপ যে ছাঁচ চেনে সেটাই যায়: `maintenance` + একটা মানুষের ভাষার বার্তা (503)।
+ * অন্য যেকোনো অজানা ত্রুটিও HTML নয়, JSON 500 — অ্যাপ অন্তত পার্স করতে পারে।
+ */
+const mhIsQuotaError = (e) => /row write limit|exceeded D1|D1_EXCEEDED|free tier/i.test(String(e?.message || e));
+
+function mhErrorResponse(e) {
+  const quota = mhIsQuotaError(e);
+  const body = quota
+    ? {
+        ok: false,
+        error: "maintenance",
+        errorCode: "maintenance",
+        message: "MovieHouse is busy right now. Please try again in a few minutes.",
+        retryInMs: 10 * 60 * 1000,
+      }
+    : { ok: false, error: "server_error", errorCode: "server_error" };
+  return new Response(JSON.stringify(body), {
+    status: quota ? 503 : 500,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "access-control-allow-origin": "*",
+      ...(quota ? { "retry-after": "600" } : {}),
+    },
+  });
+}
 
 /**
  * Android App Links (2026-10-05). The TV's QR holds `https://account.sourovstore.dev/link?c=…`;
@@ -47,6 +78,16 @@ const APP_LINKS = JSON.stringify([{
 
 export default {
   async fetch(request, env, ctx) {
+    try {
+      return await mhFetch(request, env, ctx);
+    } catch (e) {
+      console.error("mh-account unhandled:", String(e?.message || e));
+      return mhErrorResponse(e);
+    }
+  },
+};
+
+async function mhFetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
 
@@ -145,5 +186,4 @@ export default {
       status: 404,
       headers: { "content-type": "application/json" },
     });
-  },
-};
+}

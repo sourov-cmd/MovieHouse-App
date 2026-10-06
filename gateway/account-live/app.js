@@ -226,7 +226,11 @@ export async function appDownload(request, env) {
     if (!names.every((n) => have.has(n))) return new Response("Not found", { status: 404 });
     if (request.method === "HEAD") return new Response(null, { headers });
     // টুকরোগুলো একটার পর একটা পাঠানো হয় — একসাথে সর্বোচ্চ একটা টুকরো মেমোরিতে।
-    const { readable, writable } = new TransformStream();
+    // ২০২৬-১০-০৬: সাধারণ TransformStream-এ Workers `content-length` ফেলে দিয়ে chunked
+    // পাঠায় — ফোনের আপডেট-পর্দা তখন মোট আকার জানে না বলে ০%-এ আটকে থাকত (নামা চলত,
+    // শুধু শতাংশ দেখাত না)। FixedLengthStream দিলে হেডারটা থাকে, শতাংশ চলে।
+    const { readable, writable } =
+      size > 0 ? new FixedLengthStream(size) : new TransformStream();
     const w = writable.getWriter();
     (async () => {
       try {
