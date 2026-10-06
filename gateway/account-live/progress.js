@@ -174,18 +174,28 @@ async function pgPush(request, env) {
   // এক পাঠে জানা: কোন সারি আগে থেকেই আছে, আর কতটা নতুন।
   const have = new Map();
   const ex = await env.STORE.prepare(
-    "SELECT type, tmdb_id, season, episode, updated FROM watch_progress WHERE user_id = ?"
+    "SELECT type, tmdb_id, season, episode, updated, position_ms FROM watch_progress WHERE user_id = ?"
   )
     .bind(s.user_id)
     .all();
-  for (const x of ex.results || []) have.set(pgKey(x), Number(x.updated) || 0);
+  for (const x of ex.results || [])
+    have.set(pgKey(x), { updated: Number(x.updated) || 0, position: Number(x.position_ms) || 0 });
+
+  /**
+   * কোন সারি লেখা দরকার: নতুন কী; `updated` কড়াকড়ি বড়; বা একই `updated`-এ অবস্থান
+   * বদলেছে (অ্যাপ প্লেব্যাকের মাঝে শুধু অবস্থান বদলায়, `updated` নয় — সেটা না ধরলে
+   * "কোথায় থেমেছিলেন" অন্য ফোনে পৌঁছাত না)। বাকি সব — একটা বাইটও লেখা নয়।
+   */
+  const pgChanged = (row, old) =>
+    row.updated > old.updated ||
+    (row.updated === old.updated && row.position_ms !== old.position);
 
   const todo = [];
   let inserts = 0;
   for (const [k, row] of rows) {
     const old = have.get(k);
     if (old === undefined) inserts++;
-    else if (!(row.updated > old)) continue;   // অপরিবর্তিত বা পুরনো — একটা বাইটও লেখা নয়
+    else if (!pgChanged(row, old)) continue;
     todo.push(row);
   }
   if (!todo.length) return pgJson({ ok: true, saved, written: 0, rows_written: 0 });
@@ -201,7 +211,9 @@ async function pgPush(request, env) {
        mb_id       = COALESCE(excluded.mb_id, watch_progress.mb_id),
        title       = COALESCE(excluded.title, watch_progress.title),
        poster      = COALESCE(excluded.poster, watch_progress.poster)
-     WHERE excluded.updated > watch_progress.updated`
+     WHERE excluded.updated > watch_progress.updated
+        OR (excluded.updated = watch_progress.updated
+            AND excluded.position_ms != watch_progress.position_ms)`
   );
   const stmts = todo.map((row) =>
     upsert.bind(
