@@ -34,6 +34,7 @@ object Settings {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("moviehouse", Context.MODE_PRIVATE)
+        Api.init(ctx)   // the gateway cache lives beside the settings: first thing, every process
         familyMode = sp.getBoolean(K_FAMILY, false)          // off by default, the owner's rule
         adultConsent = sp.getBoolean(K_ADULT_OK, false)      // off by default, always
         adultAgeConfirmed = sp.getBoolean(K_ADULT_AGE, false)

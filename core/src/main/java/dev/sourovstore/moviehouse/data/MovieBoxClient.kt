@@ -115,6 +115,8 @@ object MovieBoxClient {
     @Volatile private var cached: Recipe? = null
     @Volatile private var cachedAt = 0L
     private const val RECIPE_TTL = 6 * 60 * 60 * 1000L
+    /** How long the copy on disk is trusted across process restarts before the gateway is asked. */
+    private const val RECIPE_DISK_TTL = 2 * 60 * 60 * 1000L
     /** How soon a recipe served from disk is asked for again over the network. */
     private const val RECIPE_RETRY = 90 * 1000L
 
@@ -152,7 +154,12 @@ object MovieBoxClient {
             ctx.assets.open("mb_recipe.json").use { input ->
                 val text = input.readBytes().decodeToString()
                 // Only a recipe this build can actually read is seeded.
-                if (JSONObject(text).optInt("version") <= 4) f.writeText(text)
+                if (JSONObject(text).optInt("version") <= 4) {
+                    f.writeText(text)
+                    // Dated as old on purpose: the seed is a shape for the first frame, never
+                    // a reason to skip the gateway's live answer (see RECIPE_DISK_TTL).
+                    f.setLastModified(1_000L)
+                }
             }
         }
         // Kept in memory, so an older answer from the gateway can never take a tab or a row
@@ -175,6 +182,18 @@ object MovieBoxClient {
     private fun recipe(): Recipe? {
         val now = System.currentTimeMillis()
         cached?.let { if (now - cachedAt < RECIPE_TTL) return it }
+        // A recipe the gateway gave this phone less than RECIPE_DISK_TTL ago is still the
+        // recipe: the process restarted, the shape did not. Before 2026-10-07 every cold start
+        // asked the gateway again (389 recipe requests on 2026-10-06 for ~30 viewers), and
+        // every one of those counts against the service's shared daily request ceiling.
+        if (cached == null) recipeFile?.let { f ->
+            val age = now - f.lastModified()
+            if (f.exists() && age in 0 until RECIPE_DISK_TTL) recipeFromDisk()?.let {
+                cached = it
+                cachedAt = now - age - (RECIPE_TTL - RECIPE_DISK_TTL)   // asks again at file age == RECIPE_DISK_TTL
+                return it
+            }
+        }
         val fresh = runCatching {
             val req = Request.Builder()
                 .url(BuildConfig.API_BASE + "/v1/mb-recipe")

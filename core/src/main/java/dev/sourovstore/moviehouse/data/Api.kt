@@ -20,11 +20,36 @@ object Api {
      * whatever the quick tap had found. The gateway now answers the deep pass in 13 to 20
      * seconds, and this leaves room for a slow network on top of that.
      */
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    /**
+     * A DISK CACHE FOR THE GATEWAY'S ANSWERS (2026-10-07)
+     * =============================================================================
+     * The gateway has always said how long each answer stays good — `/v1/genres` a day,
+     * `/v1/title/...` an hour, `/v1/browse` 15 minutes, `/v1/home` and `/v1/searches`
+     * 5–10 minutes — and the app threw that away: every screen asked again. Measured on
+     * 2026-10-06 (zone analytics, api.sourovstore.dev): the phones and TVs made ~1,500
+     * requests that day, of which the genre list alone was 213, the home 275, browse 622.
+     * The free plan counts every one of them against one daily ceiling shared by the whole
+     * service, so a request the gateway itself said was unnecessary is a request taken from
+     * another viewer. With this cache OkHttp answers from disk inside the window the gateway
+     * set, and asks again after it, exactly as a browser would. Nothing is shown later than
+     * the gateway allows; `private` answers (home) stay on this device only.
+     */
+    @Volatile private var cache: okhttp3.Cache? = null
+
+    /** Called from Settings.init, i.e. before the first request on phone and TV alike. */
+    fun init(ctx: android.content.Context) {
+        if (cache != null) return
+        cache = runCatching { okhttp3.Cache(java.io.File(ctx.cacheDir, "api_http"), 16L * 1024 * 1024) }.getOrNull()
+    }
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .apply { cache?.let { cache(it) } }
+            .build()
+    }
 
     /** Family Mode is enforced server side as well as in the UI, so it cannot be bypassed. */
     private fun fam(first: Boolean = false) =

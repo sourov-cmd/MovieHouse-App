@@ -66,6 +66,13 @@ object OfflineShelves {
         }
     }
 
+    /** How old the saved copy is, in ms, or null when there is none. */
+    fun ageMs(key: String): Long? {
+        val f = File(dir ?: return null, "$key.json")
+        if (!f.exists()) return null
+        return (System.currentTimeMillis() - f.lastModified()).takeIf { it >= 0 }
+    }
+
     fun get(key: String, quiet: Boolean = false): String? {
         val d = dir ?: return null
         val f = File(d, "$key.json")
