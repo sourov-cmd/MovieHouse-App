@@ -281,13 +281,14 @@ internal fun PhoneSignInPage(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Mh.Bg)) {
         val fullHeight = maxHeight
         val short = fullHeight < 480.dp
-        val qrSize = (fullHeight - 120.dp).coerceIn(180.dp, 280.dp)
+        // On a short screen the QR gives up room first, so the words need fewer lines.
+        val qrSize = (fullHeight - (if (short) 160.dp else 120.dp)).coerceIn(160.dp, 280.dp)
         val sidePad = if (maxWidth < 800.dp) 32.dp else 64.dp
         Row(Modifier.fillMaxSize().padding(horizontal = sidePad), verticalAlignment = Alignment.CenterVertically) {
             // Scrolls only when it must; otherwise the content sits centred (heightIn = the screen).
             Column(
                 Modifier.weight(1f).fillMaxHeight().padding(end = 32.dp).verticalScroll(rememberScrollState())
-                    .heightIn(min = fullHeight).padding(vertical = 20.dp),
+                    .heightIn(min = fullHeight).padding(vertical = if (short) 12.dp else 20.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -298,17 +299,25 @@ internal fun PhoneSignInPage(
                 androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 10.dp else 16.dp))
                 Text("Sign in with your phone", style = if (short) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium, color = Color.White)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 8.dp else 12.dp))
-                Step(1, "Scan the code with your phone's camera, or in the MovieHouse app: Profile → Sign in on TV.")
-                Step(2, "Confirm on the phone. No app? The link opens a page to sign in or create an account.")
+                if (short) {
+                    Step(1, "Scan the code with your phone, or in the MovieHouse app: Profile → Sign in on TV.")
+                    Step(2, "Confirm on the phone. No app? The link opens a sign-in page.")
+                } else {
+                    Step(1, "Scan the code with your phone's camera, or in the MovieHouse app: Profile → Sign in on TV.")
+                    Step(2, "Confirm on the phone. No app? The link opens a page to sign in or create an account.")
+                }
                 Step(3, "This TV signs in by itself.")
                 androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 4.dp else 8.dp))
-                Text("No camera? On any phone or computer open  account.sourovstore.dev/link  and enter", style = MaterialTheme.typography.bodySmall, color = Mh.TextSecondary)
+                Text(
+                    if (short) "No camera? Open account.sourovstore.dev/link and enter" else "No camera? On any phone or computer open  account.sourovstore.dev/link  and enter",
+                    style = MaterialTheme.typography.bodySmall, color = Mh.TextSecondary,
+                )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                 val code = link?.code.orEmpty()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (code.length == 8) code.take(4) + " " + code.drop(4) else if (code.isNotBlank()) code else "- - - -",
-                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 5.sp), color = Color.White,
+                        style = (if (short) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium).copy(letterSpacing = 5.sp), color = Color.White,
                         modifier = Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
@@ -344,7 +353,7 @@ internal fun PhoneSignInPage(
 
 @Composable
 private fun Step(n: Int, text: String) {
-    Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.Top) {
         Box(Modifier.size(24.dp).background(Mh.Red, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
             Text(n.toString(), style = MaterialTheme.typography.labelMedium, color = Color.White)
         }
