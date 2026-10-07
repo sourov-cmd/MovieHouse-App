@@ -71,6 +71,32 @@ jobs:
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs
           echo "pushed to branch ci-logs"
 
+      # The screenshot tests (Roborazzi) draw real pages at real sizes; their PNGs are the
+      # proof a layout fits before anything is released, so they are pushed to a branch the
+      # same way the failure log is (2026-10-07: the TV sign-in page at 960×540 / 640×360 dp).
+      - name: Publish screenshots to the ci-shots branch
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=$(mktemp -d); n=0
+          for d in app/build/screenshots tv/build/screenshots; do
+            if [ -d "$d" ]; then mkdir -p "$out/$(dirname "$d")"; cp -r "$d" "$out/$d"; n=1; fi
+          done
+          [ "$n" = 1 ] || { echo "no screenshots"; exit 0; }
+          cd "$out"
+          git init -q
+          git checkout -qb ci-shots
+          git config user.email "ci@moviehouse.local"
+          git config user.name "MovieHouse CI"
+          echo "run ${GITHUB_RUN_ID} on ${GITHUB_SHA} (${GITHUB_REF_NAME})" > RUN.txt
+          git add -A
+          git commit -qm "screenshots ${GITHUB_RUN_ID} on ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-shots
+          echo "pushed to branch ci-shots"
+
       - name: Build debug APK
         run: gradle :app:assembleDebug :tv:assembleDebug --stacktrace
 

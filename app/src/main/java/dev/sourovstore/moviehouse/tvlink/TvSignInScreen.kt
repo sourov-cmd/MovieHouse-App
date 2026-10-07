@@ -22,10 +22,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -152,9 +158,24 @@ fun TvSignInScreen(initialCode: String?, topInset: Dp, bottomInset: Dp, onBack: 
         }
     }
 
+    // THE KEYBOARD MUST NOT COVER THE CODE (owner, 2026-10-07: "typing the TV code, I cannot see
+    // what I type"). The activity is edge-to-edge, so the window does not shrink for the keyboard
+    // by itself: imePadding() takes the keyboard's height off the bottom here, the page scrolls
+    // in what is left, and while the keyboard is open the code field and Continue are scrolled
+    // into view (the field sits under a screen-wide camera square, so it was always below the
+    // keyboard before). The navigation-bar inset is part of the keyboard inset, so it is not
+    // added twice while the keyboard is up.
+    val scroll = rememberScrollState()
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    val codeBlock = remember { BringIntoViewRequester() }
+    // Keyed on the inset itself: it grows frame by frame while the keyboard slides in, and the
+    // last frame is the one that has to leave the code block above it.
+    LaunchedEffect(imeBottom, step) {
+        if (imeBottom > 0 && step == Step.SCAN) codeBlock.bringIntoView()
+    }
     Column(
-        Modifier.fillMaxSize().background(MhBg).verticalScroll(rememberScrollState())
-            .padding(bottom = bottomInset + 32.dp),
+        Modifier.fillMaxSize().background(MhBg).imePadding().verticalScroll(scroll)
+            .padding(bottom = (if (imeBottom > 0) 16.dp else bottomInset + 32.dp)),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 4.dp),
@@ -204,7 +225,7 @@ fun TvSignInScreen(initialCode: String?, topInset: Dp, bottomInset: Dp, onBack: 
                     Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF2A2B31)))
                 }
                 Spacer(Modifier.height(16.dp))
-                Column(Modifier.padding(horizontal = 20.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp).bringIntoViewRequester(codeBlock)) {
                     MhField(
                         value = typed,
                         onValueChange = { v -> typed = v.uppercase().filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(9) },

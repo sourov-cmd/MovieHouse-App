@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -252,44 +256,72 @@ private fun PhoneSignIn(onSignedIn: () -> Unit, onUseEmail: () -> Unit) {
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(Mh.Bg)) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 72.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 48.dp)) {
+    PhoneSignInPage(link = link, trouble = trouble, emailFocus = emailFr, onUseEmail = onUseEmail)
+    LaunchedEffect(Unit) { emailFr.focusSoon() }
+}
+
+/**
+ * The QR + code page's picture, with nothing live in it (the code loop is in [PhoneSignIn]), so
+ * the layout can be drawn in a test at any screen size.
+ *
+ * FITS EVERY TV (owner's photo, 2026-10-07): on his set the page ran taller than the screen —
+ * logo at the top edge, code box at the bottom edge, and "Use e-mail and password" below the
+ * picture altogether (it still had focus, so OK on the remote opened it blind). Boxes that
+ * report a high density or a large font leave far fewer dp than the 540 this was drawn for.
+ * Now: shorter steps, smaller gaps, the left column scrolls (the focused button is always
+ * brought into view), and the QR shrinks with the height instead of the text wrapping.
+ */
+@Composable
+internal fun PhoneSignInPage(
+    link: dev.sourovstore.moviehouse.account.LinkStart?,
+    trouble: String?,
+    emailFocus: FocusRequester,
+    onUseEmail: () -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Mh.Bg)) {
+        val fullHeight = maxHeight
+        val short = fullHeight < 480.dp
+        val qrSize = (fullHeight - 120.dp).coerceIn(180.dp, 280.dp)
+        val sidePad = if (maxWidth < 800.dp) 32.dp else 64.dp
+        Row(Modifier.fillMaxSize().padding(horizontal = sidePad), verticalAlignment = Alignment.CenterVertically) {
+            // Scrolls only when it must; otherwise the content sits centred (heightIn = the screen).
+            Column(
+                Modifier.weight(1f).fillMaxHeight().padding(end = 32.dp).verticalScroll(rememberScrollState())
+                    .heightIn(min = fullHeight).padding(vertical = 20.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.mh_glyph), "MovieHouse", Modifier.height(32.dp))
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-                    Text("MovieHouse", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                }
-                androidx.compose.foundation.layout.Spacer(Modifier.height(26.dp))
-                Text("Sign in with your phone", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                androidx.compose.foundation.layout.Spacer(Modifier.height(22.dp))
-                Step(1, "Scan the code with your phone's camera, or in the MovieHouse app: Profile, then Sign in on TV.")
-                Step(2, "Signed in on the phone? Tap once to confirm. No app? The link opens a page to sign in or create your account.")
-                Step(3, "This TV signs in by itself. Nothing to type with the remote.")
-                androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
-                Text("No camera? On any phone or computer go to", style = MaterialTheme.typography.bodyMedium, color = Mh.TextSecondary)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("account.sourovstore.dev/link", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Image(painterResource(R.drawable.mh_glyph), "MovieHouse", Modifier.height(28.dp))
                     androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
-                    Text("and enter", style = MaterialTheme.typography.bodyMedium, color = Mh.TextSecondary)
+                    Text("MovieHouse", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 }
-                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 10.dp else 16.dp))
+                Text("Sign in with your phone", style = if (short) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium, color = Color.White)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 8.dp else 12.dp))
+                Step(1, "Scan the code with your phone's camera, or in the MovieHouse app: Profile → Sign in on TV.")
+                Step(2, "Confirm on the phone. No app? The link opens a page to sign in or create an account.")
+                Step(3, "This TV signs in by itself.")
+                androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 4.dp else 8.dp))
+                Text("No camera? On any phone or computer open  account.sourovstore.dev/link  and enter", style = MaterialTheme.typography.bodySmall, color = Mh.TextSecondary)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                 val code = link?.code.orEmpty()
-                Text(
-                    if (code.length == 8) code.take(4) + " " + code.drop(4) else if (code.isNotBlank()) code else "- - - -",
-                    style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 6.sp), color = Color.White,
-                    modifier = Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 18.dp, vertical = 6.dp),
-                )
-                androidx.compose.foundation.layout.Spacer(Modifier.height(26.dp))
-                MhButton("Use e-mail and password", modifier = Modifier.focusRequester(emailFr)) { onUseEmail() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (code.length == 8) code.take(4) + " " + code.drop(4) else if (code.isNotBlank()) code else "- - - -",
+                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 5.sp), color = Color.White,
+                        modifier = Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(if (short) 12.dp else 18.dp))
+                MhButton("Use e-mail and password", modifier = Modifier.focusRequester(emailFocus)) { onUseEmail() }
                 trouble?.let {
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFF8A8A))
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A8A))
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    Modifier.size(300.dp).background(Color.White, RoundedCornerShape(18.dp)).padding(18.dp),
+                    Modifier.size(qrSize).background(Color.White, RoundedCornerShape(18.dp)).padding(14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     val url = link?.url
@@ -299,22 +331,25 @@ private fun PhoneSignIn(onSignedIn: () -> Unit, onUseEmail: () -> Unit) {
                         if (bmp != null) Image(bmp, "QR code", Modifier.fillMaxSize(), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
                     }
                 }
-                androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
-                Text("The code works only while this page is open, and renews itself every few minutes.", style = MaterialTheme.typography.bodySmall, color = Mh.TextDim)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                Text(
+                    "Works only while this page is open; renews itself.",
+                    style = MaterialTheme.typography.bodySmall, color = Mh.TextDim,
+                    modifier = Modifier.width(qrSize), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
     }
-    LaunchedEffect(Unit) { emailFr.focusSoon() }
 }
 
 @Composable
 private fun Step(n: Int, text: String) {
-    Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.size(28.dp).background(Mh.Red, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-            Text(n.toString(), style = MaterialTheme.typography.titleSmall, color = Color.White)
+    Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(24.dp).background(Mh.Red, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            Text(n.toString(), style = MaterialTheme.typography.labelMedium, color = Color.White)
         }
-        androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
-        Text(text, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.padding(top = 4.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+        Text(text, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

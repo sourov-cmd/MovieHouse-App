@@ -38,6 +38,8 @@ object MovieBoxAdult {
 
     /** Twelve hours: the list changes when we correct it, not on a schedule. */
     private const val TTL = 12 * 60 * 60 * 1000L
+    /** How long the saved copy is trusted across process restarts before the gateway is asked. */
+    private const val DISK_TTL = 6 * 60 * 60 * 1000L
 
     @Volatile private var ids: Set<String> = emptySet()
     @Volatile private var safeIds: Set<String> = emptySet()
@@ -83,6 +85,20 @@ object MovieBoxAdult {
     suspend fun ensure() = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         if (ids.isNotEmpty() && now - loadedAt < TTL) return@withContext
+        // The copy on disk is the gateway's own answer; younger than DISK_TTL it is used as is
+        // (281 of these requests on 2026-10-06, nearly all at cold start, for a list that
+        // changes when the owner corrects it). The gateway's `max-age` for it is six hours too.
+        if (ids.isEmpty()) {
+            val age = OfflineShelves.ageMs(DISK_KEY)
+            if (age != null && age < DISK_TTL) {
+                val (a, s, v) = parse(OfflineShelves.get(DISK_KEY, quiet = true) ?: "")
+                if (a.isNotEmpty() || s.isNotEmpty()) {
+                    ids = a; safeIds = s; version = v
+                    loadedAt = now - age - (TTL - DISK_TTL)   // asks again when the copy turns DISK_TTL old
+                    return@withContext
+                }
+            }
+        }
         runCatching {
             client.newCall(
                 Request.Builder().url(BuildConfig.API_BASE + "/v1/mb-adult")
