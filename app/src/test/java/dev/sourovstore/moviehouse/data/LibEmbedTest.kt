@@ -7,6 +7,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * MOVIEHOUSE LIBRARY (2026-10-08) — the pure parts, pinned.
@@ -18,6 +21,8 @@ import org.junit.Test
  * [LibEmbed.m3u8In] must keep finding the playlist, or the phone can no longer open the Library's
  * HLS servers on its own network — which is the only network their links are signed for.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class LibEmbedTest {
 
     private fun fixture(name: String): String =
