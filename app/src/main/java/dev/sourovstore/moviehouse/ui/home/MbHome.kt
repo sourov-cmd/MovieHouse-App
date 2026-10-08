@@ -43,6 +43,8 @@ import dev.sourovstore.moviehouse.data.MbIdentity
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.Sources
+import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Perf
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
@@ -130,6 +132,8 @@ internal object MbHomeMemory {
      * loaded, and are thrown away only when Family Mode changes what a shelf may hold.
      */
     val liveShelves = androidx.compose.runtime.mutableStateMapOf<String, List<MovieBoxClient.Rail>>()
+    /** The Library's newest titles per tab (see LibraryNewRow), kept like the live shelves. */
+    val libraryRows = androidx.compose.runtime.mutableStateMapOf<String, List<Card>>()
     val heroes =
         androidx.compose.runtime.mutableStateMapOf<String, Pair<List<MovieBoxClient.MbBanner>, Int>>()
 
@@ -331,6 +335,12 @@ private fun MbHomePage(
                 // Offline: what was kept from last time stays on the page, with this card in
                 // the feed — the reference app's own layout (see OfflineShelves).
                 if (!Connectivity.online) item(key = "offline:$tabId") { OfflineCard() }
+                // The MovieHouse Library's newest titles (see Lib): one row, on the Home and
+                // Bengali tabs, only while the recipe's `sources.library` switch is on. Their
+                // shelves above and below are untouched.
+                if (Sources.library && (tabId == "home" || tabId == "bengali")) {
+                    item(key = "lib-new:$tabId") { LibraryNewRow(tabId, onOpen) }
+                }
                 items(shelves) { r ->
                     if (HomeShelves.drawsAsClipsRow(tabId, r.title, r.subjectType)) {
                         // A SHELF OF SHORTS IS NOT A GRID OF TITLES (owner, 2026-09-20)
@@ -1206,5 +1216,28 @@ private fun MbRail(
                 }
             }
         }
+    }
+}
+
+/**
+ * "New in MovieHouse Library": the newest titles of the catalog's second source, from the gateway
+ * (`/v1/lib/new`, an hour's cache), Bangla first on the Bengali tab. Kept for as long as the
+ * screen lives; drawn only when there is something to draw. Nothing MovieBox-related is read.
+ */
+@Composable
+private fun LibraryNewRow(tabId: String, onOpen: (Card) -> Unit) {
+    val lang = if (tabId == "bengali") "Bangla" else null
+    val cards = MbHomeMemory.libraryRows
+    LaunchedEffect(tabId) {
+        if (cards.containsKey(tabId)) return@LaunchedEffect
+        val got = runCatching { Api.libNew(lang) }.getOrNull()?.items.orEmpty()
+            .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        cards[tabId] = got
+    }
+    val list = cards[tabId].orEmpty()
+    if (list.isEmpty()) return
+    Column {
+        Spacer(Modifier.height(18.dp))
+        dev.sourovstore.moviehouse.ui.detail.ForYouRow(list, if (lang != null) "New Bangla \u2022 MovieHouse Library" else "New in MovieHouse Library", onOpen)
     }
 }
