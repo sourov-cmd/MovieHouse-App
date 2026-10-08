@@ -354,12 +354,16 @@ private fun EpisodeChip(label: String, on: Boolean, onClick: () -> Unit) {
  * never a guess from the title — the same rule the audio menu follows.
  */
 @Composable
-internal fun ForYouRow(cards: List<Card>, onOpen: (Card) -> Unit) {
+internal fun ForYouRow(cards: List<Card>, onOpen: (Card) -> Unit) = ForYouRow(cards, "For you", onOpen)
+
+/** The same row under any heading (the home's "New in MovieHouse Library" row reuses it). */
+@Composable
+internal fun ForYouRow(cards: List<Card>, title: String, onOpen: (Card) -> Unit) {
     if (cards.isEmpty()) return
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
             Column {
-                Text("For you", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.width(30.dp).height(2.dp).background(MhRed))
             }
