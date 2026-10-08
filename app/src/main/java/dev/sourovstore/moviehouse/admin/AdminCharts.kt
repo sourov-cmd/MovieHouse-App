@@ -188,13 +188,15 @@ fun DonutChart(parts: List<Triple<String, Float, Color>>, centre: String = "", s
         }
         Spacer(Modifier.width(16.dp))
         Column {
-            parts.forEach { (label, v, c) ->
+            // Largest-remainder rounding so the legend adds up to 100 (52% + 47% read as a mistake).
+            val pct = percentages(parts.map { it.second })
+            parts.forEachIndexed { i, (label, _, c) ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
                     Box(Modifier.size(9.dp).clip(CircleShape).background(c))
                     Spacer(Modifier.width(8.dp))
                     Text(label, color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.width(96.dp))
                     Text(
-                        if (total > 0f) "${(100f * v / total).toInt()}%" else "—",
+                        if (total > 0f) "${pct[i]}%" else "—",
                         color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     )
                 }
@@ -258,4 +260,15 @@ fun shortDay(day: String): String {
     val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
     val m = p[1].toIntOrNull()?.let { months.getOrNull(it - 1) } ?: p[1]
     return "${p[2].trimStart('0')} $m"
+}
+
+/** Whole-number shares that add up to exactly 100 (largest remainder); all zero when the total is zero. */
+fun percentages(values: List<Float>): List<Int> {
+    val total = values.sum()
+    if (total <= 0f) return values.map { 0 }
+    val exact = values.map { 100.0 * it / total }
+    val floors = exact.map { kotlin.math.floor(it).toInt() }.toMutableList()
+    var left = 100 - floors.sum()
+    for (i in exact.indices.sortedByDescending { exact[it] - floors[it] }) { if (left <= 0) break; floors[i]++; left-- }
+    return floors
 }

@@ -161,8 +161,9 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
      * BACK ON ANDROID 16 (lab, 2026-10-08): with targetSdk 36 the system's predictive back is on
      * by default, so BACK no longer arrives as a key event — the onPreviewKeyEvent branch below
      * never ran and the system finished the whole activity (the app closed from the Quality
-     * menu). The same three steps as the key branch, through the back dispatcher; on older
-     * TVs the key event is still consumed first and this handler is never reached.
+     * menu). Worse, on that Android the key is delivered AND the callback invoked for one press,
+     * so the key branch below no longer touches BACK at all: every Back comes through here,
+     * on every Android (without predictive back the activity's dispatcher calls it).
      */
     androidx.activity.compose.BackHandler(enabled = true) {
         when {
@@ -188,7 +189,11 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
                     AKey.KEYCODE_MEDIA_FAST_FORWARD -> { if (controls) pb.seekBy(step(repeat)) else flashSeek(step(repeat)); true }
                     AKey.KEYCODE_MEDIA_REWIND -> { if (controls) pb.seekBy(-step(repeat)) else flashSeek(-step(repeat)); true }
                     AKey.KEYCODE_MEDIA_NEXT -> { next?.let { pb.playEpisode(it.first, it.second) }; true }
-                    AKey.KEYCODE_BACK, AKey.KEYCODE_ESCAPE -> when {
+                    // BACK is left to the BackHandler above. On Android 16 (targetSdk 36) the system
+                    // delivers the key AND invokes the back callback 1 ms later (lab logcat, 2026-10-08);
+                    // handling it here too closed the menu and then exited the player in one press.
+                    AKey.KEYCODE_BACK -> false
+                    AKey.KEYCODE_ESCAPE -> when {
                         menu != Menu.NONE -> { menu = Menu.NONE; true }
                         controls && pb.phase == TvPlayback.Phase.PLAYING -> { controls = false; true }
                         else -> { onExit(); true }
