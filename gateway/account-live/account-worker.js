@@ -168,7 +168,7 @@ async function mhFetch(request, env, ctx) {
     if (p === "/v1/internal/session-check") return mhSessionCheck(request, env);
 
     // পুরনো ভার্সন হলে এখানেই থামে: অ্যাকাউন্ট বা ডাউনলোডের কিছুই কাজ করবে না।
-    if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads") || p.startsWith("/v1/progress") || p === "/v1/activity" || p.startsWith("/v1/me/")) {
+    if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads") || p.startsWith("/v1/progress") || p.startsWith("/v1/activity") || p.startsWith("/v1/me/")) {
       const gate = await mhVersionGate(request, env);
       if (gate) return gate;
     }

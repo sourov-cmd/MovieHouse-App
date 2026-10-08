@@ -202,6 +202,8 @@ async function acMine(request, env) {
   return acJson({
     ok: true,
     tzMin: tz,
+    days: series,                       // অ্যাপের কার্ড এই নামেই পড়ে
+    totalSeconds: acSum(series, (r) => r.seconds),
     week: { seconds: acSum(last7, (r) => r.seconds), days: last7.filter((r) => r.seconds > 0).length },
     month: { seconds: acSum(series, (r) => r.seconds), days: series.filter((r) => r.seconds > 0).length },
     platforms,
@@ -218,7 +220,7 @@ async function acMine(request, env) {
 export function activityRoute(request, env, ctx, p) {
   const POST = request.method === "POST", GET = request.method === "GET";
   if (p === "/v1/activity" && POST) return acBeat(request, env);
-  if (p === "/v1/me/stats" && GET) return acMine(request, env);
+  if ((p === "/v1/me/stats" || p === "/v1/activity/me") && GET) return acMine(request, env);
   return null;
 }
 

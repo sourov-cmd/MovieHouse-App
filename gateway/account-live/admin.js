@@ -273,16 +273,31 @@ async function adUserDetail(env, id) {
       .all(),
     env.STORE.prepare("SELECT * FROM v_entitlement WHERE user_id = ?").bind(id).first(),
   ]);
-  // ৩০ দিনের ব্যবহার (activity.js) — টেবিল না থাকলে খালি
-  let activity = [];
+  // ৩০ দিনের ব্যবহার (activity.js) — দিনে দিনে, প্রতিটা দিনে কোন ডিভাইসে কতক্ষণ; টেবিল না থাকলে খালি
+  let activity = { days: [], totalSeconds: 0, activeDays: 0, hours: new Array(24).fill(0) };
+  let history = { rows: 0, lastAt: 0 };
   try {
     await acEnsure(env);
     const since = acDays(now, acTzMin(await mhConfig(env)), 30)[0];
-    activity = (
+    const rows = (
       await env.STORE.prepare(
-        "SELECT day, platform, device_id, seconds, opens, last_at, app_version, hours FROM activity_days WHERE user_id = ? AND day >= ? ORDER BY day DESC, seconds DESC"
+        "SELECT day, platform, device_id, seconds, opens, first_at, last_at, app_version, hours FROM activity_days WHERE user_id = ? AND day >= ? ORDER BY day DESC, seconds DESC"
       ).bind(id, since).all()
     ).results || [];
+    const byDay = new Map();
+    for (const r of rows) {
+      const d = byDay.get(r.day) || { day: r.day, seconds: 0, opens: 0, devices: [], seen: new Array(24).fill(false) };
+      d.seconds += r.seconds || 0; d.opens += r.opens || 0;
+      d.devices.push({ deviceId: r.device_id || "", platform: r.platform, appVersion: Number(r.app_version) || 0, seconds: r.seconds || 0, firstAt: r.first_at, lastAt: r.last_at });
+      const h = String(r.hours || "");
+      for (let i = 0; i < 24 && i < h.length; i++) if (h[i] === "1" && !d.seen[i]) { d.seen[i] = true; activity.hours[i]++; }
+      byDay.set(r.day, d);
+    }
+    activity.days = [...byDay.values()].map(({ seen, ...d }) => d);
+    activity.totalSeconds = activity.days.reduce((a, d) => a + d.seconds, 0);
+    activity.activeDays = activity.days.filter((d) => d.seconds > 0).length;
+    const hrow = await env.STORE.prepare("SELECT COUNT(*) AS rows, MAX(updated) AS lastAt FROM watch_progress WHERE user_id = ?").bind(id).first();
+    history = { rows: Number(hrow && hrow.rows) || 0, lastAt: Number(hrow && hrow.lastAt) || 0 };
   } catch { /* খালি */ }
   return adJson({
     ok: true,
@@ -292,6 +307,7 @@ async function adUserDetail(env, id) {
     downloads: downloads.results || [],
     entitlement: ent || null,
     activity,
+    history,
     liveSince: now - AC_LIVE_WINDOW_MS,
   });
 }
@@ -319,9 +335,10 @@ async function adStats(env, url) {
     try { return (await env.STORE.prepare(sql).bind(...args).all()).results || []; } catch { return []; }
   };
   const [rows, live, newUsers, topTitles, totals, versions] = await Promise.all([
-    all("SELECT day, platform, user_id, seconds, opens, hours FROM activity_days WHERE day >= ?", dayList[0]),
+    all("SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days WHERE day >= ?", dayList[0]),
     all(
-      `SELECT a.user_id, u.email, a.platform, a.last_at, a.seconds FROM activity_days a JOIN users u ON u.id = a.user_id
+      `SELECT a.user_id, u.email, a.platform, a.device_id, a.app_version, a.last_at, a.seconds, d.name AS device
+         FROM activity_days a JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id
         WHERE a.day >= ? AND a.last_at > ? ORDER BY a.last_at DESC LIMIT 200`,
       dayList[Math.max(0, dayList.length - 2)], now - AC_LIVE_WINDOW_MS
     ),
@@ -351,7 +368,11 @@ async function adStats(env, url) {
   const hours = new Array(24).fill(0);
   const platforms = {};
   const perUser = new Map(); // ঘণ্টার হিসাবে এক ইউজার-দিন একবার
+  const userTotals = new Map(); // userId → {seconds, days:Set, devices:Set, lastAt}
   for (const r of rows) {
+    const ut = userTotals.get(r.user_id) || { seconds: 0, days: new Set(), devices: new Set(), lastAt: 0 };
+    ut.seconds += r.seconds || 0; ut.days.add(r.day); ut.devices.add(r.device_id || ""); ut.lastAt = Math.max(ut.lastAt, r.last_at || 0);
+    userTotals.set(r.user_id, ut);
     const d = byDay.get(r.day);
     if (!d) continue;
     d.users.add(r.user_id); d.seconds += r.seconds || 0; d.opens += r.opens || 0;
@@ -376,10 +397,27 @@ async function adStats(env, url) {
   const liveSeen = new Set();
   const liveUsers = [];
   for (const r of live) {
-    if (liveSeen.has(r.user_id)) continue;
-    liveSeen.add(r.user_id);
-    liveUsers.push({ id: r.user_id, email: r.email, platform: r.platform, lastAt: r.last_at, secondsToday: r.seconds });
+    const k = r.user_id + "|" + (r.device_id || "");
+    if (liveSeen.has(k)) continue; // একই ডিভাইসের গতকাল+আজ দুটো সারি → একবার
+    liveSeen.add(k);
+    liveUsers.push({
+      id: r.user_id, userId: r.user_id, email: r.email, deviceId: r.device_id || "", device: r.device || "",
+      platform: r.platform, appVersion: Number(r.app_version) || 0, lastAt: r.last_at, secondsToday: r.seconds,
+    });
   }
+  const liveUserCount = new Set(liveUsers.map((u) => u.userId)).size;
+  let emails = new Map();
+  const topIds = [...userTotals.entries()].sort((a, b) => b[1].seconds - a[1].seconds).slice(0, 8).map(([id]) => id);
+  if (topIds.length) {
+    const e = await all(`SELECT id, email FROM users WHERE id IN (${topIds.map(() => "?").join(",")})`, ...topIds);
+    emails = new Map(e.map((x) => [x.id, x.email]));
+  }
+  const topUsers = topIds.map((id) => {
+    const ut = userTotals.get(id);
+    return { userId: id, email: emails.get(id) || "", seconds: ut.seconds, days: ut.days.size, lastAt: ut.lastAt };
+  });
+  let multiDeviceUsers = 0;
+  for (const ut of userTotals.values()) if (ut.devices.size > 1) multiDeviceUsers++;
   const t = totals[0] || {};
   const body = {
     ok: true,
@@ -388,13 +426,19 @@ async function adStats(env, url) {
     beatSec: acBeatSec(cfg),
     time: new Date(now).toISOString(),
     totals: { users: Number(t.users) || 0, banned: Number(t.banned) || 0, devices: Number(t.devices) || 0, tvDevices: Number(t.tvDevices) || 0, sessions: Number(t.sessions) || 0 },
-    live: { count: liveUsers.length, users: liveUsers.slice(0, 50) },
+    liveWindowMs: AC_LIVE_WINDOW_MS,
+    liveCount: liveUserCount,
+    live: liveUsers.slice(0, 60),
+    dau: usersToday.size, wau: users7.size, mau: users30.size,
     active: { today: usersToday.size, week: users7.size, month: users30.size },
     today: series[series.length - 1],
     series,
+    daily: series,
     hours,
     platforms: Object.fromEntries(Object.entries(platforms).map(([k, v]) => [k, { users: v.users.size, seconds: v.seconds }])),
-    versions: versions.map((v) => ({ platform: v.platform, appVersion: v.app_version, n: v.n })),
+    versions: versions.map((v) => ({ platform: v.platform, version: Number(v.app_version) || 0, appVersion: v.app_version, n: v.n })),
+    multiDeviceUsers,
+    topUsers,
     newUsers: dayList.map((d) => ({ day: d, n: newByDay.get(d) })),
     topTitles: topTitles.map((x) => ({ type: x.type, id: x.tmdb_id, mbId: x.mb_id, title: x.title, poster: x.poster, viewers: x.viewers, last: x.last })),
   };
@@ -433,7 +477,7 @@ async function adActive(env, url) {
     ).results || [];
   } catch { rows = []; }
   const users = rows.map((r) => ({
-    id: r.id, email: r.email, status: r.status, created: r.created,
+    id: r.id, userId: r.id, email: r.email, status: r.status, created: r.created,
     seconds: Number(r.seconds) || 0, opens: Number(r.opens) || 0, lastAt: Number(r.lastAt) || 0,
     days: Number(r.days) || 0, platforms: String(r.platforms || "").split(",").filter(Boolean),
     devices: Number(r.devices) || 0, live: Number(r.lastAt) > now - AC_LIVE_WINDOW_MS,

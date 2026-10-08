@@ -114,7 +114,8 @@ db.prepare("INSERT INTO watch_progress (user_id,type,tmdb_id,season,episode,posi
 db.prepare("INSERT INTO watch_progress (user_id,type,tmdb_id,season,episode,position_ms,duration_ms,updated,title) VALUES ('u2','movie',2,0,0,9900,10000,?,'Half')").run(now);
 [st, j] = await mine();
 const todaySecs = rows().filter((r) => r.day === days[3]).reduce((a, r) => a + r.seconds, 0);
-check("নিজের সংখ্যা: ৩০ দিনের সিরিজ, আজ সহ", st === 200 && j.ok && j.series.length === 30 && j.series[29].day === days[3] && j.series[29].seconds === todaySecs);
+check("নিজের সংখ্যা: ৩০ দিনের সিরিজ, আজ সহ (days alias, totalSeconds)", st === 200 && j.ok && j.series.length === 30 && j.series[29].day === days[3] && j.series[29].seconds === todaySecs && j.days.length === 30 && j.totalSeconds === j.month.seconds);
+{ const r2 = await activityRoute(req("GET", "/v1/activity/me?days=30", null, T1), env, {}, "/v1/activity/me"); check("/v1/activity/me একই উত্তর", r2.status === 200 && (await r2.json()).days.length === 30); }
 check("সপ্তাহ = আজ + গতকাল (৩ দিন আগেরটা ৭ দিনের ভেতরেই)", j.week.seconds === todaySecs + 1800 + 3600 && j.week.days === 3);
 check("ফোন বনাম TV আলাদা", j.platforms.android.seconds === todaySecs - 0 + 3600 - (rows().find((r) => r.platform === "tv" && r.day === days[3])?.seconds || 0) && j.platforms.tv.seconds >= 1800);
 check("শেষ করা টাইটেল ১, মোট ২ (অন্যের নয়)", j.finished === 1 && j.titles === 2);
@@ -127,7 +128,9 @@ check("অন্য ইউজার নিজেরটাই দেখে", j.we
 [st, j] = await admin("/v1/admin/stats?days=30");
 check("stats: 200, ৩০ দিনের সিরিজ, আজ শেষে", st === 200 && j.ok && j.series.length === 30 && j.series[29].day === days[3]);
 check("stats: আজ সক্রিয় ২ জন (u1, u2), মাসে ২", j.active.today === 2 && j.active.month === 2 && j.active.week === 2);
-check("stats: এখন লাইভ ২ জন, ইমেইলসহ", j.live.count === 2 && j.live.users.some((u) => u.email === "a@b.com"));
+check("stats: এখন লাইভ ২ জন, ইমেইল/ডিভাইসসহ (u1-এর ফোন+TV দুটো সারি)", j.liveCount === 2 && j.live.length === 3 && j.live.some((u) => u.email === "a@b.com" && u.device === "Sony TV" && u.platform === "tv"));
+check("stats: dau/wau/mau + daily alias + topUsers + multiDevice", j.dau === 2 && j.wau === 2 && j.mau === 2 && j.daily.length === 30 && j.topUsers[0].email === "a@b.com" && j.topUsers[0].days === 3 && j.multiDeviceUsers === 1);
+check("stats: versions-এ version+n", j.versions.every((v) => typeof v.version === "number" && v.n > 0));
 check("stats: আজ ফোন ২ জন, TV ১ জন", j.today.android === 2 && j.today.tv === 1);
 check("stats: platform split", j.platforms.android.users === 2 && j.platforms.tv.users === 1);
 check("stats: মোট ইউজার ২, ডিভাইস ৩ (TV ১)", j.totals.users === 2 && j.totals.devices === 3 && j.totals.tvDevices === 1);
@@ -157,7 +160,7 @@ db.prepare("INSERT INTO users (id,email,email_verified,auth_provider,created,las
 db.prepare("INSERT INTO activity_days (user_id,day,platform,device_id,seconds,opens,first_at,last_at,hours) VALUES ('user-detail-1',?,'android','dx',120,1,?,?,'000000000000000000000100')").run(days[2], now - 86400000, now - 86400000);
 db.prepare("INSERT INTO activity_days (user_id,day,platform,device_id,seconds,opens,first_at,last_at,hours) VALUES ('user-detail-1',?,'tv','dy',60,1,?,?,'000000000000000000000100')").run(days[3], now, now);
 [st, j] = await admin("/v1/admin/users/user-detail-1");
-check("user detail-এ ৩০ দিনের activity (নতুন দিন আগে)", st === 200 && Array.isArray(j.activity) && j.activity.length === 2 && j.activity[0].day === days[3] && j.activity[0].platform === "tv" && j.liveSince > 0);
+check("user detail-এ ৩০ দিনের activity (নতুন দিন আগে, ডিভাইস ধরে)", st === 200 && j.activity.days.length === 2 && j.activity.days[0].day === days[3] && j.activity.days[0].devices[0].platform === "tv" && j.activity.totalSeconds === 180 && j.activity.activeDays === 2 && j.activity.hours.length === 24 && j.history.rows === 0 && j.liveSince > 0);
 
 /* ----------------------------------------------------------- টেবিল lazily */
 acResetForTests();
