@@ -57,6 +57,35 @@ fun HistoryScreen(
         if (HistorySync.sync() > 0) items = Settings.history()
     }
 
+    /*
+     * THE × AND ITS UNDO (lab note, 2026-10-08)
+     * -------------------------------------------------------------------------
+     * The × has no confirmation (one tap, like every big player's "remove from row"), so a
+     * mistaken tap must be cheap to take back: the row leaves the list at once, a bar at the
+     * bottom offers Undo for four seconds, and only when that time is over — or another row
+     * is removed, or the page is left — is the account's copy asked to forget it. Undo puts
+     * the row back exactly where it was, with its resume point, and nothing reaches the server.
+     */
+    var pending by remember { mutableStateOf<Pair<HistoryEntry, Settings.Removed>?>(null) }
+    var pendingSince by remember { mutableStateOf(0L) }
+    fun commit(p: Pair<HistoryEntry, Settings.Removed>?) { if (p != null) scope.launch { HistorySync.forgetRemote(p.first) } }
+    fun removeRow(h: HistoryEntry) {
+        val previous = pending
+        pending = null
+        commit(previous)
+        val r = Settings.takeOutHistory(h)
+        items = items.filterNot { Settings.historyKey(it) == Settings.historyKey(h) }
+        if (r != null) { pending = h to r; pendingSince = System.currentTimeMillis() } else scope.launch { HistorySync.forgetRemote(h) }
+    }
+    LaunchedEffect(pendingSince) {
+        if (pending == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(UNDO_MS)
+        val p = pending
+        if (p != null && pendingSince + UNDO_MS <= System.currentTimeMillis() + 50) { pending = null; commit(p) }
+    }
+    DisposableEffect(Unit) { onDispose { commit(pending) } }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(MhBg)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = topInset + 8.dp, bottom = 10.dp),
@@ -125,11 +154,7 @@ fun HistoryScreen(
                         Box(
                             Modifier.padding(start = 8.dp).size(40.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable {
-                                    Settings.removeHistory(h)
-                                    items = items.filterNot { Settings.historyKey(it) == Settings.historyKey(h) }
-                                    scope.launch { HistorySync.forgetRemote(h) }
-                                }
+                                .clickable { removeRow(h) }
                                 .semantics { contentDescription = "Remove " + h.title + " from history" },
                             contentAlignment = Alignment.Center,
                         ) { IconClose(16.dp) }
@@ -139,7 +164,31 @@ fun HistoryScreen(
             }
         }
     }
+    val p = pending
+    if (p != null) {
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = bottomInset + 16.dp)
+                .fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MhCard)
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                .semantics { contentDescription = "Removed " + p.first.title },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Removed \u00b7 " + p.first.title, color = Color.White, fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(
+                "Undo", color = MhRed, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                    Settings.undoHistory(p.first, p.second)
+                    items = Settings.history()
+                    pending = null
+                }.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+    }
+    }
 }
+
+private const val UNDO_MS = 4_000L
 
 private fun fmt(ms: Long): String {
     val t = ms / 1000

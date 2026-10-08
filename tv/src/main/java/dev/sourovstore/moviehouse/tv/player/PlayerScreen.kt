@@ -157,6 +157,20 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
         }
     }
 
+    /*
+     * BACK ON ANDROID 16 (lab, 2026-10-08): with targetSdk 36 the system's predictive back is on
+     * by default, so BACK no longer arrives as a key event — the onPreviewKeyEvent branch below
+     * never ran and the system finished the whole activity (the app closed from the Quality
+     * menu). The same three steps as the key branch, through the back dispatcher; on older
+     * TVs the key event is still consumed first and this handler is never reached.
+     */
+    androidx.activity.compose.BackHandler(enabled = true) {
+        when {
+            menu != Menu.NONE -> menu = Menu.NONE
+            controls && pb.phase == TvPlayback.Phase.PLAYING -> controls = false
+            else -> onExit()
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(rootFocus)

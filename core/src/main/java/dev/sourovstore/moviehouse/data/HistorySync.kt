@@ -159,11 +159,41 @@ object HistorySync {
     suspend fun pull(): Int = withContext(Dispatchers.IO) {
         if (!possible()) return@withContext 0
         val text = runCatching { Account.call(PATH, null) }.getOrNull() ?: return@withContext 0
+        /*
+         * অন্য ডিভাইসে মোছা সারি এখানেও মুছবে (owner, 2026-10-08)। সার্ভার যে ছাপগুলো দেয়
+         * (কোন সারি কখন মোছা হয়েছে, আর "সব মোছা" কখন) সেগুলো আগে বসে: ছাপের চেয়ে পুরনো
+         * স্থানীয় সারি যায়, তার resume-অবস্থানও; পরে আবার দেখা (নতুন) সারি থাকে, আর পরের
+         * push-এ সার্ভারের ছাপটাও সরিয়ে দেয়। যে সারি এখানে ছিলই না তার ছাপ কিছু করে না।
+         */
+        val gone = runCatching { removalsOf(text) }.getOrNull()
+        var dropped = 0
+        if (gone != null && (gone.first.isNotEmpty() || gone.second > 0)) {
+            val keys = Settings.applyRemoteRemovals(gone.first, gone.second)
+            dropped = keys.size
+            if (keys.isNotEmpty()) dropPushed(keys)
+        }
         val rows = runCatching { rowsOf(text) }.getOrNull().orEmpty()
-        if (rows.isEmpty()) return@withContext 0
+        if (rows.isEmpty()) return@withContext dropped
         val changed = Settings.mergeRemoteHistory(rows)
         markMirrored(rows)
-        changed
+        changed + dropped
+    }
+
+    /** সার্ভারের ছাপ: (key → কখন মোছা) আর "সব মোছা"-র সময় (না থাকলে 0)। */
+    fun removalsOf(text: String): Pair<Map<String, Long>, Long> {
+        val o = JSONObject(text)
+        val clearedAt = o.optLong("clearedAt", 0L)
+        val arr = o.optJSONArray("removed") ?: return emptyMap<String, Long>() to clearedAt
+        val out = HashMap<String, Long>()
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            val type = r.optString("type")
+            if (type != "movie" && type != "tv") continue
+            val at = r.optLong("removed", 0L)
+            if (at <= 0) continue
+            out["$type:${r.optInt("id", 0)}:${r.optInt("season", 0)}:${r.optInt("episode", 0)}"] = at
+        }
+        return out to clearedAt
     }
 
     /**
@@ -225,10 +255,14 @@ object HistorySync {
         ok
     }
 
-    private fun dropPushed(key: String) {
+    private fun dropPushed(key: String) = dropPushed(listOf(key))
+
+    private fun dropPushed(keys: kotlin.collections.Collection<String>) {
         val account = accountKey()
         val pushed = parsePushed(Settings.historyPushedRaw(), account)
-        if (pushed.remove(key) != null) Settings.setHistoryPushedRaw(encodePushed(account, pushed))
+        var n = 0
+        for (k in keys) if (pushed.remove(k) != null) n++
+        if (n > 0) Settings.setHistoryPushedRaw(encodePushed(account, pushed))
     }
 
     /** মুছতে না পারা সারিগুলো আবার সার্ভারে মুছতে বলা — শুধু tombstone থাকলে, নইলে একটা কলও না। */

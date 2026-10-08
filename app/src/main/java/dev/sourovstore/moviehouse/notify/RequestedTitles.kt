@@ -11,6 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.R
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Perf
@@ -116,12 +117,28 @@ object RequestedTitles {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        /*
+         * The poster rides along (owner, 2026-10-08: "নোটিফিকেশনে যেনো সেটার পোস্টারটা সহ দেখায়"):
+         * the thumbnail beside the text, and the full poster when the notification is pulled
+         * open. A poster that cannot be fetched costs nothing — the text alone is still posted.
+         */
+        val art = a.poster?.takeIf { it.startsWith("https://") }
+            ?.let { PromoNotice.posterPlain(MbImg.posterBig(it) ?: it) }
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mh)
             .setContentTitle(a.title)
             .setContentText("Now on MovieHouse — the title you asked for is here. Tap to watch.")
             .setContentIntent(open)
             .setAutoCancel(true)
+            .apply {
+                if (art != null) {
+                    setLargeIcon(art)
+                    setStyle(
+                        NotificationCompat.BigPictureStyle().bigPicture(art).bigLargeIcon(null as android.graphics.Bitmap?)
+                            .setSummaryText("Now on MovieHouse — the title you asked for is here. Tap to watch."),
+                    )
+                }
+            }
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(76_00 + (a.subjectId.hashCode() and 0xFF), n) }
         Perf.mark("req.told ${a.title}")

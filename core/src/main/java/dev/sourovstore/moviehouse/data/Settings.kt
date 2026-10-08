@@ -342,19 +342,88 @@ object Settings {
      * back. A tombstone is only ever beaten by a row that is newer than it, i.e. the title was
      * watched again after it was removed.
      */
-    fun removeHistory(h: HistoryEntry) {
-        if (!::sp.isInitialized) return
+    fun removeHistory(h: HistoryEntry) { takeOutHistory(h) }
+
+    /** What [removeHistory] threw away, enough to put it back exactly ([undoHistory]). */
+    class Removed internal constructor(internal val line: String, internal val position: Long, internal val duration: Long)
+
+    /**
+     * Like [removeHistory], but hands back the row so a mistaken tap can be undone (the ×
+     * has no confirmation; a 4-second "Undo" is the safety). Null when the row was not there.
+     */
+    fun takeOutHistory(h: HistoryEntry): Removed? {
+        if (!::sp.isInitialized) return null
         val key = historyKey(h)
-        val kept = (sp.getString(K_HIST_LIST, "") ?: "").split("\n")
-            .filter { it.isNotBlank() && !it.startsWith("$key|") }
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val line = lines.firstOrNull { it.startsWith("$key|") }
+        val kept = lines.filter { !it.startsWith("$key|") }
         val gone = historyGone().toMutableMap()
         gone[key] = System.currentTimeMillis()
         val pk = progressKey(h.type, h.id, h.season, h.episode, h.mbId)
+        val removed = line?.let { Removed(it, sp.getLong(pk, 0L), sp.getLong("dur_$pk", 0L)) }
         sp.edit()
             .putString(K_HIST_LIST, kept.joinToString("\n"))
             .putString(K_HIST_GONE, encodeGone(gone))
             .remove(pk).remove("dur_$pk")
             .apply()
+        return removed
+    }
+
+    /** Puts a [takeOutHistory] row back where it was (by its time), with its resume point; the local tombstone goes. */
+    fun undoHistory(h: HistoryEntry, r: Removed) {
+        if (!::sp.isInitialized) return
+        val key = historyKey(h)
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
+        val at = r.line.split("|").getOrNull(3)?.toLongOrNull() ?: 0L
+        val out = ArrayList<String>(lines.size + 1)
+        var placed = false
+        for (l in lines) {
+            if (!placed && (l.split("|").getOrNull(3)?.toLongOrNull() ?: 0L) <= at) { out.add(r.line); placed = true }
+            out.add(l)
+        }
+        if (!placed) out.add(r.line)
+        val pk = progressKey(h.type, h.id, h.season, h.episode, h.mbId)
+        val ed = sp.edit().putString(K_HIST_LIST, out.take(200).joinToString("\n"))
+        if (r.duration > 0) ed.putLong(pk, r.position).putLong("dur_$pk", r.duration)
+        val gone = historyGone()
+        if (key in gone) ed.putString(K_HIST_GONE, encodeGone(gone - key))
+        ed.apply()
+    }
+
+    /**
+     * Removals that happened on another device (the server's tombstones; owner, 2026-10-08:
+     * "এক ডিভাইসে মুছলে সব ডিভাইসে মুছবে"). A local row older than its tombstone — or older
+     * than a "clear all" — goes, with its resume position; a row watched again since stays.
+     * Returns the keys that were dropped. Pure on its inputs apart from the store write.
+     */
+    fun applyRemoteRemovals(removed: Map<String, Long>, clearedAt: Long): List<String> {
+        if (!::sp.isInitialized || (removed.isEmpty() && clearedAt <= 0)) return emptyList()
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val dropped = ArrayList<String>()
+        val kept = ArrayList<String>(lines.size)
+        val ed = sp.edit()
+        for (l in lines) {
+            val p = l.split("|")
+            val key = p[0]
+            val at = p.getOrNull(3)?.toLongOrNull() ?: 0L
+            val buried = at <= clearedAt || at <= (removed[key] ?: Long.MIN_VALUE)
+            if (!buried) { kept.add(l); continue }
+            val k = key.split(":")
+            if (k.size >= 4) {
+                val pk = progressKey(
+                    k[0], k[1].toIntOrNull() ?: 0, k[2].toIntOrNull()?.takeIf { it > 0 },
+                    k[3].toIntOrNull()?.takeIf { it > 0 }, p.getOrNull(4)?.ifBlank { null },
+                )
+                ed.remove(pk).remove("dur_$pk")
+            }
+            dropped.add(key)
+        }
+        if (dropped.isEmpty()) return emptyList()
+        // The server already knows these are gone: no local tombstone needs to chase it.
+        val gone = historyGone()
+        if (dropped.any { it in gone }) ed.putString(K_HIST_GONE, encodeGone(gone - dropped.toSet()))
+        ed.putString(K_HIST_LIST, kept.joinToString("\n")).apply()
+        return dropped
     }
 
     /** Rows removed on this device that the server may still hold: key → removed at. */

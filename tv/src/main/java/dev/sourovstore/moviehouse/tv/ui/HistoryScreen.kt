@@ -59,10 +59,14 @@ fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
     // Cancel. Without this focus fell out to the menu (seen on the CI build).
     val clearFr = remember { FocusRequester() }
     val cancelFr = remember { FocusRequester() }
+    val gridFr = remember { FocusRequester() }
     var asked by remember { mutableStateOf(false) }
+    // A question that came from a poster (remove one) ends on the grid, not on "Clear history":
+    // the lab (2026-10-08) saw focus land on the clear-all button after "Yes, remove".
+    var fromGrid by remember { mutableStateOf(false) }
     LaunchedEffect(confirm, removing) {
-        if (confirm || removing != null) { asked = true; cancelFr.focusSoon() }
-        else if (asked && items.isNotEmpty()) clearFr.focusSoon()
+        if (confirm || removing != null) { asked = true; fromGrid = removing != null; cancelFr.focusSoon() }
+        else if (asked && items.isNotEmpty()) { if (fromGrid) gridFr.focusSoon() else clearFr.focusSoon() }
     }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { if (runCatching { HistorySync.sync() }.getOrDefault(0) > 0) items = historyItems() }
@@ -74,7 +78,7 @@ fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
     // BACK while the question is open answers it with Cancel, like the Cancel button.
     androidx.activity.compose.BackHandler(enabled = confirm || removing != null) { confirm = false; removing = null }
     PosterGrid(
-        items.map { it.card }, SCREEN, headerHeight = 104.dp,
+        items.map { it.card }, SCREEN, headerHeight = 104.dp, firstFocus = gridFr,
         header = {
             Row(Modifier.fillMaxWidth().padding(top = 36.dp), verticalAlignment = Alignment.Top) {
                 val target = removing

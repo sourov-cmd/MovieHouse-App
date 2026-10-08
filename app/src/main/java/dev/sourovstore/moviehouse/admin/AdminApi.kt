@@ -156,8 +156,13 @@ object AdminApi {
     }
 
     suspend fun overview(): Overview? = runCatching { json.decodeFromString<Overview>(call("/v1/admin/overview")) }.getOrNull()
-    suspend fun users(query: String): UserList? =
-        runCatching { json.decodeFromString<UserList>(call("/v1/admin/users?limit=50&q=" + java.net.URLEncoder.encode(query, "UTF-8"))) }.getOrNull()
+    /** কে কখন কতক্ষণ (activity.js) — ড্যাশবোর্ডের সব chart একটাই কলে। */
+    suspend fun stats(days: Int = 30): AdminStats? = runCatching { json.decodeFromString<AdminStats>(call("/v1/admin/stats?days=$days")) }.getOrNull()
+    /** আজ / ৭ দিন / ৩০ দিনে কে কে অ্যাক্টিভ ছিল। */
+    suspend fun activeUsers(days: Int): List<ActiveUser> =
+        runCatching { json.decodeFromString<ActiveList>(call("/v1/admin/active?days=$days")).users }.getOrDefault(emptyList())
+    suspend fun users(query: String, limit: Int = 100): UserList? =
+        runCatching { json.decodeFromString<UserList>(call("/v1/admin/users?limit=$limit&q=" + java.net.URLEncoder.encode(query, "UTF-8"))) }.getOrNull()
     suspend fun downloads(): DownloadList? = runCatching { json.decodeFromString<DownloadList>(call("/v1/admin/downloads?limit=50")) }.getOrNull()
     suspend fun audit(): AuditList? = runCatching { json.decodeFromString<AuditList>(call("/v1/admin/audit?limit=60")) }.getOrNull()
     suspend fun security(): SecurityView? = runCatching { json.decodeFromString<SecurityView>(call("/v1/admin/security")) }.getOrNull()
@@ -258,6 +263,10 @@ object AdminApi {
     @SerialName("password_hash") val passwordHash: String? = null,
     @SerialName("email_verified") val emailVerified: Int = 0,
     @SerialName("otp_exempt") val otpExempt: Int = 0,
+    /* ২০২৬-১০-০৮: তালিকাতেই অ্যাক্টিভিটি — শেষ কখন অ্যাপে ছিল, ৩০ দিনে কতক্ষণ, কত দিন। */
+    @SerialName("last_active") val lastActive: Long = 0,
+    @SerialName("seconds_30d") val seconds30d: Long = 0,
+    @SerialName("days_30d") val days30d: Int = 0,
 ) {
     val hasPassword: Boolean get() = !passwordHash.isNullOrBlank()
 }
@@ -299,7 +308,60 @@ object AdminApi {
     val activeSessions: Int = 0,
     val downloads: List<AdminDownload> = emptyList(),
     val entitlement: UserEntitlement? = null,
+    val activity: UserActivity? = null,
+    val history: HistoryInfo = HistoryInfo(),
 )
+@Serializable data class HistoryInfo(val rows: Int = 0, val lastAt: Long = 0)
+
+/* ---------------------------------------------------- activity (2026-10-08) */
+
+@Serializable data class DayDevice(
+    val deviceId: String = "", val platform: String = "android", val appVersion: Int = 0,
+    val seconds: Long = 0, val firstAt: Long = 0, val lastAt: Long = 0,
+)
+@Serializable data class UserDay(val day: String = "", val seconds: Long = 0, val opens: Int = 0, val devices: List<DayDevice> = emptyList())
+@Serializable data class UserActivity(
+    val days: List<UserDay> = emptyList(),
+    val totalSeconds: Long = 0,
+    val activeDays: Int = 0,
+    val hours: List<Int> = emptyList(),
+)
+
+@Serializable data class DailyRow(val day: String = "", val users: Int = 0, val android: Int = 0, val tv: Int = 0, val seconds: Long = 0, val opens: Int = 0)
+@Serializable data class LiveRow(
+    val userId: String = "", val email: String = "", val deviceId: String = "", val device: String = "",
+    val platform: String = "android", val appVersion: Int = 0, val secondsToday: Long = 0, val lastAt: Long = 0,
+)
+@Serializable data class PlatformStat(val seconds: Long = 0, val users: Int = 0)
+@Serializable data class VersionRow(val version: Int = 0, val n: Int = 0)
+@Serializable data class NewUserRow(val day: String = "", val n: Int = 0)
+@Serializable data class TopTitleRow(
+    val type: String = "", val id: Int = 0, val mbId: String? = null, val title: String = "", val poster: String? = null, val viewers: Int = 0,
+)
+@Serializable data class TopUserRow(val userId: String = "", val email: String = "", val seconds: Long = 0, val days: Int = 0, val lastAt: Long = 0)
+@Serializable data class AdminStats(
+    val ok: Boolean = false,
+    val days: Int = 30,
+    val liveWindowMs: Long = 0,
+    val dau: Int = 0,
+    val wau: Int = 0,
+    val mau: Int = 0,
+    val liveCount: Int = 0,
+    val live: List<LiveRow> = emptyList(),
+    val daily: List<DailyRow> = emptyList(),
+    val hours: List<Int> = emptyList(),
+    val platforms: Map<String, PlatformStat> = emptyMap(),
+    val versions: List<VersionRow> = emptyList(),
+    val newUsers: List<NewUserRow> = emptyList(),
+    val multiDeviceUsers: Int = 0,
+    val topTitles: List<TopTitleRow> = emptyList(),
+    val topUsers: List<TopUserRow> = emptyList(),
+)
+@Serializable data class ActiveUser(
+    val userId: String = "", val email: String = "", val status: String = "", val seconds: Long = 0, val opens: Int = 0,
+    val days: Int = 0, val devices: Int = 0, val platforms: List<String> = emptyList(), val lastAt: Long = 0,
+)
+@Serializable data class ActiveList(val ok: Boolean = false, val users: List<ActiveUser> = emptyList())
 
 @Serializable data class AuditRow(
     val at: Long = 0,

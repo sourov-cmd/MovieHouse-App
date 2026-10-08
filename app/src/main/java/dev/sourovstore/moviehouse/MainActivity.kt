@@ -378,6 +378,8 @@ class MainActivity : ComponentActivity() {
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
         Account.init(applicationContext)
+        // Who is in the app and for how long (the Admin Panel's active users; owner, 2026-10-08).
+        dev.sourovstore.moviehouse.account.Presence.install(application)
         dev.sourovstore.moviehouse.data.MyList.init(applicationContext)
         dev.sourovstore.moviehouse.ui.search.SearchHints.init(applicationContext)
         CodeGuard.init(applicationContext)
