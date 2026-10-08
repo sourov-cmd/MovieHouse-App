@@ -113,10 +113,11 @@ data class WhatsNewItem(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 /** What changed in this TV version. Written for viewers, shipped in the APK (works offline). */
 val TV_WHATS_NEW = listOf(
     // 1.2.6 (2026-10-08). Keep this list to THIS version: the overlay is shown once per update.
-    WhatsNewItem(TvIcons.Search, "Copies that play come first", "Search puts the editions that play at the top. A title with no file yet sits below them and is marked, so you never open one by mistake."),
+    WhatsNewItem(TvIcons.Search, "Copies that play come first", "Search puts the editions that play at the top. A title with no file yet sits below them, marked Request, so you never open one by mistake."),
     WhatsNewItem(TvIcons.Info, "Honest words on a title that is not here", "A title that is already out but not in the library no longer says it is unreleased. It says the library has no file yet."),
     WhatsNewItem(TvIcons.Play, "A missing episode says so", "When one episode in a season has no file, the player says which episode is missing and points you to the next one."),
-    WhatsNewItem(TvIcons.Phone, "Same words as the phone app", "Cards and title pages use the same labels on the television and on the phone."),
+    WhatsNewItem(TvIcons.Trash, "Remove one title from your history", "Hold OK on a title in Watch history to remove just that one — here and on your account — without clearing the rest."),
+    WhatsNewItem(TvIcons.Captions, "See-through player menus", "Quality, Audio, Subtitles and Picture no longer darken the whole screen; the film shows through, as on the phone."),
 )
 
 /**

@@ -17,7 +17,7 @@
       "highlights": [
         {
           "title": "Find what you can watch, first",
-          "body": "Search now puts the copies that play at the top. A title with no file yet sits below them and says so on its row, instead of showing a play button."
+          "body": "Search now puts the copies that play at the top. A title with no file yet sits below them with a Request mark on its row, instead of a play button that cannot play."
         },
         {
           "title": "One tap to the copy that plays",
@@ -29,7 +29,7 @@
         },
         {
           "title": "We tell you when your request arrives",
-          "body": "Ask for a title and the app checks for it on its own. The moment the file is there you get a notification; tap it and the title opens, ready to play."
+          "body": "Ask for a title and the app checks for it on its own. The moment a file is there — for the title, or for another edition of it, such as a Bengali copy — you get a notification; tap it and the title opens."
         },
         {
           "title": "A missing episode says so",
@@ -38,6 +38,14 @@
         {
           "title": "TV: the same clear labels",
           "body": "MovieHouse for TV uses the same wording on cards and title pages, and puts the copies that play first in search."
+        },
+        {
+          "title": "Remove one title from your history",
+          "body": "Watch history now has a × on every row. It removes just that title — here, its resume point, and on your account — without clearing the rest."
+        },
+        {
+          "title": "Everything you watch is in your history",
+          "body": "A title watched on its own page, without going full screen, now appears in Watch history and Continue watching like any other."
         }
       ]
     },

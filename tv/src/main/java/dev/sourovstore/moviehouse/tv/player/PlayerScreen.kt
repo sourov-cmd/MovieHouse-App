@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -256,7 +257,11 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
             )
         }
 
-        AnimatedVisibility(controls && pb.phase != TvPlayback.Phase.FAILED, enter = fadeIn(), exit = fadeOut()) {
+        // Behind an open menu the controls stay composed (their focus requesters must survive
+        // for the way back) but are not drawn: their two dark gradients plus the menu were
+        // most of what covered the picture (owner, 2026-10-08).
+        AnimatedVisibility(controls && pb.phase != TvPlayback.Phase.FAILED, enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.graphicsLayer { alpha = if (menu == Menu.NONE) 1f else 0f }) {
             Controls(
                 pb, request, next, playFocus, menuFocus, picture,
                 interactive = menu == Menu.NONE,
@@ -273,10 +278,17 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
                 onDismiss = { upNextDismissed = true })
         }
         if (menu != Menu.NONE) {
-            // The page behind is dimmed and can not take focus while a menu is open (v1.2):
-            // in v1.1 Left/Down left the menu for the seek bar and the buttons behind it, and
-            // the next Left seeked the film with the menu still open.
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+            /*
+             * SEE-THROUGH, LIKE THE PHONE (owner, 2026-10-08: "TV App এও কি Android App এর মতো
+             * করে … Quality, Subtitle ইত্যাদি এগুলোর Background গুলো Transparent করা যায় না
+             * বর্তমানেতো পর্দা ঢেকে যাচ্ছে")
+             * -----------------------------------------------------------------------------
+             * v1.2 laid a 40% black scrim over the whole picture and a 95%-opaque slab on the
+             * right. Now: no scrim at all, and the panel is the phone's half-dark gradient, so
+             * the film reads through it. The page behind still can not take focus while a menu
+             * is open — that is done by `interactive` on the controls and the menu's own focus
+             * fences, not by the scrim.
+             */
             SideMenu(
                 pb, menu, picture, Modifier.align(Alignment.CenterEnd),
                 onPicture = { m -> picture = m; dev.sourovstore.moviehouse.tv.TvPrefs.setPicture(ctx, m) },
@@ -494,7 +506,15 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
     val first = remember(menu) { FocusRequester() }
     val firstIndex = rows.indexOfFirst { it.on }.coerceAtLeast(0)
     Column(
-        modifier.fillMaxHeight().width(380.dp).background(Color(0xF2141519)).padding(vertical = 32.dp, horizontal = 20.dp)
+        modifier.fillMaxHeight().width(380.dp)
+            .background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.30f),
+                    0.12f to Color.Black.copy(alpha = 0.58f),
+                    1f to Color.Black.copy(alpha = 0.66f),
+                )
+            )
+            .padding(vertical = 32.dp, horizontal = 20.dp)
             // The menu keeps focus until it is closed: Left/Right do nothing here, and Up/Down
             // stop at its first and last row instead of leaving for the controls behind.
             .onPreviewKeyEvent { ev ->

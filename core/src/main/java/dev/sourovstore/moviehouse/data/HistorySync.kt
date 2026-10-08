@@ -186,6 +186,7 @@ object HistorySync {
 
     /** সাইন-ইনের পরে বা অ্যাপ চালুর সময়: আগে আনা, তারপর তোলা — দুই দিকই মিলে যায়। */
     suspend fun sync(): Int {
+        if (possible()) runCatching { retryRemovals() }
         val got = pull()
         push()
         return got
@@ -195,8 +196,59 @@ object HistorySync {
     suspend fun clearRemote(): Boolean = withContext(Dispatchers.IO) {
         if (!possible()) return@withContext false
         val ok = runCatching { Account.call("$PATH/clear", "{}") }.isSuccess
-        if (ok) Settings.setHistoryPushedRaw("")
+        if (ok) {
+            Settings.setHistoryPushedRaw("")
+            // Everything is gone on the server too; no tombstone has anything left to guard.
+            Settings.forgetHistoryGone(Settings.historyGone().keys)
+        }
         ok
+    }
+
+    /**
+     * একটা সারি অ্যাকাউন্ট থেকেও মুছে ফেলা (owner, 2026-10-08) — এই ফোনে মুছলে অন্য ফোনেও
+     * মুছবে, আর সার্ভার থেকে ফিরে আসবে না। ব্যর্থ হলে (নেট নেই) tombstone থেকে যায়;
+     * পরের [sync]-এ [retryRemovals] আবার চেষ্টা করে, আর ততক্ষণ pull ওই সারি ঢুকতে দেয় না।
+     */
+    suspend fun forgetRemote(h: HistoryEntry): Boolean = withContext(Dispatchers.IO) {
+        if (!possible()) return@withContext false
+        val item = JSONObject()
+            .put("type", h.type).put("id", h.id)
+            .put("season", h.season ?: 0).put("episode", h.episode ?: 0)
+            .put("mbId", h.mbId.orEmpty())
+        val out = runCatching { Account.call("$PATH/clear", JSONObject().put("items", JSONArray().put(item)).toString()) }
+            .getOrNull() ?: return@withContext false
+        val ok = runCatching { JSONObject(out).optBoolean("ok", false) }.getOrDefault(false)
+        if (ok) {
+            Settings.forgetHistoryGone(listOf(Settings.historyKey(h)))
+            dropPushed(Settings.historyKey(h))
+        }
+        ok
+    }
+
+    private fun dropPushed(key: String) {
+        val account = accountKey()
+        val pushed = parsePushed(Settings.historyPushedRaw(), account)
+        if (pushed.remove(key) != null) Settings.setHistoryPushedRaw(encodePushed(account, pushed))
+    }
+
+    /** মুছতে না পারা সারিগুলো আবার সার্ভারে মুছতে বলা — শুধু tombstone থাকলে, নইলে একটা কলও না। */
+    private suspend fun retryRemovals() {
+        val gone = Settings.historyGone()
+        if (gone.isEmpty()) return
+        val arr = JSONArray()
+        for (k in gone.keys) {
+            val p = k.split(":")
+            if (p.size < 4) continue
+            arr.put(
+                JSONObject().put("type", p[0]).put("id", p[1].toIntOrNull() ?: 0)
+                    .put("season", p[2].toIntOrNull() ?: 0).put("episode", p[3].toIntOrNull() ?: 0)
+            )
+        }
+        if (arr.length() == 0) return
+        val out = runCatching { Account.call("$PATH/clear", JSONObject().put("items", arr).toString()) }.getOrNull() ?: return
+        if (runCatching { JSONObject(out).optBoolean("ok", false) }.getOrDefault(false)) {
+            Settings.forgetHistoryGone(gone.keys)
+        }
     }
 
     /** সার্ভারের উত্তরকে ইতিহাসের সারিতে রূপ দেওয়া। খারাপ সারি চুপচাপ বাদ। */

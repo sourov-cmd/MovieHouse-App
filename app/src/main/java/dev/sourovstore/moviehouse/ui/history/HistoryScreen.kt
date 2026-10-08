@@ -27,6 +27,9 @@ import dev.sourovstore.moviehouse.data.HistorySync
 import kotlinx.coroutines.launch
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.common.IconClose
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.sourovstore.moviehouse.ui.theme.*
 
 /**
@@ -116,6 +119,20 @@ fun HistoryScreen(
                                 fontSize = 11.sp
                             )
                         }
+                        // One row out (a viewer's ask, 2026-10-08): the × removes just this
+                        // title — here, its resume position, and the account's copy — without
+                        // touching the rest. The whole list still goes with Clear above.
+                        Box(
+                            Modifier.padding(start = 8.dp).size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable {
+                                    Settings.removeHistory(h)
+                                    items = items.filterNot { Settings.historyKey(it) == Settings.historyKey(h) }
+                                    scope.launch { HistorySync.forgetRemote(h) }
+                                }
+                                .semantics { contentDescription = "Remove " + h.title + " from history" },
+                            contentAlignment = Alignment.Center,
+                        ) { IconClose(16.dp) }
                     }
                 }
                 item { Spacer(Modifier.height(bottomInset + 60.dp)) }

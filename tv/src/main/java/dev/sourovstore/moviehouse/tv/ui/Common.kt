@@ -227,6 +227,8 @@ fun PosterCard(
     autoFocus: Boolean = false,
     focusRequester: FocusRequester? = null,
     onFocus: (MhCard) -> Unit = {},
+    /** A long press of OK on the card; null means the card has no second action. */
+    onLongClick: ((MhCard) -> Unit)? = null,
     onClick: (MhCard) -> Unit,
 ) {
     val key = cardKey(card)
@@ -238,6 +240,7 @@ fun PosterCard(
     Column(modifier.width(width)) {
         Card(
             onClick = { onClick(card) },
+            onLongClick = onLongClick?.let { l -> { l(card) } },
             modifier = Modifier
                 .width(width)
                 .aspectRatio(aspect)
@@ -259,7 +262,9 @@ fun PosterCard(
                 CoverImage(url, card.blur, card.title, Modifier.fillMaxSize(), aspect = aspect)
                 if (card.comingSoon) {
                     Text(
-                        "NOT YET", style = MaterialTheme.typography.labelSmall, color = Color.White,
+                        // Names what the page offers for a title with no file yet (Request);
+                        // "NOT YET" / "Not available" read as "nothing here" (owner, 2026-10-08).
+                        "REQUEST", style = MaterialTheme.typography.labelSmall, color = Color.White,
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
                             .background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
@@ -683,6 +688,7 @@ fun PosterGrid(
     /** Lets the screen move the remote to the first card (Search after a suggestion). */
     firstFocus: FocusRequester? = null,
     onNeedMore: (() -> Unit)? = null,
+    onLongClick: ((MhCard) -> Unit)? = null,
     onClick: (MhCard) -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(Mh.Bg)) {
@@ -719,7 +725,7 @@ fun PosterGrid(
                         PosterCard(
                             c, screen, width = fit.cardW, progress = progressOf(c), caption = captionOf(c),
                             badge = badgeOf(c), autoFocus = autoFocusFirst && i == 0,
-                            focusRequester = if (i == 0) firstFocus else null, onClick = onClick,
+                            focusRequester = if (i == 0) firstFocus else null, onLongClick = onLongClick, onClick = onClick,
                         )
                     }
                 }

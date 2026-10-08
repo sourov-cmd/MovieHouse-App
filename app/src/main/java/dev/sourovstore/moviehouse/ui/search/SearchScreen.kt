@@ -689,9 +689,21 @@ private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> U
         }
         Spacer(Modifier.width(8.dp))
         if (c.comingSoon) {
-            // No file in the library: say so on the row instead of drawing a Play arrow that
-            // cannot play (the page behind it offers Request and any edition that does play).
-            Text("Not available", color = Color(0xFF777777), fontSize = 10.sp, maxLines = 1)
+            // No file in the library yet: the row says what the page behind it offers
+            // (Request, and any edition that does play) instead of a Play arrow that cannot
+            // play. Not "Not available" — the owner's point (2026-10-08): that reads as
+            // "there is nothing here" and the viewer leaves instead of asking for it.
+            Settings.askedTick  // read so the row redraws once the page behind it is asked
+            val asked = Settings.askedFor(c.mbId ?: "")
+            Text(
+                if (asked) "Requested" else "Request",
+                color = if (asked) Color(0xFF9A9A9A) else Color.White,
+                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (asked) Color(0x33FFFFFF) else MhRed)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
         } else {
             Box(
                 Modifier.size(30.dp).clip(CircleShape).background(Color.Transparent),

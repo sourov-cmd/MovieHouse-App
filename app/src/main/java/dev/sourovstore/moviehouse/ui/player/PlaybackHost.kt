@@ -629,6 +629,9 @@ object PlaybackHost {
         sources = listOf(src)
         chosen = src
         status = ""
+        // A download watched on its page is a viewing as much as one watched full screen
+        // (see open): the same row the full-screen player writes for it.
+        Settings.recordHistory(want.type, want.id, want.titleHint, want.poster, want.season, want.episode, want.mbId)
         p.stop()
         p.clearMediaItems()
         startChosen()
@@ -671,6 +674,16 @@ object PlaybackHost {
             return
         }
         status = "Finding the best server"
+        /*
+         * THE PAGE'S OWN PLAYER IS A VIEWING TOO (measured 2026-10-08)
+         * -------------------------------------------------------------------------
+         * Watch history was written by the full-screen player alone (PlayerScreen), so a
+         * film watched on its page — where playback begins since 1.2.3x — kept its resume
+         * point but never a history row: "Pressure Cooker [Bengali]" at 5:10 was absent from
+         * Watch history on the emulator. Recorded here, at the one place a stream begins,
+         * the same way and at the same moment the full-screen player records it.
+         */
+        Settings.recordHistory(want.type, want.id, want.titleHint, want.poster, want.season, want.episode, want.mbId)
         p.stop()
         p.clearMediaItems()
         resolveJob = scope.launch { resolve(context, want) }

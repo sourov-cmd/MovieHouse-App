@@ -37,6 +37,8 @@ import kotlinx.coroutines.withContext
 object RequestedTitles {
     private const val CHANNEL_ID = "mh_requests"
     private const val MAX_PER_RUN = 30
+    /** Editions of one subject looked at per run; a title rarely has more than two or three. */
+    private const val MAX_EDITIONS = 4
     private const val MAX_AGE_MS = 365L * 24 * 3600 * 1000
 
     private val lock = Mutex()
@@ -56,12 +58,42 @@ object RequestedTitles {
             if (a.at > 0 && now - a.at > MAX_AGE_MS) { Settings.forgetAskedDetail(a.subjectId); continue }
             val has = runCatching { MovieBoxClient.hasFile(a.subjectId) }.getOrNull()
             Perf.mark("req.check ${a.subjectId} ${a.title} has=$has")
-            if (has != true) continue
-            post(ctx, a)
+            if (has == true) {
+                post(ctx, a)
+                Settings.forgetAskedDetail(a.subjectId)
+                told++
+                continue
+            }
+            if (has == null) continue
+            /*
+             * The ask was for the subject; the answer may be another edition of it (owner,
+             * 2026-10-08: "কেউ Pressure Cooker রিকোয়েস্ট করে রাখলে যদি শুধু [Bengali] টা আসে,
+             * তাকেও যেন জানায়"). MovieBox names the other editions in the subject's own `dubs`;
+             * the first of those that holds a file is what the viewer is told about, and the
+             * notification opens that edition's page, not the fileless one.
+             */
+            val edition = playableEdition(a) ?: continue
+            post(ctx, edition)
             Settings.forgetAskedDetail(a.subjectId)
             told++
         }
         told
+    }
+
+    /** The asked title in an edition that plays, as something [post] can announce; null if none. */
+    private suspend fun playableEdition(a: Settings.Asked): Settings.Asked? {
+        val dubs = runCatching { MovieBoxClient.editionsOf(a.subjectId) }.getOrNull().orEmpty()
+            .filter { it.subjectId.isNotBlank() && it.subjectId != a.subjectId }.take(MAX_EDITIONS)
+        for (d in dubs) {
+            val has = runCatching { MovieBoxClient.hasFile(d.subjectId) }.getOrNull()
+            Perf.mark("req.edition ${a.subjectId} -> ${d.subjectId} ${d.name} has=$has")
+            if (has != true) continue
+            val detail = runCatching { MovieBoxClient.detailOf(d.subjectId) }.getOrNull()
+            val title = detail?.title?.takeIf { it.isNotBlank() }
+                ?: (a.title + if (d.name.isNotBlank()) " [" + d.name + "]" else "")
+            return Settings.Asked(d.subjectId, title, a.poster, a.type, a.year, a.at)
+        }
+        return null
     }
 
     private fun post(ctx: Context, a: Settings.Asked) {
