@@ -68,6 +68,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 
 private const val SCREEN = "search"
@@ -148,6 +149,8 @@ internal object SearchKeys {
 fun SearchScreen(onOpen: (Card) -> Unit) {
     var query by remember { mutableStateOf(SearchMemory.query) }
     var results by remember { mutableStateOf(SearchMemory.results) }
+    /** MovieHouse Library hits (see Lib): drawn after the MovieBox posters with their own badge, never merged. */
+    var libResults by remember { mutableStateOf<List<Card>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -195,10 +198,15 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
     LaunchedEffect(query, now) {
         SearchMemory.query = query
         val q = query.trim()
-        if (q.length < 2) { results = emptyList(); suggestions = emptyList(); failed = false; loading = false; toResults = false; return@LaunchedEffect }
+        if (q.length < 2) { results = emptyList(); libResults = emptyList(); suggestions = emptyList(); failed = false; loading = false; toResults = false; return@LaunchedEffect }
         if (!instant) delay(600)
         instant = false
         loading = true; failed = false
+        val libJob = async {
+            if (!dev.sourovstore.moviehouse.data.Sources.library) emptyList()
+            else runCatching { dev.sourovstore.moviehouse.data.Api.libSearch(q) }.getOrNull()?.results.orEmpty()
+                .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        }
         // Kept aside until the results are in: the chip row (and the chip the remote may be on)
         // stays as it was while "Searching…" shows, then both change together.
         val nextSuggestions = SearchKeys.suggestionsFor(
@@ -212,6 +220,7 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
             // ("Coming soon") must never sit above the same title's edition that plays.
             .sortedBy { if (it.comingSoon) 1 else 0 }
         results = got; SearchMemory.results = got
+        libResults = runCatching { libJob.await() }.getOrNull().orEmpty()
         loading = false
         if (toResults) {
             toResults = false
@@ -233,7 +242,7 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
     }
     fun leaveField() { keyboard?.hide(); runCatching { sysKey.requestFocus() }; editing = false }
 
-    val shown = if (query.trim().length >= 2) results else top
+    val shown = if (query.trim().length >= 2) results + libResults else top
     val key = 38.dp
     val gap = 5.dp
     Row(
@@ -357,8 +366,9 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
                     when {
                         query.trim().length < 2 -> "Popular searches"
                         loading -> "Searching\u2026"
-                        results.isEmpty() && failed -> "Search is not answering right now. Check the connection and try again."
-                        results.isEmpty() -> "Nothing found for \u201c${query.trim()}\u201d"
+                        results.isEmpty() && libResults.isEmpty() && failed -> "Search is not answering right now. Check the connection and try again."
+                        results.isEmpty() && libResults.isEmpty() -> "Nothing found for \u201c${query.trim()}\u201d"
+                        libResults.isNotEmpty() -> "Results for \u201c${query.trim()}\u201d \u00b7 ${libResults.size} in MovieHouse Library"
                         else -> "Results for \u201c${query.trim()}\u201d"
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -378,6 +388,7 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
                 }
               }
             },
+            badgeOf = { if (it.source == "lib") "Library" else null },
             onClick = onOpen,
         )
     }

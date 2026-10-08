@@ -39,6 +39,17 @@ internal fun warm(scope: CoroutineScope, c: Card) {
     }
     val ep = if (c.type == "tv") 1 else null
     if (PlayCache.get(c.type, c.id, sn, ep) != null) return
+    // A MovieHouse Library title: the gateway's files plus its embeds opened here, on this
+    // network (see LibEmbed) — a list with unopened embeds in it must never reach the cache.
+    if (dev.sourovstore.moviehouse.data.Lib.isLib(c.id)) {
+        scope.launch {
+            val answer = runCatching { Api.play(c.type, c.id, sn, ep) }.getOrNull() ?: return@launch
+            if (answer.sources.isEmpty()) return@launch
+            val all = dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(answer.sources)
+            if (all.isNotEmpty()) PlayCache.put(c.type, c.id, sn, ep, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
+        }
+        return
+    }
     scope.launch {
         runCatching { Api.play(c.type, c.id, sn, ep) }
             .onSuccess { PlayCache.put(c.type, c.id, sn, ep, it) }

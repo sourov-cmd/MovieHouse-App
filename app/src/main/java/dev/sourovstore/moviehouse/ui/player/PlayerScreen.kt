@@ -529,6 +529,26 @@ fun PlayerScreen(
             chosen = bestOfEdition(sources, titleEdition) ?: sources.firstOrNull { it.usable }
             status = ""
         }
+        // A MovieHouse Library title (see Lib): the gateway's files and its embeds opened on
+        // this device, and nothing asked of MovieBox by name. No captions beyond the
+        // stream's own (the Library's HLS copies carry theirs in the playlist).
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(id)) {
+            if (chosen == null) {
+                status = "Finding the best server"
+                val answer = runCatching { Api.play(type, id, season, episode) }.getOrNull()
+                val all = answer?.sources?.takeIf { it.isNotEmpty() }
+                    ?.let { dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(it) }.orEmpty()
+                if (all.isNotEmpty()) {
+                    PlayCache.put(type, id, season, episode, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
+                    sources = all
+                    chosen = bestOfEdition(all, titleEdition) ?: all.first()
+                    failed = false; status = ""
+                } else {
+                    failed = true; status = "No server has this yet"
+                }
+            }
+            return@LaunchedEffect
+        }
         // The extra library is now asked for EVERY title and EVERY episode, at the same
         // time as the gateway — not only for the cards that came out of its own catalogue.
         // ---------------------------------------------------------------------------

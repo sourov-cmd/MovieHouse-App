@@ -18,7 +18,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 // worker.js is served to Cloudflare as a module; Node needs the .mjs extension.
 const dir = mkdtempSync(join(tmpdir(), "mh-gate-"));
 const copy = join(dir, "worker.mjs");
-writeFileSync(copy, readFileSync(join(here, "worker.js")));
+writeFileSync(copy, readFileSync(join(here, "worker.js"), "utf8").replace('"./lib.js"', '"./lib.mjs"'));
+writeFileSync(join(dir, "lib.mjs"), readFileSync(join(here, "lib.js")));
 const worker = (await import(copy)).default;
 
 const ENV = { BEE_KEY: "ops-key-for-test" };

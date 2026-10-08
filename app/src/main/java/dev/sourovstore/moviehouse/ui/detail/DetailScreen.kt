@@ -328,6 +328,16 @@ fun DetailScreen(
             }
             return@LaunchedEffect
         }
+        // A MovieHouse Library title: the gateway's answer, with its embeds opened on this
+        // device (see Lib / LibEmbed), and nothing asked of MovieBox by name — a Library row
+        // is never to be mixed with a MovieBox row (owner, 2026-09-16).
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(d.id)) {
+            val answer = runCatching { Api.play(d.type, d.id, sn, ep) }.getOrNull() ?: return@LaunchedEffect
+            if (answer.sources.isEmpty()) return@LaunchedEffect
+            val all = dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(answer.sources)
+            if (all.isNotEmpty()) PlayCache.put(d.type, d.id, sn, ep, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
+            return@LaunchedEffect
+        }
         // Three things at once, because they do not depend on one another: the gateway's
         // quick answer, the gateway's complete measured sheet, and the extra catalogue
         // resolved here on the handset (the gateway itself is blocked by it — measured

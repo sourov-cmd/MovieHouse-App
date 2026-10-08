@@ -1,4 +1,5 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
+import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibTitle, routeLibSeason, routeLibPlay } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
@@ -6269,6 +6270,10 @@ export default {
       if (p === "/v1/searches") return routeSearches(env, ctx);
       if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
       if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
+      // MovieHouse Library (gateway/lib.js): the catalog's second-source titles, ids >= 2,000,000,000.
+      if (p === "/v1/lib/search") return routeLibSearch(env, url);
+      if (p === "/v1/lib/new") return routeLibNew(env, url);
+      if (p === "/v1/lib/match") return routeLibMatch(env, url);
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
@@ -6280,12 +6285,15 @@ export default {
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
+      if (m && isLibId(m[2])) return routeLibTitle(env, m[1], m[2]);
       if (m) return routeTitle(env, m[1], m[2], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
+      if (m && isLibId(m[1])) return routeLibSeason(env, m[1], m[2]);
       if (m) return routeSeason(env, m[1], m[2], ctx);
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
+      if (m && isLibId(m[2])) return routeLibPlay(env, url, m[1], m[2], ctx);
       if (m) {
         try {
           return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));
@@ -6299,6 +6307,7 @@ export default {
         }
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
+      if (m && isLibId(m[2])) return json({ subtitles: [] }, 200, { "cache-control": "public, max-age=3600" });
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx, request);
       if (p === "/v1/trailer") return routeTrailer(url);

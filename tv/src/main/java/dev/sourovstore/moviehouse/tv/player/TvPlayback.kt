@@ -227,7 +227,14 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     private suspend fun resolveAndPlay() {
         val sid = card.mbId.orEmpty()
         val entry = MbRegistry.get(card.id)
-        val found = withContext(Dispatchers.IO) {
+        val found = if (dev.sourovstore.moviehouse.data.Lib.isLib(card.id)) withContext(Dispatchers.IO) {
+            // A MovieHouse Library title: the gateway's files, proven there, and its embeds opened
+            // on this device (LibEmbed) — never a MovieBox resolve by name.
+            runCatching {
+                val answer = dev.sourovstore.moviehouse.data.Api.play(type, card.id, season, episode)
+                dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(answer.sources)
+            }.getOrNull().orEmpty()
+        } else withContext(Dispatchers.IO) {
             runCatching {
                 MovieBoxClient.resolve(
                     type, entry?.title ?: card.title, entry?.year ?: card.year, season, episode, startIndex = 1,

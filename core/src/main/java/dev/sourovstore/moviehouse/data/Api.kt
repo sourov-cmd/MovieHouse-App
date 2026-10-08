@@ -130,6 +130,28 @@ object Api {
 
     suspend fun searches(): TopSearches = json.decodeFromString(get("/v1/searches"))
 
+    /**
+     * MovieHouse Library (see [Lib]): the catalog's second-source titles, as Cards with ids of
+     * 2,000,000,000 and up. Drawn in their own section, never mixed into the MovieBox rows.
+     */
+    suspend fun libSearch(q: String): SearchResponse =
+        json.decodeFromString(get("/v1/lib/search?q=" + enc(q) + fam()))
+
+    /** The newest Library titles, optionally of one language ("Bangla"). */
+    suspend fun libNew(lang: String? = null, limit: Int = 24): Row =
+        json.decodeFromString(get("/v1/lib/new?limit=$limit" + (if (lang.isNullOrBlank()) "" else "&lang=" + enc(lang)) + fam()))
+
+    /**
+     * The one Library title that is the same work as a MovieBox title — same name, same kind,
+     * year within one, same language — or null. Null is the honest answer whenever there is doubt.
+     */
+    suspend fun libMatch(title: String, type: String, year: String?, lang: String?): Card? =
+        json.decodeFromString<LibMatch>(
+            get("/v1/lib/match?title=" + enc(title) + "&type=" + type +
+                (if (year.isNullOrBlank()) "" else "&year=" + enc(year)) +
+                (if (lang.isNullOrBlank()) "" else "&lang=" + enc(lang)))
+        ).card
+
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 
     suspend fun title(type: String, id: Int): TitleDetail =
@@ -319,6 +341,10 @@ object Api {
 
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
+
+/** The gateway's answer to /v1/lib/match: the Library's copy of a MovieBox title, or nothing. */
+@kotlinx.serialization.Serializable
+data class LibMatch(val card: Card? = null)
 
 /** One line of the request book: a title our viewers asked for, and how many asked. */
 data class TitleRequest(

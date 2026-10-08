@@ -94,6 +94,16 @@ fun SearchScreen(
     /** Their own search tab, by their own spelling ("All", "Movie", "TV", "Music"…). */
     var tab by remember { mutableStateOf(SearchMemory.tab) }
     var results by remember { mutableStateOf(SearchMemory.results) }
+    /**
+     * MOVIEHOUSE LIBRARY (2026-10-08, see [dev.sourovstore.moviehouse.data.Lib])
+     * -------------------------------------------------------------------------
+     * The catalog's second-source titles, kept in their own list and drawn under their own
+     * heading below the MovieBox rows. Never merged into [results]: a Library row and a
+     * MovieBox row of the same name are two different copies and must stay two rows
+     * (owner, 2026-09-16 — one title's video must never open under another's name).
+     * Asked only while the recipe's `sources.library` switch is on.
+     */
+    var libResults by remember { mutableStateOf<List<Card>>(emptyList()) }
     var page by remember { mutableIntStateOf(SearchMemory.page) }
     var more by remember { mutableStateOf(SearchMemory.more) }
     var corrected by remember { mutableStateOf<String?>(null) }
@@ -193,12 +203,20 @@ fun SearchScreen(
     LaunchedEffect(query, tab) {
         val q = query.trim()
         if (q.isEmpty()) {
-            results = emptyList(); loading = false; page = 1; more = true
+            results = emptyList(); libResults = emptyList(); loading = false; page = 1; more = true
             SearchMemory.put("", tab, emptyList(), 1, true)
             return@LaunchedEffect
         }
         loading = true
         delay(140)
+        val fromLibrary = launch {
+            if (!Sources.library) { libResults = emptyList(); return@launch }
+            val want = when (tab) { "Movie" -> "movie"; "TV" -> "tv"; "All" -> null; else -> { libResults = emptyList(); return@launch } }
+            val got = runCatching { Api.libSearch(q) }.getOrNull()?.results.orEmpty()
+                .filter { want == null || it.type == want }
+                .filterNot { Settings.hidden(it.adult, it.mature, it.unrated) }
+            if (query.trim() == q) libResults = got
+        }
         /*
          * Both libraries at once, the current one first among equals.
          *
@@ -244,7 +262,7 @@ fun SearchScreen(
             more = made.isNotEmpty()
             show()
         }
-        fromTmdb.join(); fromOrigin.join()
+        fromTmdb.join(); fromOrigin.join(); fromLibrary.join()
         if (query.trim() == q) {
             loading = false
             SearchMemory.put(q, tab, results, page, more)
@@ -548,7 +566,7 @@ fun SearchScreen(
             )
         }
 
-        if (!loading && query.isNotBlank() && results.isEmpty()) {
+        if (!loading && query.isNotBlank() && results.isEmpty() && libResults.isEmpty()) {
             Text(
                 "No results for \"$query\"",
                 color = MhTextSecondary,
@@ -569,6 +587,24 @@ fun SearchScreen(
                     }
                     putKeyboardAway()
                     onOpen(c)
+                }
+            }
+            if (query.isNotBlank() && libResults.isNotEmpty()) {
+                item(key = "lib-head") {
+                    Text(
+                        "MovieHouse Library",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                    )
+                }
+                itemsIndexed(libResults, key = { _, c -> "lib-" + c.id }) { _, c ->
+                    ResultRow(c, query.trim(), badge = "MH") {
+                        suggestOpen = false
+                        Settings.rememberSearch(query.trim())
+                        recents = Settings.recentSearches()
+                        putKeyboardAway()
+                        onOpen(c)
+                    }
                 }
             }
             if (paging) {
@@ -635,7 +671,7 @@ private val SEARCH_CHIPS = listOf(
 )
 
 @Composable
-private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> Unit) {
+private fun ResultRow(c: Card, query: String, rank: Int? = null, badge: String? = null, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -683,8 +719,16 @@ private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> U
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ScoreBadge(c.score, c.votes, small = true)
                 if (c.score != null) Spacer(Modifier.width(8.dp))
-                val sub = listOfNotNull(c.year, if (c.type == "tv") "Series" else "Film").joinToString(" • ")
+                val sub = listOfNotNull(c.year, if (c.type == "tv") "Series" else "Film", c.corner?.takeIf { badge != null }).joinToString(" • ")
                 Text(sub, color = Color(0xFF777777), fontSize = 11.sp)
+                if (badge != null) {
+                    // The Library's own mark, so a viewer can tell this copy from a MovieBox row of the same name.
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(MhRed).padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(8.dp))
