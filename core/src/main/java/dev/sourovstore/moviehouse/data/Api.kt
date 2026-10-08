@@ -142,6 +142,21 @@ object Api {
         json.decodeFromString(get("/v1/lib/new?limit=$limit" + (if (lang.isNullOrBlank()) "" else "&lang=" + enc(lang)) + fam()))
 
     /**
+     * The platforms the Library's titles came out on (Chorki, Hoichoi, Netflix, ...), most titles
+     * first, each with its logo: the round-logo row on the Home (owner, 2026-10-08).
+     */
+    suspend fun libPlatforms(): List<LibPlatform> =
+        json.decodeFromString<LibPlatforms>(get("/v1/lib/ott")).items
+
+    /** One platform's (or category's) Library titles, a page at a time, newest first. */
+    suspend fun libBrowse(ott: String? = null, cat: String? = null, page: Int = 1, limit: Int = 30): Row =
+        json.decodeFromString(
+            get("/v1/lib/browse?page=$page&limit=$limit" +
+                (if (ott.isNullOrBlank()) "" else "&ott=" + enc(ott)) +
+                (if (cat.isNullOrBlank()) "" else "&cat=" + enc(cat)) + fam())
+        )
+
+    /**
      * The one Library title that is the same work as a MovieBox title — same name, same kind,
      * year within one, same language — or null. Null is the honest answer whenever there is doubt.
      */
@@ -345,6 +360,13 @@ object Api {
 /** The gateway's answer to /v1/lib/match: the Library's copy of a MovieBox title, or nothing. */
 @kotlinx.serialization.Serializable
 data class LibMatch(val card: Card? = null)
+
+/** One streaming platform the Library knows, as the gateway's /v1/lib/ott lists it. */
+@kotlinx.serialization.Serializable
+data class LibPlatform(val slug: String, val name: String, val count: Int = 0, val logo: String? = null)
+
+@kotlinx.serialization.Serializable
+data class LibPlatforms(val items: List<LibPlatform> = emptyList())
 
 /** One line of the request book: a title our viewers asked for, and how many asked. */
 data class TitleRequest(

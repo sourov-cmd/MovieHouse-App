@@ -1,5 +1,5 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
-import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibTitle, routeLibSeason, routeLibPlay } from "./lib.js";
+import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
@@ -6282,6 +6282,8 @@ export default {
       if (p === "/v1/lib/search") return routeLibSearch(env, url);
       if (p === "/v1/lib/new") return routeLibNew(env, url);
       if (p === "/v1/lib/match") return routeLibMatch(env, url);
+      if (p === "/v1/lib/ott") return routeLibOtt(env, url);
+      if (p === "/v1/lib/browse") return routeLibBrowse(env, url);
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
@@ -6315,7 +6317,7 @@ export default {
         }
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
-      if (m && isLibId(m[2])) return json({ subtitles: [] }, 200, { "cache-control": "public, max-age=3600" });
+      if (m && isLibId(m[2])) return routeLibSubtitles(env, url, m[1], m[2], (src) => new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(src)));
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx, request);
       if (p === "/v1/trailer") return routeTrailer(url);

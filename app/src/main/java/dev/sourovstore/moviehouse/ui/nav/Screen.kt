@@ -59,6 +59,9 @@ internal sealed interface Screen {
     /** Sign the TV in from this phone — scan its QR or type its code (owner, 2026-10-05; see TvLink). */
     data class TvSignIn(val code: String? = null) : Screen
 
+    /** One platform's titles from the MovieHouse Library — opened from the Home's logo row (owner, 2026-10-08). */
+    data class LibraryBrowse(val ott: String, val name: String, val logo: String? = null) : Screen
+
     /** Privacy Policy / Terms of Use / Copyright, the site's own text read in the app (SiteDocs). */
     data class Legal(val page: dev.sourovstore.moviehouse.data.SiteDocs.Page) : Screen
 
@@ -109,7 +112,7 @@ internal sealed interface Screen {
         val ALL: List<Screen>
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
-                SettingsPage, History, MyListPage, PlatformsPage, TvSignIn(),
+                SettingsPage, History, MyListPage, PlatformsPage, TvSignIn(), LibraryBrowse("chorki", "Chorki"),
                 Legal(dev.sourovstore.moviehouse.data.SiteDocs.Page.PRIVACY),
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
@@ -150,6 +153,7 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.PlayOffline -> "offline:${s.downloadId}"
     is Screen.OfflineWatch -> "offlinepage:${s.downloadId}"
     is Screen.Legal -> "legal:${s.page.name}"
+    is Screen.LibraryBrowse -> "lib:${s.ott}"
     else -> s::class.simpleName ?: "screen"
 }
 

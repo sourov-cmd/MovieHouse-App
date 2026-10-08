@@ -132,9 +132,12 @@ object LibEmbed {
 
     /**
      * Every `embed` in the gateway's list opened side by side (at most [budgetMs]); the files
-     * that came proven are kept as they are. Order: the direct files by size, then the HLS copies —
-     * the files are proven to the bytes and need no Referer, so they are what the Play tap waits
-     * on least, and the download sheet can save them. An embed that did not answer is dropped.
+     * that came proven are kept as they are, **in the gateway's order** (it puts the copy a phone
+     * plays best first: 720p, then 1080p, then 480p — a data-friendly default the viewer can
+     * change in the quality menu), then the HLS copies. The files are proven to the bytes and
+     * need no Referer, so they are what the Play tap waits on least, and the download sheet can
+     * save them. An embed that did not answer is dropped. Since 2026-10-09 the Library's files
+     * are all direct (our own index), so the embed path is kept only for an older gateway.
      */
     suspend fun resolveAll(sources: List<PlaySource>, budgetMs: Long = 9_000): List<PlaySource> {
         val files = sources.filter { it.type != "embed" }
@@ -143,6 +146,6 @@ object LibEmbed {
             coroutineScope {
                 embeds.map { e -> async { withTimeoutOrNull(budgetMs) { resolve(e) } } }.map { it.await() }
             }.filterNotNull()
-        return files.sortedByDescending { it.height ?: 0 } + resolved.sortedByDescending { it.height ?: 0 }
+        return files + resolved.sortedByDescending { it.height ?: 0 }
     }
 }

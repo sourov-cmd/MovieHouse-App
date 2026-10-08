@@ -1,0 +1,169 @@
+/**
+ * MovieHouse Library worker (lib-worker.js) without the network: D1 = node:sqlite, the crawler's payload shape
+ * from ops/lib/cinefreak.py. Run: node --experimental-sqlite --test lib-worker.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import worker, { ingestTitle, libSearch, libMatch, libPlay, libTitle, libNew, libOtt, libBrowse, ftsQuery, normTitle } from "./lib-worker.js";
+
+const db = new DatabaseSync(":memory:");
+db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+const LIB = {
+  prepare(sql, a = []) {
+    return {
+      bind(...x) { return LIB.prepare(sql, x); },
+      first() { return db.prepare(sql).get(...a) ?? null; },
+      all() { return { results: db.prepare(sql).all(...a) }; },
+      run() { const r = db.prepare(sql).run(...a); return { success: true, meta: { rows_written: Number(r.changes) || 0 } }; },
+    };
+  },
+  batch(stmts) { db.exec("BEGIN"); try { const o = stmts.map((x) => x.run()); db.exec("COMMIT"); return o; } catch (e) { db.exec("ROLLBACK"); throw e; } },
+};
+const env = { LIB, LIB_KEY: "k", INGEST_KEY: "ik" };
+
+const film = {
+  num: 2000057194, slug: "happily-married-2026-full-movie-download", type: "movie", title: "Happily Married", year: 2026,
+  poster: "https://image.tmdb.org/t/p/w600_and_h900_bestv2/trZfVnicDWkFedO3Ikgk4UOYtS6.jpg", overview: "Two people from different worlds.",
+  genres: "Romance, Comedy", language: "Bengali", country: "Bangladesh", rating: null, releaseDate: "2026-10-08", runtime: null, tmdbId: null, imdbId: null,
+  status: null, cats: "", ott: "Chorki", badges: "WEB-DL,Bangla Movies", published: "2026-10-08T00:00:08+06:00", modified: null, hash: "h1", episodes: [],
+  files: [
+    { fid: "cca06c13", season: null, ep_from: null, ep_to: null, quality: 480, hevc: 0, size_mb: 630, label: "SD 480p [630 MB]", lang: "Bengali", watch: 0, host: "r2", url: "https://pub-x.r2.dev/a480.mkv", sub_url: null, bytes: 660000000 },
+    { fid: "902bbee0", season: null, ep_from: null, ep_to: null, quality: 720, hevc: 0, size_mb: 1126.4, label: "HD 720p [1.1 GB]", lang: "Bengali", watch: 1, host: "r2", url: "https://pub-x.r2.dev/a720.mkv", sub_url: "https://subtitle.yagaverse.net/s/1.srt", bytes: 1207206908 },
+    { fid: "c94788ef", season: null, ep_from: null, ep_to: null, quality: 1080, hevc: 0, size_mb: 2355.2, label: "HD 1080p [2.3 GB]", lang: "Bengali", watch: 1, host: "gd", url: null, sub_url: null, bytes: null },
+  ],
+};
+const series = {
+  num: 2000057201, slug: "hana-kimi-2026-full-series-download-2", type: "tv", title: "Hana-Kimi", year: 2026, poster: "p", overview: "o", genres: "Animation, Comedy",
+  language: "Hindi & English (Dual Audio)", country: null, rating: 7.7, releaseDate: "2026-01-04", runtime: null, tmdbId: 254492, imdbId: null, status: "All Episodes Added",
+  cats: "", ott: "", badges: "WEB-DL,Web Series,Anime", published: "2026-10-08T00:21:42+06:00", modified: null, hash: "s1",
+  episodes: [{ season: 2, ep: 1, name: "Definitely Weird", aired: "2026-07-02", runtime: 24, lang: "Hindi & English" }, { season: 2, ep: 2, name: "Please Make Me Stronger!", aired: "2026-07-09", runtime: 24, lang: "Hindi & English" }],
+  files: [
+    { fid: "ba9a6795", season: 2, ep_from: 1, ep_to: 1, quality: 720, hevc: 1, size_mb: 110, label: "720p HEVC", lang: "Hindi & English", watch: 1, host: "r2", url: "https://pub-y.r2.dev/e1-720.mkv", sub_url: null, bytes: 115000000 },
+    { fid: "45a43830", season: 2, ep_from: 1, ep_to: 1, quality: 1080, hevc: 1, size_mb: 230, label: "1080p HEVC", lang: "Hindi & English", watch: 1, host: "r2", url: "https://pub-y.r2.dev/e1-1080.mkv", sub_url: null, bytes: 241000000 },
+    { fid: "b19c6e72", season: 2, ep_from: 2, ep_to: 2, quality: 720, hevc: 1, size_mb: 110, label: "720p HEVC", lang: "Hindi & English", watch: 1, host: "r2", url: "https://pub-y.r2.dev/e2-720.mkv", sub_url: null, bytes: 115000000 },
+  ],
+};
+const adult = { ...film, num: 2000000001, slug: "x-2020-full-movie-download", title: "Secret Night", year: 2020, badges: "WEB-DL,Adult", ott: "", hash: "a1", files: [{ ...film.files[0], fid: "ad1", url: "https://pub-x.r2.dev/ad.mkv" }] };
+
+test("ingest writes a film, its files, and nothing again for the same payload", async () => {
+  const r1 = await ingestTitle(LIB, film, 1000);
+  assert.equal(r1.written, 4, "1 title + 3 files");
+  const r2 = await ingestTitle(LIB, film, 1001);
+  assert.equal(r2.written, 0);
+  assert.equal(r2.skipped, "same");
+  const row = db.prepare("SELECT playable, adult, cats, first_seen FROM lib_titles WHERE num=?").get(2000057194);
+  assert.equal(row.playable, 1);
+  assert.equal(row.adult, 0);
+  assert.equal(row.cats, "Bangla Movies", "release-format badges are not categories");
+  assert.equal(row.first_seen, Math.floor(Date.parse(film.published) / 1000), "first_seen is the source's publish time");
+});
+
+test("a changed file writes only that row; a dropped file is deleted", async () => {
+  const changed = { ...film, hash: "h1", files: [film.files[0], { ...film.files[1], bytes: 1207206909 }] };
+  const r = await ingestTitle(LIB, changed, 1002);
+  assert.equal(r.written, 3, "title + 1 changed file + 1 deleted file");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM lib_files WHERE num=?").get(2000057194).n, 2);
+  await ingestTitle(LIB, film, 1003); // back to the original three
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM lib_files WHERE num=?").get(2000057194).n, 3);
+});
+
+test("ingest writes a series with its episodes", async () => {
+  const r = await ingestTitle(LIB, series, 1004);
+  assert.equal(r.written, 1 + 3 + 2);
+  const t = await libTitle(LIB, 2000057201);
+  assert.deepEqual(t.seasonList, [{ se: 2, maxEp: 2 }]);
+  assert.equal(t.episodes.length, 2);
+  assert.equal(t.episodes[0].name, "Definitely Weird");
+  // a new episode arrives: 1 title row + 1 episode + 1 file
+  const more = { ...series, episodes: [...series.episodes, { season: 2, ep: 3, name: "How Did You Know?!", aired: "2026-07-16", runtime: 24, lang: "Hindi & English" }], files: [...series.files, { ...series.files[2], fid: "e3", ep_from: 3, ep_to: 3, url: "https://pub-y.r2.dev/e3-720.mkv" }] };
+  const r2 = await ingestTitle(LIB, more, 1005);
+  assert.equal(r2.written, 3);
+});
+
+test("adult category marks the title; family search and the shelves hide it", async () => {
+  await ingestTitle(LIB, adult, 1006);
+  assert.equal(db.prepare("SELECT adult FROM lib_titles WHERE num=?").get(2000000001).adult, 1);
+  assert.equal((await libSearch(LIB, "secret night", 10, true)).length, 0);
+  assert.equal((await libSearch(LIB, "secret night", 10, false)).length, 1);
+  assert.ok((await libNew(LIB, 10)).every((x) => x.num !== 2000000001));
+});
+
+test("search finds by prefix words, in any order, with diacritics folded", async () => {
+  assert.equal(ftsQuery("Happily Married"), '"happily"* AND "married"*');
+  assert.equal(normTitle("Hana-Kimi"), "hana kimi");
+  const a = await libSearch(LIB, "married happ");
+  assert.equal(a[0].num, 2000057194);
+  const b = await libSearch(LIB, "hana kimi");
+  assert.equal(b[0].num, 2000057201);
+  assert.equal(b[0].type, 2);
+  const c = await libSearch(LIB, "Hana-Kimi");
+  assert.equal(c[0].num, 2000057201);
+  assert.equal((await libSearch(LIB, "zzz nothing")).length, 0);
+  assert.equal((await libSearch(LIB, "h")).length, 0, "one letter is no search");
+});
+
+test("match: the one same work, else nothing", async () => {
+  const m = await libMatch(LIB, "Happily Married", 1, 2026, "Bangla");
+  assert.equal(m?.num, 2000057194);
+  assert.equal(await libMatch(LIB, "Happily Married", 2, 2026, null), null, "a series is not a film");
+  assert.equal(await libMatch(LIB, "Happily Married", 1, 2019, null), null, "year too far");
+  assert.equal(await libMatch(LIB, "Happily Married", 1, 2026, "Hindi"), null, "another language");
+  assert.equal(await libMatch(LIB, "Happily", 1, 2026, null), null, "a prefix is not the same name");
+});
+
+test("play lists the files of a film (season 0) and of one season of a series", async () => {
+  const f = await libPlay(LIB, 2000057194, 0);
+  assert.equal(f.files.length, 3);
+  assert.equal(f.files.filter((x) => x.host === "r2" && x.url).length, 2);
+  assert.equal(f.files[1].subUrl, "https://subtitle.yagaverse.net/s/1.srt");
+  const s = await libPlay(LIB, 2000057201, 2);
+  assert.equal(s.files.length, 4);
+  assert.deepEqual(s.files.map((x) => x.epFrom), [1, 1, 2, 3]);
+  assert.equal((await libPlay(LIB, 2000057201, 1)).files.length, 0, "a season the source has not got");
+  assert.equal(await libPlay(LIB, 2000000000, 0), null);
+});
+
+test("ott and browse", async () => {
+  const o = await libOtt(LIB);
+  assert.deepEqual(o, [{ slug: "chorki", name: "Chorki", n: 1 }]);
+  const b = await libBrowse(LIB, { ott: "chorki", page: 1, limit: 10 });
+  assert.equal(b.items.length, 1);
+  assert.equal(b.items[0].corner, "Chorki");
+  const c = await libBrowse(LIB, { cat: "web-series", page: 1, limit: 10 });
+  assert.equal(c.items[0]?.num, 2000057201);
+  const l = await libBrowse(LIB, { lang: "Bengali", type: "movie", page: 1, limit: 10 });
+  assert.equal(l.items.length, 1);
+});
+
+test("the router: keys, ingest, health", async () => {
+  const req = (p, init) => worker.fetch(new Request("https://lib.example" + p, init), env);
+  assert.equal((await req("/api/lib/search?q=hana")).status, 403, "no key");
+  const ok = await req("/api/lib/search?q=hana", { headers: { "x-mh-lib-key": "k" } });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).items[0].num, 2000057201);
+  assert.equal((await req("/ingest", { method: "POST", body: "{}" })).status, 403);
+  const ing = await req("/ingest", { method: "POST", headers: { "x-lib-key": "ik", "content-type": "application/json" }, body: JSON.stringify({ titles: [film, series] }) });
+  const body = await ing.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.changed, 1, "the series changed back to two episodes; the film is unchanged");
+  const h = await (await req("/health")).json();
+  assert.equal(h.titles, 3);
+  assert.equal(h.playable, 3);
+  assert.equal((await req("/api/lib/title?num=5", { headers: { "x-mh-lib-key": "k" } })).status, 400);
+  assert.equal((await req("/api/lib/title?num=2000000009", { headers: { "x-mh-lib-key": "k" } })).status, 404);
+});
+
+test("a logo is stored with the key and served to anyone", async () => {
+  const req = (p, init) => worker.fetch(new Request("https://lib.example" + p, init), env);
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  assert.equal((await req("/asset/logo/chorki.png", { method: "PUT", body: png })).status, 403);
+  const put = await req("/asset/logo/chorki.png", { method: "PUT", headers: { "x-lib-key": "ik", "content-type": "image/png" }, body: png });
+  assert.equal(put.status, 200);
+  const got = await req("/logo/chorki.png");
+  assert.equal(got.status, 200);
+  assert.equal(got.headers.get("content-type"), "image/png");
+  assert.deepEqual(new Uint8Array(await got.arrayBuffer()), png);
+  assert.equal((await req("/logo/nope.png")).status, 404);
+});

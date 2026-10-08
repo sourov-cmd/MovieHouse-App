@@ -72,11 +72,13 @@ class LibEmbedTest {
     }
 
     @Test
-    fun `resolveAll keeps the proven files first and drops nothing but unanswered embeds`() = kotlinx.coroutines.runBlocking {
-        val file1080 = PlaySource(id = "lib:multicloud:a", provider = "library", label = "Server 1", type = "mkv", url = "https://x/1080", height = 1080, ok = true, verified = true, depth = "media")
-        val file480 = PlaySource(id = "lib:multicloud:b", provider = "library", label = "Server 2", type = "mkv", url = "https://x/480", height = 480, ok = true, verified = true, depth = "media")
-        val out = LibEmbed.resolveAll(listOf(file480, file1080))
-        assertEquals(listOf("lib:multicloud:a", "lib:multicloud:b"), out.map { it.id })
+    fun `resolveAll keeps the proven files in the gateway's order and drops nothing but unanswered embeds`() = kotlinx.coroutines.runBlocking {
+        // the gateway puts 720p first on purpose (the copy a phone plays best); the phone must not re-sort it
+        val file720 = PlaySource(id = "lib:cf:a", provider = "library", label = "Server 1", type = "mkv", url = "https://x/720", height = 720, ok = true, verified = true, depth = "media")
+        val file1080 = PlaySource(id = "lib:cf:b", provider = "library", label = "Server 2", type = "mkv", url = "https://x/1080", height = 1080, ok = true, verified = true, depth = "media")
+        val file480 = PlaySource(id = "lib:cf:c", provider = "library", label = "Server 3", type = "mkv", url = "https://x/480", height = 480, ok = true, verified = true, depth = "media")
+        val out = LibEmbed.resolveAll(listOf(file720, file1080, file480))
+        assertEquals(listOf("lib:cf:a", "lib:cf:b", "lib:cf:c"), out.map { it.id })
         assertTrue(out.all { it.type == "mkv" })
     }
 }
