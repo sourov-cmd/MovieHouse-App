@@ -40,6 +40,9 @@ export const MH_CONFIG_DEFAULTS = {
                            //     এতে নতুন রিলিজ দিলেই সেটা নিজে থেকেই বাধ্যতামূলক;
                            //     হাতে করে min_app_version বসাতে হয় না।
                            //     0 করলে শুধু min_app_version-ই কার্যকর।
+  // --- কে অ্যাপে আছে / কতক্ষণ (activity.js, ২০২৬-১০-০৮) ---
+  activity_beat_sec: "600", // অ্যাপ কত সেকেন্ড পরপর beat পাঠাবে (60–3600); 0 = বন্ধ, কোনো লেখা নয়
+  activity_tz_min: "360",   // দিন/ঘণ্টা কোন টাইমজোনে গোনা হবে (মিনিটে; 360 = Asia/Dhaka)
 };
 
 let mhCfgCache = null;

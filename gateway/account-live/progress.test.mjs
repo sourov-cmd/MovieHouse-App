@@ -11,16 +11,19 @@ const db = new DatabaseSync(":memory:");
 db.exec(readFileSync(new URL("./migrations/0001_accounts_entitlement.sql", import.meta.url), "utf8"));
 db.exec(readFileSync(new URL("./migrations/0006_watch_progress_sync.sql", import.meta.url), "utf8"));
 const STORE = {
-  prepare(sql) {
-    let a = [];
+  // D1-এর মতো: bind() নতুন statement দেয় (একই prepare থেকে অনেকবার bind করা যায়)
+  prepare(sql, a = []) {
     const api = {
-      bind(...x) { a = x; return api; },
+      bind(...x) { return STORE.prepare(sql, x); },
       first() { return db.prepare(sql).get(...a) ?? null; },
       all() { return { results: db.prepare(sql).all(...a) }; },
       run() { return db.prepare(sql).run(...a); },
+      _exec() { const r = db.prepare(sql).run(...a); return { success: true, meta: { rows_written: Number(r.changes) || 0 } }; },
     };
     return api;
   },
+  // D1-এর batch: এক ট্রানজ্যাকশনে সব statement (লাইভ worker ২০২৬-১০-০৬ থেকে এটা ব্যবহার করে)
+  batch(stmts) { db.exec("BEGIN"); try { const out = stmts.map((x) => x._exec()); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; } },
 };
 
 const now = Date.now();
@@ -129,6 +132,8 @@ check("অন্য অ্যাকাউন্টের কিছু মোছ�
   db.prepare("SELECT COUNT(*) n FROM watch_progress").get().n === 0);
 
 /* --------------------------------------------------------------- সীমা: ৩০০ সারি */
+// একটু আগের "সব মোছা"-র ছাপ এই পুরনো-তারিখের সারিগুলোকে আটকাত (ঠিক তাই করা উচিত); এখানে ছাপটা পিছিয়ে দেওয়া হলো
+db.prepare("UPDATE watch_removed SET removed = removed - 86400000 WHERE user_id='u1' AND k='*'").run();
 const many = [];
 for (let i = 0; i < 100; i++) many.push({ type: "movie", id: 10_000 + i, title: "T" + i, positionMs: 60_000, durationMs: 600_000, updated: now - i });
 for (let k = 0; k < 4; k++) {
@@ -136,6 +141,46 @@ for (let k = 0; k < 4; k++) {
 }
 const n = db.prepare("SELECT COUNT(*) n FROM watch_progress WHERE user_id='u1'").get().n;
 check("৩০০ সারির বেশি জমে না", n === 300, "n=" + n);
+
+/* ------------------------------------------ মোছার ছাপ: অন্য ডিভাইসও জানবে (২০২৬-১০-০৮) */
+db.prepare("DELETE FROM watch_progress WHERE user_id='u1'").run();
+db.prepare("DELETE FROM watch_removed WHERE user_id='u1'").run();
+const t0 = now - 100_000;
+await jcall("POST", "/v1/progress", { items: [
+  { type: "movie", id: 501, title: "A", positionMs: 1000, durationMs: 9000, updated: t0 },
+  { type: "tv", id: 502, season: 1, episode: 3, title: "B", positionMs: 1000, durationMs: 9000, updated: t0 },
+  { type: "movie", id: 503, title: "C", positionMs: 1000, durationMs: 9000, updated: t0 },
+] });
+[, j] = await jcall("GET", "/v1/progress");
+check("ছাপ ছাড়া শুরু", j.count === 3 && Array.isArray(j.removed) && j.removed.length === 0 && j.clearedAt === 0);
+[st, j] = await jcall("POST", "/v1/progress/clear", { items: [{ type: "tv", id: 502, season: 1, episode: 3 }] });
+check("এক সারি মোছা → ছাপ লেখা", st === 200 && j.cleared === 1 && j.removedAt > 0);
+const removedAt = j.removedAt;
+[, j] = await jcall("GET", "/v1/progress", null, T2);
+check("অন্য ফোন ছাপটা দেখে (type/id/season/episode/removed)",
+  j.count === 2 && j.removed.length === 1 && j.removed[0].type === "tv" && j.removed[0].id === 502 &&
+  j.removed[0].season === 1 && j.removed[0].episode === 3 && j.removed[0].removed === removedAt);
+check("ছাপ অন্য অ্যাকাউন্টে যায় না", (await jcall("GET", "/v1/progress", null, T9))[1].removed.length === 0);
+// অন্য ফোনের পুরনো কপি আবার push হলে (updated < removed) লেখা হয় না — ছাপ থাকে
+[st, j] = await jcall("POST", "/v1/progress", { items: [{ type: "tv", id: 502, season: 1, episode: 3, title: "B", positionMs: 1000, durationMs: 9000, updated: t0 }] }, T2);
+check("পুরনো কপি push হলে লেখা হয় না (skipped)", st === 200 && j.written === 0 && j.skipped === 1);
+[, j] = await jcall("GET", "/v1/progress");
+check("মোছা সারি ফিরে আসে না, ছাপ থাকে", j.removed.length === 1 && j.count === 2);
+// সত্যিই আবার দেখলে (updated > removed) ছাপ সরে যায়
+await jcall("POST", "/v1/progress", { items: [{ type: "tv", id: 502, season: 1, episode: 3, title: "B", positionMs: 5000, durationMs: 9000, updated: removedAt + 10 }] }, T2);
+[, j] = await jcall("GET", "/v1/progress");
+check("আবার দেখলে ছাপ মুছে যায়", j.removed.length === 0 && j.items.some((x) => x.id === 502));
+// সব মোছা → '*' ছাপ, আলাদা ছাপ সাফ
+await jcall("POST", "/v1/progress/clear", { items: [{ type: "movie", id: 501 }] });
+[st, j] = await jcall("POST", "/v1/progress/clear", null);
+check("সব মোছা → clearedAt", st === 200 && j.cleared === "all" && j.clearedAt > 0);
+[, j] = await jcall("GET", "/v1/progress", null, T2);
+check("অন্য ফোন clearedAt দেখে, আলাদা ছাপ নেই", j.count === 0 && j.clearedAt > 0 && j.removed.length === 0);
+// ছাপের সীমা: ৬০-এর বেশি জমে না
+for (let i = 0; i < 70; i++) await jcall("POST", "/v1/progress/clear", { items: [{ type: "movie", id: 7000 + i }] });
+const tn = db.prepare("SELECT COUNT(*) n FROM watch_removed WHERE user_id='u1' AND k != '*'").get().n;
+check("ছাপ ≤ ৬০", tn <= 60, "n=" + tn);
+check("অচেনা ইউজারের ছাপ টেবিলে কিছু নেই", db.prepare("SELECT COUNT(*) n FROM watch_removed WHERE user_id='u2'").get().n === 0);
 
 console.log(`\n${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

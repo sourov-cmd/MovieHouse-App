@@ -15,6 +15,7 @@
 import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
 import { mhSecret } from "./secrets.js";
 import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
+import { acEnsure, acDays, acLocal, acTzMin, acBeatSec, AC_LIVE_WINDOW_MS } from "./activity.js";
 
 // অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
 // অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
@@ -272,6 +273,17 @@ async function adUserDetail(env, id) {
       .all(),
     env.STORE.prepare("SELECT * FROM v_entitlement WHERE user_id = ?").bind(id).first(),
   ]);
+  // ৩০ দিনের ব্যবহার (activity.js) — টেবিল না থাকলে খালি
+  let activity = [];
+  try {
+    await acEnsure(env);
+    const since = acDays(now, acTzMin(await mhConfig(env)), 30)[0];
+    activity = (
+      await env.STORE.prepare(
+        "SELECT day, platform, device_id, seconds, opens, last_at, app_version, hours FROM activity_days WHERE user_id = ? AND day >= ? ORDER BY day DESC, seconds DESC"
+      ).bind(id, since).all()
+    ).results || [];
+  } catch { /* খালি */ }
   return adJson({
     ok: true,
     user,
@@ -279,7 +291,154 @@ async function adUserDetail(env, id) {
     activeSessions: sessions ? sessions.n : 0,
     downloads: downloads.results || [],
     entitlement: ent || null,
+    activity,
+    liveSince: now - AC_LIVE_WINDOW_MS,
   });
+}
+
+/* ------------------------------------------------------------- analytics */
+/**
+ * GET /v1/admin/stats?days=30 — প্যানেলের Overview: এখন লাইভ, আজ/৭ দিন/৩০ দিনে কতজন,
+ * দিনে দিনে (ইউজার, সময়, খোলা, ফোন/TV), কোন ঘণ্টায় কতজন, ফোন বনাম TV, অ্যাপ ভার্সন,
+ * নতুন অ্যাকাউন্ট/দিন, কোন টাইটেল বেশি দেখা হচ্ছে। সব মিলিয়ে ৬টা পড়া-query; কোনো লেখা নয়।
+ * `days` 7–90। ফল ৬০ সেকেন্ড isolate-এ ক্যাশ — মালিক প্যানেল বারবার খুললেও D1-এ চাপ নেই।
+ */
+let adStatsCache = { key: "", at: 0, body: null };
+async function adStats(env, url) {
+  const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
+  const now = adNow();
+  if (adStatsCache.body && adStatsCache.key === String(days) && now - adStatsCache.at < 60_000)
+    return adJson({ ...adStatsCache.body, cached: true });
+  await acEnsure(env);
+  const cfg = await mhConfig(env, true);
+  const tz = acTzMin(cfg);
+  const dayList = acDays(now, tz, days);
+  const today = dayList[dayList.length - 1];
+  const since7 = acDays(now, tz, 7)[0];
+  const all = async (sql, ...args) => {
+    try { return (await env.STORE.prepare(sql).bind(...args).all()).results || []; } catch { return []; }
+  };
+  const [rows, live, newUsers, topTitles, totals, versions] = await Promise.all([
+    all("SELECT day, platform, user_id, seconds, opens, hours FROM activity_days WHERE day >= ?", dayList[0]),
+    all(
+      `SELECT a.user_id, u.email, a.platform, a.last_at, a.seconds FROM activity_days a JOIN users u ON u.id = a.user_id
+        WHERE a.day >= ? AND a.last_at > ? ORDER BY a.last_at DESC LIMIT 200`,
+      dayList[Math.max(0, dayList.length - 2)], now - AC_LIVE_WINDOW_MS
+    ),
+    all("SELECT created FROM users WHERE created > ?", now - days * DAY),
+    all(
+      `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
+         FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
+        GROUP BY type, tmdb_id ORDER BY viewers DESC, last DESC LIMIT 12`,
+      now - days * DAY
+    ),
+    all(
+      `SELECT (SELECT COUNT(*) FROM users WHERE status != 'deleted') AS users,
+              (SELECT COUNT(*) FROM users WHERE status = 'banned') AS banned,
+              (SELECT COUNT(*) FROM devices WHERE revoked = 0) AS devices,
+              (SELECT COUNT(*) FROM devices WHERE revoked = 0 AND platform = 'tv') AS tvDevices,
+              (SELECT COUNT(*) FROM sessions WHERE revoked = 0 AND expires > ?) AS sessions`,
+      now
+    ),
+    all(
+      "SELECT platform, app_version, COUNT(*) AS n FROM devices WHERE revoked = 0 AND last_seen > ? GROUP BY platform, app_version ORDER BY n DESC",
+      now - 30 * DAY
+    ),
+  ]);
+
+  const byDay = new Map(dayList.map((d) => [d, { day: d, users: new Set(), seconds: 0, opens: 0, android: new Set(), tv: new Set(), web: new Set() }]));
+  const users7 = new Set(), users30 = new Set(), usersToday = new Set();
+  const hours = new Array(24).fill(0);
+  const platforms = {};
+  const perUser = new Map(); // ঘণ্টার হিসাবে এক ইউজার-দিন একবার
+  for (const r of rows) {
+    const d = byDay.get(r.day);
+    if (!d) continue;
+    d.users.add(r.user_id); d.seconds += r.seconds || 0; d.opens += r.opens || 0;
+    (d[r.platform] || d.android).add(r.user_id);
+    users30.add(r.user_id);
+    if (r.day >= since7) users7.add(r.user_id);
+    if (r.day === today) usersToday.add(r.user_id);
+    const p = (platforms[r.platform] ||= { users: new Set(), seconds: 0 });
+    p.users.add(r.user_id); p.seconds += r.seconds || 0;
+    const k = r.user_id + "|" + r.day;
+    const seen = perUser.get(k) || new Array(24).fill(false);
+    const h = String(r.hours || "");
+    for (let i = 0; i < 24 && i < h.length; i++) if (h[i] === "1" && !seen[i]) { seen[i] = true; hours[i]++; }
+    perUser.set(k, seen);
+  }
+  const series = [...byDay.values()].map((d) => ({
+    day: d.day, users: d.users.size, seconds: d.seconds, opens: d.opens,
+    android: d.android.size, tv: d.tv.size, web: d.web.size,
+  }));
+  const newByDay = new Map(dayList.map((d) => [d, 0]));
+  for (const u of newUsers) { const d = acLocal(Number(u.created), tz).day; if (newByDay.has(d)) newByDay.set(d, newByDay.get(d) + 1); }
+  const liveSeen = new Set();
+  const liveUsers = [];
+  for (const r of live) {
+    if (liveSeen.has(r.user_id)) continue;
+    liveSeen.add(r.user_id);
+    liveUsers.push({ id: r.user_id, email: r.email, platform: r.platform, lastAt: r.last_at, secondsToday: r.seconds });
+  }
+  const t = totals[0] || {};
+  const body = {
+    ok: true,
+    days,
+    tzMin: tz,
+    beatSec: acBeatSec(cfg),
+    time: new Date(now).toISOString(),
+    totals: { users: Number(t.users) || 0, banned: Number(t.banned) || 0, devices: Number(t.devices) || 0, tvDevices: Number(t.tvDevices) || 0, sessions: Number(t.sessions) || 0 },
+    live: { count: liveUsers.length, users: liveUsers.slice(0, 50) },
+    active: { today: usersToday.size, week: users7.size, month: users30.size },
+    today: series[series.length - 1],
+    series,
+    hours,
+    platforms: Object.fromEntries(Object.entries(platforms).map(([k, v]) => [k, { users: v.users.size, seconds: v.seconds }])),
+    versions: versions.map((v) => ({ platform: v.platform, appVersion: v.app_version, n: v.n })),
+    newUsers: dayList.map((d) => ({ day: d, n: newByDay.get(d) })),
+    topTitles: topTitles.map((x) => ({ type: x.type, id: x.tmdb_id, mbId: x.mb_id, title: x.title, poster: x.poster, viewers: x.viewers, last: x.last })),
+  };
+  adStatsCache = { key: String(days), at: now, body };
+  return adJson(body);
+}
+
+/**
+ * GET /v1/admin/active?days=1|7|30&q=&limit=200 — কে কে ছিল: ইমেইল, মোট সময়, কতবার খুলেছে,
+ * কিসে (ফোন/TV/ওয়েব), শেষ কখন, কটা ডিভাইস, এখন লাইভ কি না। `days=1` = আজ (স্থানীয় দিন)।
+ * একটা GROUP BY query + ডিভাইস গোনা; কোনো লেখা নয়।
+ */
+async function adActive(env, url) {
+  const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 1));
+  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 200));
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+  const now = adNow();
+  await acEnsure(env);
+  const tz = acTzMin(await mhConfig(env));
+  const since = acDays(now, tz, days)[0];
+  let rows = [];
+  try {
+    rows = (
+      await env.STORE.prepare(
+        `SELECT a.user_id AS id, u.email, u.status, u.created,
+                SUM(a.seconds) AS seconds, SUM(a.opens) AS opens, MAX(a.last_at) AS lastAt,
+                COUNT(DISTINCT a.day) AS days,
+                GROUP_CONCAT(DISTINCT a.platform) AS platforms,
+                COUNT(DISTINCT a.device_id) AS devices
+           FROM activity_days a JOIN users u ON u.id = a.user_id
+          WHERE a.day >= ? ${q ? "AND u.email LIKE ?" : ""}
+          GROUP BY a.user_id ORDER BY seconds DESC LIMIT ?`
+      )
+        .bind(...(q ? [since, `%${q}%`, limit] : [since, limit]))
+        .all()
+    ).results || [];
+  } catch { rows = []; }
+  const users = rows.map((r) => ({
+    id: r.id, email: r.email, status: r.status, created: r.created,
+    seconds: Number(r.seconds) || 0, opens: Number(r.opens) || 0, lastAt: Number(r.lastAt) || 0,
+    days: Number(r.days) || 0, platforms: String(r.platforms || "").split(",").filter(Boolean),
+    devices: Number(r.devices) || 0, live: Number(r.lastAt) > now - AC_LIVE_WINDOW_MS,
+  }));
+  return adJson({ ok: true, days, since, count: users.length, users, liveSince: now - AC_LIVE_WINDOW_MS });
 }
 
 /**
@@ -607,6 +766,8 @@ export async function adminRoute(request, env, ctx, p) {
     return adJson({ ok: true });
   }
   if (p === "/v1/admin/overview" && GET) return adOverview(env);
+  if (p === "/v1/admin/stats" && GET) return adStats(env, url);
+  if (p === "/v1/admin/active" && GET) return adActive(env, url);
   if (p === "/v1/admin/users" && GET) return adUsers(request, env, url);
   if (p === "/v1/admin/downloads" && GET) return adDownloads(env, url);
   if (p === "/v1/admin/audit" && GET) return adAuditList(env, url);

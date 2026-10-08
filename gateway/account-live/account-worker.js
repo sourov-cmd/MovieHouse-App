@@ -24,8 +24,9 @@ import { appRoute, mhVersionGate } from "./app.js";
 import { progressRoute } from "./progress.js";
 import { listRoute } from "./list.js";
 import { tvlinkRoute } from "./tvlink.js";
+import { activityRoute } from "./activity.js";
 
-const BUILD = "mh-account-2026-10-06-d1quota";
+const BUILD = "mh-account-2026-10-09-activity";
 
 /**
  * ২০২৬-১০-০৬: D1-এর দৈনিক লেখার সীমা পেরোলে প্রতিটা লেখা `D1_ERROR … daily row write limit`
@@ -167,7 +168,7 @@ async function mhFetch(request, env, ctx) {
     if (p === "/v1/internal/session-check") return mhSessionCheck(request, env);
 
     // পুরনো ভার্সন হলে এখানেই থামে: অ্যাকাউন্ট বা ডাউনলোডের কিছুই কাজ করবে না।
-    if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads") || p.startsWith("/v1/progress")) {
+    if (p.startsWith("/v1/auth") || p.startsWith("/v1/downloads") || p.startsWith("/v1/progress") || p === "/v1/activity" || p.startsWith("/v1/me/")) {
       const gate = await mhVersionGate(request, env);
       if (gate) return gate;
     }
@@ -178,6 +179,9 @@ async function mhFetch(request, env, ctx) {
     // দিলে বন্ধ; কোনো নতুন binding লাগে না, তাই AUTH_SALT ছোঁয়াই হয়নি।
     const pgRes = progressRoute(request, env, ctx, p);
     if (pgRes) return pgRes;
+    // কে অ্যাপে আছে, কতক্ষণ (মালিক, ২০২৬-১০-০৮) — activity.js; ইউজারের নিজের সংখ্যাও (/v1/me/stats)
+    const acRes = activityRoute(request, env, ctx, p);
+    if (acRes) return acRes;
     // অ্যাকাউন্টের "My List" (মালিক, ২০২৬-০৯-২৯) — list.js
     const lsRes = listRoute(request, env, ctx, p);
     if (lsRes) return lsRes;
