@@ -1212,6 +1212,14 @@ object PlaybackHost {
             sources = warm
             bestOfEdition(warm, edition, wantRung)?.let { use(it) }
         }
+        // A MovieHouse Library title (id >= 2,000,000,000, see Lib): the gateway's answer and the
+        // device's own opening of its embeds, and nothing asked of MovieBox by name.
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(want.id)) {
+            // The page already opened this one's embeds (DetailScreen); those links are signed
+            // for this network and good for hours, so they are not opened a second time.
+            if (warm.isEmpty() || chosen == null) resolveLibrary(want, edition)
+            return
+        }
         val mbEntry = MbRegistry.get(want.id)
         val mbOnly = mbEntry != null
         Perf.mark("host.route mbOnly=$mbOnly subject=${mbEntry?.subjectId.orEmpty()}")
@@ -1332,6 +1340,38 @@ object PlaybackHost {
                 else -> "No server has this yet"
             }
         }
+    }
+
+    /**
+     * MOVIEHOUSE LIBRARY (2026-10-08, see [dev.sourovstore.moviehouse.data.Lib])
+     * -------------------------------------------------------------------------
+     * `/v1/play` answers with the source's direct files already proven by the gateway and its
+     * HLS embeds as `type: "embed"`; those are opened on this device ([LibEmbed.resolveAll]),
+     * because the host signs the playlist to the network that opened the page. The proven
+     * files are played the moment they are known — the embeds are added behind the picture,
+     * for the server sheet and for failover, exactly as the MovieBox race runs behind a tap.
+     */
+    private suspend fun resolveLibrary(want: Target, edition: String?) {
+        val answer = runCatching { Api.play(want.type, want.id, want.season, want.episode) }.getOrNull()
+        val raw = answer?.sources.orEmpty()
+        Perf.mark("host.lib.answer n=${raw.size} embeds=${raw.count { it.type == "embed" }}")
+        if (raw.isEmpty()) {
+            if (chosen == null) { failed = true; status = "No server has this yet" }
+            return
+        }
+        val files = raw.filter { it.type != "embed" }.sortedByDescending { it.height ?: 0 }
+        if (files.isNotEmpty()) {
+            sources = files
+            if (chosen == null || !ready) use(bestOfEdition(files, edition, wantRung) ?: files.first())
+        }
+        val all = dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(raw)
+        Perf.list("host.lib.resolved", all.map { "${it.id} | ${it.type} | ${it.height}p | ok=${it.ok}" })
+        if (all.isNotEmpty()) {
+            PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
+            sources = all
+            if (chosen == null || !ready) use(bestOfEdition(all, edition, wantRung) ?: all.first())
+        }
+        if (chosen == null) { failed = true; status = "No server has this yet" }
     }
 
     /**

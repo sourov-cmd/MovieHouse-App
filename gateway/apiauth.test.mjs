@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "mh-apiauth-"));
 const copy = join(dir, "worker.mjs");
-writeFileSync(copy, readFileSync(join(here, "worker.js")));
+writeFileSync(copy, readFileSync(join(here, "worker.js"), "utf8").replace('"./lib.js"', '"./lib.mjs"'));
+writeFileSync(join(dir, "lib.mjs"), readFileSync(join(here, "lib.js")));
 
 let instance = 0;
 async function freshWorker() {

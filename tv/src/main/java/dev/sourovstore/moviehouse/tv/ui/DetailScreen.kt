@@ -88,6 +88,15 @@ fun DetailScreen(
     var inList by remember(sid) { mutableStateOf(MyList.contains(card)) }
 
     LaunchedEffect(sid) {
+        // A MovieHouse Library title (see Lib): its seasons are the gateway's answer, and nothing
+        // about it is asked of MovieBox.
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(card.id)) {
+            if (isSeries && seasonMap == null) {
+                seasonMap = runCatching { dev.sourovstore.moviehouse.data.Api.title(card.type, card.id) }.getOrNull()
+                    ?.seasons?.associate { it.number to it.episodes }.orEmpty()
+            }
+            return@LaunchedEffect
+        }
         if (sid.isBlank()) return@LaunchedEffect
         if (isSeries && seasonMap == null) {
             seasonMap = runCatching { MovieBoxClient.seasonsOf(sid) }.getOrNull().orEmpty().also { DetailCache.seasons[sid] = it }
