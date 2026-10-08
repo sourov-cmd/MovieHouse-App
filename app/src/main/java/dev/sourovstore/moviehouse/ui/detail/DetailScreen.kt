@@ -791,6 +791,28 @@ fun DetailScreen(
                     }
                 }
             }
+        /*
+         * THE LIBRARY'S COPY WHEN MOVIEBOX HAS NONE (owner, 2026-10-08)
+         * -----------------------------------------------------------------------------
+         * *"Pressure Cooker, Happily Married"* — MovieBox lists them and holds no file, so the
+         * page ended at "No server has this yet". When the MovieHouse Library (see Lib) carries
+         * the same work — same name, same kind, year within one, same language, and exactly one
+         * such title, or nothing — the page says so under the title and opens the Library's own
+         * page, which is a different page for a different copy, never this page playing that
+         * file. Asked only once the host has given up or the title is Coming Soon.
+         */
+        val hostGaveUp = PlaybackHost.failed && PlaybackHost.target?.id == d.id
+        var libCopy by remember(d.id) { mutableStateOf<dev.sourovstore.moviehouse.data.Card?>(null) }
+        var libAsked by remember(d.id) { mutableStateOf(false) }
+        LaunchedEffect(d.id, hostGaveUp, comingSoon) {
+            if (libAsked || dev.sourovstore.moviehouse.data.Lib.isLib(d.id) || !Sources.library) return@LaunchedEffect
+            if (!hostGaveUp && !comingSoon) return@LaunchedEffect
+            libAsked = true
+            val lang = mbCard?.mbLang ?: mbCard?.corner ?: d.languages.firstOrNull()
+            libCopy = runCatching {
+                Api.libMatch(MovieBoxCards.plainTitle(d.title), d.type, d.year, lang)
+            }.getOrNull()
+        }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -799,6 +821,32 @@ fun DetailScreen(
                     Spacer(Modifier.height(7.dp))
                     MetaRow(d)
                     Spacer(Modifier.height(13.dp))
+                }
+            }
+            libCopy?.let { lib ->
+                item(key = "lib-copy") {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 2.dp).fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp)).background(Color(0xFF1E1E22))
+                            .clickable { onOpen(lib) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("This title is in the MovieHouse Library", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                listOfNotNull(lib.title, lib.year, lib.corner).joinToString(" \u2022 "),
+                                color = Color(0xFF9A9AA0), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Watch from Library", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
             if (comingSoon && mbCard != null) {
