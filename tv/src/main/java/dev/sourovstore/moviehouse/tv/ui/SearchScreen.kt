@@ -208,6 +208,9 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
         failed = first.isFailure
         var got = MovieBoxCards.cards(first.getOrNull().orEmpty(), collapseEditions = false)
             .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+            // Playable first, their order otherwise kept (owner, 2026-10-08): a row with no file
+            // ("Coming soon") must never sit above the same title's edition that plays.
+            .sortedBy { if (it.comingSoon) 1 else 0 }
         results = got; SearchMemory.results = got
         loading = false
         if (toResults) {
@@ -220,7 +223,7 @@ fun SearchScreen(onOpen: (Card) -> Unit) {
             val have = got.map { cardKey(it) }.toSet()
             val more = MovieBoxCards.cards(second, collapseEditions = false)
                 .filter { !Settings.hidden(it.adult, it.mature, it.unrated) && cardKey(it) !in have }
-            if (more.isNotEmpty() && query.trim() == q) { got = got + more; results = got; SearchMemory.results = got }
+            if (more.isNotEmpty() && query.trim() == q) { got = (got + more).sortedBy { if (it.comingSoon) 1 else 0 }; results = got; SearchMemory.results = got }
         }
     }
     // Keyboard key: the system keyboard comes up in the box; Search / Up / Down bring the

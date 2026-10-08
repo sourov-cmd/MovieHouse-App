@@ -11,6 +11,37 @@
   },
   "releases": [
     {
+      "versionCode": 66,
+      "versionName": "1.2.44",
+      "date": "2026-10-08",
+      "highlights": [
+        {
+          "title": "Find what you can watch, first",
+          "body": "Search now puts the copies that play at the top. A title with no file yet sits below them and says so on its row, instead of showing a play button."
+        },
+        {
+          "title": "One tap to the copy that plays",
+          "body": "When a title has no file but another edition of it does — a Bengali or Hindi copy, say — its page now offers that edition with a single Watch button."
+        },
+        {
+          "title": "Honest words on a title that is not here yet",
+          "body": "A title that is already out but not in the library no longer says it is unreleased. It says the library has no file yet and lets you request it."
+        },
+        {
+          "title": "We tell you when your request arrives",
+          "body": "Ask for a title and the app checks for it on its own. The moment the file is there you get a notification; tap it and the title opens, ready to play."
+        },
+        {
+          "title": "A missing episode says so",
+          "body": "When one episode in a season has no file, the player now says which episode is missing and points you to the next one, instead of blaming your connection."
+        },
+        {
+          "title": "TV: the same clear labels",
+          "body": "MovieHouse for TV uses the same wording on cards and title pages, and puts the copies that play first in search."
+        }
+      ]
+    },
+    {
       "versionCode": 65,
       "versionName": "1.2.43",
       "date": "2026-10-07",

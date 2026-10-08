@@ -1328,8 +1328,8 @@ object PlaybackHost {
                     else "The library has " + maxEp + " episodes in this season so far."
                 seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
-                mbOnly -> "Could not reach MovieHouse"
-                else -> "No server has this yet"
+                else -> NoFile.episodeMessage(isSeries, subject, wantSeason, wantEpisode)
+                    ?: if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
             }
         }
     }

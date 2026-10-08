@@ -259,7 +259,7 @@ fun PosterCard(
                 CoverImage(url, card.blur, card.title, Modifier.fillMaxSize(), aspect = aspect)
                 if (card.comingSoon) {
                     Text(
-                        "SOON", style = MaterialTheme.typography.labelSmall, color = Color.White,
+                        "NOT YET", style = MaterialTheme.typography.labelSmall, color = Color.White,
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
                             .background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                     )

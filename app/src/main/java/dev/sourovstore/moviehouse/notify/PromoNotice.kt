@@ -121,6 +121,7 @@ object PromoNotice {
         scope.launch {
             runCatching { refresh(app, force = false) }
             runCatching { NewEpisodes.check(app) }
+            runCatching { RequestedTitles.check(app) }
         }
     }
 
@@ -330,6 +331,7 @@ class PromoJob : JobService() {
         scope.launch {
             runCatching { PromoNotice.refresh(applicationContext, force = false) }
             runCatching { NewEpisodes.check(applicationContext) }
+            runCatching { RequestedTitles.check(applicationContext) }
             jobFinished(params, false)
         }
         return true

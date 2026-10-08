@@ -44,6 +44,7 @@ import androidx.tv.material3.Text
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.MbRegistry
+import dev.sourovstore.moviehouse.data.PlayableEdition
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
@@ -206,7 +207,12 @@ fun DetailScreen(
                     Spacer(Modifier.height(24.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.focusGroup()) {
                         if (comingSoon) {
-                            Tag("Coming soon")
+                            // "Coming soon" only while the published date is ahead; a title that
+                            // is out and simply has no file says so (owner, 2026-10-08).
+                            Tag(
+                                if (PlayableEdition.wording(detail?.releaseDate) == PlayableEdition.Wording.COMING_SOON) "Coming soon"
+                                else "Not in the library yet"
+                            )
                         } else {
                             val label = when {
                                 resumeAt > 0 && isSeries -> "Resume S$season E$resumeEp"

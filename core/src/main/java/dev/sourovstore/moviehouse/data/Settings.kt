@@ -496,6 +496,51 @@ object Settings {
         sp.edit().putString(K_ASKED, out.take(ASKED_MAX).joinToString("\n")).apply()
     }
 
+    /*
+     * WHAT WAS ASKED FOR, SO THE PHONE CAN SAY WHEN IT ARRIVES (owner, 2026-10-08)
+     * ---------------------------------------------------------------------------
+     * The id alone cannot become a notification; the title and poster the viewer saw are
+     * kept beside it, as one JSON object per line. Read by RequestedTitles (the notifier),
+     * which removes an entry once it has been announced or once it is a year old.
+     */
+    private const val K_ASKED_DETAIL = "asked_detail"
+
+    class Asked(val subjectId: String, val title: String, val poster: String?, val type: String, val year: String?, val at: Long)
+
+    fun markAsked(subjectId: String, title: String, poster: String?, type: String, year: String?) {
+        markAsked(subjectId)
+        if (!::sp.isInitialized || subjectId.isBlank()) return
+        val keep = askedDetails().filter { it.subjectId != subjectId }
+        val o = org.json.JSONObject().put("id", subjectId).put("t", title).put("p", poster ?: "")
+            .put("k", type).put("y", year ?: "").put("at", System.currentTimeMillis())
+        val lines = listOf(o.toString()) + keep.map { asJson(it) }
+        sp.edit().putString(K_ASKED_DETAIL, lines.take(ASKED_MAX).joinToString("\n")).apply()
+    }
+
+    fun askedDetails(): List<Asked> =
+        if (!::sp.isInitialized) emptyList()
+        else (sp.getString(K_ASKED_DETAIL, "") ?: "").split("\n").filter { it.isNotBlank() }
+            .mapNotNull { runCatching { fromJson(it) }.getOrNull() }
+
+    /** Forget one ask (it was announced, or it is stale). The "Requested" button state stays. */
+    fun forgetAskedDetail(subjectId: String) {
+        if (!::sp.isInitialized) return
+        val keep = askedDetails().filter { it.subjectId != subjectId }
+        sp.edit().putString(K_ASKED_DETAIL, keep.joinToString("\n") { asJson(it) }).apply()
+    }
+
+    private fun asJson(a: Asked): String = org.json.JSONObject().put("id", a.subjectId).put("t", a.title)
+        .put("p", a.poster ?: "").put("k", a.type).put("y", a.year ?: "").put("at", a.at).toString()
+
+    private fun fromJson(s: String): Asked {
+        val o = org.json.JSONObject(s)
+        return Asked(
+            subjectId = o.getString("id"), title = o.optString("t"),
+            poster = o.optString("p").ifBlank { null }, type = o.optString("k").ifBlank { "movie" },
+            year = o.optString("y").ifBlank { null }, at = o.optLong("at"),
+        )
+    }
+
     fun blocked(adult: Boolean) = familyMode && adult
 
     /**

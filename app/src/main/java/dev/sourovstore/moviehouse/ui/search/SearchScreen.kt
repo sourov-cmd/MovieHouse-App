@@ -49,6 +49,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Sources
 import dev.sourovstore.moviehouse.data.TopSearches
+import dev.sourovstore.moviehouse.search.playableRank
 import dev.sourovstore.moviehouse.search.relevance
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
@@ -221,7 +222,10 @@ fun SearchScreen(
             val have = origin.map { c -> MovieBoxCards.norm(c.title) }.toSet()
             val merged = origin + tmdb.filter { c -> MovieBoxCards.norm(c.title) !in have }
             results = merged.sortedWith(
-                compareBy({ c -> relevance(c.title, q) }, { c -> if (c.isMovieBox) 0 else 1 })
+                // Playable first (owner, 2026-10-08): "Pressure Cooker" without a file sat
+                // above "Pressure Cooker [Bengali]" with one, and viewers who tapped the first
+                // row read "Not released yet" and asked for a film the library already held.
+                compareBy({ c -> playableRank(c.title, q, c.comingSoon) }, { c -> if (c.isMovieBox) 0 else 1 })
             )
             page = 1
             SearchMemory.put(q, tab, results, 1, more)
@@ -684,10 +688,16 @@ private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> U
             }
         }
         Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Color.Transparent),
-            contentAlignment = Alignment.Center
-        ) { IconPlay(15.dp, Color.White) }
+        if (c.comingSoon) {
+            // No file in the library: say so on the row instead of drawing a Play arrow that
+            // cannot play (the page behind it offers Request and any edition that does play).
+            Text("Not available", color = Color(0xFF777777), fontSize = 10.sp, maxLines = 1)
+        } else {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) { IconPlay(15.dp, Color.White) }
+        }
     }
 }
 

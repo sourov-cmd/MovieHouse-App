@@ -264,7 +264,9 @@ fun PosterCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "Coming Soon",
+                    // Not "Coming Soon": most of these are out and simply have no file yet
+                    // (owner, 2026-10-08), and a wrong promise reads as the app being behind.
+                    "Not available yet",
                     color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                 )
             }

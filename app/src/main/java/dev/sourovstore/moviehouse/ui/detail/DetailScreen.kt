@@ -801,6 +801,9 @@ fun DetailScreen(
                             // Their published date, or none: a year on its own is not a
                             // release date and must not be shown as one.
                             releaseDate = d.releaseDate,
+                            year = d.year,
+                            type = d.type,
+                            onOpen = onOpen,
                         )
                         Spacer(Modifier.height(14.dp))
                     }

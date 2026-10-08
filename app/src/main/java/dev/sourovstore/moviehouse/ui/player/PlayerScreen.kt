@@ -695,12 +695,15 @@ fun PlayerScreen(
              * (MbAvailability), and the viewer is told which they are instead of being told
              * something untrue. Playing season 14 in season 1's place is never an option.
              */
-            val have = MbAvailability.seasonSummary(MbRegistry.get(id)?.subjectId ?: mbId)
+            val subjectNow = MbRegistry.get(id)?.subjectId ?: mbId
+            val have = MbAvailability.seasonSummary(subjectNow)
+            val knownSeasons = MbAvailability.seasonsOf(subjectNow)
+            val seasonMissing = type == "tv" && season != null && knownSeasons.isNotEmpty() && !knownSeasons.contains(season)
             status = when {
-                have.isNotEmpty() && type == "tv" ->
+                seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
-                mbOnly -> "Could not reach MovieHouse"
-                else -> "No server has this yet"
+                else -> NoFile.episodeMessage(type == "tv", subjectNow, season, episode)
+                    ?: if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
             }
         }
         // A MovieBox-only title has a negative placeholder id, which no subtitle route

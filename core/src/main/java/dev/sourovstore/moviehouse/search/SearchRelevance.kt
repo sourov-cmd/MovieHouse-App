@@ -48,3 +48,14 @@ fun wordStart(t: String, q: String): Boolean {
 fun words(s: String): List<String> =
     s.map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").split(" ").filter { it.isNotEmpty() }
 
+/**
+ * The search box's first key (owner, 2026-10-08): a row that plays and whose title carries
+ * the query contiguously (tiers 0–3) comes before every row the library holds no file for,
+ * which in turn comes before weak word-level matches. Measured live: "Pressure Cooker"
+ * twice without a file sat above "Pressure Cooker [Bengali]" with one, and viewers asked
+ * for a film they could already watch. Ties keep [relevance] order.
+ */
+fun playableRank(title: String, query: String, comingSoon: Boolean): Int {
+    val r = relevance(title, query)
+    return if (!comingSoon && r <= 3) r else 20 + r
+}
