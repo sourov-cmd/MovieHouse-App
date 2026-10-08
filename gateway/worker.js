@@ -1414,12 +1414,20 @@ async function routeMbAdult(env) {
 
 async function routeMbRecipe(env, request) {
   let recipe = MB_RECIPE;
+  // MovieHouse Library switch (2026-10-08): `app_config.sources_library` = '1' shows the Library
+  // (search section, home row, "Watch from Library") on every phone within the recipe's six
+  // hours; anything else hides it. A D1 row, so it is flipped without a deploy. Phones before
+  // 1.2.44 do not know the key and are unaffected either way.
+  let libraryOn = false;
   try {
-    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_recipe'").first();
-    if (r && r.v) {
-      const o = JSON.parse(r.v);
-      // A stored recipe the app would refuse (version > 3) is ignored, not served.
-      if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+    const rows = await env.STORE.prepare("SELECT k, v FROM app_config WHERE k IN ('mb_recipe', 'sources_library')").all();
+    for (const r of (rows && rows.results) || []) {
+      if (r.k === "sources_library") { libraryOn = String(r.v) === "1"; continue; }
+      if (r.k === "mb_recipe" && r.v) {
+        const o = JSON.parse(r.v);
+        // A stored recipe the app would refuse (version > 3) is ignored, not served.
+        if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+      }
     }
   } catch {}
   let tailored = false;
@@ -1487,7 +1495,7 @@ async function routeMbRecipe(env, request) {
        * paths is still in the app and still in this Worker, and `legacy: true` here brings
        * them all back on every phone inside the recipe's six hours, with no release.
        */
-      sources: { legacy: false },
+      sources: { legacy: false, library: libraryOn },
       /* Clips: their short vertical dramas (subjectType 7), which page like any other
        * slice, and `shorts/mini-list/v2?subjectId=` for the episodes of one — measured
        * 2026-09-15: it answers with ready signed mp4 URLs (1080p, 23 MB, 131 s on the
