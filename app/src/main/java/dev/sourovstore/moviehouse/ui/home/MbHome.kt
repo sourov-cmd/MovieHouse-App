@@ -199,6 +199,8 @@ fun MbHome(
      * only says which shelf, and where in it the finger landed.
      */
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
+    /** A round platform logo on the Library row was tapped: the shell opens that platform's grid. */
+    onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
 ) {
     /*
      * The line came back after the page was drawn offline (or from disk): everything kept
@@ -207,7 +209,7 @@ fun MbHome(
     val gen = OfflineShelves.generation
     LaunchedEffect(gen) { if (gen > 0) MbMemory.clear() }
     key(gen) {
-        MbHomePage(layout, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling, onOpenClips)
+        MbHomePage(layout, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling, onOpenClips, onOpenPlatform)
     }
 }
 
@@ -227,6 +229,7 @@ private fun MbHomePage(
      * only says which shelf, and where in it the finger landed.
      */
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
+    onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
 ) {
     // The 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
     // account's own switch on, and the age confirmed.
@@ -340,6 +343,11 @@ private fun MbHomePage(
                 // shelves above and below are untouched.
                 if (Sources.library && (tabId == "home" || tabId == "bengali")) {
                     item(key = "lib-new:$tabId") { LibraryNewRow(tabId, onOpen) }
+                    // The platforms the Library carries, as a swipeable line of round logos
+                    // (owner, 2026-10-08); each opens that platform's own grid.
+                    item(key = "lib-ott:$tabId") {
+                        dev.sourovstore.moviehouse.ui.library.LibraryPlatformRow(onOpenPlatform)
+                    }
                 }
                 items(shelves) { r ->
                     if (HomeShelves.drawsAsClipsRow(tabId, r.title, r.subjectType)) {

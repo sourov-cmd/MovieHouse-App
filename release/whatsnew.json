@@ -16,6 +16,22 @@
       "date": "2026-10-08",
       "highlights": [
         {
+          "title": "Browse by platform",
+          "body": "The Home now has a row of round platform logos — Netflix, Prime Video, Hoichoi, Chorki and more. Tap one to see every title in the MovieHouse Library from that platform, newest first. Swipe the row to see them all."
+        },
+        {
+          "title": "A much bigger MovieHouse Library",
+          "body": "Thousands more films and series — Bangla, Hindi, dual audio, Korean, anime — now play from the MovieHouse Library, with more arriving every half hour. They show up in search, on the Home, and on a title's page when another source has no copy."
+        },
+        {
+          "title": "Your watching, at a glance",
+          "body": "My Space now shows your own picture: minutes per day, the days you watched this month, movies against series, and your usual hours."
+        },
+        {
+          "title": "TV: see-through menus",
+          "body": "On TV the Quality and Subtitle menus no longer cover the picture — they sit over it so you can keep watching while you choose. And on the newest Android TV, one press of Back closes an open menu; only the next one leaves the player."
+        },
+        {
           "title": "Find what you can watch, first",
           "body": "Search now puts the copies that play at the top. A title with no file yet sits below them with a Request mark on its row, instead of a play button that cannot play."
         },
@@ -29,7 +45,7 @@
         },
         {
           "title": "We tell you when your request arrives",
-          "body": "Ask for a title and the app checks for it on its own. The moment a file is there — for the title, or for another edition of it, such as a Bengali copy — you get a notification; tap it and the title opens."
+          "body": "Ask for a title and the app checks for it on its own. The moment a file is there — for the title, or for another edition of it, such as a Bengali copy — you get a notification; tap it and the title opens. The notification carries the title's poster."
         },
         {
           "title": "A missing episode says so",
@@ -41,7 +57,7 @@
         },
         {
           "title": "Remove one title from your history",
-          "body": "Watch history now has a × on every row. It removes just that title — here, its resume point, and on your account — without clearing the rest."
+          "body": "Watch history now has a × on every row. It removes just that title — here, its resume point, and on your account — without clearing the rest. Removed by mistake? An Undo bar gives you four seconds to put it back. A removal made on one device reaches your other devices too."
         },
         {
           "title": "Everything you watch is in your history",

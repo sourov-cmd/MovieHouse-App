@@ -79,7 +79,8 @@ test("shapes: card and detail from an index item", () => {
   const d = lib.detail({ ...it, type: 2, seasonList: [{ se: 2, maxEp: 13 }] });
   assert.equal(d.type, "tv");
   assert.equal(d.numberOfEpisodes, 13);
-  assert.deepEqual(d.watchOn, [{ name: "Chorki", logo: null }]);
+  assert.deepEqual(d.watchOn, ["Chorki"]);
+  assert.deepEqual(d.networks, ["Chorki"]);
   assert.equal(d.imdbId, "tt1");
 });
 

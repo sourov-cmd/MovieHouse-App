@@ -60,6 +60,7 @@ fun HomeScreen(
      * lands on the very shelf the finger left.
      */
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
+    onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
 ) {
     // Which page this tab is on, and whether the category list is open, both held outside
     // composition (see HomeMemory) so coming back from a title returns to the category
@@ -121,7 +122,7 @@ fun HomeScreen(
         MbHome(
             layout = l, topInset = topInset, bottomInset = bottomInset, onOpen = onOpen,
             onSearch = onSearch, onNotifications = onNotifications, onProfile = onProfile,
-            onScrolling = onScrolling, onOpenClips = onOpenClips,
+            onScrolling = onScrolling, onOpenClips = onOpenClips, onOpenPlatform = onOpenPlatform,
         )
         return
     }

@@ -74,8 +74,8 @@ export function detail(it) {
     runtime: it.runtime || null, score: it.score || null, votes: null, popularity: null,
     certification: it.cert || null, mature: !!it.mature, adult: !!it.adult, status: it.status || null,
     genres: list(it.genres), languages: it.language ? [it.language] : [], countries: it.country ? [it.country] : [],
-    companies: [], networks: ott.map((n) => ({ id: 0, name: n, logo: null })), budget: null, revenue: null, keywords: [], collection: null, imdbId: it.imdbId || null, homepage: null,
-    poster: it.poster, backdrop: it.still || null, logo: null, trailer: null, videos: [], watchOn: ott.map((n) => ({ name: n, logo: null })),
+    companies: [], networks: ott, budget: null, revenue: null, keywords: [], collection: null, imdbId: it.imdbId || null, homepage: null,
+    poster: it.poster, backdrop: it.still || null, logo: null, trailer: null, videos: [], watchOn: ott,
     seasons, numberOfSeasons: seasons.length || null, numberOfEpisodes: seasons.reduce((n, s) => n + (s.episodes || 0), 0) || null,
     cast: [], crew: [], recommendations: [], similar: [],
   };

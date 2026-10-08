@@ -20,6 +20,7 @@ Environment: LIB_DB (default ./lib-index.sqlite), LIB_BASE, LIB_KEY, LIB_CONCURR
 from __future__ import annotations
 
 import argparse
+import itertools
 import hashlib
 import json
 import os
@@ -50,25 +51,33 @@ CATEGORIES = [
 
 # ---------------------------------------------------------------- http
 
-_PACE = {"sleep": 0.0, "until": 0.0}
+# Egress lanes: the direct line plus any proxies named in LIB_PROXIES (comma-separated URLs). The site
+# limits requests per IP, so each lane paces itself and the threads take lanes in turn.
+_LANES = [None] + [u for u in os.environ.get("LIB_PROXIES", "").split(",") if u.strip()]
+_OPENERS = [urllib.request.build_opener(urllib.request.ProxyHandler({"http": u, "https": u}) if u else urllib.request.ProxyHandler({})) for u in _LANES]
+_PACE = [{"sleep": 0.0, "until": 0.0} for _ in _LANES]
+_TURN = itertools.count()
 
 
-def _slow_down():
-    """A 429 from the site: every request sleeps a while before going out (shared across threads)."""
-    _PACE["sleep"] = min(5.0, (_PACE["sleep"] or 0.5) * 2)
-    _PACE["until"] = time.time() + 120
+def _slow_down(lane: int):
+    """A 429 from the site: every request on that lane sleeps a while before going out (shared across threads)."""
+    p = _PACE[lane]
+    p["sleep"] = min(5.0, (p["sleep"] or 0.5) * 2)
+    p["until"] = time.time() + 120
 
 
 def fetch(url: str, timeout: int = 40, tries: int = 4) -> str:
     last = None
+    lane = next(_TURN) % len(_LANES)
     for i in range(tries):
-        if _PACE["sleep"] and time.time() < _PACE["until"]:
-            time.sleep(_PACE["sleep"])
-        elif _PACE["sleep"]:
-            _PACE["sleep"] = 0.0
+        p = _PACE[lane]
+        if p["sleep"] and time.time() < p["until"]:
+            time.sleep(p["sleep"])
+        elif p["sleep"]:
+            p["sleep"] = 0.0
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*", "Accept-Language": "en,bn;q=0.8"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _OPENERS[lane].open(req, timeout=timeout) as r:
                 return r.read().decode("utf-8", "replace")
         except Exception as e:  # noqa: BLE001
             last = e
@@ -76,8 +85,9 @@ def fetch(url: str, timeout: int = 40, tries: int = 4) -> str:
             if code == 404:
                 raise
             if code == 429:
-                _slow_down()
+                _slow_down(lane)
                 time.sleep(8 * (i + 1))
+                lane = next(_TURN) % len(_LANES)
                 continue
             time.sleep(1.5 * (i + 1))
     raise RuntimeError(f"fetch failed {url}: {last}")
@@ -111,6 +121,19 @@ def db() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
     return c
+
+
+def write_retry(conn: sqlite3.Connection, sql: str, params: tuple, tries: int = 30) -> None:
+    """One write, retried while another process holds the file (SQLite returns BUSY at once on a lock cycle)."""
+    for i in range(tries):
+        try:
+            conn.execute(sql, params)
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or i == tries - 1:
+                raise
+            conn.rollback()
+            time.sleep(1 + i * 0.5)
 
 
 # ---------------------------------------------------------------- parsing
@@ -334,8 +357,12 @@ def parse_file_page(html: str) -> dict:
     """`/f/<fid>` -> the direct file (R2) or the host kind that holds it."""
     m = R2_RE.search(html)
     if m:
-        return {"host": "r2", "url": unescape(m.group(1))}
-    if "Instant Download" in html or "/w/" in html:
+        url = unescape(m.group(0))
+        # a season packed as an archive is a download, not a stream: kept, never offered for play
+        if re.search(r"\.(zip|rar|7z)(\?|$)", url, re.I):
+            return {"host": "r2zip", "url": url}
+        return {"host": "r2", "url": url}
+    if "Instant Download" in html or "/w/" in html or "/d/" in html or "Login To DL" in html:
         return {"host": "gd", "url": None}
     return {"host": "unknown", "url": None}
 
@@ -480,9 +507,10 @@ def cmd_crawl(args):
             else:
                 if store_title(conn, t):
                     changed += 1
-            if done % 50 == 0:
+            if done % 25 == 0:
                 conn.commit()
-                print(f"[titles] {done}/{len(slugs)} ({changed} changed)")
+                time.sleep(0.4)  # a window for the resolve and the push, which share the file
+                print(f"[titles] {done}/{len(slugs)} ({changed} changed)", flush=True)
     conn.commit()
     print(f"[titles] done: {done} fetched, {changed} changed")
     if args.resolve:
@@ -519,18 +547,32 @@ def cmd_resolve(args):
     conn = db()
     rows = conn.execute("SELECT fid, watch FROM files WHERE resolved_at IS NULL OR (host='unknown' AND resolved_at < ?) ORDER BY rowid DESC LIMIT ?",
                         (int(time.time()) - 86400, args.limit)).fetchall()
-    print(f"[resolve] {len(rows)} files")
-    n = 0
+    print(f"[resolve] {len(rows)} files", flush=True)
+    n, pending = 0, []
+
+    def flush():
+        # one short transaction per batch: the crawl may hold the file most of the time
+        for i in range(60):
+            try:
+                conn.executemany("UPDATE files SET host=?, url=?, sub_url=?, bytes=?, resolved_at=?, res_err=? WHERE fid=?", pending)
+                conn.commit()
+                pending.clear()
+                return
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e) or i == 59:
+                    raise
+                conn.rollback()
+                time.sleep(1)
+
     with ThreadPoolExecutor(max_workers=max(2, CONC // 2)) as ex:
         for fid, out in ex.map(lambda r: resolve_one(r["fid"], r["watch"]), rows):
-            conn.execute("UPDATE files SET host=?, url=?, sub_url=?, bytes=?, resolved_at=?, res_err=? WHERE fid=?",
-                         (out["host"], out["url"], out["sub_url"], out["bytes"], int(time.time()), out["err"], fid))
+            pending.append((out["host"], out["url"], out["sub_url"], out["bytes"], int(time.time()), out["err"], fid))
             n += 1
-            if n % 50 == 0:
-                conn.commit()
-                print(f"[resolve] {n}/{len(rows)}")
-    conn.commit()
-    print(f"[resolve] done {n}")
+            if len(pending) >= 25:
+                flush()
+                print(f"[resolve] {n}/{len(rows)}", flush=True)
+    flush()
+    print(f"[resolve] done {n}", flush=True)
 
 
 # ---------------------------------------------------------------- push
@@ -557,7 +599,7 @@ def cmd_push(args):
     rows = conn.execute(
         "SELECT t.slug FROM titles t WHERE t.post_id IS NOT NULL AND t.title IS NOT NULL AND ("
         "t.pushed_hash IS NULL OR t.pushed_hash != t.hash || ':' || COALESCE((SELECT MAX(resolved_at) FROM files f WHERE f.slug=t.slug), 0))"
-        " LIMIT ?", (args.limit,)).fetchall()
+        " ORDER BY (SELECT COUNT(*) FROM files f WHERE f.slug=t.slug AND f.host='r2') DESC, t.rowid LIMIT ?", (args.limit,)).fetchall()
     print(f"[push] {len(rows)} titles")
     batch, sent = [], 0
     def flush():
@@ -572,7 +614,7 @@ def cmd_push(args):
             raise RuntimeError(f"ingest: {res}")
         for p in batch:
             mx = conn.execute("SELECT COALESCE(MAX(resolved_at),0) FROM files WHERE slug=?", (p["slug"],)).fetchone()[0]
-            conn.execute("UPDATE titles SET pushed_hash=? WHERE slug=?", (f"{p['hash']}:{mx}", p["slug"]))
+            write_retry(conn, "UPDATE titles SET pushed_hash=? WHERE slug=?", (f"{p['hash']}:{mx}", p["slug"]))
         conn.commit()
         sent += len(batch)
         print(f"[push] {sent}/{len(rows)} written={res.get('written')}")
