@@ -225,7 +225,7 @@ fun SearchScreen(
                 // Playable first (owner, 2026-10-08): "Pressure Cooker" without a file sat
                 // above "Pressure Cooker [Bengali]" with one, and viewers who tapped the first
                 // row read "Not released yet" and asked for a film the library already held.
-                compareBy({ c -> playableRank(c.title, q, c.comingSoon) }, { c -> if (c.isMovieBox) 0 else 1 })
+                compareBy({ c -> playableRank(c.title, q, c.comingSoon) }, { c -> if (c.comingSoon) 1 else 0 }, { c -> if (c.isMovieBox) 0 else 1 })
             )
             page = 1
             SearchMemory.put(q, tab, results, 1, more)

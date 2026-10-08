@@ -43,7 +43,7 @@ object PlayableEdition {
         subjectId: String,
         title: String,
         year: String?,
-        dubIds: Collection<String>,
+        dubIds: kotlin.collections.Collection<String>,
         hits: List<Card>,
     ): List<Card> {
         val base = MovieBoxCards.norm(MovieBoxCards.plainTitle(title))

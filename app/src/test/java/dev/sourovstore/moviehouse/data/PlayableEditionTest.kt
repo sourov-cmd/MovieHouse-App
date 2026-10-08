@@ -66,7 +66,8 @@ class PlayableEditionTest {
         val pressure = Card(id = -6, title = "Pressure", year = "2026", source = "moviebox", mbId = "966094703408075872")
         val weak = Card(id = -7, title = "Relentless Pressure Changed The Match", year = "2026", source = "moviebox", mbId = "4689069639811363048")
         val rows = listOf(fileless, old2020, series2023, bengali, cook, pressure, weak)
-        val sorted = rows.sortedWith(compareBy({ playableRank(it.title, q, it.comingSoon) }, { if (it.isMovieBox) 0 else 1 }))
-        assertEquals(listOf(series2023, bengali, fileless, old2020, cook, pressure, weak).map { it.mbId }, sorted.map { it.mbId })
+        val sorted = rows.sortedWith(compareBy({ playableRank(it.title, q, it.comingSoon) }, { if (it.comingSoon) 1 else 0 }, { if (it.isMovieBox) 0 else 1 }))
+        // Among the weak matches (tier 4+) a row that plays still leads one that does not.
+        assertEquals(listOf(series2023, bengali, fileless, old2020, pressure, cook, weak).map { it.mbId }, sorted.map { it.mbId })
     }
 }
