@@ -26,7 +26,7 @@ import { listRoute } from "./list.js";
 import { tvlinkRoute } from "./tvlink.js";
 import { activityRoute } from "./activity.js";
 
-const BUILD = "mh-account-2026-10-09-activity";
+const BUILD = "mh-account-2026-10-10-open";
 
 /**
  * ২০২৬-১০-০৬: D1-এর দৈনিক লেখার সীমা পেরোলে প্রতিটা লেখা `D1_ERROR … daily row write limit`
