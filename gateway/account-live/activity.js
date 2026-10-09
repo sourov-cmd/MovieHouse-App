@@ -145,6 +145,52 @@ async function acBeat(request, env) {
   return acJson({ ok: true, next: beat, counted: true });
 }
 
+/* -------------------------------------------------------------- app open */
+/**
+ * প্রথম যে versionCode থেকে অ্যাপ নিজে beat পাঠায় (1.2.44 = 66)। তার আগের অ্যাপ কিছু পাঠায়
+ * না, কিন্তু খোলার সময় `GET /v1/auth/me` ডাকে — সেটাই এখানে "একবার খুলেছে" হিসেবে লেখা হয়,
+ * যাতে প্যানেলের "আজ কতজন / এখন কে লাইভ / কোন ঘণ্টায় / ফোন না TV" সব ভার্সনের ইউজারকে
+ * গোনে, আপডেটের অপেক্ষা ছাড়াই। সময় (seconds) এখান থেকে আসে না — পুরনো অ্যাপ জানায় না।
+ *
+ * D1 WRITE BUDGET: একই ডিভাইস AC_OPEN_GAP_MS-এর মধ্যে আবার ডাকলে কিছু লেখা হয় না (আগে
+ * একটা ছোট read)। দিনে ~৩০০ খোলা ≈ ৬০০ সারি-লেখা — সীমার ০.৬%। `activity_beat_sec = 0`
+ * (Count activity বন্ধ) হলে এটাও বন্ধ।
+ */
+export const AC_FIRST_BEAT_VERSION = 66;
+export const AC_OPEN_GAP_MS = 10 * 60 * 1000;
+
+export async function acTouchOpen(env, session, { platform = "android", appVersion = null } = {}) {
+  try {
+    if (!session || !session.user_id) return false;
+    const cfg = await mhConfig(env);
+    if (acBeatSec(cfg) === 0) return false;
+    if (!AC_PLATFORMS.has(platform)) platform = "android";
+    await acEnsure(env);
+    const now = Date.now();
+    const { day, hour } = acLocal(now, acTzMin(cfg));
+    const dev = session.device_id || "";
+    const prev = await env.STORE.prepare(
+      "SELECT last_at FROM activity_days WHERE user_id = ? AND day = ? AND platform = ? AND device_id = ?"
+    ).bind(session.user_id, day, platform, dev).first();
+    if (prev && now - Number(prev.last_at || 0) < AC_OPEN_GAP_MS) return false;
+    await env.STORE.prepare(
+      `INSERT INTO activity_days (user_id, day, platform, device_id, seconds, opens, first_at, last_at, app_version, hours)
+       VALUES (?,?,?,?,0,1,?,?,?,?)
+       ON CONFLICT(user_id, day, platform, device_id) DO UPDATE SET
+         opens = activity_days.opens + 1,
+         last_at = excluded.last_at,
+         app_version = COALESCE(excluded.app_version, activity_days.app_version),
+         hours = CASE WHEN substr(activity_days.hours, ?, 1) = '1' THEN activity_days.hours
+                      ELSE substr(activity_days.hours, 1, ?) || '1' || substr(activity_days.hours, ?) END`
+    )
+      .bind(session.user_id, day, platform, dev, now, now, appVersion, acHoursWith(null, hour), hour + 1, hour, hour + 2)
+      .run();
+    return true;
+  } catch {
+    return false; // হিসাব না হলেও /me-র উত্তর যাবে
+  }
+}
+
 /* ------------------------------------------------------------- my numbers */
 export function acSum(rows, pick) {
   let n = 0;

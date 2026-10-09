@@ -13,19 +13,19 @@
     {
       "versionCode": 66,
       "versionName": "1.2.44",
-      "date": "2026-10-08",
+      "date": "2026-10-10",
       "highlights": [
         {
           "title": "Browse by platform",
-          "body": "The Home now has a row of round platform logos — Netflix, Prime Video, Hoichoi, Chorki and more. Tap one to see every title in the MovieHouse Library from that platform, newest first. Swipe the row to see them all."
+          "body": "The Home now has a row of round platform logos — Netflix, Prime Video, Hotstar, Hungama, Apple TV and SonyLIV. Tap one to see what the MovieHouse Library has from that platform, newest first. Swipe the row to see them all."
         },
         {
-          "title": "A much bigger MovieHouse Library",
-          "body": "Thousands more films and series — Bangla, Hindi, dual audio, Korean, anime — now play from the MovieHouse Library, with more arriving every half hour. They show up in search, on the Home, and on a title's page when another source has no copy."
+          "title": "New in MovieHouse Library",
+          "body": "A row of the Library's newest titles now sits under the Netflix WWE Live & Replay shelf. When another source has no copy of a title, a Library copy plays from its page."
         },
         {
           "title": "Your watching, at a glance",
-          "body": "My Space now shows your own picture: minutes per day, the days you watched this month, movies against series, and your usual hours."
+          "body": "My Space now shows your own picture: minutes per day, the days you watched this month, movies against series, and your usual hours. The charts draw themselves as you open the page and keep up while it is open."
         },
         {
           "title": "TV: see-through menus",

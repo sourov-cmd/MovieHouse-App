@@ -116,21 +116,27 @@ internal fun LibraryPlatformRow(onOpen: (LibPlatform) -> Unit) {
     }
 }
 
-/** A round logo on a white disc (the original marks are drawn on their own colours; white keeps every one legible). */
+/**
+ * A round logo that fills its circle (owner, 2026-10-09: "লোগোগুলো সম্পূর্ণ সার্কেলটাকে ঢাকতে
+ * পারছে না … cinefreak এর মতো করে"). The marks the Library serves are square app icons on
+ * their own brand colour (Netflix on black, Prime on blue, Hotstar on its gradient), so the
+ * icon is cropped to the circle edge to edge — the way the reference draws them — instead of
+ * sitting small on a white disc. A platform without a mark shows its initial on a dark disc.
+ */
 @Composable
 internal fun PlatformLogo(p: LibPlatform, size: Dp) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Color.White),
+        Modifier.size(size).clip(CircleShape).background(Color(0xFF2A2A2A)),
         contentAlignment = Alignment.Center,
     ) {
         if (p.logo.isNullOrBlank()) {
-            Text(p.name.take(1), color = Color.Black, fontSize = (size.value / 2.6f).sp, fontWeight = FontWeight.Bold)
+            Text(p.name.take(1), color = Color.White, fontSize = (size.value / 2.6f).sp, fontWeight = FontWeight.Bold)
         } else {
             AsyncImage(
                 model = p.logo,
                 contentDescription = p.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(size * 0.68f),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
             )
         }
     }

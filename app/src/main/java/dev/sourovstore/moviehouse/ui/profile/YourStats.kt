@@ -79,8 +79,14 @@ private fun parseMine(text: String): Mine? = runCatching {
 fun YourStatsCard(history: List<HistoryEntry>) {
     if (!Account.signedIn) return
     var mine by remember { mutableStateOf<Mine?>(null) }
+    // Live while My Space is open (owner, 2026-10-09: "ইউজারের ক্ষেত্রেও"): re-read every two
+    // minutes so a minute watched shows up without leaving the page; one small read each time,
+    // nothing written. Leaving the page stops it. The charts glide to the new numbers.
     LaunchedEffect(Unit) {
-        mine = runCatching { Account.call("/v1/activity/me?days=30", null) }.getOrNull()?.let { parseMine(it) }
+        while (true) {
+            runCatching { Account.call("/v1/activity/me?days=30", null) }.getOrNull()?.let { parseMine(it) }?.let { mine = it }
+            kotlinx.coroutines.delay(120_000L)
+        }
     }
     val movies = history.count { it.type == "movie" }
     val series = history.count { it.type == "tv" }

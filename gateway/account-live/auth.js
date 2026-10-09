@@ -46,7 +46,8 @@
 import { MH_BRAND } from "./brand-assets.js";
 import { mhSecret } from "./secrets.js";
 import { mhConfig, mhCfgOn, mhCfgNum } from "./config.js";
-import { mhMinVersion } from "./app.js";
+import { mhMinVersion, mhAppVersion, mhIsTv } from "./app.js";
+import { acTouchOpen, AC_FIRST_BEAT_VERSION } from "./activity.js";
 
 const AH_CODE_TTL_MS    = 10 * 60 * 1000;        // OTP ১০ মিনিট
 const AH_SESSION_TTL_MS  = 90 * 24 * 60 * 60 * 1000; // সেশন ৯০ দিন
@@ -673,6 +674,31 @@ function ahUserOut(env, user) {
   };
 }
 
+/**
+ * অ্যাপ খোলার ছাপ (admin panel-এর জন্য), /me থেকে:
+ *  • ডিভাইসের app_version হালনাগাদ — আগে শুধু লগইনে লেখা হতো, তাই আপডেট করা ফোনও পুরনো
+ *    ভার্সনে দেখাত। বদলালে তবেই লেখা (একটা read, বদলালে একটা write)।
+ *  • beat না-পাঠানো অ্যাপ (< AC_FIRST_BEAT_VERSION) হলে activity_days-এ "একবার খুলেছে"।
+ * কোনোটা ব্যর্থ হলেও /me-র উত্তর আটকায় না।
+ */
+async function ahNoteOpen(env, request, s) {
+  try {
+    const v = mhAppVersion(request) || null;
+    let platform = mhIsTv(request, null) ? "tv" : "android";
+    if (s.device_id) {
+      const d = await env.STORE.prepare("SELECT platform, app_version FROM devices WHERE id = ?").bind(s.device_id).first();
+      if (d) {
+        if (d.platform === "tv" || d.platform === "web") platform = d.platform;
+        if (v && Number(d.app_version) !== v)
+          await env.STORE.prepare("UPDATE devices SET app_version = ?, last_seen = ? WHERE id = ?").bind(v, ahNow(), s.device_id).run();
+      }
+    }
+    if (!v || v < AC_FIRST_BEAT_VERSION) await acTouchOpen(env, s, { platform, appVersion: v });
+  } catch {
+    /* ছাপ না পড়লেও অ্যাপ চলবে */
+  }
+}
+
 async function ahMe(request, env) {
   const s = await ahSession(env, request);
   if (!s) return ahFail("unauthorized", 401);
@@ -682,6 +708,7 @@ async function ahMe(request, env) {
     .run();
   const user = await env.STORE.prepare("SELECT * FROM users WHERE id = ?").bind(s.user_id).first();
   if (!user || user.status !== "active") return ahFail("unauthorized", 401);
+  await ahNoteOpen(env, request, s);
   const cfg = await mhConfig(env);
   return ahJson({
     ok: true,

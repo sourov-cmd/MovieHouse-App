@@ -341,15 +341,21 @@ private fun MbHomePage(
                 // The MovieHouse Library's newest titles (see Lib): one row, on the Home and
                 // Bengali tabs, only while the recipe's `sources.library` switch is on. Their
                 // shelves above and below are untouched.
-                if (Sources.library && (tabId == "home" || tabId == "bengali")) {
-                    item(key = "lib-new:$tabId") { LibraryNewRow(tabId, onOpen) }
+                val libHere = Sources.library && (tabId == "home" || tabId == "bengali")
+                if (libHere) {
                     // The platforms the Library carries, as a swipeable line of round logos
-                    // (owner, 2026-10-08); each opens that platform's own grid.
+                    // (owner, 2026-10-08); each opens that platform's own grid. Up top, alone:
+                    // "উপরে শুধু Platform টা থাকুক" (owner, 2026-10-09).
                     item(key = "lib-ott:$tabId") {
                         dev.sourovstore.moviehouse.ui.library.LibraryPlatformRow(onOpenPlatform)
                     }
                 }
-                items(shelves) { r ->
+                // "New in MovieHouse Library" sits under the "Netflix WWE Live & Replay" shelf
+                // (owner, 2026-10-09: "New In MovieHouse Library এরগুলো আমাদের Netflix WWE Live
+                // & Replay এর নিচে থাকুক"); a tab without that shelf shows it after its last one.
+                val libAfter = if (!libHere) -1 else shelves.indexOfFirst { it.title.contains("WWE", ignoreCase = true) }
+                    .let { if (it >= 0) it else shelves.lastIndex }
+                itemsIndexed(shelves) { i, r ->
                     if (HomeShelves.drawsAsClipsRow(tabId, r.title, r.subjectType)) {
                         // A SHELF OF SHORTS IS NOT A GRID OF TITLES (owner, 2026-09-20)
                         // *“আমাদের হোমপেজেও এই ক্যাটাগরিগুলো আনতে চাই — ট্যাপ করলে Clips খুলবে,
@@ -365,7 +371,9 @@ private fun MbHomePage(
                         // first one.
                         MbRail(r, onOpen) { opened -> openRail = opened }
                     }
+                    if (i == libAfter) LibraryNewRow(tabId, onOpen)
                 }
+                if (libHere && shelves.isEmpty()) item(key = "lib-new:$tabId") { LibraryNewRow(tabId, onOpen) }
                 item { Spacer(Modifier.height(bottomInset + 96.dp)) }
             }
         }

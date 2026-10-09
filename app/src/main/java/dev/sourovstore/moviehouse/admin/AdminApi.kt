@@ -161,8 +161,9 @@ object AdminApi {
     /** আজ / ৭ দিন / ৩০ দিনে কে কে অ্যাক্টিভ ছিল। */
     suspend fun activeUsers(days: Int): List<ActiveUser> =
         runCatching { json.decodeFromString<ActiveList>(call("/v1/admin/active?days=$days")).users }.getOrDefault(emptyList())
-    suspend fun users(query: String, limit: Int = 100): UserList? =
-        runCatching { json.decodeFromString<UserList>(call("/v1/admin/users?limit=$limit&q=" + java.net.URLEncoder.encode(query, "UTF-8"))) }.getOrNull()
+    /** তালিকা পাতায় পাতায় — [offset] থেকে [limit]টা; `total` = সব অ্যাকাউন্ট (deleted বাদে)। */
+    suspend fun users(query: String, limit: Int = 100, offset: Int = 0): UserList? =
+        runCatching { json.decodeFromString<UserList>(call("/v1/admin/users?limit=$limit&offset=$offset&q=" + java.net.URLEncoder.encode(query, "UTF-8"))) }.getOrNull()
     suspend fun downloads(): DownloadList? = runCatching { json.decodeFromString<DownloadList>(call("/v1/admin/downloads?limit=50")) }.getOrNull()
     suspend fun audit(): AuditList? = runCatching { json.decodeFromString<AuditList>(call("/v1/admin/audit?limit=60")) }.getOrNull()
     suspend fun security(): SecurityView? = runCatching { json.decodeFromString<SecurityView>(call("/v1/admin/security")) }.getOrNull()
@@ -267,10 +268,15 @@ object AdminApi {
     @SerialName("last_active") val lastActive: Long = 0,
     @SerialName("seconds_30d") val seconds30d: Long = 0,
     @SerialName("days_30d") val days30d: Int = 0,
+    /* ২০২৬-১০-০৯: তালিকার API এখন এগুলো সত্যিই পাঠায় (আগে পাঠাত না, অ্যাপ "no password ·
+       no activity" ধরে নিত — ভুল)। has_password = 0/1; devices = চালু ডিভাইস; platforms = ফোন/TV। */
+    @SerialName("has_password") val hasPasswordFlag: Int = 0,
+    val devices: Int = 0,
+    val platforms: List<String> = emptyList(),
 ) {
-    val hasPassword: Boolean get() = !passwordHash.isNullOrBlank()
+    val hasPassword: Boolean get() = hasPasswordFlag != 0 || !passwordHash.isNullOrBlank()
 }
-@Serializable data class UserList(val ok: Boolean = false, val users: List<AdminUser> = emptyList())
+@Serializable data class UserList(val ok: Boolean = false, val users: List<AdminUser> = emptyList(), val total: Int? = null, val offset: Int = 0)
 
 @Serializable data class AdminDevice(
     val id: String = "",
@@ -292,6 +298,10 @@ object AdminApi {
     val status: String = "",
     val created: Long = 0,
     val email: String? = null,
+    /* ২০২৬-১০-০৯: নাম ও পোস্টার — "MOVIE #345" নয় */
+    val title: String? = null,
+    val poster: String? = null,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
 )
 @Serializable data class DownloadList(val ok: Boolean = false, val downloads: List<AdminDownload> = emptyList())
 
@@ -333,7 +343,7 @@ object AdminApi {
     val platform: String = "android", val appVersion: Int = 0, val secondsToday: Long = 0, val lastAt: Long = 0,
 )
 @Serializable data class PlatformStat(val seconds: Long = 0, val users: Int = 0)
-@Serializable data class VersionRow(val version: Int = 0, val n: Int = 0)
+@Serializable data class VersionRow(val version: Int = 0, val n: Int = 0, val platform: String = "android")
 @Serializable data class NewUserRow(val day: String = "", val n: Int = 0)
 @Serializable data class TopTitleRow(
     val type: String = "", val id: Int = 0, val mbId: String? = null, val title: String = "", val poster: String? = null, val viewers: Int = 0,

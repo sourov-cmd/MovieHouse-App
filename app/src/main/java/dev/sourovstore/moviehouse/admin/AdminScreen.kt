@@ -207,11 +207,19 @@ private fun DashboardTab(bottomInset: Dp) {
     var overview by remember { mutableStateOf<Overview?>(null) }
     var failed by remember { mutableStateOf(false) }
     var reloads by remember { mutableIntStateOf(0) }
+    var updatedAt by remember { mutableLongStateOf(0L) }
+    // Live while open (owner, 2026-10-09: "বের হয়ে আবার ঢুকতে হবে নাকি"): a fresh read every
+    // minute for as long as this tab is on screen; leaving the tab stops it. The server keeps a
+    // 60 s cache, so however many times this asks, the database is read at most once a minute.
     LaunchedEffect(reloads) {
-        failed = false
-        stats = AdminApi.stats(30)
-        overview = AdminApi.overview()
-        if (stats == null) failed = true
+        while (true) {
+            failed = false
+            val st = AdminApi.stats(30)
+            val ov = AdminApi.overview()
+            if (st != null) { stats = st; updatedAt = System.currentTimeMillis() } else if (stats == null) failed = true
+            if (ov != null) overview = ov
+            delay(REFRESH_MS)
+        }
     }
     val s = stats
     if (s == null) {
@@ -269,7 +277,7 @@ private fun DashboardTab(bottomInset: Dp) {
                         Triple("Phone", phoneSec.toFloat(), MhRed),
                         Triple("TV", tvSec.toFloat(), MhBlue),
                     ),
-                    centre = "${s.platforms["android"]?.users ?: 0}+${s.platforms["tv"]?.users ?: 0}",
+                    centre = "${(s.platforms["android"]?.users ?: 0) + (s.platforms["tv"]?.users ?: 0)}",
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -321,10 +329,17 @@ private fun DashboardTab(bottomInset: Dp) {
                 }
             }
 
-            ChartCard("App versions in use", note = "7 days") {
-                val max = s.versions.maxOfOrNull { it.n }?.toFloat() ?: 1f
-                if (s.versions.isEmpty()) Text("No data yet.", color = MhTextDim, fontSize = 12.sp)
-                s.versions.forEach { v -> RankBar("Version code ${v.version}", v.n.toFloat(), max, "${v.n}", color = MhPurple) }
+            ChartCard("App versions in use", note = "devices seen in 30 days") {
+                // One line per platform and version, named the way the owner reads them
+                // ("Phone 1.2.43", "TV 1.2.5"); the server refreshes a device's version on every
+                // app open now (2026-10-09), so this is what people actually run, not what they
+                // ran when they last signed in.
+                val rows = s.versions.filter { it.version > 0 }
+                val max = rows.maxOfOrNull { it.n }?.toFloat() ?: 1f
+                if (rows.isEmpty()) Text("No data yet.", color = MhTextDim, fontSize = 12.sp)
+                rows.forEach { v -> RankBar(versionLabel(v.platform, v.version), v.n.toFloat(), max, "${v.n}", color = if (v.platform == "tv") MhBlue else MhPurple) }
+                val unknown = s.versions.filter { it.version <= 0 }.sumOf { it.n }
+                if (unknown > 0) Text("$unknown devices never reported a version (web, or very old builds).", color = MhTextDim, fontSize = 10.5.sp)
             }
 
             if (o != null) ChartCard("Accounts & downloads") {
@@ -335,7 +350,7 @@ private fun DashboardTab(bottomInset: Dp) {
                     Mini("${o.codes1h}", "codes 1h", Modifier.weight(1f))
                 }
             }
-            Text("Updated ${ts(System.currentTimeMillis())} · tap to refresh", color = MhTextDim, fontSize = 10.sp,
+            Text("Updated ${ts(updatedAt)} · refreshes every minute · tap to refresh now", color = MhTextDim, fontSize = 10.sp,
                 modifier = Modifier.padding(8.dp).clickable { reloads++ })
             Spacer(Modifier.height(bottomInset + 40.dp))
         }
@@ -434,7 +449,15 @@ private fun ActiveTab(bottomInset: Dp) {
     var period by remember { mutableIntStateOf(1) }
     var rows by remember { mutableStateOf<List<ActiveUser>?>(null) }
     var open by remember { mutableStateOf<AdminUser?>(null) }
-    LaunchedEffect(period) { rows = null; rows = AdminApi.activeUsers(period) }
+    // Live while open: a fresh list every minute (see DashboardTab); a period change reloads at once.
+    LaunchedEffect(period) {
+        rows = null
+        while (true) {
+            val got = AdminApi.activeUsers(period)
+            if (got.isNotEmpty() || rows == null) rows = got
+            delay(REFRESH_MS)
+        }
+    }
 
     val selected = open
     if (selected != null) {
@@ -442,8 +465,10 @@ private fun ActiveTab(bottomInset: Dp) {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(1 to "Today", 7 to "7 days", 30 to "30 days").forEach { (d, l) -> Chip(l, period == d) { period = d } }
+            Spacer(Modifier.weight(1f))
+            Text("live · 1 min", color = MhTextDim, fontSize = 10.sp)
         }
         val list = rows
         if (list == null) { Loading(); return }
@@ -515,9 +540,28 @@ private fun UsersTab(bottomInset: Dp) {
     var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    var total by remember { mutableStateOf<Int?>(null) }
+    var more by remember { mutableStateOf(false) }
+    var moreBusy by remember { mutableStateOf(false) }
     fun load() {
         loading = true
-        scope.launch { list = AdminApi.users(query)?.users ?: emptyList(); loading = false }
+        scope.launch {
+            val r = AdminApi.users(query)
+            list = r?.users ?: emptyList(); total = r?.total; more = (r?.users?.size ?: 0) >= 100
+            loading = false
+        }
+    }
+    // Next hundred, oldest first after the ones shown (owner, 2026-10-09: "100 of 100" was a wall).
+    fun loadMore() {
+        if (moreBusy || !more) return
+        moreBusy = true
+        scope.launch {
+            val r = AdminApi.users(query, offset = list.size)
+            val got = r?.users ?: emptyList()
+            list = list + got.filter { g -> list.none { it.id == g.id } }
+            more = got.size >= 100
+            moreBusy = false
+        }
     }
     LaunchedEffect(Unit) { load() }
 
@@ -598,7 +642,7 @@ private fun UsersTab(bottomInset: Dp) {
         if (loading) Loading() else LazyColumn(Modifier.fillMaxSize()) {
             item {
                 Text(
-                    "${shown.size} of ${list.size} loaded" + (if (list.size >= 100) " (newest 100; search for more)" else ""),
+                    "${shown.size} shown · ${list.size} loaded" + (total?.let { " of $it accounts" } ?: ""),
                     color = MhTextDim, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -616,11 +660,7 @@ private fun UsersTab(bottomInset: Dp) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(u.email, color = Color.White, fontSize = 13.sp, maxLines = 1)
-                        Text(
-                            (if (u.lastActive > 0) "active ${ago(u.lastActive)} · ${minutesOf(u.seconds30d)} in 30d · ${u.days30d}d" else "no activity in 30d") +
-                                (if (!u.hasPassword) " · no password" else ""),
-                            color = MhTextDim, fontSize = 10.5.sp, maxLines = 1,
-                        )
+                        Text(userLine(u), color = MhTextDim, fontSize = 10.5.sp, maxLines = 1)
                     }
                     Spacer(Modifier.width(8.dp))
                     val blocked = u.status == "banned"
@@ -640,11 +680,59 @@ private fun UsersTab(bottomInset: Dp) {
             }
             item {
                 if (shown.isEmpty()) Text("No users match.", color = MhTextDim, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+                if (more && filter == UserFilter.ALL) {
+                    Text(
+                        if (moreBusy) "Loading…" else "Load the next 100",
+                        color = MhRed, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth().clickable { loadMore() }.padding(16.dp),
+                    )
+                } else if (more) {
+                    Text("Filters look at the loaded accounts; load more under All, or search.", color = MhTextDim, fontSize = 10.5.sp, modifier = Modifier.padding(16.dp))
+                }
                 Spacer(Modifier.height(bottomInset + 40.dp))
             }
         }
     }
 }
+
+/**
+ * The one line under a user's email, from what the server now really sends: when they last
+ * opened the app (any version, 2026-10-09), how much in 30 days when known, how many devices,
+ * phone/TV, and only then the flags. "No activity" is said only when there truly is none —
+ * then the sign-in time stands in, and a brand-new account says so.
+ */
+private fun userLine(u: AdminUser): String {
+    val now = System.currentTimeMillis()
+    val parts = ArrayList<String>(5)
+    when {
+        u.lastActive > 0 -> {
+            parts += "open ${ago(u.lastActive)}"
+            if (u.seconds30d > 0) parts += "${minutesOf(u.seconds30d)} in 30d"
+            if (u.days30d > 0) parts += "${u.days30d}d"
+        }
+        u.lastSeen > 0 -> parts += "signed in ${ago(u.lastSeen)}"
+        now - u.created < 86_400_000L -> parts += "joined today"
+        else -> parts += "joined ${ago(u.created)} · never opened"
+    }
+    if (u.devices > 0) parts += "${u.devices} ${if (u.devices == 1) "device" else "devices"}" + (if ("tv" in u.platforms) " · TV" else "")
+    if (!u.hasPassword) parts += "no password"
+    if (u.emailVerified == 0) parts += "unverified"
+    return parts.joinToString(" · ")
+}
+
+/** "android"/66 → "Phone 1.2.44 (66)", "tv"/9 → "TV 1.2.6 (9)"; unknown codes keep the number. */
+private fun versionLabel(platform: String, code: Int): String {
+    val who = when (platform) { "tv" -> "TV"; "web" -> "Web"; else -> "Phone" }
+    val name = if (platform == "tv") TV_VERSION_NAMES[code] else PHONE_VERSION_NAMES[code]
+    return if (name != null) "$who $name ($code)" else "$who build $code"
+}
+
+/* Release names by versionCode — the newest few; older builds show their code. (release/whatsnew.json) */
+private val PHONE_VERSION_NAMES = mapOf(66 to "1.2.44", 65 to "1.2.43", 64 to "1.2.42", 63 to "1.2.41", 62 to "1.2.40", 61 to "1.2.39")
+private val TV_VERSION_NAMES = mapOf(9 to "1.2.6", 8 to "1.2.5", 7 to "1.2.4", 6 to "1.2.3", 5 to "1.2.2")
+
+private const val REFRESH_MS = 60_000L
+private val TODAY_ISO: String get() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(Date())
 
 @Composable
 private fun UserDetailSheet(u: AdminUser, onClose: () -> Unit) {
@@ -833,9 +921,19 @@ private fun DownloadsTab(bottomInset: Dp) {
     if (loading) { Loading(); return }
     LazyColumn(Modifier.fillMaxSize()) {
         items(rows) { d ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp, 48.dp).clip(RoundedCornerShape(5.dp)).background(MhSurface)) {
+                    if (!d.poster.isNullOrBlank()) AsyncImage(
+                        model = MbImg.thumb(d.poster) ?: d.poster, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${d.type.uppercase()} #${d.tmdbId}", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    val name = d.title?.takeIf { it.isNotBlank() } ?: "${if (d.type == "tv") "Series" else "Movie"} #${d.tmdbId}"
+                    val ep = if (d.type == "tv" && d.season != null && d.episode != null) "  S${d.season}E${d.episode}" else ""
+                    Text(name + ep, color = Color.White, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
                     if (d.status == "active") {
                         Text("Revoke", color = MhRed, fontSize = 12.sp, modifier = Modifier.clickable {
                             scope.launch { AdminApi.revokeDownload(d.id); load() }
@@ -844,7 +942,11 @@ private fun DownloadsTab(bottomInset: Dp) {
                         Text(d.status, color = MhTextDim, fontSize = 11.sp)
                     }
                 }
-                Text("${d.email ?: "?"} · ${d.quality ?: "-"} · ${ts(d.created)}", color = MhTextDim, fontSize = 11.sp)
+                Text(
+                    listOfNotNull(d.email ?: "?", d.quality, d.sizeBytes?.takeIf { it > 0 }?.let { "%.0f MB".format(it / 1048576.0) }, ts(d.created)).joinToString(" · "),
+                    color = MhTextDim, fontSize = 11.sp, maxLines = 1,
+                )
+                }
             }
             HorizontalDivider(color = MhCard)
         }
@@ -894,11 +996,19 @@ private fun RequestsTab(bottomInset: Dp) {
             HorizontalDivider(color = MhCard)
         }
         items(rows) { r ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp, 48.dp).clip(RoundedCornerShape(5.dp)).background(MhSurface)) {
+                    if (!r.poster.isNullOrBlank()) AsyncImage(
+                        model = MbImg.thumb(r.poster) ?: r.poster, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         r.title.ifBlank { r.subjectId },
-                        color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                        color = Color.White, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f),
                     )
                     Text(
                         if (r.count == 1) "1 ask" else "" + r.count + " asks",
@@ -907,12 +1017,17 @@ private fun RequestsTab(bottomInset: Dp) {
                 }
                 Text(
                     listOfNotNull(
-                        r.releaseDate?.takeIf { it.isNotBlank() }?.let { "expected " + it },
+                        // "expected" only reads as a date for a title still to come; for one that is
+                        // already out (or has no date) the year says enough.
+                        r.releaseDate?.takeIf { it.length >= 4 && it != "null" }?.let { d ->
+                            if (d > TODAY_ISO) "expected $d" else "released ${d.take(4)}"
+                        },
                         // The book keeps seconds; this panel's clock speaks milliseconds.
                         r.last?.let { "last asked " + ts(it * 1000) },
                     ).joinToString(" · ").ifBlank { r.subjectId },
-                    color = MhTextDim, fontSize = 11.sp,
+                    color = MhTextDim, fontSize = 11.sp, maxLines = 1,
                 )
+                }
             }
             HorizontalDivider(color = MhCard)
         }

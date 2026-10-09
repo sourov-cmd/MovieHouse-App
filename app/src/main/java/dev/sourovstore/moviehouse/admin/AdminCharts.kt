@@ -13,7 +13,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,9 +48,46 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * THE PANEL'S CHARTS (owner, 2026-10-08: "প্রফেশনাল ডিজাইনে Chart বা Graph Chart বা Pie Chart")
  * =============================================================================================
  * Drawn with Compose's own Canvas — no chart library, so nothing is added to the APK and
- * nothing runs that the app does not already ship. Every chart takes plain numbers and
- * draws once; there is no animation loop, so an open dashboard costs the phone nothing.
+ * nothing runs that the app does not already ship. Every chart takes plain numbers.
+ *
+ * MOTION (owner, 2026-10-09: "Chart গুলো লাইভ এনিমেটেড করে দেখে যাবে তো")
+ * A chart grows into place when it first appears (700 ms, ease-out) and, when the panel's
+ * minute refresh brings new numbers, glides from the old values to the new ones instead of
+ * jumping. The tween runs on the phone's GPU for under a second per change — nothing is
+ * asked of the server for it, and an idle chart costs nothing.
  */
+
+private const val MOTION_MS = 700
+
+/**
+ * The values a chart should draw right now: zero on first appearance, then eased towards
+ * [target]; when [target] changes, eased from wherever the chart currently is. Lists of
+ * different lengths are padded with zero so a bar can grow in or shrink out.
+ */
+@Composable
+fun animatedValues(target: List<Float>): List<Float> {
+    var from by remember { mutableStateOf(List(target.size) { 0f }) }
+    var to by remember { mutableStateOf(List(target.size) { 0f }) }
+    val t = remember { Animatable(0f) }
+    val n = maxOf(from.size, to.size, target.size)
+    LaunchedEffect(target) {
+        val now = List(n) { i -> lerp(from.getOrElse(i) { 0f }, to.getOrElse(i) { 0f }, t.value) }
+        from = now
+        to = target
+        t.snapTo(0f)
+        t.animateTo(1f, tween(MOTION_MS, easing = FastOutSlowInEasing))
+    }
+    val k = t.value
+    return List(maxOf(to.size, from.size)) { i -> lerp(from.getOrElse(i) { 0f }, to.getOrElse(i) { 0f }, k) }
+}
+
+private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/** A single number eased the same way (bars in ranked lists, the hour strip). */
+@Composable
+fun animatedFraction(target: Float): Float =
+    animateFloatAsState(target, tween(MOTION_MS, easing = FastOutSlowInEasing), label = "mh-chart").value
+
 
 val MhBlue = Color(0xFF4C8DFF)
 val MhAmber = Color(0xFFFFB84C)
@@ -66,8 +113,11 @@ fun ChartCard(title: String, note: String? = null, content: @Composable () -> Un
 /** One KPI tile: a big number, a label, an optional small delta line. */
 @Composable
 fun StatTile(value: String, label: String, accent: Color = Color.White, sub: String? = null, modifier: Modifier = Modifier) {
+    // A whole number counts up to its value (and on to the next one at refresh); text stays text.
+    val n = value.toIntOrNull()
+    val shown = if (n == null) value else animateIntAsState(n, tween(MOTION_MS, easing = FastOutSlowInEasing), label = "mh-tile").value.toString()
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(MhCard).padding(14.dp)) {
-        Text(value, color = accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(shown, color = accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(label, color = MhTextSecondary, fontSize = 11.sp)
         if (sub != null) Text(sub, color = MhTextDim, fontSize = 10.sp)
     }
@@ -90,10 +140,13 @@ fun BarChart(
     valueOnTop: Boolean = false,
     format: (Float) -> String = { if (it >= 1f) it.toInt().toString() else "" },
 ) {
+    // The scale is the target's, so bars grow to their final height rather than the grid moving.
     val max = maxOf(1f, values.indices.maxOfOrNull { values[it] + (stack?.getOrNull(it) ?: 0f) } ?: 1f)
+    val shown = animatedValues(values)
+    val shownStack = animatedValues(stack ?: emptyList())
     Column(Modifier.fillMaxWidth()) {
         Canvas(Modifier.fillMaxWidth().height(height.dp)) {
-            val n = values.size
+            val n = shown.size
             if (n == 0) return@Canvas
             val gap = 2.dp.toPx()
             val w = (size.width - gap * (n - 1)) / n
@@ -102,9 +155,9 @@ fun BarChart(
                 val y = size.height * i / 4f
                 drawLine(MhGrid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
             }
-            values.forEachIndexed { i, v ->
+            shown.forEachIndexed { i, v ->
                 val x = i * (w + gap)
-                val top = stack?.getOrNull(i) ?: 0f
+                val top = if (stack == null) 0f else shownStack.getOrElse(i) { 0f }
                 val h1 = size.height * (v / max)
                 val h2 = size.height * (top / max)
                 if (h1 > 0f) drawRoundRect(color, Offset(x, size.height - h1), Size(w, h1), CornerRadius(2.dp.toPx()))
@@ -128,16 +181,17 @@ fun BarChart(
 @Composable
 fun LineChart(values: List<Float>, color: Color = MhTeal, height: Int = 110, labels: List<String> = emptyList(), labelEvery: Int = 7) {
     val max = maxOf(1f, values.maxOrNull() ?: 1f)
+    val shown = animatedValues(values)
     Column(Modifier.fillMaxWidth()) {
         Canvas(Modifier.fillMaxWidth().height(height.dp)) {
-            val n = values.size
+            val n = shown.size
             if (n < 2) return@Canvas
             for (i in 1..3) {
                 val y = size.height * i / 4f
                 drawLine(MhGrid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
             }
             val step = size.width / (n - 1)
-            val pts = values.mapIndexed { i, v -> Offset(i * step, size.height - size.height * (v / max) * 0.92f - 2f) }
+            val pts = shown.mapIndexed { i, v -> Offset(i * step, size.height - size.height * (v / max) * 0.92f - 2f) }
             val fill = Path().apply {
                 moveTo(pts.first().x, size.height)
                 pts.forEach { lineTo(it.x, it.y) }
@@ -167,19 +221,22 @@ fun LineChart(values: List<Float>, color: Color = MhTeal, height: Int = 110, lab
 @Composable
 fun DonutChart(parts: List<Triple<String, Float, Color>>, centre: String = "", size: Int = 110) {
     val total = parts.sumOf { it.second.toDouble() }.toFloat()
+    val shown = animatedValues(parts.map { it.second })
+    val grow = animatedFraction(if (total > 0f) 1f else 0f) // the ring sweeps round on first appearance
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(size.dp)) {
                 val stroke = 14.dp.toPx()
                 val rect = Size(this.size.width - stroke, this.size.height - stroke)
                 val tl = Offset(stroke / 2, stroke / 2)
-                if (total <= 0f) {
+                val shownTotal = shown.sum()
+                if (total <= 0f || shownTotal <= 0f) {
                     drawArc(MhSurface, 0f, 360f, false, tl, rect, style = Stroke(stroke))
                     return@Canvas
                 }
                 var start = -90f
-                parts.forEach { (_, v, c) ->
-                    val sweep = 360f * (v / total)
+                parts.forEachIndexed { i, (_, _, c) ->
+                    val sweep = 360f * grow * (shown.getOrElse(i) { 0f } / shownTotal)
                     if (sweep > 0f) drawArc(c, start, sweep - 1.5f, false, tl, rect, style = Stroke(stroke, cap = StrokeCap.Butt))
                     start += sweep
                 }
@@ -212,7 +269,7 @@ fun HourStrip(hours: List<Int>, color: Color = MhRed) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.Bottom) {
             hours.forEach { v ->
-                val f = v.toFloat() / max
+                val f = animatedFraction(v.toFloat() / max)
                 Box(
                     Modifier.weight(1f).padding(horizontal = 1.dp).height(maxOf(3f, 44f * f).dp)
                         .clip(RoundedCornerShape(2.dp)).background(color.copy(alpha = 0.25f + 0.75f * f)),
@@ -239,8 +296,9 @@ fun RankBar(label: String, value: Float, max: Float, right: String, color: Color
             Text(right, color = MhTextSecondary, fontSize = 11.sp)
         }
         Spacer(Modifier.height(4.dp))
+        val f = animatedFraction(if (max > 0f) (value / max).coerceIn(0.02f, 1f) else 0f)
         Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(MhSurface)) {
-            Box(Modifier.fillMaxWidth(if (max > 0f) (value / max).coerceIn(0.02f, 1f) else 0f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(color))
+            Box(Modifier.fillMaxWidth(f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(color))
         }
     }
 }
