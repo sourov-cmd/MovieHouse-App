@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 /**
  * DOWNLOADING A MOVIEHOUSE LIBRARY TITLE (owner, 2026-10-10)
  * =============================================================================
- * *"Plartform এর ভিডিওগুলো Moviebox এর গুলোর মতো করে Download হয় না কেনো"* — the download sheet is built on
+ * The owner asked (2026-10-10) why shelf videos did not download like the main catalogue's — the download sheet is built on
  * MovieBox's per-edition file lists (a subject id), and a Library title has none, so it said "No downloads
  * are available" for a title that plays a normal 1.1 GB file. A Library title's files ARE plain files: this
  * sheet lists the ones the gateway proved for this film or episode (best picture first, as the player orders
