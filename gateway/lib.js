@@ -338,7 +338,9 @@ export async function routeLibPlay(env, url, type, id, ctx) {
   const season = type === "tv" ? Math.max(1, Number(url.searchParams.get("season") || 1)) : null;
   const episode = type === "tv" ? Math.max(1, Number(url.searchParams.get("episode") || 1)) : null;
   const pl = plOf(env);
-  const ck = new Request(`https://lib-play.moviehouse.internal/${pl}/${type}/${id}/${season || 0}/${episode || 0}`);
+  // v2 (2026-10-11): the answers' labels changed (language as the edition, Server N as provider); a new key so no
+  // phone is served a 6-hour-old answer in the old shape
+  const ck = new Request(`https://lib-play.moviehouse.internal/v2/${pl}/${type}/${id}/${season || 0}/${episode || 0}`);
   let cache = null;
   try { cache = caches.default; } catch { cache = null; }
   if (cache) { const hit = await cache.match(ck); if (hit) return new Response(hit.body, { status: 200, headers: hit.headers }); }

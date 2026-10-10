@@ -11,10 +11,22 @@
   },
   "releases": [
     {
-      "versionCode": 67,
-      "versionName": "1.2.45",
+      "versionCode": 68,
+      "versionName": "1.2.46",
       "date": "2026-10-11",
       "highlights": [
+        {
+          "title": "Every quality in one tap",
+          "body": "Library titles now list every picture size they have — 720p, 1080p and 4K — in the Quality menu, just like everything else. Pick one and it plays from the same second."
+        },
+        {
+          "title": "Full sound on 4K",
+          "body": "4K copies with Dolby or DTS sound now play with sound on every phone and TV, even ones without a built-in decoder for it."
+        },
+        {
+          "title": "Quiet when the screen is off",
+          "body": "With Background play off, the floating window pauses when you switch the screen off, and carries on when you unlock."
+        },
         {
           "title": "Far more to watch in the Library",
           "body": "The MovieHouse Library now brings in its whole collection — thousands of movies and series, newest first — and keeps itself up to date every hour."
