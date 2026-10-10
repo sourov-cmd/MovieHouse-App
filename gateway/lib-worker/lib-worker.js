@@ -21,7 +21,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-10-skip";
+export const BUILD = "mh-lib-2026-10-10-ott";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -42,6 +42,13 @@ const COLS = "num,slug,type,title,year,poster,overview,genres,language,country,r
 // ---------- shapes ----------
 const splitList = (s) => (s || "").split(",").map((x) => x.trim()).filter(Boolean);
 const slugOf = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/**
+ * One platform, one name: the source writes some two ways ("prime video" beside "Amazon Prime Video" on 18 titles,
+ * "Lions Gate play" beside "LionsgatePlay"), which put the same logo on the Home twice (owner, 2026-10-10).
+ */
+const OTT_ALIAS = new Map([["prime video", "Amazon Prime Video"], ["amazon prime", "Amazon Prime Video"], ["lions gate play", "LionsgatePlay"],
+  ["daily motion", "Dailymotion"], ["voot select", "Voot"], ["hotstar", "Disney+ Hotstar"]]);
+export const ottOf = (s) => [...new Set(splitList(s).map((x) => OTT_ALIAS.get(x.toLowerCase()) || x))].join(", ");
 
 export function itemOf(r, seasonList = []) {
   return {
@@ -233,7 +240,7 @@ export async function ingestTitle(db, t, now) {
     "tmdb_id=excluded.tmdb_id, imdb_id=excluded.imdb_id, status=excluded.status, cats=excluded.cats, ott=excluded.ott, published=excluded.published, modified=excluded.modified, hash=excluded.hash, " +
     "files_n=excluded.files_n, playable=excluded.playable, adult=excluded.adult, updated_at=excluded.updated_at",
   ).bind(num, t.slug, t.type === "tv" || t.type === 2 ? 2 : 1, t.title, t.year ?? null, t.poster || null, t.overview || null, t.genres || null, t.language || null, t.country || null,
-    t.rating ?? null, t.releaseDate || null, t.runtime ?? null, t.tmdbId ?? null, t.imdbId || null, t.status || null, cats || null, t.ott || null, t.published || null, t.modified || null,
+    t.rating ?? null, t.releaseDate || null, t.runtime ?? null, t.tmdbId ?? null, t.imdbId || null, t.status || null, cats || null, ottOf(t.ott) || null, t.published || null, t.modified || null,
     hash, files.length, playable, isAdult(t) ? 1 : 0, old ? old.first_seen : (t.published ? Math.floor(Date.parse(t.published) / 1000) || now : now), now));
   let written = 1;
   const oldParts = (old?.hash || "::").split(":");

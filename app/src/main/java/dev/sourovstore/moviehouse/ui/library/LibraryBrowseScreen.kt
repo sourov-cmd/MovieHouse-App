@@ -129,7 +129,10 @@ internal fun PlatformLogo(p: LibPlatform, size: Dp) {
         Modifier.size(size).clip(CircleShape).background(Color(0xFF2A2A2A)),
         contentAlignment = Alignment.Center,
     ) {
-        if (p.logo.isNullOrBlank()) {
+        // A mark that fails to load (none uploaded yet, no network) shows the initial, never an empty disc
+        // (owner, 2026-10-10: "কিছু কিছু প্লার্টফর্মের লোগো দেখায় না").
+        var failed by remember(p.logo) { mutableStateOf(false) }
+        if (p.logo.isNullOrBlank() || failed) {
             Text(p.name.take(1), color = Color.White, fontSize = (size.value / 2.6f).sp, fontWeight = FontWeight.Bold)
         } else {
             AsyncImage(
@@ -137,6 +140,7 @@ internal fun PlatformLogo(p: LibPlatform, size: Dp) {
                 contentDescription = p.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
+                onError = { failed = true },
             )
         }
     }

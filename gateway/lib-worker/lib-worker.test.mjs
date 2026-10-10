@@ -204,3 +204,11 @@ test("start_ms: stored from the crawler, bounded to 15 s, returned by play, and 
   assert.ok(r.written >= 2);
   assert.equal((await libPlay(LIB, t.num, 0)).files.find((f) => f.fid === "sm1").startMs, 4000);
 });
+
+test("one platform, one name: the source's second spellings fold into the first", async () => {
+  const { ottOf } = await import("./lib-worker.js");
+  assert.equal(ottOf("Amazon Prime Video, prime video"), "Amazon Prime Video");
+  assert.equal(ottOf("Lions Gate play"), "LionsgatePlay");
+  assert.equal(ottOf("Netflix"), "Netflix");
+  assert.equal(ottOf(""), "");
+});

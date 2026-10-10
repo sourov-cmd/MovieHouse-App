@@ -116,11 +116,15 @@ export async function routeLibMatch(env, url) {
   return json({ card: r?.item ? card(r.item) : null }, 200, { "cache-control": "public, max-age=600" });
 }
 
+/** Bumped whenever logos are replaced, so phones fetch the new file instead of the one they cached (2026-10-10: Disney+ Hotstar
+ *  had been given JioHotstar's icon; 24 logos added). */
+const LOGO_V = "20261010";
+
 /** The platforms the source names, most titles first: the Home logo row. The logo is a public file on the Library worker. */
 export async function routeLibOtt(env, url) {
   const r = await memo(`ott:${plOf(env)}`, TITLE_TTL_S, () => site(env, "ott", {}));
   const base = (env.LIB_BASE || "").replace(/\/+$/, "");
-  const items = (r?.items || []).filter((x) => x.n >= 1).map((x) => ({ slug: x.slug, name: x.name, count: x.n, logo: `${base}/logo/${x.slug}.png` }));
+  const items = (r?.items || []).filter((x) => x.n >= 1).map((x) => ({ slug: x.slug, name: x.name, count: x.n, logo: `${base}/logo/${x.slug}.png?v=${LOGO_V}` }));
   return json({ items }, 200, { "cache-control": "public, max-age=1800" });
 }
 
