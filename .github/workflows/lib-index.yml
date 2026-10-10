@@ -1,4 +1,9 @@
-name: MovieHouse Library index (delta)
+name: MovieHouse Library index (delta) — RETIRED
+
+# RETIRED 2026-10-10: the crawl now runs hourly in the PUBLIC repo sourov-cmd/moviehouse-lib-index
+# (unlimited Actions minutes; this private repo's 2,000 free minutes are kept for APK builds).
+# That repo carries ops/lib/cinefreak.py and ops/lib/sync.yml.public-repo from here; this workflow
+# is disabled in GitHub and its schedule removed. Keep both copies of cinefreak.py identical.
 
 # Every half hour: walk the source's newest pages, read the titles that changed, resolve their
 # files, and push the difference to the Library index (mh-lib on Cloudflare account 3).
@@ -10,8 +15,6 @@ name: MovieHouse Library index (delta)
 # Optional: LIB_PROXIES (comma-separated proxy URLs: extra egress lanes for the source's per-IP limit).
 
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   workflow_dispatch:
     inputs:
       full:
