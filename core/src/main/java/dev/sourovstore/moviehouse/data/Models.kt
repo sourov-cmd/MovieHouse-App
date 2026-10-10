@@ -294,6 +294,13 @@ data class PlaySource(
     /** File size in bytes when the gateway knew it (FebBox). 0 when unknown. */
     val bytes: Long = 0,
     /**
+     * Where the film itself begins, in ms, when the uploader put something of its own in front of it:
+     * some Library files open with a spoken "This video downloaded from <site>" over their first
+     * 3-4 seconds (measured 2026-10-10: 3 of 15 files, always 0.1-4.2 s). 0 = start at the start.
+     * Only ever used for a fresh start; a resume position always wins.
+     */
+    val startMs: Long = 0,
+    /**
      * How long origin says THIS file runs, in seconds. 0 when unpublished.
      *
      * Kept because origin sometimes holds a one-minute preview where an episode belongs

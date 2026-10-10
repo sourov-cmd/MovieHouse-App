@@ -200,3 +200,9 @@ test("a series whose files are numbered far from 1: the app's episodes 1..n map 
     assert.match(play.sources[0].url, /ep1280/);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test("a file that opens with the uploader's spoken advert starts past it; others carry no start", () => {
+  const s = lib.sourcesOf([{ ...files[2], startMs: 3420 }, files[0]], null);
+  assert.equal(s.find((x) => x.height === 720).startMs, 3420);
+  assert.equal("startMs" in s.find((x) => x.height === 480), false);
+});

@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS lib_files (
   host TEXT,                        -- 'r2' (direct, ranged), 'gd' (Google Drive page, no direct link), 'unknown'
   url TEXT,                         -- the direct file, when host = 'r2'
   sub_url TEXT,                     -- an English SRT the source attached, when any
-  bytes INTEGER
+  bytes INTEGER,
+  start_ms INTEGER NOT NULL DEFAULT 0   -- where the film begins past the uploader's spoken advert (crawler-measured)
 );
 CREATE INDEX IF NOT EXISTS lib_files_num ON lib_files(num, season, ep_from);
 

@@ -340,7 +340,8 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
         player.setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(item))
         applyTrackPrefs()
         player.prepare()
-        if (resumeFrom > 3000) player.seekTo(resumeFrom)
+        val from = dev.sourovstore.moviehouse.ui.player.startPosition(resumeFrom, s.startMs, s.reason)
+        if (from > 0) player.seekTo(from)
         player.playWhenReady = true
         if (phase == Phase.RESOLVING || phase == Phase.FAILED) phase = Phase.BUFFERING
         Log.i(TAG, "prepare ${s.provider} ${s.type} ${s.height}p mime=$mime at=$resumeFrom")

@@ -188,3 +188,19 @@ test("a logo is stored with the key and served to anyone", async () => {
   assert.deepEqual(new Uint8Array(await got.arrayBuffer()), png);
   assert.equal((await req("/logo/nope.png")).status, 404);
 });
+
+test("start_ms: stored from the crawler, bounded to 15 s, returned by play, and a change alone is written", async () => {
+  const t = JSON.parse(JSON.stringify(film));
+  t.num = 2000059001; t.slug = "start-ms-test"; t.hash = "sm1";
+  t.files = t.files.map((f, i) => ({ ...f, fid: "sm" + i, start_ms: i === 0 ? 3420 : i === 1 ? 99999 : undefined }));
+  await ingestTitle(LIB, t, 1000);
+  const p = await libPlay(LIB, t.num, 0);
+  const by = Object.fromEntries(p.files.map((f) => [f.fid, f.startMs]));
+  assert.equal(by.sm0, 3420);
+  assert.equal(by.sm1, 0);          // out of bounds: ignored
+  assert.equal(by.sm2, 0);
+  t.files[1].start_ms = 4000;
+  const r = await ingestTitle(LIB, t, 1001);
+  assert.ok(r.written >= 2);
+  assert.equal((await libPlay(LIB, t.num, 0)).files.find((f) => f.fid === "sm1").startMs, 4000);
+});

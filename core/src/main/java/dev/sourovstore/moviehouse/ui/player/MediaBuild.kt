@@ -98,6 +98,17 @@ fun streamFactory(headers: Map<String, String>): androidx.media3.datasource.Data
 fun isUnranged(reason: String?): Boolean = reason == "no-range"
 
 /**
+ * Where to start a source: the saved position when there is one, else past the uploader's spoken
+ * opening ([PlaySource.startMs], at most 15 s), else 0. An unranged copy is never seeked (it would
+ * read the file again from byte 0), so it starts at 0.
+ */
+fun startPosition(resume: Long, startMs: Long, reason: String?): Long = when {
+    resume > 3000 -> resume
+    startMs in 1..15_000 && !isUnranged(reason) -> startMs
+    else -> 0L
+}
+
+/**
  * The extractors for one source. For an unranged copy the Matroska index (Cues) is NOT fetched: in these
  * files it sits at the very end (byte 1,120,466,125 of 1,120,534,484 in the file measured), and with no Range
  * the player would have to read the whole film before the first frame. Without it the film starts at once and

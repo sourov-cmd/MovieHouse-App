@@ -936,7 +936,8 @@ fun PlayerScreen(
             keep > 3000 -> keep
             else -> Settings.loadProgress(type, id, season, episode, mbId)
         }
-        if (resume > 3000) player.seekTo(resume)
+        val from = startPosition(resume, src.startMs, src.reason)
+        if (from > 0) player.seekTo(from)
         seekTarget = -1L
         player.play()
     }

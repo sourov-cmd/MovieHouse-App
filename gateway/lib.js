@@ -203,6 +203,8 @@ export function sourcesOf(files, ep) {
       quality: q ? q + "p" : "Auto", height: q, type: /\.mp4(\?|$)/i.test(f.url) ? "mp4" : "mkv", mime: /\.mp4(\?|$)/i.test(f.url) ? "video/mp4" : "video/x-matroska",
       bytes: f.bytes || (f.sizeMb ? Math.round(f.sizeMb * 1048576) : null), url: f.url, headers: { "User-Agent": MOBILE_UA },
       verified: false, ok: null, depth: null, via: "gateway", codec: f.hevc ? "hevc" : null, subtitle: f.subUrl || null,
+      // past the uploader's spoken advert when the crawler measured one (phone 1.2.45+ starts there; older apps ignore it)
+      ...(Number(f.startMs) > 0 ? { startMs: Number(f.startMs) } : {}),
     });
   }
   // the picture a phone plays well first: 720p, then 1080p, then 480p, then 4K; a non-HEVC copy before the HEVC one of the same height

@@ -1182,7 +1182,8 @@ object PlaybackHost {
             t != null -> Settings.loadProgress(t.type, t.id, t.season, t.episode, t.mbId)
             else -> 0L
         }
-        if (resume > 3000) p.seekTo(resume)
+        val from = if (s.id.startsWith("download:")) resume.takeIf { it > 3000 } ?: 0L else startPosition(resume, s.startMs, s.reason)
+        if (from > 0) p.seekTo(from)
         seekTarget = -1L
         status = ""
         if (!handedOver) p.play()

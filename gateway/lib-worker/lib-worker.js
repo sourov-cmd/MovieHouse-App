@@ -21,7 +21,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-10-gu2";
+export const BUILD = "mh-lib-2026-10-10-skip";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -128,7 +128,7 @@ export async function libPlay(db, num, se) {
   const files = (r.results || []).map((f) => ({
     fid: f.fid, season: f.season == null ? null : Number(f.season), epFrom: f.ep_from == null ? null : Number(f.ep_from), epTo: f.ep_to == null ? null : Number(f.ep_to),
     quality: f.quality || null, hevc: !!f.hevc, sizeMb: f.size_mb || null, bytes: f.bytes || null, label: f.label || null, lang: f.lang || null,
-    host: f.host || null, url: f.url || null, subUrl: f.sub_url || null,
+    host: f.host || null, url: f.url || null, subUrl: f.sub_url || null, startMs: Number(f.start_ms || 0),
   }));
   return { num: Number(t.num), type: Number(t.type), title: t.title, year: t.year, language: t.language, season: Number(t.type) === 2 ? (se || 1) : 0, files };
 }
@@ -214,6 +214,8 @@ export async function ingestTitle(db, t, now) {
   const files = (t.files || []).map((f) => ({
     fid: String(f.fid), season: f.season ?? null, ep_from: f.ep_from ?? null, ep_to: f.ep_to ?? null, quality: f.quality ?? null, hevc: f.hevc ? 1 : 0,
     size_mb: f.size_mb ?? null, label: f.label || null, lang: f.lang || null, host: f.host || null, url: f.url || null, sub_url: f.sub_url || null, bytes: f.bytes ?? null,
+    // where the film begins when the file opens with the uploader's spoken advert (crawler-measured), else 0
+    start_ms: Number(f.start_ms) > 0 && Number(f.start_ms) <= 15000 ? Math.round(Number(f.start_ms)) : 0,
   }));
   const episodes = (t.episodes || []).map((e) => ({ season: Number(e.season), ep: Number(e.ep), name: e.name || null, aired: e.aired || null, runtime: e.runtime ?? null, lang: e.lang || null }));
   const playable = files.some((f) => f.host === "r2" && f.url) ? 1 : files.some((f) => f.host === "gu") ? 2 : 0;
@@ -238,16 +240,16 @@ export async function ingestTitle(db, t, now) {
   if (!old || oldParts[1] !== fh) {
     // files: only the rows that differ
     const cur = new Map();
-    for (const r of (await db.prepare("SELECT fid, season, ep_from, ep_to, quality, hevc, size_mb, label, lang, host, url, sub_url, bytes FROM lib_files WHERE num=?").bind(num).all()).results || []) cur.set(r.fid, r);
+    for (const r of (await db.prepare("SELECT fid, season, ep_from, ep_to, quality, hevc, size_mb, label, lang, host, url, sub_url, bytes, start_ms FROM lib_files WHERE num=?").bind(num).all()).results || []) cur.set(r.fid, r);
     const keep = new Set(files.map((f) => f.fid));
     for (const fid of cur.keys()) if (!keep.has(fid)) { stmts.push(db.prepare("DELETE FROM lib_files WHERE fid=?").bind(fid)); written += 1; }
     for (const f of files) {
       const c = cur.get(f.fid);
-      const same = c && ["season", "ep_from", "ep_to", "quality", "hevc", "size_mb", "label", "lang", "host", "url", "sub_url", "bytes"].every((k) => (c[k] ?? null) === (f[k] ?? null));
+      const same = c && ["season", "ep_from", "ep_to", "quality", "hevc", "size_mb", "label", "lang", "host", "url", "sub_url", "bytes"].every((k) => (c[k] ?? null) === (f[k] ?? null)) && Number(c.start_ms || 0) === f.start_ms;
       if (same) continue;
       stmts.push(db.prepare(
-        "INSERT INTO lib_files(fid,num,season,ep_from,ep_to,quality,hevc,size_mb,label,lang,host,url,sub_url,bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(fid) DO UPDATE SET num=excluded.num, season=excluded.season, ep_from=excluded.ep_from, ep_to=excluded.ep_to, quality=excluded.quality, hevc=excluded.hevc, size_mb=excluded.size_mb, label=excluded.label, lang=excluded.lang, host=excluded.host, url=excluded.url, sub_url=excluded.sub_url, bytes=excluded.bytes",
-      ).bind(f.fid, num, f.season, f.ep_from, f.ep_to, f.quality, f.hevc, f.size_mb, f.label, f.lang, f.host, f.url, f.sub_url, f.bytes));
+        "INSERT INTO lib_files(fid,num,season,ep_from,ep_to,quality,hevc,size_mb,label,lang,host,url,sub_url,bytes,start_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(fid) DO UPDATE SET num=excluded.num, season=excluded.season, ep_from=excluded.ep_from, ep_to=excluded.ep_to, quality=excluded.quality, hevc=excluded.hevc, size_mb=excluded.size_mb, label=excluded.label, lang=excluded.lang, host=excluded.host, url=excluded.url, sub_url=excluded.sub_url, bytes=excluded.bytes, start_ms=excluded.start_ms",
+      ).bind(f.fid, num, f.season, f.ep_from, f.ep_to, f.quality, f.hevc, f.size_mb, f.label, f.lang, f.host, f.url, f.sub_url, f.bytes, f.start_ms));
       written += 1;
     }
   }
