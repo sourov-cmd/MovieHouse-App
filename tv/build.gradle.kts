@@ -65,6 +65,7 @@ android {
                 if (hasReleaseKeystore) "\"05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577\"" else "\"\"",
             )
             isMinifyEnabled = true
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
@@ -103,6 +104,8 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.tv.material)
     implementation(libs.media3.ui)
+    // E-AC3 / AC-3 / DTS / TrueHD sound where the TV has no decoder for it (see app/build.gradle.kts)
+    implementation(files("libs/media3-decoder-ffmpeg-1.11.0.aar"))
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.zxing.core)

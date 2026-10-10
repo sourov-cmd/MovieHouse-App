@@ -235,7 +235,11 @@ object PlaybackHost {
             // Same rule as the full player: let Media3 walk to another decoder instead of
             // sitting in STATE_BUFFERING for ever on an HEVC/E-AC3 file this chip cannot
             // handle in hardware.
+            // EXTENSION_RENDERER_MODE_ON: the phone's own decoders first, the bundled FFmpeg audio
+            // decoder only for a track nothing on the phone can play (E-AC3/AC-3/DTS/TrueHD on most
+            // 4K files; measured 2026-10-10: the 2160p copy played its picture in silence).
             DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         )
         /*
          * SCRUBBING (owner, 2026-09-28: "কাটাকাটি করে দেখতে গেলে তাদের চেয়ে বেশি লোডিং নেয় নাকি")

@@ -380,12 +380,26 @@ async function adStats(env, url) {
       dayList[Math.max(0, dayList.length - 2)], now - AC_LIVE_WINDOW_MS
     ),
     all("SELECT created FROM users WHERE created > ? AND status != 'deleted'", now - days * DAY),
-    all(
-      `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
-         FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
-        GROUP BY type, tmdb_id ORDER BY viewers DESC, last DESC LIMIT 12`,
-      now - days * DAY
-    ),
+    /*
+     * MOST WATCHED, KEPT 15 MINUTES (2026-10-11). Measured on Cloudflare (D1 analytics, 2026-10-10): this one
+     * GROUP BY scans the whole watch_progress table — 182 calls read 1.35M rows, the largest single cost of the
+     * accounts database (2.9M of its 5M free reads that day), because the panel refreshes every 60 s while it is
+     * open. A "most watched this month" list does not change by the minute, so it is computed at most once per
+     * 15 minutes per period and every other refresh reads it from the edge cache (0 rows).
+     */
+    (async () => {
+      const key = `https://mh-admin.cache/top?days=${days}`;
+      const hit = await adEdgeGet(key);
+      if (Array.isArray(hit)) return hit;
+      const rows = await all(
+        `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
+           FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
+          GROUP BY type, tmdb_id ORDER BY viewers DESC, last DESC LIMIT 12`,
+        now - days * DAY
+      );
+      await adEdgePut(key, rows, 900);
+      return rows;
+    })(),
     all(
       `SELECT (SELECT COUNT(*) FROM users WHERE status != 'deleted') AS users,
               (SELECT COUNT(*) FROM users WHERE status = 'banned') AS banned,

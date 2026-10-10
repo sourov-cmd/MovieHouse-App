@@ -21,7 +21,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-10-ott";
+export const BUILD = "mh-lib-2026-10-11-poster-search";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -50,10 +50,50 @@ const OTT_ALIAS = new Map([["prime video", "Amazon Prime Video"], ["amazon prime
   ["daily motion", "Dailymotion"], ["voot select", "Voot"], ["hotstar", "Disney+ Hotstar"]]);
 export const ottOf = (s) => [...new Set(splitList(s).map((x) => OTT_ALIAS.get(x.toLowerCase()) || x))].join(", ");
 
+/*
+ * POSTERS THE SOURCE HOSTS ITSELF (2026-10-11). 94 titles — most of them Bangla OTT (Chorki, Hoichoi, iScreen,
+ * KLIKK…) — have their poster only on cinefreak.net, and that host answers 403 to the app's image loader
+ * (measured: User-Agent okhttp/4.12.0 → 403, a browser's → 200). The crawler therefore used to skip it and take
+ * the first TMDB image on the page, which belongs to a "related" card: 56 titles wore the "Happily Married"
+ * poster. Now the crawler keeps the title's own poster and this worker hands the app a link to /img/, which
+ * fetches it once as a browser would and keeps it at the edge for 30 days (no D1 read at all).
+ */
+const IMG_HOSTS = /^(?:[a-z0-9-]+\.)*cinefreak\.net$/;
+let PUBLIC_BASE = "https://lib.moviehouse.bond";
+const b64url = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64url = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/"))));
+export function posterOf(u) {
+  if (!u) return null;
+  try {
+    const h = new URL(u).hostname.toLowerCase();
+    return IMG_HOSTS.test(h) ? `${PUBLIC_BASE}/img/${b64url(u)}` : u;
+  } catch { return null; }
+}
+async function servePoster(code, ctx) {
+  let src;
+  try { src = unb64url(code); } catch { return new Response("bad", { status: 400 }); }
+  let host;
+  try { host = new URL(src).hostname.toLowerCase(); } catch { return new Response("bad", { status: 400 }); }
+  if (!IMG_HOSTS.test(host) || !/^https:\/\//.test(src)) return new Response("forbidden", { status: 403 });
+  const cache = caches.default;
+  const key = new Request(`https://img.moviehouse.internal/${code}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const r = await fetch(src, {
+    headers: { "user-agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36", referer: "https://cinefreak.net/", accept: "image/avif,image/webp,image/*,*/*;q=0.8" },
+    cf: { cacheEverything: true, cacheTtl: 2592000 },
+  });
+  const ct = r.headers.get("content-type") || "";
+  if (!r.ok || !ct.startsWith("image/")) return new Response("not found", { status: 404, headers: { "cache-control": "public, max-age=600" } });
+  const res = new Response(r.body, { status: 200, headers: { "content-type": ct, "cache-control": "public, max-age=2592000, immutable", "access-control-allow-origin": "*" } });
+  if (ctx) ctx.waitUntil(cache.put(key, res.clone())); else await cache.put(key, res.clone());
+  return res;
+}
+
 export function itemOf(r, seasonList = []) {
   return {
     num: Number(r.num), slug: r.slug, type: Number(r.type), title: r.title, year: r.year || null,
-    poster: r.poster || null, still: null, score: r.rating || null, overview: r.overview || null,
+    poster: posterOf(r.poster), still: null, score: r.rating || null, overview: r.overview || null,
     genres: splitList(r.genres), language: r.language || null, country: r.country || null,
     releaseDate: r.release_date || null, runtime: r.runtime || null, tmdbId: r.tmdb_id || null, imdbId: r.imdb_id || null,
     status: r.status || null, cats: splitList(r.cats), ott: splitList(r.ott),
@@ -97,21 +137,64 @@ async function seasonsOf(db, num) {
   return (r.results || []).map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) }));
 }
 
+/** Similarity of two words, 0..1 (1 - edit distance / longer length). */
+export function wordSim(a, b) {
+  if (a === b) return 1;
+  const m = a.length, n = b.length;
+  if (!m || !n) return 0;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+/** How well a typed word fits a title: its best word, a prefix of it counting as a full fit. */
+const fitOf = (w, titleWords) => Math.max(0, ...titleWords.map((t) => (t.startsWith(w) ? 1 : wordSim(w, t.slice(0, Math.max(w.length, t.length))))));
+
+/*
+ * SEARCH (owner, 2026-10-10: "Plartform এর গুলোও কি সার্চেও পাওয়া যাবে তো"). Three passes, each only when the one
+ * before found nothing, so a plain search costs exactly what it did:
+ *   1. every word as a prefix (AND) — "sapta" → Saptadingar Guptodhon;
+ *   2. any SIGNIFICANT word (3+ letters, not a bare number) — it used to be ANY word (OR), so "Jinn 3" (not yet
+ *      playable) answered 30 unrelated titles that merely had a "3" in them; now a title must carry every
+ *      significant word, and only the short or numeric ones may be missing;
+ *   3. a spelling pass for Bangla names written in English several ways ("Saptadinger" / "Saptadingar",
+ *      "Opekkha" / "Opekkhay"): each long word cut to its first 60% as a prefix, then every typed word must be
+ *      at least 72% like a word of the title.
+ */
 export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
   const needle = (q || "").trim();
   if (needle.length < 2) return [];
   const fam = family ? " AND adult=0" : "";
   const prefix = `${normTitle(needle)}%`;
-  for (const join of ["AND", "OR"]) {
-    const match = ftsQuery(needle, join);
-    if (!match) return [];
+  const words = normTitle(needle).split(" ").filter(Boolean).slice(0, 8);
+  if (!words.length) return [];
+  const run = async (match, n) => {
     const r = await db.prepare(
       `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?) AND ${PLAY_SQL(pl)}${fam} ORDER BY (lower(title) LIKE ?) DESC, (playable=1) DESC, first_seen DESC LIMIT ?`,
-    ).bind(match, prefix, limit).all();
-    const rows = r.results || [];
-    if (rows.length || !/\s/.test(needle)) return rows.map((x) => itemOf(x));
+    ).bind(match, prefix, n).all();
+    return r.results || [];
+  };
+  let rows = await run(ftsQuery(needle, "AND"), limit);
+  if (rows.length) return rows.map((x) => itemOf(x));
+  const sig = words.filter((w) => w.length >= 3 && !/^\d+$/.test(w));
+  if (sig.length && words.length > 1) {
+    rows = await run(sig.map((w) => `"${w}"*`).join(" OR "), 200);
+    const need = sig.length;   // every significant word: only the short and numeric ones may be missing
+    rows = rows.filter((r) => { const tw = normTitle(r.title).split(" "); return sig.filter((w) => tw.some((t) => t.startsWith(w))).length >= need; });
+    if (rows.length) return rows.slice(0, limit).map((x) => itemOf(x));
   }
-  return [];
+  const fuzzy = sig.length ? sig : words.filter((w) => w.length >= 3);
+  if (!fuzzy.some((w) => w.length >= 5)) return [];
+  const cut = fuzzy.map((w) => (w.length >= 5 ? w.slice(0, Math.max(4, Math.floor(w.length * 0.6))) : w));
+  rows = await run(cut.map((w) => `"${w}"*`).join(" AND "), 200);
+  const scored = rows.map((r) => {
+    const tw = normTitle(r.title).split(" ");
+    return { r, s: Math.min(...fuzzy.map((w) => fitOf(w, tw))) };
+  }).filter((x) => x.s >= 0.72).sort((a, b) => b.s - a.s);
+  return scored.slice(0, limit).map((x) => itemOf(x.r));
 }
 
 export async function libTitle(db, num) {
@@ -301,10 +384,12 @@ async function ingest(env, request) {
 
 // ---------- router ----------
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
+    if (env.PUBLIC_BASE) PUBLIC_BASE = env.PUBLIC_BASE;
     if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+    if (p.startsWith("/img/") && request.method === "GET") return servePoster(p.slice(5), ctx);
     if (p === "/health") {
       const t = await env.LIB.prepare("SELECT COUNT(*) n, SUM(playable=1) p, SUM(playable=2) d FROM lib_titles").first();
       const f = await env.LIB.prepare("SELECT COUNT(*) n FROM lib_files").first();

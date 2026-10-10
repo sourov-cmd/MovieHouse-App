@@ -58,6 +58,8 @@ class MovieHouseApp : Application(), SingletonImageLoader.Factory {
                 registerReceiver(Pip.receiver(), Pip.filter())
             }
         }
+        // Screen off under a floating window with Background play OFF: the film pauses (ScreenOffPause).
+        dev.sourovstore.moviehouse.ui.player.ScreenOffPause.install(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

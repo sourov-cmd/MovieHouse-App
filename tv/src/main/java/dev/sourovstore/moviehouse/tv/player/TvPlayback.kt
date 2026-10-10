@@ -124,7 +124,11 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
                 .build()
         }
         return ExoPlayer.Builder(ctx)
-            .setRenderersFactory(DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
+            .setRenderersFactory(
+                // FFmpeg audio only when the TV has no decoder for the track (E-AC3/DTS/TrueHD 4K files).
+                DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            )
             .setTrackSelector(selector)
             .setBandwidthMeter(DefaultBandwidthMeter.Builder(ctx).build())
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)

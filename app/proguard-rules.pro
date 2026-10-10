@@ -22,3 +22,6 @@
 # Kotlin metadata is not needed at runtime and makes reverse engineering easier.
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable
+
+# FFmpeg audio fallback (media3-decoder-ffmpeg AAR): DefaultRenderersFactory loads it by reflection.
+-keep class androidx.media3.decoder.ffmpeg.** { *; }

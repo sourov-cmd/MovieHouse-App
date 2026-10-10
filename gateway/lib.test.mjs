@@ -32,7 +32,10 @@ test("a film's files: 720p first, then 1080p, then 480p; a Drive-era file is not
   assert.equal(s[0].mime, "video/x-matroska");
   assert.equal(s[0].bytes, 1207206908);
   assert.equal(s[1].codec, "hevc");
-  assert.match(s[1].label, /HEVC/);
+  assert.equal(s[0].codec, "h264");
+  // one language edition: every copy carries the same label (the app's Quality sheet groups by it), the server number is the provider
+  assert.deepEqual(s.map((x) => x.label), ["Bengali", "Bengali", "Bengali"]);
+  assert.deepEqual(s.map((x) => x.provider), ["Server 1", "Server 2", "Server 3"]);
   assert.equal(s[1].subtitle, "https://subtitle.yagaverse.net/s/1.srt");
   assert.equal(s[2].bytes, Math.round(630 * 1048576), "the listed size stands in until the bytes are measured");
   assert.equal(s[0].headers["User-Agent"].includes("Mozilla"), true);
@@ -171,7 +174,8 @@ test("Drive fallback: only for phone 1.2.45+, a direct copy wins, else the Drive
     assert.equal(neu.sources[0].height, 480, "the seekable direct copy first");
     assert.equal(neu.sources[0].reason, "media");
     assert.equal(neu.sources[1].reason, "no-range");
-    assert.match(neu.sources[1].label, /Drive/);
+    assert.match(neu.sources[1].provider, /Drive/);
+    assert.equal(neu.sources[1].label, neu.sources[0].label, "the Drive copy is the same edition");
     assert.equal(neu.ttlMs, 20 * 60 * 1000, "a Drive answer is short-lived");
     await Promise.all(waits);
     assert.ok(asked.includes("POST https://new5.cinecloud.site/d/g720"), "a permanent copy was requested");
@@ -205,4 +209,20 @@ test("a file that opens with the uploader's spoken advert starts past it; others
   const s = lib.sourcesOf([{ ...files[2], startMs: 3420 }, files[0]], null);
   assert.equal(s.find((x) => x.height === 720).startMs, 3420);
   assert.equal("startMs" in s.find((x) => x.height === 480), false);
+});
+
+test("AV1 and HEVC copies of one size come after the H.264 copy; the 4K AV1 copy is offered last (Saptadingar Guptodhon, 2026-10-10)", () => {
+  const u = (n) => `https://pub-z.r2.dev/CINEFREAK.TOP%20-%20Saptadingar%20Guptodhon%20%282026%29%20WEB-DL%20%5BBengali%5D%20HC%20${n}.mkv`;
+  const f = [
+    { fid: "a720", quality: 720, hevc: false, lang: "Bengali", host: "r2", url: u("720p%20AV1%20ESub"), label: "Saptadingar Guptodhon (2026) [Bengali] HD 720p [1.1 GB] AV1" },
+    { fid: "h720", quality: 720, hevc: false, lang: "Bengali", host: "r2", url: u("720p%20ESub"), label: "Saptadingar Guptodhon (2026) [Bengali] HD 720p [1.5 GB]" },
+    { fid: "a1080", quality: 1080, hevc: false, lang: "Bengali", host: "r2", url: u("1080p%20AV1%20ESub") },
+    { fid: "h1080", quality: 1080, hevc: false, lang: "Bengali", host: "r2", url: u("1080p%20ESub") },
+    { fid: "a2160", quality: 2160, hevc: false, lang: "Bengali", host: "r2", url: u("4K-2160p%20AV1%20ESub") },
+  ];
+  const s = lib.sourcesOf(f, null);
+  assert.deepEqual(s.map((x) => x.id), ["lib:cf:h720", "lib:cf:a720", "lib:cf:h1080", "lib:cf:a1080", "lib:cf:a2160"]);
+  assert.deepEqual(s.map((x) => x.codec), ["h264", "av1", "h264", "av1", "av1"]);
+  assert.ok(s.every((x) => x.label === "Bengali"));
+  assert.equal(lib.editionLabel({ lang: "" }), "Original");
 });

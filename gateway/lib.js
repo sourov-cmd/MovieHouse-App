@@ -192,28 +192,55 @@ export async function checkFile(url, headers) {
   return { mime: ct.split(";")[0], bytes: total, type: /matroska|mkv|webm/.test(ct) || /\.mkv(\?|$)/i.test(url) ? "mkv" : "mp4", ranged: r.status === 206 };
 }
 
+/**
+ * A Library file's codec, from what the source names it (label or file name). AV1 is told apart from HEVC
+ * because few phones decode AV1 in hardware: measured 2026-10-10, "Saptadingar Guptodhon" 4K is AV1 3840x2160
+ * with E-AC3 sound, and the phone that cannot keep up drops to another copy.
+ */
+export function codecOf(f) {
+  const t = `${f.label || ""} ${decodeURIComponent((f.url || "").split("/").pop() || "").replace(/\+/g, " ")}`;
+  if (/\bav1\b/i.test(t)) return "av1";
+  if (f.hevc || /\b(hevc|x265|h\.?265)\b/i.test(t)) return "hevc";
+  return "h264";
+}
+
+/**
+ * The label the app reads as the copy's LANGUAGE EDITION (owner, 2026-10-10: "Moviebox এর মতো Quality-তে সব কোয়ালিটি
+ * দেখায় না, সার্ভার বদলাতে হয়"). The app's Quality sheet gathers every copy of the same edition into one row per
+ * picture size; it reads the edition from the text before the first " · ". This used to be "Server 2 · Bengali",
+ * so every copy looked like its own edition and the sheet held one row. Now the server number is the provider
+ * (as MovieBox copies have it) and the label starts with the language: one edition, every size in one sheet.
+ */
+export function editionLabel(f, extra = "") {
+  return `${(f.lang || "").trim() || "Original"}${extra}`;
+}
+
+/** Within one picture size: the copy every phone opens first (H.264), then HEVC, then AV1. */
+const CODEC_RANK = { h264: 0, hevc: 1, av1: 2 };
+
 /** The index's files for one film or episode → the PlaySources the app plays, best picture first. Pure. */
 export function sourcesOf(files, ep) {
   const out = [];
-  let n = 0;
   for (const f of files || []) {
     if (f.host !== "r2" || !f.url) continue;                       // Google-Drive-era files have no direct link (not in this release)
     if (ep && f.epFrom != null && !(Number(f.epFrom) <= ep && ep <= Number(f.epTo ?? f.epFrom))) continue;
-    n += 1;
     const q = f.quality ? Number(f.quality) : null;
     const pack = ep && f.epFrom != null && Number(f.epTo ?? f.epFrom) > Number(f.epFrom) ? ` · Ep ${f.epFrom}–${f.epTo} in one file` : "";
+    const codec = codecOf(f);
     out.push({
-      id: `lib:cf:${f.fid}`, provider: "library", label: `Server ${n}${f.lang ? " · " + f.lang : ""}${f.hevc ? " · HEVC" : ""}${pack}`,
+      id: `lib:cf:${f.fid}`, provider: "Server", label: editionLabel(f, pack),
       quality: q ? q + "p" : "Auto", height: q, type: /\.mp4(\?|$)/i.test(f.url) ? "mp4" : "mkv", mime: /\.mp4(\?|$)/i.test(f.url) ? "video/mp4" : "video/x-matroska",
       bytes: f.bytes || (f.sizeMb ? Math.round(f.sizeMb * 1048576) : null), url: f.url, headers: { "User-Agent": MOBILE_UA },
-      verified: false, ok: null, depth: null, via: "gateway", codec: f.hevc ? "hevc" : null, subtitle: f.subUrl || null,
+      verified: false, ok: null, depth: null, via: "gateway", codec, subtitle: f.subUrl || null,
       // past the uploader's spoken advert when the crawler measured one (phone 1.2.45+ starts there; older apps ignore it)
       ...(Number(f.startMs) > 0 ? { startMs: Number(f.startMs) } : {}),
     });
   }
   // the picture a phone plays well first: 720p, then 1080p, then 480p, then 4K; a non-HEVC copy before the HEVC one of the same height
-  const rank = (s) => ({ 720: 0, 1080: 1, 480: 2, 2160: 3 }[s.height] ?? 4) * 10 + (s.codec === "hevc" ? 1 : 0);
+  const rank = (s) => ({ 720: 0, 1080: 1, 480: 2, 2160: 3 }[s.height] ?? 4) * 10 + (CODEC_RANK[s.codec] ?? 0);
   out.sort((a, b) => rank(a) - rank(b));
+  // "Server 1", "Server 2"… in the order they are offered (the app's server sheet shows the provider)
+  out.forEach((s, i) => { s.provider = `Server ${i + 1}`; });
   return out;
 }
 
@@ -238,6 +265,7 @@ export async function prove(sources) {
 // so the next viewer gets a seekable file.
 const HOST = "https://new5.cinecloud.site";
 const DRIVE_TTL_S = 20 * 60;
+const EMPTY_TTL_S = 5 * 60;
 const GU_RE = /https:\/\/video-downloads\.googleusercontent\.com\/[^"'\s<>]+/;
 const R2_RE = /https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^"'\s<>]+/;
 const unent = (s) => s.replace(/&amp;/g, "&");
@@ -293,11 +321,11 @@ export async function driveSources(files, ep, ctx) {
       const q = f.quality ? Number(f.quality) : null;
       const mp4 = /\.mp4(\?|$)/i.test(url) || /mp4/.test(ok.mime || "");
       return {
-        id: `lib:cf:${f.fid}:${reason === "no-range" ? "d" : "c"}`, provider: "library",
-        label: `Server ${i + 1}${f.lang ? " · " + f.lang : ""}${f.hevc ? " · HEVC" : ""}${reason === "no-range" ? " · Drive" : ""}`,
+        id: `lib:cf:${f.fid}:${reason === "no-range" ? "d" : "c"}`, provider: `Server ${i + 1}${reason === "no-range" ? " · Drive" : ""}`,
+        label: editionLabel(f),
         quality: q ? q + "p" : "Auto", height: q, type: mp4 ? "mp4" : "mkv", mime: mp4 ? "video/mp4" : "video/x-matroska",
         bytes: ok.bytes || f.bytes || (f.sizeMb ? Math.round(f.sizeMb * 1048576) : null), url, headers: { "User-Agent": MOBILE_UA },
-        verified: true, ok: true, depth: "media", via: "gateway", codec: f.hevc ? "hevc" : null, subtitle: f.subUrl || null, reason: ok.ranged ? "media" : "no-range",
+        verified: true, ok: true, depth: "media", via: "gateway", codec: codecOf(f), subtitle: f.subUrl || null, reason: ok.ranged ? "media" : "no-range",
       };
     } catch { return null; }
   }));
@@ -329,6 +357,7 @@ export async function routeLibPlay(env, url, type, id, ctx) {
     sources = more;
     drive = more.some((s) => s.reason === "no-range");
   }
+  sources.forEach((s, i) => { s.provider = `Server ${i + 1}${s.reason === "no-range" ? " · Drive" : ""}`; });
   const body = {
     type, id: Number(id), season, episode, title: t.item.title, year: t.item.year ? String(t.item.year) : null,
     certification: t.item.cert || null, mature: !!t.item.mature,
@@ -336,8 +365,10 @@ export async function routeLibPlay(env, url, type, id, ctx) {
     sources, race: [], resolvedAt: Date.now(), ttlMs: PLAY_TTL_S * 1000,
     error: sources.length ? null : (listed.length ? "no_server" : (p?.play ? "no_file" : "not_found")),
   };
-  // a Drive link is signed and short-lived: such an answer is kept 20 minutes, not 6 hours
-  const ttl = drive ? DRIVE_TTL_S : PLAY_TTL_S;
+  // a Drive link is signed and short-lived: such an answer is kept 20 minutes, not 6 hours. An answer with nothing to
+  // play is kept 5 minutes: the crawler adds files every hour, and a phone that cached "no server" for 6 hours kept
+  // saying so long after the file arrived (lab, 2026-10-10: Gopal Bhar).
+  const ttl = !sources.length ? EMPTY_TTL_S : drive ? DRIVE_TTL_S : PLAY_TTL_S;
   body.ttlMs = ttl * 1000;
   const res = json(body, 200, { "cache-control": `public, max-age=${ttl}` });
   if (cache && sources.length) { const put = cache.put(ck, res.clone()); if (ctx) ctx.waitUntil(put); else await put.catch(() => {}); }

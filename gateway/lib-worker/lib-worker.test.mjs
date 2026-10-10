@@ -212,3 +212,21 @@ test("one platform, one name: the source's second spellings fold into the first"
   assert.equal(ottOf("Netflix"), "Netflix");
   assert.equal(ottOf(""), "");
 });
+
+test("a poster the source hosts itself goes through /img/; TMDB and others stay as they are (2026-10-11)", async () => {
+  const { posterOf } = await import("./lib-worker.js");
+  const own = "https://cinefreak.net/wp-content/uploads/2025/07/deyaler-desh.webp";
+  const p = posterOf(own);
+  assert.match(p, /^https:\/\/lib\.moviehouse\.bond\/img\/[A-Za-z0-9_-]+$/);
+  const code = p.split("/img/")[1].replace(/-/g, "+").replace(/_/g, "/");
+  assert.equal(Buffer.from(code, "base64").toString(), own);
+  assert.equal(posterOf("https://image.tmdb.org/t/p/w600_and_h900_bestv2/x.jpg"), "https://image.tmdb.org/t/p/w600_and_h900_bestv2/x.jpg");
+  assert.equal(posterOf(null), null);
+});
+
+test("spelling pass: a Bangla name typed another way still finds the title, an unrelated word does not", async () => {
+  const { wordSim } = await import("./lib-worker.js");
+  assert.ok(wordSim("saptadinger", "saptadingar") >= 0.72);
+  assert.ok(wordSim("opekkha", "opekkhay") >= 0.72);
+  assert.ok(wordSim("richie", "richard") < 0.72);
+});

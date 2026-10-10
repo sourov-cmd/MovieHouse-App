@@ -81,6 +81,8 @@ android {
             buildConfigField("String", "CERT_SHA256", "\"05ca9aac9c3fae5d44043014db7638ad8122d767c24a1a68c903f3276ecff577\"")
             isMinifyEnabled = true
             isShrinkResources = true
+            // phones and Android TVs are ARM; the x86 copies of the FFmpeg decoder would only add 3 MB
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
@@ -137,6 +139,11 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.media3.database)
     implementation(libs.media3.session)
+    // E-AC3 / AC-3 / DTS / TrueHD sound on every phone (2026-10-10): 94 of the Library's 98 4K files carry
+    // Dolby or DTS audio, which many phones have no decoder for (the picture played in silence). Media3's own
+    // FFmpeg audio extension, built for 1.11.0 (ops/ffmpeg/build_media3_ffmpeg.sh); used only when the phone's
+    // own decoders cannot open a track.
+    implementation(files("libs/media3-decoder-ffmpeg-1.11.0.aar"))
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.okhttp)

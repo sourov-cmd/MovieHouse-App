@@ -392,6 +392,8 @@ fun PlayerScreen(
                 // can. Costs nothing for the 1080p/DASH sources, which never trigger it.
                 androidx.media3.exoplayer.DefaultRenderersFactory(context)
                     .setEnableDecoderFallback(true)
+                    // FFmpeg audio only when the phone has no decoder for the track (see PlaybackHost).
+                    .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             )
             // The same scrub rule as the small player: the nearest keyframe, not an
             // exact frame fetched and decoded in the dark (measured 2026-09-28).
