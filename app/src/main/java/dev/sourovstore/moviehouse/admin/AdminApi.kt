@@ -239,6 +239,8 @@ object AdminApi {
     val dlToday: Int = 0,
     val codes1h: Int = 0,
     val failed1h: Int = 0,
+    /** Accounts that never confirmed their e-mail (inside [users]); -1 from a server older than 2026-10-10. */
+    val unverified: Int = -1,
 )
 
 @Serializable data class TopTitle(val type: String = "", @SerialName("tmdb_id") val tmdbId: Int = 0, val n: Int = 0)
@@ -356,6 +358,8 @@ object AdminApi {
     val dau: Int = 0,
     val wau: Int = 0,
     val mau: Int = 0,
+    /** The first day usage was recorded ("2026-10-10"); a week or month starting earlier is not a full one. */
+    val dataSince: String? = null,
     val liveCount: Int = 0,
     val live: List<LiveRow> = emptyList(),
     val daily: List<DailyRow> = emptyList(),

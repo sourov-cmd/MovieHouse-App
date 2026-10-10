@@ -926,7 +926,8 @@ fun PlayerScreen(
         // HttpDataSource cannot open a file:// URI. It also stops the video CDN's Referer,
         // Origin and signed Cookie being sent to a caption host, which they never wanted.
         val sources = DefaultMediaSourceFactory(
-            androidx.media3.datasource.DefaultDataSource.Factory(context, http)
+            androidx.media3.datasource.DefaultDataSource.Factory(context, http),
+            extractorsFor(src.reason),
         )
         player.setMediaSource(sources.createMediaSource(builder.build()))
         player.prepare()

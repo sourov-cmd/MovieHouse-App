@@ -77,3 +77,4 @@ CREATE TABLE IF NOT EXISTS lib_meta (k TEXT PRIMARY KEY, v TEXT);
 
 -- small public files (the platform logos of the Home row): k = "logo/chorki.png"
 CREATE TABLE IF NOT EXISTS lib_assets (k TEXT PRIMARY KEY, mime TEXT NOT NULL, b64 TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS lib_titles_seen ON lib_titles(first_seen DESC);

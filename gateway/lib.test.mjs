@@ -133,3 +133,47 @@ test("router: a TMDB id still goes the TMDB way (no keys here, so it fails past 
   catch (e) { where = String(e && e.message); }
   assert.match(where, /tmdb_failed|^502$/);
 });
+
+test("Drive fallback: only for phone 1.2.45+, a direct copy wins, else the Drive stream and a copy is requested", async () => {
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  const dfiles = [
+    { fid: "g720", season: null, epFrom: null, epTo: null, quality: 720, hevc: false, sizeMb: 1100, bytes: null, lang: null, host: "gu", url: null, subUrl: null },
+    { fid: "g480", season: null, epFrom: null, epTo: null, quality: 480, hevc: false, sizeMb: 500, bytes: null, lang: null, host: "gu", url: null, subUrl: null },
+  ];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    asked.push((init?.method || "GET") + " " + u + (u.includes("/api/lib/") ? "" : ""));
+    if (u.startsWith("https://lib.test/api/lib/title")) return Response.json({ item: { num: 2000099001, type: 1, title: "Drive Film", year: 2025, seasonList: [] } });
+    if (u.startsWith("https://lib.test/api/lib/play")) return Response.json({ play: { files: dfiles } });
+    if (u === "https://new5.cinecloud.site/f/g480") return new Response('<a href="https://pub-abc.r2.dev/Drive%20Film%20480p.mkv">x</a>');
+    if (u === "https://new5.cinecloud.site/f/g720") return new Response("<p>Instant Download</p>");
+    if (u === "https://new5.cinecloud.site/w/g720") return new Response('<a href="https://video-downloads.googleusercontent.com/ADGP-abc&amp;x=1">Instant</a>');
+    if (u === "https://new5.cinecloud.site/d/g720" && (init?.method || "GET") === "GET") return new Response('<meta name="X-CSRF-TOKEN" content="tok"><p>Generate</p>', { headers: { "set-cookie": "ci_session=s1; path=/" } });
+    if (u === "https://new5.cinecloud.site/d/g720" && init?.method === "POST") { assert.equal(init.headers.cookie, "ci_session=s1"); return Response.json({ success: true }); }
+    if (u.startsWith("https://video-downloads.googleusercontent.com/")) { assert.ok(u.endsWith("&x=1"), "entity decoded"); return new Response(new Uint8Array(10), { status: 200, headers: { "content-type": "video/mkv", "content-length": "1120534484" } }); }
+    if (u.startsWith("https://pub-abc.r2.dev/")) return new Response(new Uint8Array(1024), { status: 206, headers: { "content-type": "video/x-matroska", "content-range": "bytes 0-1023/524288000" } });
+    throw new Error("unexpected " + u);
+  };
+  try {
+    const env = { BEE_KEY: "k", LIB_BASE: "https://lib.test", LIB_KEY: "secret" };
+    const waits = [];
+    const ctx = { waitUntil(p) { waits.push(p); } };
+    const old = await (await worker.fetch(new Request("https://api.sourovstore.dev/v1/play/movie/2000099001", { headers: { "user-agent": "MovieHouse-Android/1.2.44" } }), env, ctx)).json();
+    assert.equal(old.count, 0, "1.2.44 is never handed a Drive stream");
+    assert.ok(!asked.some((u) => u.includes("cinecloud")), "and the host is not asked for it");
+    assert.ok(!asked.some((u) => u.includes("pl=2")));
+    const tv = await (await worker.fetch(new Request("https://api.sourovstore.dev/v1/play/movie/2000099001", { headers: { "user-agent": "MovieHouse-Android/1.2.45 TV/1.2.7" } }), env, ctx)).json();
+    assert.equal(tv.count, 0, "the TV app neither");
+    const neu = await (await worker.fetch(new Request("https://api.sourovstore.dev/v1/play/movie/2000099001", { headers: { "user-agent": "MovieHouse-Android/1.2.45" } }), env, ctx)).json();
+    assert.ok(asked.some((u) => u.includes("/api/lib/play") && u.includes("pl=2")), "the new phone asks the index with pl=2");
+    assert.equal(neu.count, 2);
+    assert.equal(neu.sources[0].height, 480, "the seekable direct copy first");
+    assert.equal(neu.sources[0].reason, "media");
+    assert.equal(neu.sources[1].reason, "no-range");
+    assert.match(neu.sources[1].label, /Drive/);
+    assert.equal(neu.ttlMs, 20 * 60 * 1000, "a Drive answer is short-lived");
+    await Promise.all(waits);
+    assert.ok(asked.includes("POST https://new5.cinecloud.site/d/g720"), "a permanent copy was requested");
+  } finally { globalThis.fetch = realFetch; }
+});

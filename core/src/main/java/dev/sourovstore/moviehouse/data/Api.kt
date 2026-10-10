@@ -167,6 +167,14 @@ object Api {
                 (if (lang.isNullOrBlank()) "" else "&lang=" + enc(lang)))
         ).card
 
+    /**
+     * "For you" under a Library title (owner, 2026-10-10: *"আগেরগুলো যেমন For You দেখাতো ভিডিও চালু করলে
+     * তার নিচে সেরকম করে দেখাবে না?"*): other Library titles of the same kind and language, most shared
+     * genres first. A Library title has no TMDB or MovieBox "like this", so this is its only list.
+     */
+    suspend fun libMore(id: Int): List<Card> =
+        json.decodeFromString<Row>(get("/v1/lib/more?id=$id" + fam())).items
+
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 
     suspend fun title(type: String, id: Int): TitleDetail =

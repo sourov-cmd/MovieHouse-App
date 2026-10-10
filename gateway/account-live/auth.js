@@ -684,13 +684,18 @@ function ahUserOut(env, user) {
 async function ahNoteOpen(env, request, s) {
   try {
     const v = mhAppVersion(request) || null;
+    // The TV app sends the shared code's (phone) number as X-App-Version and its own in X-Client-Version;
+    // the device row keeps the TV's own, so the panel's "TV 1.2.6 (9)" is what the TV runs (2026-10-10:
+    // it showed "TV build 66").
+    const client = Number(request.headers.get("x-client-version") || "0") || null;
     let platform = mhIsTv(request, null) ? "tv" : "android";
     if (s.device_id) {
       const d = await env.STORE.prepare("SELECT platform, app_version FROM devices WHERE id = ?").bind(s.device_id).first();
       if (d) {
         if (d.platform === "tv" || d.platform === "web") platform = d.platform;
-        if (v && Number(d.app_version) !== v)
-          await env.STORE.prepare("UPDATE devices SET app_version = ?, last_seen = ? WHERE id = ?").bind(v, ahNow(), s.device_id).run();
+        const shown = platform === "tv" && client ? client : v;
+        if (shown && Number(d.app_version) !== shown)
+          await env.STORE.prepare("UPDATE devices SET app_version = ?, last_seen = ? WHERE id = ?").bind(shown, ahNow(), s.device_id).run();
       }
     }
     if (!v || v < AC_FIRST_BEAT_VERSION) await acTouchOpen(env, s, { platform, appVersion: v });

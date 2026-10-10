@@ -2,6 +2,9 @@ package dev.sourovstore.moviehouse.ui.player
 
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import kotlin.math.abs
 
 /**
@@ -87,6 +90,22 @@ fun httpFactory(headers: Map<String, String>): DefaultHttpDataSource.Factory {
  */
 fun streamFactory(headers: Map<String, String>): androidx.media3.datasource.DataSource.Factory =
     dev.sourovstore.moviehouse.data.LaneDataSource.Factory(httpFactory(headers))
+
+/**
+ * A copy whose host ignores Range (the gateway marks it `reason = "no-range"`): the MovieHouse Library's
+ * Google-Drive copies, measured 2026-10-10 — a ranged GET is answered 200 with the whole file.
+ */
+fun isUnranged(reason: String?): Boolean = reason == "no-range"
+
+/**
+ * The extractors for one source. For an unranged copy the Matroska index (Cues) is NOT fetched: in these
+ * files it sits at the very end (byte 1,120,466,125 of 1,120,534,484 in the file measured), and with no Range
+ * the player would have to read the whole film before the first frame. Without it the film starts at once and
+ * plays to the end; it cannot be seeked, which is the price of a host that does not do ranges.
+ */
+fun extractorsFor(reason: String?): ExtractorsFactory =
+    if (isUnranged(reason)) DefaultExtractorsFactory().setMatroskaExtractorFlags(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
+    else DefaultExtractorsFactory()
 
 /** True when the failure is the container being read the wrong way, not the server dying. */
 fun isContainerProblem(code: Int): Boolean = code in 3001..3004

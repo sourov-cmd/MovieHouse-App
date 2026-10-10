@@ -1,5 +1,5 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
-import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles } from "./lib.js";
+import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibMore, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
@@ -1358,6 +1358,13 @@ function appVersion(request) {
   const m = /^MovieHouse-Android\/(\d+)\.(\d+)\.(\d+)/.exec(
     request.headers.get("user-agent") || "");
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** env for the Library routes: LIB_PL 2 for the phone app from 1.2.45 (never the TV app), else as is. */
+function libCallerEnv(env, request) {
+  const ua = request.headers.get("user-agent") || "";
+  if (/ TV\//.test(ua) || !atLeast(request, 1, 2, 45)) return env;
+  return Object.assign(Object.create(env), { LIB_PL: 2 });
 }
 
 /** True when the caller is at least the given version. Unknown callers are treated as old. */
@@ -6279,11 +6286,15 @@ export default {
       if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
       if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
       // MovieHouse Library (gateway/lib.js): the catalog's second-source titles, ids >= 2,000,000,000.
-      if (p === "/v1/lib/search") return routeLibSearch(env, url);
-      if (p === "/v1/lib/new") return routeLibNew(env, url);
-      if (p === "/v1/lib/match") return routeLibMatch(env, url);
-      if (p === "/v1/lib/ott") return routeLibOtt(env, url);
-      if (p === "/v1/lib/browse") return routeLibBrowse(env, url);
+      // The phone from 1.2.45 also gets the Drive-only titles (it plays an unseekable stream without
+      // stalling); older phones and the TV app keep exactly the direct-file catalogue they had.
+      const libEnv = libCallerEnv(env, request);
+      if (p === "/v1/lib/search") return routeLibSearch(libEnv, url);
+      if (p === "/v1/lib/new") return routeLibNew(libEnv, url);
+      if (p === "/v1/lib/match") return routeLibMatch(libEnv, url);
+      if (p === "/v1/lib/ott") return routeLibOtt(libEnv, url);
+      if (p === "/v1/lib/browse") return routeLibBrowse(libEnv, url);
+      if (p === "/v1/lib/more") return routeLibMore(libEnv, url);
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
@@ -6295,15 +6306,15 @@ export default {
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
-      if (m && isLibId(m[2])) return routeLibTitle(env, m[1], m[2]);
+      if (m && isLibId(m[2])) return routeLibTitle(libEnv, m[1], m[2]);
       if (m) return routeTitle(env, m[1], m[2], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
-      if (m && isLibId(m[1])) return routeLibSeason(env, m[1], m[2]);
+      if (m && isLibId(m[1])) return routeLibSeason(libEnv, m[1], m[2]);
       if (m) return routeSeason(env, m[1], m[2], ctx);
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
-      if (m && isLibId(m[2])) return routeLibPlay(env, url, m[1], m[2], ctx);
+      if (m && isLibId(m[2])) return routeLibPlay(libEnv, url, m[1], m[2], ctx);
       if (m) {
         try {
           return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));

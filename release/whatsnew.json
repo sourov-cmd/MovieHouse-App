@@ -11,6 +11,37 @@
   },
   "releases": [
     {
+      "versionCode": 67,
+      "versionName": "1.2.45",
+      "date": "2026-10-11",
+      "highlights": [
+        {
+          "title": "Far more to watch in the Library",
+          "body": "The MovieHouse Library now brings in its whole collection — thousands of movies and series, newest first — and keeps itself up to date every hour."
+        },
+        {
+          "title": "Platforms that are never empty",
+          "body": "Every platform logo on the Home now opens to titles you can play. A platform appears as soon as it has something to watch."
+        },
+        {
+          "title": "One search, the best match first",
+          "body": "Library titles now sit in the same search list as everything else, ranked the same way, so the exact title you typed is at the top. A title you can already watch appears once, not twice."
+        },
+        {
+          "title": "Download Library titles",
+          "body": "Library movies and episodes can now be saved for offline viewing, with the same progress bar and notification as every other download."
+        },
+        {
+          "title": "For you, under every Library title",
+          "body": "Library titles now show a For you row of similar titles in the same language, just like the rest of the app."
+        },
+        {
+          "title": "More copies that play",
+          "body": "When a Library title has no fast copy yet, it still plays straight away from a backup copy, and a faster one is prepared for next time."
+        }
+      ]
+    },
+    {
       "versionCode": 66,
       "versionName": "1.2.44",
       "date": "2026-10-10",

@@ -239,12 +239,17 @@ private fun DashboardTab(bottomInset: Dp) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(s.liveCount.toString(), "Live now", accent = MhGreen, sub = "last ${s.liveWindowMs / 60000} min", modifier = Modifier.weight(1f))
                 StatTile(s.dau.toString(), "Active today", sub = "${minutesOf(todaySec)} in app", modifier = Modifier.weight(1f))
-                StatTile(s.wau.toString(), "This week", modifier = Modifier.weight(1f))
+                StatTile(s.wau.toString(), "This week", sub = partialSince(s.dataSince, 7), modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(s.mau.toString(), "This month", modifier = Modifier.weight(1f))
-                StatTile((o?.users ?: 0).toString(), "All accounts", sub = "${o?.newToday ?: 0} new today", modifier = Modifier.weight(1f))
+                StatTile(s.mau.toString(), "This month", sub = partialSince(s.dataSince, 30), modifier = Modifier.weight(1f))
+                // "New today" is the Bangladesh day since midnight; unconfirmed sign-ups are named, not hidden
+                StatTile(
+                    (o?.users ?: 0).toString(), "All accounts",
+                    sub = "${o?.newToday ?: 0} new today" + if ((o?.unverified ?: -1) > 0) " · ${o?.unverified} unconfirmed" else "",
+                    modifier = Modifier.weight(1f),
+                )
                 StatTile((o?.banned ?: 0).toString(), "Blocked", accent = if ((o?.banned ?: 0) > 0) MhRed else Color.White, modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(4.dp))
@@ -721,6 +726,20 @@ private fun userLine(u: AdminUser): String {
 }
 
 /** "android"/66 → "Phone 1.2.44 (66)", "tv"/9 → "TV 1.2.6 (9)"; unknown codes keep the number. */
+/**
+ * "since 10 Oct" under the week/month tiles while usage has been recorded for fewer days than the tile
+ * covers (recording began 2026-10-10, so on that day today, week and month were all the same number).
+ */
+private fun partialSince(dataSince: String?, days: Int): String? {
+    val d = dataSince ?: return null
+    val bd = java.util.TimeZone.getTimeZone("GMT+06:00")
+    val iso = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = bd }
+    val start = runCatching { iso.parse(d) }.getOrNull() ?: return null
+    val windowStart = iso.format(Date(System.currentTimeMillis() - (days - 1) * 86_400_000L))
+    if (d <= windowStart) return null
+    return "since " + java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).apply { timeZone = bd }.format(start)
+}
+
 private fun versionLabel(platform: String, code: Int): String {
     val who = when (platform) { "tv" -> "TV"; "web" -> "Web"; else -> "Phone" }
     val name = if (platform == "tv") TV_VERSION_NAMES[code] else PHONE_VERSION_NAMES[code]

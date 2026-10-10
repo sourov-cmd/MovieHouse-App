@@ -11,7 +11,7 @@
 //   GET  /api/lib/play?num=&se=               {play:{files:[...]}}        (0 = a film)
 //   GET  /api/lib/new?limit=&lang=            {items}                     newest playable titles
 //   GET  /api/lib/match?title=&type=&year=&lang=   {item|null}            the one same work, or nothing
-//   GET  /api/lib/ott                         {items:[{slug,name,n}]}     the platforms the source names
+//   GET  /api/lib/ott                         {items:[{slug,name,n,p}]}   the platforms the source names (n = indexed titles, p = playable)
 //   GET  /api/lib/browse?ott=&cat=&lang=&type=&page=&limit=   {items,page,hasMore}
 //   GET  /logo/<slug>.png                     public; a platform logo from lib_assets (PUT /asset/<k> with x-lib-key stores one)
 //   GET  /health                              {ok, titles, files, playable, updatedAt}
@@ -21,7 +21,17 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-09-1";
+export const BUILD = "mh-lib-2026-10-10-gu";
+/*
+ * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
+ * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
+ * `pl`: 1 (apps up to 1.2.44, which cannot play the Drive copies) or 2 (1.2.45 and later).
+ */
+const PL = (v) => (Number(v) === 2 ? 2 : 1);
+// pl=1 keeps the equality the (playable, adult, first_seen) index walks in order; pl=2 walks
+// lib_titles_seen (first_seen DESC) and filters, so a "newest first" page stops after `limit` rows
+// instead of sorting the whole catalogue (D1 bills every row read).
+const PLAY_SQL = (pl) => (PL(pl) === 2 ? "+playable BETWEEN 1 AND 2" : "playable=1");
 
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store", ...extra } });
@@ -68,7 +78,7 @@ async function seasonsOf(db, num) {
   return (f.results || []).map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) }));
 }
 
-export async function libSearch(db, q, limit = 30, family = false) {
+export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
   const needle = (q || "").trim();
   if (needle.length < 2) return [];
   const fam = family ? " AND adult=0" : "";
@@ -77,7 +87,7 @@ export async function libSearch(db, q, limit = 30, family = false) {
     const match = ftsQuery(needle, join);
     if (!match) return [];
     const r = await db.prepare(
-      `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?)${fam} ORDER BY playable DESC, (lower(title) LIKE ?) DESC, first_seen DESC LIMIT ?`,
+      `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?) AND ${PLAY_SQL(pl)}${fam} ORDER BY (lower(title) LIKE ?) DESC, (playable=1) DESC, first_seen DESC LIMIT ?`,
     ).bind(match, prefix, limit).all();
     const rows = r.results || [];
     if (rows.length || !/\s/.test(needle)) return rows.map((x) => itemOf(x));
@@ -111,31 +121,62 @@ export async function libPlay(db, num, se) {
   return { num: Number(t.num), type: Number(t.type), title: t.title, year: t.year, language: t.language, season: Number(t.type) === 2 ? (se || 1) : 0, files };
 }
 
-export async function libNew(db, limit = 24, lang = "") {
+export async function libNew(db, limit = 24, lang = "", pl = 1) {
   const where = lang ? " AND language LIKE ?" : "";
   const args = lang ? [`${lang}%`, limit] : [limit];
-  const r = await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE playable=1 AND adult=0${where} ORDER BY first_seen DESC LIMIT ?`).bind(...args).all();
+  const r = await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0${where} ORDER BY first_seen DESC LIMIT ?`).bind(...args).all();
   return (r.results || []).map((x) => itemOf(x));
 }
 
-export async function libMatch(db, title, type, year, lang) {
+export async function libMatch(db, title, type, year, lang, pl = 1) {
   const want = normTitle(title);
   if (!want) return null;
-  const cands = (await libSearch(db, title, 20)).filter((c) => c.type === type && c.playable && normTitle(c.title) === want);
+  const cands = (await libSearch(db, title, 20, false, pl)).filter((c) => c.type === type && c.playable && normTitle(c.title) === want);
   const byYear = cands.filter((c) => !year || !c.year || Math.abs(Number(c.year) - Number(year)) <= 1);
   const byLang = lang ? byYear.filter((c) => !c.language || sameLang(c.language.split(/[&,(]/)[0], lang)) : byYear;
   return byLang.length === 1 ? byLang[0] : null;
 }
 
-export async function libOtt(db) {
-  const r = await db.prepare("SELECT ott FROM lib_titles WHERE playable=1 AND adult=0 AND ott IS NOT NULL AND ott<>''").all();
+/**
+ * The platforms the source names, for the Home logo row: only titles that play count, and a platform
+ * with none is left out (owner, 2026-10-10: show only the platforms that have videos, so no logo opens
+ * on an empty page). `n` and `p` are the same playable count (`p` kept for older readers).
+ */
+export async function libOtt(db, pl = 1) {
+  const r = await db.prepare(`SELECT ott FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ott IS NOT NULL AND ott<>''`).all();
   const count = new Map();
   for (const row of r.results || []) for (const name of splitList(row.ott)) count.set(name, (count.get(name) || 0) + 1);
-  return [...count.entries()].map(([name, n]) => ({ slug: slugOf(name), name, n })).sort((a, b) => b.n - a.n);
+  return [...count.entries()].map(([name, n]) => ({ slug: slugOf(name), name, n, p: n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
 
-export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30 }) {
-  const where = ["playable=1", "adult=0"];
+/**
+ * "For you" under a Library title: other playable titles of the same kind and language, most shared
+ * genres first, newest among equals. Never the title itself.
+ */
+export async function libMore(db, num, pl = 1, limit = 20) {
+  const t = await db.prepare("SELECT num, type, genres, language, cats, ott FROM lib_titles WHERE num=?").bind(num).first();
+  if (!t) return [];
+  const genres = splitList(t.genres).slice(0, 4);
+  const lang = (splitList((t.language || "").replace(/[&(]/g, ","))[0] || "").slice(0, 20);
+  const where = [`${PLAY_SQL(pl)}`, "adult=0", "num<>?", "type=?"];
+  const args = [num, Number(t.type)];
+  if (lang) { where.push("language LIKE ?"); args.push(`%${lang}%`); }
+  if (genres.length) { where.push("(" + genres.map(() => "genres LIKE ?").join(" OR ") + ")"); args.push(...genres.map((g) => `%${g}%`)); }
+  let rows = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${where.join(" AND ")} ORDER BY first_seen DESC LIMIT 80`).bind(...args).all()).results || [];
+  if (rows.length < 6 && lang) {
+    // a rare language: the same kind and language, any genre
+    const more = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND num<>? AND type=? AND language LIKE ? ORDER BY first_seen DESC LIMIT 40`).bind(num, Number(t.type), `%${lang}%`).all()).results || [];
+    const seen = new Set(rows.map((r) => r.num));
+    rows = rows.concat(more.filter((r) => !seen.has(r.num)));
+  }
+  const want = new Set(genres.map((g) => g.toLowerCase()));
+  const shared = (r) => splitList(r.genres).filter((g) => want.has(g.toLowerCase())).length;
+  rows.sort((a, b) => shared(b) - shared(a) || Number(b.first_seen || 0) - Number(a.first_seen || 0));
+  return rows.slice(0, limit).map((x) => itemOf(x));
+}
+
+export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30, pl = 1 }) {
+  const where = [PLAY_SQL(pl), "adult=0"];
   const args = [];
   if (ott) { where.push("(',' || lower(replace(ott, ', ', ',')) || ',') LIKE ?"); args.push(`%,${ott.toLowerCase().replace(/-/g, " ")},%`); }
   if (cat) { where.push("(',' || lower(cats) || ',') LIKE ?"); args.push(`%,${cat.toLowerCase().replace(/-/g, " ")},%`); }
@@ -163,7 +204,7 @@ export async function ingestTitle(db, t, now) {
     size_mb: f.size_mb ?? null, label: f.label || null, lang: f.lang || null, host: f.host || null, url: f.url || null, sub_url: f.sub_url || null, bytes: f.bytes ?? null,
   }));
   const episodes = (t.episodes || []).map((e) => ({ season: Number(e.season), ep: Number(e.ep), name: e.name || null, aired: e.aired || null, runtime: e.runtime ?? null, lang: e.lang || null }));
-  const playable = files.some((f) => f.host === "r2" && f.url) ? 1 : 0;
+  const playable = files.some((f) => f.host === "r2" && f.url) ? 1 : files.some((f) => f.host === "gu") ? 2 : 0;
   const cats = [...new Set([...splitList(t.badges).filter((b) => !/^(web-?dl|bluray|webrip|hdrip|hdtv|cam|dvdrip|hdts|pre-?dvd|brrip)$/i.test(b)), ...splitList(t.cats)])].join(",");
   const fh = await blockHash(files);
   const eh = await blockHash(episodes);
@@ -278,10 +319,11 @@ export default {
     const num = Number(url.searchParams.get("num") || 0);
     const limit = Math.min(60, Math.max(1, Number(url.searchParams.get("limit") || 30)));
     const db = env.LIB;
+    const pl = PL(url.searchParams.get("pl"));
     try {
       if (fn === "search") {
         const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
-        return json({ items: q ? await libSearch(db, q, limit, url.searchParams.get("family") === "1") : [] }, 200, SHORT);
+        return json({ items: q ? await libSearch(db, q, limit, url.searchParams.get("family") === "1", pl) : [] }, 200, SHORT);
       }
       if (fn === "title") {
         if (!(num >= LIB_BASE)) return json({ error: "bad_num" }, 400);
@@ -293,19 +335,23 @@ export default {
         const play = await libPlay(db, num, Math.max(0, Number(url.searchParams.get("se") || 0)));
         return play ? json({ play }, 200, SHORT) : json({ error: "not_found" }, 404);
       }
-      if (fn === "new") return json({ items: await libNew(db, limit, (url.searchParams.get("lang") || "").trim().slice(0, 30)) }, 200, SHORT);
+      if (fn === "new") return json({ items: await libNew(db, limit, (url.searchParams.get("lang") || "").trim().slice(0, 30), pl) }, 200, SHORT);
       if (fn === "match") {
         const title = (url.searchParams.get("title") || "").trim().slice(0, 200);
         const type = url.searchParams.get("type") === "tv" || url.searchParams.get("type") === "2" ? 2 : 1;
         const year = Number(url.searchParams.get("year") || 0) || null;
         const lang = (url.searchParams.get("lang") || "").trim().slice(0, 30) || null;
-        return json({ item: title ? await libMatch(db, title, type, year, lang) : null }, 200, SHORT);
+        return json({ item: title ? await libMatch(db, title, type, year, lang, pl) : null }, 200, SHORT);
       }
-      if (fn === "ott") return json({ items: await libOtt(db) }, 200, { "cache-control": "private, max-age=1800" });
+      if (fn === "more") {
+        if (!(num >= LIB_BASE)) return json({ error: "bad_num" }, 400);
+        return json({ items: await libMore(db, num, pl, Math.min(30, limit)) }, 200, SHORT);
+      }
+      if (fn === "ott") return json({ items: await libOtt(db, pl) }, 200, { "cache-control": "private, max-age=1800" });
       if (fn === "browse") {
         return json(await libBrowse(db, {
           ott: (url.searchParams.get("ott") || "").slice(0, 40), cat: (url.searchParams.get("cat") || "").slice(0, 40), lang: (url.searchParams.get("lang") || "").slice(0, 30),
-          type: url.searchParams.get("type") || "", page: Math.max(1, Number(url.searchParams.get("page") || 1)), limit,
+          type: url.searchParams.get("type") || "", page: Math.max(1, Number(url.searchParams.get("page") || 1)), limit, pl,
         }), 200, SHORT);
       }
       return json({ error: "not_found" }, 404);

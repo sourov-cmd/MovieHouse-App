@@ -188,11 +188,17 @@ async function adOverview(env) {
       return 0;
     }
   };
-  const [users, newToday, new7d, banned, activeSessions, devices, dlActive, dlToday, codes1h, failed1h] =
+  // "New today" is the Bangladesh day (activity_tz_min), not the last 24 hours, and never counts an account
+  // that was deleted (2026-10-10: the tile said 39 at 13:00 BD time when 19 had signed up since midnight).
+  const tz = acTzMin(await mhConfig(env));
+  const [day0] = acDays(now, tz, 1);
+  const [day6] = acDays(now, tz, 7);
+  const midnight = (d) => Date.parse(d + "T00:00:00Z") - tz * 60_000;
+  const [users, newToday, new7d, banned, activeSessions, devices, dlActive, dlToday, codes1h, failed1h, unverified] =
     await Promise.all([
       one("SELECT COUNT(*) FROM users WHERE status != 'deleted'"),
-      one("SELECT COUNT(*) FROM users WHERE created > ?", now - DAY),
-      one("SELECT COUNT(*) FROM users WHERE created > ?", now - 7 * DAY),
+      one("SELECT COUNT(*) FROM users WHERE created >= ? AND status != 'deleted'", midnight(day0)),
+      one("SELECT COUNT(*) FROM users WHERE created >= ? AND status != 'deleted'", midnight(day6)),
       one("SELECT COUNT(*) FROM users WHERE status = 'banned'"),
       one("SELECT COUNT(*) FROM sessions WHERE revoked = 0 AND expires > ?", now),
       one("SELECT COUNT(*) FROM devices WHERE revoked = 0"),
@@ -200,6 +206,8 @@ async function adOverview(env) {
       one("SELECT COUNT(*) FROM downloads WHERE created > ?", now - DAY),
       one("SELECT COUNT(*) FROM auth_codes WHERE created > ?", now - HOUR),
       one("SELECT COALESCE(SUM(attempts),0) FROM auth_codes WHERE created > ?", now - HOUR),
+      // accounts that never confirmed their e-mail: counted in "All accounts", shown beside it
+      one("SELECT COUNT(*) FROM users WHERE status != 'deleted' AND COALESCE(email_verified, 0) = 0"),
     ]);
 
   let topIps = [];
@@ -225,7 +233,7 @@ async function adOverview(env) {
 
   return adJson({
     ok: true,
-    stats: { users, newToday, new7d, banned, activeSessions, devices, dlActive, dlToday, codes1h, failed1h },
+    stats: { users, newToday, new7d, banned, activeSessions, devices, dlActive, dlToday, codes1h, failed1h, unverified, verified: Math.max(0, users - unverified) },
     topIps,
     topTitles,
     config: await mhConfig(env, true),
@@ -363,7 +371,7 @@ async function adStats(env, url) {
   const all = async (sql, ...args) => {
     try { return (await env.STORE.prepare(sql).bind(...args).all()).results || []; } catch { return []; }
   };
-  const [rows, live, newUsers, topTitles, totals, versions] = await Promise.all([
+  const [rows, live, newUsers, topTitles, totals, versions, since] = await Promise.all([
     all("SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days WHERE day >= ?", dayList[0]),
     all(
       `SELECT a.user_id, u.email, a.platform, a.device_id, a.app_version, a.last_at, a.seconds, d.name AS device
@@ -371,7 +379,7 @@ async function adStats(env, url) {
         WHERE a.day >= ? AND a.last_at > ? ORDER BY a.last_at DESC LIMIT 200`,
       dayList[Math.max(0, dayList.length - 2)], now - AC_LIVE_WINDOW_MS
     ),
-    all("SELECT created FROM users WHERE created > ?", now - days * DAY),
+    all("SELECT created FROM users WHERE created > ? AND status != 'deleted'", now - days * DAY),
     all(
       `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
          FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
@@ -390,6 +398,9 @@ async function adStats(env, url) {
       "SELECT platform, app_version, COUNT(*) AS n FROM devices WHERE revoked = 0 AND last_seen > ? GROUP BY platform, app_version ORDER BY n DESC",
       now - 30 * DAY
     ),
+    // the first day usage was recorded at all: a week or month that starts before it is not a full week or
+    // month (2026-10-10: today, this week and this month all said 67 because recording began that day)
+    all("SELECT MIN(day) AS d FROM activity_days"),
   ]);
 
   const byDay = new Map(dayList.map((d) => [d, { day: d, users: new Set(), seconds: 0, opens: 0, android: new Set(), tv: new Set(), web: new Set() }]));
@@ -459,6 +470,7 @@ async function adStats(env, url) {
     liveCount: liveUserCount,
     live: liveUsers.slice(0, 60),
     dau: usersToday.size, wau: users7.size, mau: users30.size,
+    dataSince: (since[0] && since[0].d) || null,
     active: { today: usersToday.size, week: users7.size, month: users30.size },
     today: series[series.length - 1],
     series,

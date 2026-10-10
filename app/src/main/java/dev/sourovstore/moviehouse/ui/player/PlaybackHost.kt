@@ -1171,7 +1171,7 @@ object PlaybackHost {
                 else DefaultMediaSourceFactory(dev.sourovstore.moviehouse.download.OfflineSubs.readFactory(ac))
                     .createMediaSource(dev.sourovstore.moviehouse.download.OfflineSubs.attach(ac, off.id, off.toMediaItem()))
             )
-        } else p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
+        } else p.setMediaSource(DefaultMediaSourceFactory(http, extractorsFor(s.reason)).createMediaSource(item))
         applyQualityCap(p)
         applyAudioPreference(p)
         p.prepare()

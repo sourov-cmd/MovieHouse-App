@@ -43,9 +43,17 @@ async function memo(key, ttl, fetcher) {
   return v;
 }
 
+/**
+ * Which Library titles this caller can play: 1 = direct files only (every app up to 1.2.44 and the TV app),
+ * 2 = also the Drive-only titles (phone 1.2.45+, which plays an unseekable stream without stalling). worker.js
+ * sets env.LIB_PL per request; every memo key carries it so the two kinds of caller never share an answer.
+ */
+export const plOf = (env) => (Number(env.LIB_PL) === 2 ? 2 : 1);
+
 async function site(env, fn, params) {
   if (!env.LIB_BASE) throw new Error("lib_unconfigured");
   const u = new URL(env.LIB_BASE.replace(/\/+$/, "") + "/api/lib/" + fn);
+  if (plOf(env) === 2) u.searchParams.set("pl", "2");
   for (const [k, v] of Object.entries(params || {})) if (v != null && v !== "") u.searchParams.set(k, String(v));
   const r = await fetch(u.toString(), { headers: { "x-mh-lib-key": env.LIB_KEY || "", "user-agent": "MovieHouse-Gateway/2", accept: "application/json" }, signal: AbortSignal.timeout(12000) });
   if (r.status === 404) return null;
@@ -85,7 +93,7 @@ export async function routeLibSearch(env, url) {
   const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
   if (q.length < 2) return json({ query: q, page: 1, totalPages: 1, results: [] });
   const family = url.searchParams.get("family") === "1";
-  const r = await memo(`search:${family ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => site(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
+  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => site(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
   let results = (r?.items || []).map(card);
   if (family) results = results.filter((c) => !c.adult && !c.mature && !c.unrated);
   return json({ query: q, page: 1, totalPages: 1, results }, 200, { "cache-control": "public, max-age=600" });
@@ -94,7 +102,7 @@ export async function routeLibSearch(env, url) {
 export async function routeLibNew(env, url) {
   const lang = (url.searchParams.get("lang") || "").trim().slice(0, 30);
   const limit = Math.min(40, Math.max(1, Number(url.searchParams.get("limit") || 24)));
-  const r = await memo(`new:${lang}:${limit}`, TITLE_TTL_S, () => site(env, "new", { lang, limit }));
+  const r = await memo(`new:${plOf(env)}:${lang}:${limit}`, TITLE_TTL_S, () => site(env, "new", { lang, limit }));
   return json({ id: "lib-new", title: lang ? `New ${lang} — MovieHouse Library` : "New — MovieHouse Library", items: (r?.items || []).map(card), page: 1, hasMore: false }, 200, { "cache-control": "public, max-age=900" });
 }
 
@@ -104,13 +112,13 @@ export async function routeLibMatch(env, url) {
   const year = url.searchParams.get("year") || "";
   const lang = url.searchParams.get("lang") || "";
   if (!title) return json({ card: null });
-  const r = await memo(`match:${type}:${year}:${lang}:${title.toLowerCase()}`, TITLE_TTL_S, () => site(env, "match", { title, type, year, lang }));
+  const r = await memo(`match:${plOf(env)}:${type}:${year}:${lang}:${title.toLowerCase()}`, TITLE_TTL_S, () => site(env, "match", { title, type, year, lang }));
   return json({ card: r?.item ? card(r.item) : null }, 200, { "cache-control": "public, max-age=600" });
 }
 
 /** The platforms the source names, most titles first: the Home logo row. The logo is a public file on the Library worker. */
 export async function routeLibOtt(env, url) {
-  const r = await memo("ott", TITLE_TTL_S, () => site(env, "ott", {}));
+  const r = await memo(`ott:${plOf(env)}`, TITLE_TTL_S, () => site(env, "ott", {}));
   const base = (env.LIB_BASE || "").replace(/\/+$/, "");
   const items = (r?.items || []).filter((x) => x.n >= 1).map((x) => ({ slug: x.slug, name: x.name, count: x.n, logo: `${base}/logo/${x.slug}.png` }));
   return json({ items }, 200, { "cache-control": "public, max-age=1800" });
@@ -123,9 +131,17 @@ export async function routeLibBrowse(env, url) {
   const type = (url.searchParams.get("type") || "").trim().slice(0, 5);
   const page = Math.max(1, Number(url.searchParams.get("page") || 1));
   const limit = Math.min(40, Math.max(1, Number(url.searchParams.get("limit") || 30)));
-  const r = await memo(`browse:${ott}:${cat}:${lang}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => site(env, "browse", { ott, cat, lang, type, page, limit }));
+  const r = await memo(`browse:${plOf(env)}:${ott}:${cat}:${lang}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => site(env, "browse", { ott, cat, lang, type, page, limit }));
   const name = ott ? ott.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : cat ? cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "MovieHouse Library";
   return json({ id: `lib-${ott || cat || lang || "all"}`, title: name, items: (r?.items || []).map(card), page, hasMore: !!r?.hasMore }, 200, { "cache-control": "public, max-age=600" });
+}
+
+/** "For you" under a Library title: the index's own like-this list (same kind and language, shared genres). */
+export async function routeLibMore(env, url) {
+  const id = Number(url.searchParams.get("id") || 0);
+  if (!isLibId(id)) return json({ id: "lib-more", title: "For you", items: [], page: 1, hasMore: false });
+  const r = await memo(`more:${plOf(env)}:${id}`, TITLE_TTL_S, () => site(env, "more", { num: id, limit: 20 }));
+  return json({ id: "lib-more", title: "For you", items: (r?.items || []).map(card), page: 1, hasMore: false }, 200, { "cache-control": "public, max-age=1800" });
 }
 
 export async function routeLibTitle(env, type, id) {
@@ -198,10 +214,88 @@ export async function prove(sources) {
   return got.filter(Boolean);
 }
 
+// ---------- the Drive-era copies (measured 2026-10-10) ----------
+// About half of the source's files live on Google Drive. For those the host's file page `/f/<fid>` names no
+// direct file; `/w/<fid>` names a signed video-downloads.googleusercontent.com link that plays from any network
+// but ignores Range (so the player streams it from the start and cannot seek), and `/d/<fid>` can be asked to
+// copy the file onto the host's own bucket (a POST; ready in about ten minutes), after which `/f/<fid>` names a
+// normal ranged R2 file. So: a direct copy if one exists now, else the Drive stream, and the copy is requested
+// so the next viewer gets a seekable file.
+const HOST = "https://new5.cinecloud.site";
+const DRIVE_TTL_S = 20 * 60;
+const GU_RE = /https:\/\/video-downloads\.googleusercontent\.com\/[^"'\s<>]+/;
+const R2_RE = /https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^"'\s<>]+/;
+const unent = (s) => s.replace(/&amp;/g, "&");
+
+async function hostPage(path) {
+  const r = await fetch(HOST + path, { headers: { "user-agent": MOBILE_UA, accept: "text/html" }, signal: AbortSignal.timeout(8000) });
+  return r.ok ? r.text() : "";
+}
+
+/** Ask the host to copy a Drive file onto its bucket (once per file per day; fire-and-forget). */
+async function requestCopy(fid) {
+  let cache = null;
+  try { cache = caches.default; } catch { cache = null; }
+  const k = new Request("https://lib-copy.moviehouse.internal/" + fid);
+  if (cache && await cache.match(k)) return;
+  try {
+    const page = await fetch(HOST + "/d/" + fid, { headers: { "user-agent": MOBILE_UA, accept: "text/html" }, signal: AbortSignal.timeout(8000) });
+    const html = await page.text();
+    const csrf = (/name="X-CSRF-TOKEN" content="([^"]+)"/.exec(html) || [])[1];
+    if (!csrf || /File Is Generated|being processed/.test(html)) return;
+    const cookie = (page.headers.getSetCookie ? page.headers.getSetCookie() : [page.headers.get("set-cookie") || ""]).map((c) => c.split(";")[0]).filter(Boolean).join("; ");
+    await fetch(HOST + "/d/" + fid, {
+      method: "POST", body: "csrf_test_name=" + encodeURIComponent(csrf), signal: AbortSignal.timeout(8000),
+      headers: { "user-agent": MOBILE_UA, cookie, "x-requested-with": "XMLHttpRequest", referer: HOST + "/d/" + fid, "content-type": "application/x-www-form-urlencoded; charset=UTF-8", accept: "application/json" },
+    });
+  } catch { /* the next play asks again tomorrow */ }
+  if (cache) await cache.put(k, new Response("1", { headers: { "cache-control": "public, max-age=86400" } })).catch(() => {});
+}
+
+/** This episode's (or film's) copies the index could not play directly, asked of the host now. At most 3. */
+export async function driveSources(files, ep, ctx) {
+  const want = (files || []).filter((f) => (f.host === "gu" || f.host === "r2") &&
+    !(ep && f.epFrom != null && !(Number(f.epFrom) <= ep && ep <= Number(f.epTo ?? f.epFrom))));
+  const rank = (f) => ({ 720: 0, 1080: 1, 480: 2, 2160: 3 }[Number(f.quality)] ?? 4) * 10 + (f.hevc ? 1 : 0);
+  want.sort((a, b) => rank(a) - rank(b));
+  const got = await Promise.all(want.slice(0, 3).map(async (f, i) => {
+    try {
+      const fp = await hostPage("/f/" + f.fid);
+      const r2 = R2_RE.exec(fp);
+      let url = r2 ? unent(r2[0]) : null;
+      let reason = "media";
+      if (!url || /\.(zip|rar|7z)(\?|$)/i.test(url)) {
+        const w = await hostPage("/w/" + f.fid);
+        const gu = GU_RE.exec(w);
+        if (!gu) return null;
+        url = unent(gu[0]);
+        reason = "no-range";
+        const copy = requestCopy(f.fid);
+        if (ctx) ctx.waitUntil(copy); else await copy;
+      }
+      const ok = await checkFile(url, { "User-Agent": MOBILE_UA }).catch(() => null);
+      if (!ok) return null;
+      const q = f.quality ? Number(f.quality) : null;
+      const mp4 = /\.mp4(\?|$)/i.test(url) || /mp4/.test(ok.mime || "");
+      return {
+        id: `lib:cf:${f.fid}:${reason === "no-range" ? "d" : "c"}`, provider: "library",
+        label: `Server ${i + 1}${f.lang ? " · " + f.lang : ""}${f.hevc ? " · HEVC" : ""}${reason === "no-range" ? " · Drive" : ""}`,
+        quality: q ? q + "p" : "Auto", height: q, type: mp4 ? "mp4" : "mkv", mime: mp4 ? "video/mp4" : "video/x-matroska",
+        bytes: ok.bytes || f.bytes || (f.sizeMb ? Math.round(f.sizeMb * 1048576) : null), url, headers: { "User-Agent": MOBILE_UA },
+        verified: true, ok: true, depth: "media", via: "gateway", codec: f.hevc ? "hevc" : null, subtitle: f.subUrl || null, reason: ok.ranged ? "media" : "no-range",
+      };
+    } catch { return null; }
+  }));
+  const out = got.filter(Boolean);
+  out.sort((a, b) => (a.reason === "no-range") - (b.reason === "no-range"));
+  return out;
+}
+
 export async function routeLibPlay(env, url, type, id, ctx) {
   const season = type === "tv" ? Math.max(1, Number(url.searchParams.get("season") || 1)) : null;
   const episode = type === "tv" ? Math.max(1, Number(url.searchParams.get("episode") || 1)) : null;
-  const ck = new Request(`https://lib-play.moviehouse.internal/${type}/${id}/${season || 0}/${episode || 0}`);
+  const pl = plOf(env);
+  const ck = new Request(`https://lib-play.moviehouse.internal/${pl}/${type}/${id}/${season || 0}/${episode || 0}`);
   let cache = null;
   try { cache = caches.default; } catch { cache = null; }
   if (cache) { const hit = await cache.match(ck); if (hit) return new Response(hit.body, { status: 200, headers: hit.headers }); }
@@ -209,7 +303,16 @@ export async function routeLibPlay(env, url, type, id, ctx) {
   if (!t?.item) return json({ error: "not_found" }, 404);
   const p = await memo(`play:${id}:${season || 0}`, TITLE_TTL_S, () => site(env, "play", { num: id, se: season || 0 }));
   const listed = sourcesOf(p?.play?.files || [], episode);
-  const sources = await prove(listed);
+  let sources = await prove(listed);
+  // The fallback (owner, 2026-10-10: "একটার সমস্যা হলে আরেকটাতো আছেই"): no direct file answered, so the
+  // file host is asked once more for this episode's copies — a direct copy made since the index was
+  // written, else a Drive stream — for callers that can play the latter (pl 2).
+  let drive = false;
+  if (!sources.length && pl === 2) {
+    const more = await driveSources(p?.play?.files || [], episode, ctx);
+    sources = more;
+    drive = more.some((s) => s.reason === "no-range");
+  }
   const body = {
     type, id: Number(id), season, episode, title: t.item.title, year: t.item.year ? String(t.item.year) : null,
     certification: t.item.cert || null, mature: !!t.item.mature,
@@ -217,7 +320,10 @@ export async function routeLibPlay(env, url, type, id, ctx) {
     sources, race: [], resolvedAt: Date.now(), ttlMs: PLAY_TTL_S * 1000,
     error: sources.length ? null : (listed.length ? "no_server" : (p?.play ? "no_file" : "not_found")),
   };
-  const res = json(body, 200, { "cache-control": `public, max-age=${PLAY_TTL_S}` });
+  // a Drive link is signed and short-lived: such an answer is kept 20 minutes, not 6 hours
+  const ttl = drive ? DRIVE_TTL_S : PLAY_TTL_S;
+  body.ttlMs = ttl * 1000;
+  const res = json(body, 200, { "cache-control": `public, max-age=${ttl}` });
   if (cache && sources.length) { const put = cache.put(ck, res.clone()); if (ctx) ctx.waitUntil(put); else await put.catch(() => {}); }
   return res;
 }

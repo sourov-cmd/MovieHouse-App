@@ -416,6 +416,12 @@ fun DetailScreen(
     var mbMore by remember(d.id) { mutableStateOf<List<Card>>(emptyList()) }
     LaunchedEffect(d.id, mbCard?.mbId, tmdbMore.size) {
         if (tmdbMore.isNotEmpty()) return@LaunchedEffect
+        // A Library title: its own index's like-this list (see Api.libMore).
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(d.id)) {
+            mbMore = runCatching { Api.libMore(d.id) }.getOrNull().orEmpty()
+                .filter { it.id != d.id && !Settings.hidden(it.adult, it.mature, it.unrated) }
+            return@LaunchedEffect
+        }
         val sid = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId ?: return@LaunchedEffect
         val hits = runCatching {
             MovieBoxClient.moreLikeThis(
@@ -465,7 +471,14 @@ fun DetailScreen(
         }
         ).dp
 
-    downloadFor?.let { t ->
+    // A Library title has no MovieBox subject: its own plain files (ui.downloads.LibraryDownloadSheet).
+    if (dev.sourovstore.moviehouse.data.Lib.isLib(d.id)) downloadFor?.let { t ->
+        dev.sourovstore.moviehouse.ui.downloads.LibraryDownloadSheet(
+            type = d.type, id = d.id, title = shownTitle, poster = d.poster,
+            runtimeMin = t.runtimeMin ?: d.runtime, season = t.season, episode = t.episode,
+            episodeTitle = t.episodeTitle, dockTop = sheetDockTop, onClose = { downloadFor = null },
+        )
+    } else downloadFor?.let { t ->
         DownloadSheet(
             type = d.type,
             tmdbId = d.id,

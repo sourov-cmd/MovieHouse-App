@@ -39,6 +39,19 @@ SITE = "https://cinefreak.net"
 UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 DB_PATH = os.environ.get("LIB_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib-index.sqlite"))
 CONC = int(os.environ.get("LIB_CONCURRENCY", "6"))
+RCONC = int(os.environ.get("LIB_RESOLVE_CONCURRENCY", "8"))
+QUIET = os.environ.get("LIB_QUIET") == "1"          # public logs: counts only, never names or links
+DAILY_ROWS = int(os.environ.get("LIB_DAILY_ROWS", "90000"))   # D1 free plan: 100k rows written/day; estimate is ~1.15x real, so ~78k real
+
+
+def deadline_of(name: str) -> float:
+    """Epoch seconds from env (LIB_<name>_BY), or never."""
+    v = os.environ.get(f"LIB_{name}_BY")
+    return float(v) if v else float("inf")
+
+
+def say(msg: str, private: str = "") -> None:
+    print(msg if QUIET or not private else f"{msg} {private}", flush=True)
 LIB_BASE_NUM = 2_000_000_000
 
 # every category the site's menu lists (2026-10-08); the crawl also follows any /category/ link it meets
@@ -409,7 +422,7 @@ def crawl_cards(conn, cats: list[str], full: bool, max_pages: int | None, recent
             try:
                 html = fetch(url)
             except Exception as e:  # noqa: BLE001
-                print(f"[cards] {cat} p{page}: {e}", file=sys.stderr)
+                say(f"[cards] {cat} p{page}: fetch failed")
                 break
             if last is None:
                 last = max_page(html)
@@ -488,6 +501,11 @@ def cmd_crawl(args):
         slugs = crawl_cards(conn, cats, args.full, args.max_pages, args.recent_hours)
     if args.slugs:
         slugs = list(dict.fromkeys(slugs + args.slugs.split(",")))
+    # pages seen on a card walk but never read (a run that ran out of time) are always picked up
+    known = set(slugs)
+    for r in conn.execute("SELECT slug FROM titles WHERE fetched_at IS NULL OR (err IS NOT NULL AND fetched_at < ?) ORDER BY rowid DESC", (int(time.time()) - 6 * 3600,)):
+        if r["slug"] not in known:
+            slugs.append(r["slug"]); known.add(r["slug"])
     # series still airing are re-read on every delta run (new episodes do not move the card)
     if not args.full:
         for r in conn.execute("SELECT slug FROM titles WHERE type='tv' AND (status IS NULL OR status NOT LIKE '%All Episodes%') AND fetched_at < ?", (int(time.time()) - args.series_recheck_hours * 3600,)):
@@ -496,14 +514,20 @@ def cmd_crawl(args):
     print(f"[titles] {len(slugs)} pages to fetch")
     changed = 0
     done = 0
-    with ThreadPoolExecutor(max_workers=CONC) as ex:
+    by = deadline_of("CRAWL")
+    ex = ThreadPoolExecutor(max_workers=CONC)
+    try:
         futs = [ex.submit(fetch_title, s) for s in slugs]
         for fut in as_completed(futs):
+            if time.time() > by:
+                say(f"[titles] time budget reached at {done}/{len(slugs)}; the rest waits for the next run")
+                for f in futs: f.cancel()
+                break
             slug, t, err = fut.result()
             done += 1
             if err:
                 conn.execute("UPDATE titles SET err=?, fetched_at=COALESCE(fetched_at, 0) WHERE slug=?", (err, slug))
-                print(f"[titles] {slug}: {err}", file=sys.stderr)
+                say("[titles] one page failed", f"{slug}: {err}")
             else:
                 if store_title(conn, t):
                     changed += 1
@@ -511,6 +535,8 @@ def cmd_crawl(args):
                 conn.commit()
                 time.sleep(0.4)  # a window for the resolve and the push, which share the file
                 print(f"[titles] {done}/{len(slugs)} ({changed} changed)", flush=True)
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
     conn.commit()
     print(f"[titles] done: {done} fetched, {changed} changed")
     if args.resolve:
@@ -522,6 +548,13 @@ def resolve_one(fid: str, watch: int) -> tuple[str, dict]:
     try:
         f = parse_file_page(fetch(f"https://new5.cinecloud.site/f/{fid}"))
         out.update(f)
+        if f["host"] == "gd":
+            # A Drive copy: '/w/<fid>' names a fresh googleusercontent link (works from any network, no
+            # ranges) for the newer uploads; the oldest point at a Drive id that is gone. Only the class is
+            # kept: the gateway asks /w/ again at play time, because the link is signed and short-lived.
+            w = fetch(f"https://new5.cinecloud.site/w/{fid}")
+            out["host"] = "gu" if "video-downloads.googleusercontent.com" in w else ("gdid" if "download.aspx?id=" in w else "gd")
+            return fid, out
         if watch:
             try:
                 w = parse_watch_page(fetch(f"https://new5.cinecloud.site/x/{fid}"))
@@ -545,8 +578,12 @@ def resolve_one(fid: str, watch: int) -> tuple[str, dict]:
 
 def cmd_resolve(args):
     conn = db()
-    rows = conn.execute("SELECT fid, watch FROM files WHERE resolved_at IS NULL OR (host='unknown' AND resolved_at < ?) ORDER BY rowid DESC LIMIT ?",
-                        (int(time.time()) - 86400, args.limit)).fetchall()
+    rows = conn.execute(
+        "SELECT f.fid, f.watch FROM files f LEFT JOIN titles t ON t.slug=f.slug "
+        "WHERE f.resolved_at IS NULL OR (f.host IN ('unknown') AND f.resolved_at < ?) OR (f.res_err IS NOT NULL AND f.resolved_at < ?) "
+        "ORDER BY COALESCE(t.published, '') DESC, f.watch DESC, f.rowid DESC LIMIT ?",
+        (int(time.time()) - 86400, int(time.time()) - 6 * 3600, args.limit)).fetchall()
+    by = deadline_of("RESOLVE")
     print(f"[resolve] {len(rows)} files", flush=True)
     n, pending = 0, []
 
@@ -564,15 +601,25 @@ def cmd_resolve(args):
                 conn.rollback()
                 time.sleep(1)
 
-    with ThreadPoolExecutor(max_workers=max(2, CONC // 2)) as ex:
-        for fid, out in ex.map(lambda r: resolve_one(r["fid"], r["watch"]), rows):
+    ex = ThreadPoolExecutor(max_workers=RCONC)
+    try:
+        futs = [ex.submit(resolve_one, r["fid"], r["watch"]) for r in rows]
+        for fut in as_completed(futs):
+            if time.time() > by:
+                say(f"[resolve] time budget reached at {n}/{len(rows)}")
+                for f in futs: f.cancel()
+                break
+            fid, out = fut.result()
             pending.append((out["host"], out["url"], out["sub_url"], out["bytes"], int(time.time()), out["err"], fid))
             n += 1
             if len(pending) >= 25:
                 flush()
                 print(f"[resolve] {n}/{len(rows)}", flush=True)
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
     flush()
     print(f"[resolve] done {n}", flush=True)
+    return n
 
 
 # ---------------------------------------------------------------- push
@@ -589,42 +636,88 @@ def title_payload(conn, slug: str) -> dict:
     }
 
 
+PLAYABLE_HOSTS = ("r2", "gu")
+
+
 def cmd_push(args):
     conn = db()
     base = (args.base or os.environ.get("LIB_BASE") or "").rstrip("/")
     key = args.key or os.environ.get("LIB_KEY") or ""
     if not base or not key:
         sys.exit("need --base and --key (or LIB_BASE / LIB_KEY)")
-    # a title is pushed when its page hash changed or any of its files got resolved since the last push
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    spent = int((conn.execute("SELECT v FROM meta WHERE k=?", (f"rows:{day}",)).fetchone() or [0])[0])
+    budget = DAILY_ROWS - spent
+    if budget <= 0:
+        say(f"[push] today's D1 write budget is used ({spent} est. rows); next push after 00:00 UTC")
+        return 0
+    # A title goes out once every file of it has been resolved (one write per title instead of two), and only
+    # when it can be played, or when the worker already holds it (so a title that lost its files is updated).
+    # Playable and newest first, so the titles users can watch land first when the day's budget runs out.
     rows = conn.execute(
-        "SELECT t.slug FROM titles t WHERE t.post_id IS NOT NULL AND t.title IS NOT NULL AND ("
-        "t.pushed_hash IS NULL OR t.pushed_hash != t.hash || ':' || COALESCE((SELECT MAX(resolved_at) FROM files f WHERE f.slug=t.slug), 0))"
-        " ORDER BY (SELECT COUNT(*) FROM files f WHERE f.slug=t.slug AND f.host='r2') DESC, t.rowid LIMIT ?", (args.limit,)).fetchall()
-    print(f"[push] {len(rows)} titles")
-    batch, sent = [], 0
+        "SELECT t.slug, (SELECT COUNT(*) FROM files f WHERE f.slug=t.slug) nf, (SELECT COUNT(*) FROM episodes e WHERE e.slug=t.slug) ne, "
+        "EXISTS(SELECT 1 FROM files f WHERE f.slug=t.slug AND f.host IN ('r2','gu')) pl FROM titles t "
+        "WHERE t.post_id IS NOT NULL AND t.title IS NOT NULL "
+        "AND NOT EXISTS(SELECT 1 FROM files f WHERE f.slug=t.slug AND f.resolved_at IS NULL) "
+        "AND (t.pushed_hash IS NULL OR t.pushed_hash != t.hash || ':' || COALESCE((SELECT MAX(resolved_at) FROM files f WHERE f.slug=t.slug), 0)) "
+        "AND (t.pushed_hash IS NOT NULL OR EXISTS(SELECT 1 FROM files f WHERE f.slug=t.slug AND f.host IN ('r2','gu'))) "
+        "ORDER BY pl DESC, COALESCE(t.published,'') DESC LIMIT ?", (args.limit,)).fetchall()
+    print(f"[push] {len(rows)} titles waiting; budget {budget} est. rows today")
+    batch, sent, used = [], 0, 0
+
     def flush():
-        nonlocal batch, sent
+        nonlocal batch, sent, used
         if not batch:
             return
-        body = json.dumps({"titles": batch}).encode()
-        req = urllib.request.Request(base + "/ingest", data=body, method="POST", headers={"content-type": "application/json", "x-lib-key": key, "user-agent": "MovieHouse-LibIndex/1"})
-        with urllib.request.urlopen(req, timeout=120) as r:
-            res = json.loads(r.read().decode())
+        body = json.dumps({"titles": [b[0] for b in batch]}).encode()
+        req = urllib.request.Request(base + "/ingest", data=body, method="POST", headers={"content-type": "application/json", "x-lib-key": key, "user-agent": "MovieHouse-LibIndex/2"})
+        for i in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    res = json.loads(r.read().decode())
+                break
+            except Exception as e:  # noqa: BLE001
+                if i == 3:
+                    raise
+                time.sleep(5 * (i + 1))
         if not res.get("ok"):
-            raise RuntimeError(f"ingest: {res}")
-        for p in batch:
+            raise RuntimeError(f"ingest: {str(res)[:300]}")
+        for p, cost in batch:
             mx = conn.execute("SELECT COALESCE(MAX(resolved_at),0) FROM files WHERE slug=?", (p["slug"],)).fetchone()[0]
             write_retry(conn, "UPDATE titles SET pushed_hash=? WHERE slug=?", (f"{p['hash']}:{mx}", p["slug"]))
+        # the worker's own count of rows it wrote; D1 billed 1.5x that (indexes, search table), measured 2026-10-10
+        used += max(int(int(res.get("written") or 0) * 1.7), len(batch))
+        conn.execute("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (f"rows:{day}", str(spent + used)))
         conn.commit()
         sent += len(batch)
-        print(f"[push] {sent}/{len(rows)} written={res.get('written')}")
+        print(f"[push] {sent}/{len(rows)} written={res.get('written')} est.rows today={spent + used}", flush=True)
         batch = []
+
     for r in rows:
-        batch.append(title_payload(conn, r["slug"]))
+        cost = int(1.7 * (2 + r["nf"] + r["ne"]))
+        if used + sum(c for _, c in batch) + cost > budget:
+            break
+        batch.append((title_payload(conn, r["slug"]), cost))
         if len(batch) >= args.batch:
             flush()
     flush()
+    if sent < len(rows):
+        say(f"[push] stopped at today's budget: {sent}/{len(rows)}; the rest goes tomorrow (00:00 UTC)")
     print(f"[push] done {sent}")
+    return sent
+
+
+def cmd_cycle(args):
+    """One scheduled run: crawl what changed, then resolve and push in rounds until the time budget is spent."""
+    cmd_crawl(args)
+    by = deadline_of("RESOLVE")
+    while time.time() < by - 60:
+        args.limit = args.round
+        n = cmd_resolve(args)
+        args.limit = 100000
+        cmd_push(args)
+        if n < args.round:
+            break
 
 
 def cmd_stats(args):
@@ -633,6 +726,8 @@ def cmd_stats(args):
     print("titles", q("SELECT COUNT(*) FROM titles"), "fetched", q("SELECT COUNT(*) FROM titles WHERE fetched_at>0"), "errors", q("SELECT COUNT(*) FROM titles WHERE err IS NOT NULL"))
     print("movies", q("SELECT COUNT(*) FROM titles WHERE type='movie'"), "series", q("SELECT COUNT(*) FROM titles WHERE type='tv'"), "episodes", q("SELECT COUNT(*) FROM episodes"))
     print("files", q("SELECT COUNT(*) FROM files"), "resolved", q("SELECT COUNT(*) FROM files WHERE resolved_at IS NOT NULL"))
+    print("titles playable (r2 or gu)", q("SELECT COUNT(DISTINCT slug) FROM files WHERE host IN ('r2','gu')"), "with r2", q("SELECT COUNT(DISTINCT slug) FROM files WHERE host='r2'"),
+          "pushed", q("SELECT COUNT(*) FROM titles WHERE pushed_hash IS NOT NULL"))
     for r in conn.execute("SELECT host, COUNT(*) n FROM files GROUP BY host"):
         print("  host", r["host"], r["n"])
     for r in conn.execute("SELECT year, COUNT(*) n, SUM(CASE WHEN EXISTS(SELECT 1 FROM files f WHERE f.slug=t.slug AND f.host='r2') THEN 1 ELSE 0 END) r2 FROM titles t WHERE fetched_at>0 GROUP BY year ORDER BY year DESC LIMIT 12"):
@@ -660,8 +755,15 @@ def main():
     p.add_argument("--base")
     p.add_argument("--key")
     p.add_argument("--limit", type=int, default=100000)
-    p.add_argument("--batch", type=int, default=40)
+    p.add_argument("--batch", type=int, default=25)
     p.set_defaults(fn=cmd_push)
+    y = sub.add_parser("cycle")
+    for a_, kw in (("--full", {"action": "store_true"}), ("--cats", {}), ("--slugs", {}), ("--max-pages", {"type": int}),
+                   ("--recent-hours", {"type": float, "default": 3.0}), ("--series-recheck-hours", {"type": float, "default": 12.0}),
+                   ("--titles-only", {"action": "store_true"}), ("--base", {}), ("--key", {}), ("--batch", {"type": int, "default": 25}),
+                   ("--round", {"type": int, "default": 1500})):
+        y.add_argument(a_, **kw)
+    y.set_defaults(fn=cmd_cycle, resolve=False, limit=100000)
     s = sub.add_parser("stats")
     s.set_defaults(fn=cmd_stats)
     args = ap.parse_args()

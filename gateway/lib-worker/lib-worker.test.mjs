@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import worker, { ingestTitle, libSearch, libMatch, libPlay, libTitle, libNew, libOtt, libBrowse, ftsQuery, normTitle } from "./lib-worker.js";
+import worker, { ingestTitle, libSearch, libMatch, libPlay, libTitle, libNew, libOtt, libBrowse, libMore, ftsQuery, normTitle } from "./lib-worker.js";
 
 const db = new DatabaseSync(":memory:");
 db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
@@ -127,7 +127,7 @@ test("play lists the files of a film (season 0) and of one season of a series", 
 
 test("ott and browse", async () => {
   const o = await libOtt(LIB);
-  assert.deepEqual(o, [{ slug: "chorki", name: "Chorki", n: 1 }]);
+  assert.deepEqual(o, [{ slug: "chorki", name: "Chorki", n: 1, p: 1 }]);
   const b = await libBrowse(LIB, { ott: "chorki", page: 1, limit: 10 });
   assert.equal(b.items.length, 1);
   assert.equal(b.items[0].corner, "Chorki");
@@ -135,6 +135,27 @@ test("ott and browse", async () => {
   assert.equal(c.items[0]?.num, 2000057201);
   const l = await libBrowse(LIB, { lang: "Bengali", type: "movie", page: 1, limit: 10 });
   assert.equal(l.items.length, 1);
+});
+
+test("Drive-only titles: playable 2, seen only by readers that pass pl=2; For you", async () => {
+  const drive = { ...film, num: 2000099001, slug: "drive-only-2025", title: "Drive Only Film", year: 2025, ott: "Hoichoi", genres: "Romance, Drama", hash: "d1",
+    files: [{ fid: "dd1", season: null, ep_from: null, ep_to: null, quality: 720, hevc: 0, size_mb: 900, label: "720p", lang: null, host: "gu", url: null, sub_url: null, bytes: null }] };
+  const dead = { ...drive, num: 2000099002, slug: "dead-2019", title: "Dead Film", hash: "d2", files: [{ ...drive.files[0], fid: "dd2", host: "gdid" }] };
+  await ingestTitle(LIB, drive, 1791600000);
+  await ingestTitle(LIB, dead, 1791600000);
+  assert.equal(db.prepare("SELECT playable FROM lib_titles WHERE num=2000099001").get().playable, 2);
+  assert.equal(db.prepare("SELECT playable FROM lib_titles WHERE num=2000099002").get().playable, 0);
+  assert.equal((await libSearch(LIB, "Drive Only")).length, 0, "old apps never see it");
+  assert.equal((await libSearch(LIB, "Drive Only", 30, false, 2))[0]?.num, 2000099001);
+  assert.equal((await libSearch(LIB, "Dead Film", 30, false, 2)).some((x) => x.num === 2000099002), false, "a title with nothing that plays is never listed");
+  assert.equal((await libOtt(LIB)).some((x) => x.slug === "hoichoi"), false, "an empty platform is left out");
+  assert.equal((await libOtt(LIB, 2)).find((x) => x.slug === "hoichoi")?.n, 1);
+  assert.equal((await libBrowse(LIB, { ott: "hoichoi", pl: 2 })).items.length, 1);
+  assert.equal((await libNew(LIB, 24, "", 1)).some((x) => x.num === 2000099001), false);
+  const more = await libMore(LIB, 2000057194, 2);
+  assert.equal(more[0]?.num, 2000099001, "same kind and language, shared genre");
+  assert.equal(more.some((x) => x.num === 2000057194), false, "never the title itself");
+  db.exec("DELETE FROM lib_titles WHERE num IN (2000099001, 2000099002); DELETE FROM lib_files WHERE fid IN ('dd1','dd2')");
 });
 
 test("the router: keys, ingest, health", async () => {

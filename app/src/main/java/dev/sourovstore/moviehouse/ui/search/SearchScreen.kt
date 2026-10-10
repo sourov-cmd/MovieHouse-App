@@ -209,14 +209,6 @@ fun SearchScreen(
         }
         loading = true
         delay(140)
-        val fromLibrary = launch {
-            if (!Sources.library) { libResults = emptyList(); return@launch }
-            val want = when (tab) { "Movie" -> "movie"; "TV" -> "tv"; "All" -> null; else -> { libResults = emptyList(); return@launch } }
-            val got = runCatching { Api.libSearch(q) }.getOrNull()?.results.orEmpty()
-                .filter { want == null || it.type == want }
-                .filterNot { Settings.hidden(it.adult, it.mature, it.unrated) }
-            if (query.trim() == q) libResults = got
-        }
         /*
          * Both libraries at once, the current one first among equals.
          *
@@ -235,10 +227,14 @@ fun SearchScreen(
          */
         var tmdb: List<Card> = emptyList()
         var origin: List<Card> = emptyList()
+        var lib: List<Card> = emptyList()
         fun show() {
             if (query.trim() != q) return
             val have = origin.map { c -> MovieBoxCards.norm(c.title) }.toSet()
-            val merged = origin + tmdb.filter { c -> MovieBoxCards.norm(c.title) !in have }
+            // The Library's titles in the same list and the same ranking, each work once (see LibMerge):
+            // an exact title is first whichever source holds it, never 17 swipes down.
+            val merged = origin + tmdb.filter { c -> MovieBoxCards.norm(c.title) !in have } +
+                dev.sourovstore.moviehouse.search.LibMerge.keep(lib, origin)
             results = merged.sortedWith(
                 // Playable first (owner, 2026-10-08): "Pressure Cooker" without a file sat
                 // above "Pressure Cooker [Bengali]" with one, and viewers who tapped the first
@@ -247,6 +243,14 @@ fun SearchScreen(
             )
             page = 1
             SearchMemory.put(q, tab, results, 1, more)
+        }
+        val fromLibrary = launch {
+            if (!Sources.library) { libResults = emptyList(); return@launch }
+            val want = when (tab) { "Movie" -> "movie"; "TV" -> "tv"; "All" -> null; else -> { libResults = emptyList(); return@launch } }
+            val got = runCatching { Api.libSearch(q) }.getOrNull()?.results.orEmpty()
+                .filter { want == null || it.type == want }
+                .filterNot { Settings.hidden(it.adult, it.mature, it.unrated) }
+            if (query.trim() == q) { lib = got; libResults = emptyList(); show() }
         }
         val fromTmdb = launch {
             // TMDB knows nothing of their tabs, so it is only asked for an unnarrowed search.
@@ -577,7 +581,7 @@ fun SearchScreen(
 
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(showing) { i, c ->
-                ResultRow(c, query.trim(), rank = if (query.isBlank() && !Sources.legacy && ranked.isNotEmpty()) i + 1 else null) {
+                ResultRow(c, query.trim(), rank = if (query.isBlank() && !Sources.legacy && ranked.isNotEmpty()) i + 1 else null, badge = if (c.source == "lib") "MH" else null) {
                     suggestOpen = false
                     // Remembered when a search actually leads somewhere, never on the way
                     // there: half-typed words would otherwise fill the list.
