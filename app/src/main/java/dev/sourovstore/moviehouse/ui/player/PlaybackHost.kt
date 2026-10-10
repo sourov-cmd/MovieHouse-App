@@ -421,7 +421,7 @@ object PlaybackHost {
          * Read here instead, once, so every surface of the one playback shows the same line.
          */
         override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
-            cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
+            cueText = CueClean.text(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
         }
 
         override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {

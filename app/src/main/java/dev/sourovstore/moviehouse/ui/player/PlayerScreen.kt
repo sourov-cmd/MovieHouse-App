@@ -987,7 +987,7 @@ fun PlayerScreen(
                 audioTrackGroups = audioGroups(tracks)
             }
             override fun onCues(cueGroup: CueGroup) {
-                cueText = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
+                cueText = CueClean.text(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
             }
             override fun onPlayerError(error: PlaybackException) {
                 // The copy's last segment is broken: that is the end (UpNext.isTailError).

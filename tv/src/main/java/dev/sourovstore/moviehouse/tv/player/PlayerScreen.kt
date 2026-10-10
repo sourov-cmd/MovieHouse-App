@@ -239,6 +239,15 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
                         setBottomPaddingFraction(0.06f)
                     }
                     player = pb.player
+                    // PlayerView draws every cue it is given; the uploader's caption adverts are taken
+                    // out after it (listeners run in the order they were added, so this one has the last word).
+                    val clean = object : androidx.media3.common.Player.Listener {
+                        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                            subtitleView?.setCues(dev.sourovstore.moviehouse.ui.player.CueClean.cues(cueGroup.cues))
+                        }
+                    }
+                    pb.player.addListener(clean)
+                    tag = clean
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -250,7 +259,10 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
                 val lift = if (controls) 0.16f else if (seekFlashAt > 0L || pb.phase == TvPlayback.Phase.PAUSED) 0.12f else 0f
                 it.subtitleView?.let { sv -> sv.translationY = -it.height * lift }
             },
-            onRelease = { it.player = null },
+            onRelease = {
+                (it.tag as? androidx.media3.common.Player.Listener)?.let { l -> pb.player.removeListener(l) }
+                it.player = null
+            },
         )
 
         if (pb.phase == TvPlayback.Phase.RESOLVING || pb.phase == TvPlayback.Phase.BUFFERING) {

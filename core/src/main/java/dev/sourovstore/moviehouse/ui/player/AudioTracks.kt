@@ -135,7 +135,8 @@ fun readAudioTracks(tracks: Tracks): List<AudioOption> {
             val name = AudioLabels.display(language)
             val extras = ArrayList<String>(3)
             val own = f.label?.trim().orEmpty()
-            if (own.isNotEmpty() && !own.equals(name, true)) extras.add(own.take(24))
+            // an uploader stamps its site on the track name ("CINEFREAK.TOP"); that is not a name for the viewer
+            if (own.isNotEmpty() && !own.equals(name, true) && !CueClean.isSiteName(own)) extras.add(own.take(24))
             when {
                 f.channelCount >= 8 -> extras.add("7.1")
                 f.channelCount >= 6 -> extras.add("5.1")
