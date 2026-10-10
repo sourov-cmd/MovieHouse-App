@@ -73,7 +73,7 @@ test("ingest writes a series with its episodes", async () => {
   const r = await ingestTitle(LIB, series, 1004);
   assert.equal(r.written, 1 + 3 + 2);
   const t = await libTitle(LIB, 2000057201);
-  assert.deepEqual(t.seasonList, [{ se: 2, maxEp: 2 }]);
+  assert.deepEqual(t.seasonList, [{ se: 2, maxEp: 2, eps: [1, 2] }], "seasons are what the files cover");
   assert.equal(t.episodes.length, 2);
   assert.equal(t.episodes[0].name, "Definitely Weird");
   // a new episode arrives: 1 title row + 1 episode + 1 file

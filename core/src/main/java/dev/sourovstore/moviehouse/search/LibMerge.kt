@@ -15,7 +15,8 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
  * language — then MovieBox's card stands alone (it is the one with the editions, subtitles and download
  * list), and the Library copy stays its backup: the title page offers "Watch from Library" when MovieBox
  * cannot play it (DetailScreen, Api.libMatch). A Library copy in a language MovieBox does not list — the
- * Bengali dubs people come for — is a different thing to watch and is shown.
+ * Bengali dubs people come for — is a different thing to watch and is shown. So is any Library copy of a
+ * work MovieBox lists only as "Coming Soon" (no file): then the Library's is the copy that plays.
  */
 object LibMerge {
 
@@ -80,7 +81,9 @@ object LibMerge {
         if (lib.isEmpty() || movieBox.isEmpty()) return lib
         val byKey = movieBox.groupBy { key(it.title) }
         return lib.filter { l ->
-            val same = byKey[key(l.title)].orEmpty().filter { m -> m.type == l.type && yearsClose(m.year, l.year) }
+            // only a MovieBox copy that PLAYS covers a work: a "Coming Soon" row has no file, and hiding the
+            // Library's playable copy behind it is exactly the dead end the backup exists for (Gopal Bhar, 2026-10-10)
+            val same = byKey[key(l.title)].orEmpty().filter { m -> !m.comingSoon && m.type == l.type && yearsClose(m.year, l.year) }
             if (same.isEmpty()) return@filter true
             val covered = same.flatMap { movieBoxLangs(it) }.toSet()
             val mine = langs(l.mbLang ?: l.corner)

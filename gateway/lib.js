@@ -152,6 +152,13 @@ export async function routeLibTitle(env, type, id) {
   return json(d, 200, { "cache-control": "public, max-age=3600" });
 }
 
+/** The source's own episode number behind the app's episode `i` of a season (see the worker's seasonsOf). */
+export function realEp(seasonRef, i) {
+  const eps = seasonRef && Array.isArray(seasonRef.eps) ? seasonRef.eps : null;
+  return eps && eps.length >= i && i >= 1 ? Number(eps[i - 1]) : i;
+}
+const seasonRef = (item, season) => (item?.seasonList || []).find((x) => Number(x.se) === Number(season)) || null;
+
 export async function routeLibSeason(env, id, season) {
   const r = await memo("title:" + id, TITLE_TTL_S, () => site(env, "title", { num: id }));
   if (!r?.item) return json({ error: "not_found" }, 404);
@@ -160,8 +167,10 @@ export async function routeLibSeason(env, id, season) {
   const named = new Map((r.item.episodes || []).filter((e) => Number(e.se) === Number(season)).map((e) => [Number(e.ep), e]));
   const episodes = [];
   for (let i = 1; i <= n; i++) {
-    const e = named.get(i);
-    episodes.push({ number: i, name: e?.name || "Episode " + i, overview: null, air: e?.aired || null, runtime: e?.runtime || null, still: null, score: null });
+    // the app's episode i is the i-th episode a file covers (realEp); for a normal series that is i itself
+    const real = realEp(s, i);
+    const e = named.get(real);
+    episodes.push({ number: i, name: e?.name || "Episode " + real, overview: null, air: e?.aired || null, runtime: e?.runtime || null, still: null, score: null });
   }
   return json({ season: Number(season), name: "Season " + season, overview: null, episodes }, 200, { "cache-control": "public, max-age=3600" });
 }
@@ -302,14 +311,15 @@ export async function routeLibPlay(env, url, type, id, ctx) {
   const t = await memo("title:" + id, TITLE_TTL_S, () => site(env, "title", { num: id }));
   if (!t?.item) return json({ error: "not_found" }, 404);
   const p = await memo(`play:${id}:${season || 0}`, TITLE_TTL_S, () => site(env, "play", { num: id, se: season || 0 }));
-  const listed = sourcesOf(p?.play?.files || [], episode);
+  const real = episode ? realEp(seasonRef(t.item, season), episode) : null;
+  const listed = sourcesOf(p?.play?.files || [], real);
   let sources = await prove(listed);
   // The fallback (owner, 2026-10-10: "একটার সমস্যা হলে আরেকটাতো আছেই"): no direct file answered, so the
   // file host is asked once more for this episode's copies — a direct copy made since the index was
   // written, else a Drive stream — for callers that can play the latter (pl 2).
   let drive = false;
   if (!sources.length && pl === 2) {
-    const more = await driveSources(p?.play?.files || [], episode, ctx);
+    const more = await driveSources(p?.play?.files || [], real, ctx);
     sources = more;
     drive = more.some((s) => s.reason === "no-range");
   }
@@ -333,11 +343,13 @@ export async function routeLibSubtitles(env, url, type, id, toVtt) {
   const season = type === "tv" ? Math.max(1, Number(url.searchParams.get("season") || 1)) : 0;
   const episode = type === "tv" ? Math.max(1, Number(url.searchParams.get("episode") || 1)) : 0;
   const p = await memo(`play:${id}:${season}`, TITLE_TTL_S, () => site(env, "play", { num: id, se: season })).catch(() => null);
+  const ti = episode ? await memo("title:" + id, TITLE_TTL_S, () => site(env, "title", { num: id })).catch(() => null) : null;
+  const ep = episode ? realEp(seasonRef(ti?.item, season), episode) : 0;
   const seen = new Set();
   const out = [];
   for (const f of p?.play?.files || []) {
     if (!f.subUrl || seen.has(f.subUrl)) continue;
-    if (episode && f.epFrom != null && !(Number(f.epFrom) <= episode && episode <= Number(f.epTo ?? f.epFrom))) continue;
+    if (ep && f.epFrom != null && !(Number(f.epFrom) <= ep && ep <= Number(f.epTo ?? f.epFrom))) continue;
     seen.add(f.subUrl);
     out.push({ language: "English", label: `English · ${f.quality ? f.quality + "p" : "file"} copy`, hearingImpaired: false, url: toVtt(f.subUrl), src: f.subUrl });
   }

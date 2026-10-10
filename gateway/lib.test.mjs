@@ -177,3 +177,26 @@ test("Drive fallback: only for phone 1.2.45+, a direct copy wins, else the Drive
     assert.ok(asked.includes("POST https://new5.cinecloud.site/d/g720"), "a permanent copy was requested");
   } finally { globalThis.fetch = realFetch; }
 });
+
+test("a series whose files are numbered far from 1: the app's episodes 1..n map to the files' own numbers", async () => {
+  const realFetch = globalThis.fetch;
+  const efiles = [1279, 1280].map((e) => ({ fid: "x" + e, season: 13, epFrom: e, epTo: e, quality: 720, hevc: false, sizeMb: 200, bytes: null, lang: "Bengali", host: "r2", url: `https://pub-z.r2.dev/ep${e}-720p.mkv`, subUrl: null }));
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://lib.test/api/lib/title")) return Response.json({ item: { num: 2000056535, type: 2, title: "Gopal Bhar", year: 2015, seasonList: [{ se: 13, maxEp: 2, eps: [1279, 1280] }], episodes: [] } });
+    if (u.startsWith("https://lib.test/api/lib/play")) return Response.json({ play: { files: efiles } });
+    if (u.includes("ep1280-720p")) return new Response(new Uint8Array(1024), { status: 206, headers: { "content-type": "video/x-matroska", "content-range": "bytes 0-1023/209715200" } });
+    if (u.includes("r2.dev")) return new Response(null, { status: 404 });
+    throw new Error("unexpected " + u);
+  };
+  try {
+    const env = { BEE_KEY: "k", LIB_BASE: "https://lib.test", LIB_KEY: "secret" };
+    const h = { headers: { "user-agent": "MovieHouse-Android/1.2.44" } };
+    const se = await (await worker.fetch(new Request("https://api.sourovstore.dev/v1/season/2000056535/13", h), env, {})).json();
+    assert.deepEqual(se.episodes.map((e) => e.number), [1, 2]);
+    assert.equal(se.episodes[1].name, "Episode 1280");
+    const play = await (await worker.fetch(new Request("https://api.sourovstore.dev/v1/play/tv/2000056535?season=13&episode=2", h), env, {})).json();
+    assert.equal(play.count, 1, "episode 2 of the app is the file of episode 1280");
+    assert.match(play.sources[0].url, /ep1280/);
+  } finally { globalThis.fetch = realFetch; }
+});

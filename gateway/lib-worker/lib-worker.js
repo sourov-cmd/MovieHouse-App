@@ -14,14 +14,14 @@
 //   GET  /api/lib/ott                         {items:[{slug,name,n,p}]}   the platforms the source names (n = indexed titles, p = playable)
 //   GET  /api/lib/browse?ott=&cat=&lang=&type=&page=&limit=   {items,page,hasMore}
 //   GET  /logo/<slug>.png                     public; a platform logo from lib_assets (PUT /asset/<k> with x-lib-key stores one)
-//   GET  /health                              {ok, titles, files, playable, updatedAt}
+//   GET  /health                              {ok, titles, files, playable (r2 + drive), r2, drive, updatedAt}
 //
 // Free-tier arithmetic (D1: 100k row writes/day, 5M row reads/day per account; this account holds only this):
 // ingest writes a title only when its hash changed (0 rows for a re-push), files and episodes only when their
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-10-gu";
+export const BUILD = "mh-lib-2026-10-10-gu2";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -69,13 +69,25 @@ export function ftsQuery(q, join = "AND") {
 }
 
 // ---------- reads ----------
+/**
+ * A series' seasons as the files have them (2026-10-10: "Gopal Bhar" lists six episodes in season 1 on its page
+ * while its files are season 13, episodes 1279-1284 — the page opened on S1 E1 and found nothing). `eps` is
+ * every episode number a playable file covers, ascending; the gateway numbers them 1..n for the app and maps
+ * back when one is played. A series with no playable file yet falls back to the page's own episode list.
+ */
 async function seasonsOf(db, num) {
+  const f = await db.prepare("SELECT season se, ep_from a, ep_to b FROM lib_files WHERE num=? AND season IS NOT NULL AND host IN ('r2','gu')").bind(num).all();
+  const by = new Map();
+  for (const x of f.results || []) {
+    const se = Number(x.se); const a = Number(x.a); const b = Number(x.b ?? x.a);
+    if (!(a > 0)) continue;
+    const set = by.get(se) || new Set();
+    for (let e = a; e <= Math.min(b, a + 400); e++) set.add(e);
+    by.set(se, set);
+  }
+  if (by.size) return [...by.entries()].sort((x, y) => x[0] - y[0]).map(([se, set]) => { const eps = [...set].sort((x, y) => x - y).slice(0, 3000); return { se, maxEp: eps.length, eps }; });
   const r = await db.prepare("SELECT season se, MAX(ep) maxEp FROM lib_episodes WHERE num=? GROUP BY season ORDER BY season").bind(num).all();
-  const rows = r.results || [];
-  if (rows.length) return rows.map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) }));
-  // a series whose page listed files but no episode rows: seasons from the files
-  const f = await db.prepare("SELECT season se, MAX(ep_to) maxEp FROM lib_files WHERE num=? AND season IS NOT NULL GROUP BY season ORDER BY season").bind(num).all();
-  return (f.results || []).map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) }));
+  return (r.results || []).map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) }));
 }
 
 export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
@@ -285,10 +297,10 @@ export default {
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204 });
     if (p === "/health") {
-      const t = await env.LIB.prepare("SELECT COUNT(*) n, SUM(playable) p FROM lib_titles").first();
+      const t = await env.LIB.prepare("SELECT COUNT(*) n, SUM(playable=1) p, SUM(playable=2) d FROM lib_titles").first();
       const f = await env.LIB.prepare("SELECT COUNT(*) n FROM lib_files").first();
       const u = await env.LIB.prepare("SELECT v FROM lib_meta WHERE k='updated_at'").first();
-      return json({ ok: true, build: BUILD, titles: Number(t?.n || 0), playable: Number(t?.p || 0), files: Number(f?.n || 0), updatedAt: Number(u?.v || 0) }, 200, { "cache-control": "public, max-age=60" });
+      return json({ ok: true, build: BUILD, titles: Number(t?.n || 0), playable: Number(t?.p || 0) + Number(t?.d || 0), r2: Number(t?.p || 0), drive: Number(t?.d || 0), files: Number(f?.n || 0), updatedAt: Number(u?.v || 0) }, 200, { "cache-control": "public, max-age=60" });
     }
     if (p === "/ingest") {
       if (request.method !== "POST") return json({ error: "method" }, 405);

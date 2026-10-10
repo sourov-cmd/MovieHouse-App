@@ -47,6 +47,12 @@ class LibMergeTest {
         assertEquals(listOf(s), LibMerge.keep(listOf(s), listOf(mb("Dune", "2021", "en"))))
     }
 
+    @Test fun aComingSoonMovieBoxRowNeverHidesAPlayableLibraryCopy() {
+        val l = lib("Gopal Bhar", "2015", "Bengali", type = "tv")
+        val m = listOf(mb("Gopal bhar", "2015", "bn", type = "tv").copy(comingSoon = true))
+        assertEquals(listOf(l), LibMerge.keep(listOf(l), m))
+    }
+
     @Test fun aLibraryCopyThatNamesNoLanguageIsTreatedAsTheSame() {
         val l = lib("Dune", "2021", null)
         assertEquals(emptyList<Card>(), LibMerge.keep(listOf(l), listOf(mb("Dune", "2021", "en"))))
