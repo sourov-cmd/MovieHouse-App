@@ -44,6 +44,7 @@ import androidx.tv.material3.Text
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.MbRegistry
+import dev.sourovstore.moviehouse.data.PlayableEdition
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
@@ -88,6 +89,15 @@ fun DetailScreen(
     var inList by remember(sid) { mutableStateOf(MyList.contains(card)) }
 
     LaunchedEffect(sid) {
+        // A MovieHouse Library title (see Lib): its seasons are the gateway's answer, and nothing
+        // about it is asked of MovieBox.
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(card.id)) {
+            if (isSeries && seasonMap == null) {
+                seasonMap = runCatching { dev.sourovstore.moviehouse.data.Api.title(card.type, card.id) }.getOrNull()
+                    ?.seasons?.associate { it.number to it.episodes }.orEmpty()
+            }
+            return@LaunchedEffect
+        }
         if (sid.isBlank()) return@LaunchedEffect
         if (isSeries && seasonMap == null) {
             seasonMap = runCatching { MovieBoxClient.seasonsOf(sid) }.getOrNull().orEmpty().also { DetailCache.seasons[sid] = it }
@@ -206,7 +216,12 @@ fun DetailScreen(
                     Spacer(Modifier.height(24.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.focusGroup()) {
                         if (comingSoon) {
-                            Tag("Coming soon")
+                            // "Coming soon" only while the published date is ahead; a title that
+                            // is out and simply has no file says so (owner, 2026-10-08).
+                            Tag(
+                                if (PlayableEdition.wording(detail?.releaseDate) == PlayableEdition.Wording.COMING_SOON) "Coming soon"
+                                else "Not in the library yet"
+                            )
                         } else {
                             val label = when {
                                 resumeAt > 0 && isSeries -> "Resume S$season E$resumeEp"

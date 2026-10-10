@@ -263,8 +263,13 @@ fun PosterCard(
                     .padding(vertical = 3.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                Settings.askedTick  // read so the card redraws once its page is asked
                 Text(
-                    "Coming Soon",
+                    // Not "Coming Soon": most of these are out and simply have no file yet
+                    // (owner, 2026-10-08), and a wrong promise reads as the app being behind.
+                    // Not "Not available" either: that reads as "nothing here" and the viewer
+                    // leaves; the card names what its page offers — asking for it.
+                    if (Settings.askedFor(card.mbId ?: "")) "Requested" else "Tap to request",
                     color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                 )
             }

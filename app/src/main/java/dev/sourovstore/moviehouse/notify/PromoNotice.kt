@@ -121,6 +121,7 @@ object PromoNotice {
         scope.launch {
             runCatching { refresh(app, force = false) }
             runCatching { NewEpisodes.check(app) }
+            runCatching { RequestedTitles.check(app) }
         }
     }
 
@@ -277,6 +278,23 @@ object PromoNotice {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+    /**
+     * One poster at its natural shape for a single-title notification (RequestedTitles):
+     * the small icon beside the text and the picture it expands to. Capped at [maxW] wide so
+     * the whole notification stays well under the system's size budget.
+     */
+    internal fun posterPlain(url: String, maxW: Int = 480): Bitmap? = runCatching {
+        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            if (!r.isSuccessful) return@use null
+            val bytes = r.body?.bytes() ?: return@use null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= maxW) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }.getOrNull()
+
     /** A poster, small enough for a notification (they are capped at a few MB in total). */
     private fun poster(url: String): Bitmap? = runCatching {
         http.newCall(Request.Builder().url(url).build()).execute().use { r ->
@@ -330,6 +348,7 @@ class PromoJob : JobService() {
         scope.launch {
             runCatching { PromoNotice.refresh(applicationContext, force = false) }
             runCatching { NewEpisodes.check(applicationContext) }
+            runCatching { RequestedTitles.check(applicationContext) }
             jobFinished(params, false)
         }
         return true

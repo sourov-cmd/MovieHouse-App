@@ -11,6 +11,61 @@
   },
   "releases": [
     {
+      "versionCode": 66,
+      "versionName": "1.2.44",
+      "date": "2026-10-10",
+      "highlights": [
+        {
+          "title": "Browse by platform",
+          "body": "The Home now has a row of round platform logos — Netflix, Prime Video, Hotstar, Hungama, Apple TV and SonyLIV. Tap one to see what the MovieHouse Library has from that platform, newest first. Swipe the row to see them all."
+        },
+        {
+          "title": "New in MovieHouse Library",
+          "body": "A row of the Library's newest titles now sits under the Netflix WWE Live & Replay shelf. When another source has no copy of a title, a Library copy plays from its page."
+        },
+        {
+          "title": "Your watching, at a glance",
+          "body": "My Space now shows your own picture: minutes per day, the days you watched this month, movies against series, and your usual hours. The charts draw themselves as you open the page and keep up while it is open."
+        },
+        {
+          "title": "TV: see-through menus",
+          "body": "On TV the Quality and Subtitle menus no longer cover the picture — they sit over it so you can keep watching while you choose. And on the newest Android TV, one press of Back closes an open menu; only the next one leaves the player."
+        },
+        {
+          "title": "Find what you can watch, first",
+          "body": "Search now puts the copies that play at the top. A title with no file yet sits below them with a Request mark on its row, instead of a play button that cannot play."
+        },
+        {
+          "title": "One tap to the copy that plays",
+          "body": "When a title has no file but another edition of it does — a Bengali or Hindi copy, say — its page now offers that edition with a single Watch button."
+        },
+        {
+          "title": "Honest words on a title that is not here yet",
+          "body": "A title that is already out but not in the library no longer says it is unreleased. It says the library has no file yet and lets you request it."
+        },
+        {
+          "title": "We tell you when your request arrives",
+          "body": "Ask for a title and the app checks for it on its own. The moment a file is there — for the title, or for another edition of it, such as a Bengali copy — you get a notification; tap it and the title opens. The notification carries the title's poster."
+        },
+        {
+          "title": "A missing episode says so",
+          "body": "When one episode in a season has no file, the player now says which episode is missing and points you to the next one, instead of blaming your connection."
+        },
+        {
+          "title": "TV: the same clear labels",
+          "body": "MovieHouse for TV uses the same wording on cards and title pages, and puts the copies that play first in search."
+        },
+        {
+          "title": "Remove one title from your history",
+          "body": "Watch history now has a × on every row. It removes just that title — here, its resume point, and on your account — without clearing the rest. Removed by mistake? An Undo bar gives you four seconds to put it back. A removal made on one device reaches your other devices too."
+        },
+        {
+          "title": "Everything you watch is in your history",
+          "body": "A title watched on its own page, without going full screen, now appears in Watch history and Continue watching like any other."
+        }
+      ]
+    },
+    {
       "versionCode": 65,
       "versionName": "1.2.43",
       "date": "2026-10-07",

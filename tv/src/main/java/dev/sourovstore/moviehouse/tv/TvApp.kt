@@ -40,6 +40,8 @@ class TvApp : Application(), SingletonImageLoader.Factory {
         MovieBoxClient.init(this)
         ClipTaste.init(this)
         Account.init(this)
+        // Who is on the TV and for how long (the Admin Panel's active users; owner, 2026-10-08).
+        dev.sourovstore.moviehouse.account.Presence.install(this)
         MyList.init(this)
         CodeGuard.init(this)
         PendingCode.init(this)

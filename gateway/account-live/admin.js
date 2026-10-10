@@ -15,6 +15,7 @@
 import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
 import { mhSecret } from "./secrets.js";
 import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
+import { acEnsure, acDays, acLocal, acTzMin, acBeatSec, AC_LIVE_WINDOW_MS } from "./activity.js";
 
 // অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
 // অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
@@ -238,18 +239,42 @@ async function adUsers(request, env, url) {
   const limit = Math.min(Number(url.searchParams.get("limit")) || 25, 100);
   const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
   const like = `%${q}%`;
-  const rows = q
-    ? await env.STORE.prepare(
-        "SELECT id,email,status,created,last_seen,country FROM users WHERE email LIKE ? ORDER BY created DESC LIMIT ? OFFSET ?"
-      )
-        .bind(like, limit, offset)
-        .all()
-    : await env.STORE.prepare(
-        "SELECT id,email,status,created,last_seen,country FROM users ORDER BY created DESC LIMIT ? OFFSET ?"
-      )
-        .bind(limit, offset)
-        .all();
-  return adJson({ ok: true, users: rows.results || [], limit, offset });
+  // প্রতি সারিতে প্যানেলের লাইনটা লেখার মতো তথ্য: পাসওয়ার্ড আছে কি না, ইমেইল যাচাই, কয়টা
+  // ডিভাইস, শেষ কবে অ্যাপ খুলেছে (activity_days — সব ভার্সনের /me থেকে), কিসে (ফোন/TV)।
+  // আগে এগুলো যেত না, অ্যাপ "no password · no activity" ধরে নিত — ভুল (মালিক, ২০২৬-১০-০৯)।
+  const cols = `u.id, u.email, u.status, u.created, u.last_seen, u.country, u.email_verified,
+       (u.password_hash IS NOT NULL) AS has_password, u.otp_exempt,
+       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.revoked = 0) AS devices,
+       (SELECT MAX(a.last_at) FROM activity_days a WHERE a.user_id = u.id) AS last_open,
+       (SELECT COALESCE(SUM(a.seconds), 0) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ?) AS seconds_30d,
+       (SELECT COUNT(DISTINCT a.day) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ?) AS days_30d,
+       (SELECT GROUP_CONCAT(DISTINCT d.platform) FROM devices d WHERE d.user_id = u.id AND d.revoked = 0) AS platforms`;
+  const since30 = acDays(adNow(), acTzMin(await mhConfig(env)), 30)[0];
+  let rows;
+  try {
+    rows = q
+      ? await env.STORE.prepare(`SELECT ${cols} FROM users u WHERE u.email LIKE ? ORDER BY u.created DESC LIMIT ? OFFSET ?`).bind(since30, since30, like, limit, offset).all()
+      : await env.STORE.prepare(`SELECT ${cols} FROM users u ORDER BY u.created DESC LIMIT ? OFFSET ?`).bind(since30, since30, limit, offset).all();
+  } catch {
+    // activity_days এখনো না থাকলে (নতুন ডেটাবেজ) আগের সরল তালিকা
+    rows = q
+      ? await env.STORE.prepare("SELECT id,email,status,created,last_seen,country,(password_hash IS NOT NULL) AS has_password FROM users WHERE email LIKE ? ORDER BY created DESC LIMIT ? OFFSET ?").bind(like, limit, offset).all()
+      : await env.STORE.prepare("SELECT id,email,status,created,last_seen,country,(password_hash IS NOT NULL) AS has_password FROM users ORDER BY created DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
+  }
+  let total = null;
+  try { total = await env.STORE.prepare("SELECT COUNT(*) AS n FROM users WHERE status != 'deleted'").first(); } catch { total = null; }
+  const users = (rows.results || []).map((r) => ({
+    ...r,
+    hasPassword: !!r.has_password,
+    emailVerified: !!r.email_verified,
+    lastOpen: r.last_open || null,
+    last_active: r.last_open || 0,
+    seconds_30d: Number(r.seconds_30d) || 0,
+    days_30d: Number(r.days_30d) || 0,
+    devices: Number(r.devices) || 0,
+    platforms: r.platforms ? String(r.platforms).split(",") : [],
+  }));
+  return adJson({ ok: true, users, limit, offset, total: total ? Number(total.n) || 0 : null });
 }
 
 async function adUserDetail(env, id) {
@@ -272,6 +297,32 @@ async function adUserDetail(env, id) {
       .all(),
     env.STORE.prepare("SELECT * FROM v_entitlement WHERE user_id = ?").bind(id).first(),
   ]);
+  // ৩০ দিনের ব্যবহার (activity.js) — দিনে দিনে, প্রতিটা দিনে কোন ডিভাইসে কতক্ষণ; টেবিল না থাকলে খালি
+  let activity = { days: [], totalSeconds: 0, activeDays: 0, hours: new Array(24).fill(0) };
+  let history = { rows: 0, lastAt: 0 };
+  try {
+    await acEnsure(env);
+    const since = acDays(now, acTzMin(await mhConfig(env)), 30)[0];
+    const rows = (
+      await env.STORE.prepare(
+        "SELECT day, platform, device_id, seconds, opens, first_at, last_at, app_version, hours FROM activity_days WHERE user_id = ? AND day >= ? ORDER BY day DESC, seconds DESC"
+      ).bind(id, since).all()
+    ).results || [];
+    const byDay = new Map();
+    for (const r of rows) {
+      const d = byDay.get(r.day) || { day: r.day, seconds: 0, opens: 0, devices: [], seen: new Array(24).fill(false) };
+      d.seconds += r.seconds || 0; d.opens += r.opens || 0;
+      d.devices.push({ deviceId: r.device_id || "", platform: r.platform, appVersion: Number(r.app_version) || 0, seconds: r.seconds || 0, firstAt: r.first_at, lastAt: r.last_at });
+      const h = String(r.hours || "");
+      for (let i = 0; i < 24 && i < h.length; i++) if (h[i] === "1" && !d.seen[i]) { d.seen[i] = true; activity.hours[i]++; }
+      byDay.set(r.day, d);
+    }
+    activity.days = [...byDay.values()].map(({ seen, ...d }) => d);
+    activity.totalSeconds = activity.days.reduce((a, d) => a + d.seconds, 0);
+    activity.activeDays = activity.days.filter((d) => d.seconds > 0).length;
+    const hrow = await env.STORE.prepare("SELECT COUNT(*) AS rows, MAX(updated) AS lastAt FROM watch_progress WHERE user_id = ?").bind(id).first();
+    history = { rows: Number(hrow && hrow.rows) || 0, lastAt: Number(hrow && hrow.lastAt) || 0 };
+  } catch { /* খালি */ }
   return adJson({
     ok: true,
     user,
@@ -279,7 +330,206 @@ async function adUserDetail(env, id) {
     activeSessions: sessions ? sessions.n : 0,
     downloads: downloads.results || [],
     entitlement: ent || null,
+    activity,
+    history,
+    liveSince: now - AC_LIVE_WINDOW_MS,
   });
+}
+
+/* ------------------------------------------------------------- analytics */
+/**
+ * GET /v1/admin/stats?days=30 — প্যানেলের Overview: এখন লাইভ, আজ/৭ দিন/৩০ দিনে কতজন,
+ * দিনে দিনে (ইউজার, সময়, খোলা, ফোন/TV), কোন ঘণ্টায় কতজন, ফোন বনাম TV, অ্যাপ ভার্সন,
+ * নতুন অ্যাকাউন্ট/দিন, কোন টাইটেল বেশি দেখা হচ্ছে। সব মিলিয়ে ৬টা পড়া-query; কোনো লেখা নয়।
+ * `days` 7–90। ফল ৬০ সেকেন্ড isolate-এ ক্যাশ — মালিক প্যানেল বারবার খুললেও D1-এ চাপ নেই।
+ */
+let adStatsCache = { key: "", at: 0, body: null };
+async function adStats(env, url) {
+  const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
+  const now = adNow();
+  if (adStatsCache.body && adStatsCache.key === String(days) && now - adStatsCache.at < 60_000)
+    return adJson({ ...adStatsCache.body, cached: true });
+  // isolate-এর স্মৃতি প্রতি রিকোয়েস্টে নতুন isolate-এ হারিয়ে যেতে পারে; তাই edge cache-ও
+  // (৬০ সেকেন্ড, colo-ভিত্তিক)। প্যানেল এখন নিজে নিজে রিফ্রেশ করে (২০২৬-১০-০৯), ফলে মিনিটে
+  // যতবারই পড়ুক, D1-এ পড়া হয় সর্বোচ্চ একবার।
+  const edge = await adEdgeGet(`https://mh-admin.cache/stats?days=${days}`);
+  if (edge) { adStatsCache = { key: String(days), at: now, body: edge }; return adJson({ ...edge, cached: "edge" }); }
+  await acEnsure(env);
+  const cfg = await mhConfig(env, true);
+  const tz = acTzMin(cfg);
+  const dayList = acDays(now, tz, days);
+  const today = dayList[dayList.length - 1];
+  const since7 = acDays(now, tz, 7)[0];
+  const all = async (sql, ...args) => {
+    try { return (await env.STORE.prepare(sql).bind(...args).all()).results || []; } catch { return []; }
+  };
+  const [rows, live, newUsers, topTitles, totals, versions] = await Promise.all([
+    all("SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days WHERE day >= ?", dayList[0]),
+    all(
+      `SELECT a.user_id, u.email, a.platform, a.device_id, a.app_version, a.last_at, a.seconds, d.name AS device
+         FROM activity_days a JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id
+        WHERE a.day >= ? AND a.last_at > ? ORDER BY a.last_at DESC LIMIT 200`,
+      dayList[Math.max(0, dayList.length - 2)], now - AC_LIVE_WINDOW_MS
+    ),
+    all("SELECT created FROM users WHERE created > ?", now - days * DAY),
+    all(
+      `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
+         FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
+        GROUP BY type, tmdb_id ORDER BY viewers DESC, last DESC LIMIT 12`,
+      now - days * DAY
+    ),
+    all(
+      `SELECT (SELECT COUNT(*) FROM users WHERE status != 'deleted') AS users,
+              (SELECT COUNT(*) FROM users WHERE status = 'banned') AS banned,
+              (SELECT COUNT(*) FROM devices WHERE revoked = 0) AS devices,
+              (SELECT COUNT(*) FROM devices WHERE revoked = 0 AND platform = 'tv') AS tvDevices,
+              (SELECT COUNT(*) FROM sessions WHERE revoked = 0 AND expires > ?) AS sessions`,
+      now
+    ),
+    all(
+      "SELECT platform, app_version, COUNT(*) AS n FROM devices WHERE revoked = 0 AND last_seen > ? GROUP BY platform, app_version ORDER BY n DESC",
+      now - 30 * DAY
+    ),
+  ]);
+
+  const byDay = new Map(dayList.map((d) => [d, { day: d, users: new Set(), seconds: 0, opens: 0, android: new Set(), tv: new Set(), web: new Set() }]));
+  const users7 = new Set(), users30 = new Set(), usersToday = new Set();
+  const hours = new Array(24).fill(0);
+  const platforms = {};
+  const perUser = new Map(); // ঘণ্টার হিসাবে এক ইউজার-দিন একবার
+  const userTotals = new Map(); // userId → {seconds, days:Set, devices:Set, lastAt}
+  for (const r of rows) {
+    const ut = userTotals.get(r.user_id) || { seconds: 0, days: new Set(), devices: new Set(), lastAt: 0 };
+    ut.seconds += r.seconds || 0; ut.days.add(r.day); ut.devices.add(r.device_id || ""); ut.lastAt = Math.max(ut.lastAt, r.last_at || 0);
+    userTotals.set(r.user_id, ut);
+    const d = byDay.get(r.day);
+    if (!d) continue;
+    d.users.add(r.user_id); d.seconds += r.seconds || 0; d.opens += r.opens || 0;
+    (d[r.platform] || d.android).add(r.user_id);
+    users30.add(r.user_id);
+    if (r.day >= since7) users7.add(r.user_id);
+    if (r.day === today) usersToday.add(r.user_id);
+    const p = (platforms[r.platform] ||= { users: new Set(), seconds: 0 });
+    p.users.add(r.user_id); p.seconds += r.seconds || 0;
+    const k = r.user_id + "|" + r.day;
+    const seen = perUser.get(k) || new Array(24).fill(false);
+    const h = String(r.hours || "");
+    for (let i = 0; i < 24 && i < h.length; i++) if (h[i] === "1" && !seen[i]) { seen[i] = true; hours[i]++; }
+    perUser.set(k, seen);
+  }
+  const series = [...byDay.values()].map((d) => ({
+    day: d.day, users: d.users.size, seconds: d.seconds, opens: d.opens,
+    android: d.android.size, tv: d.tv.size, web: d.web.size,
+  }));
+  const newByDay = new Map(dayList.map((d) => [d, 0]));
+  for (const u of newUsers) { const d = acLocal(Number(u.created), tz).day; if (newByDay.has(d)) newByDay.set(d, newByDay.get(d) + 1); }
+  const liveSeen = new Set();
+  const liveUsers = [];
+  for (const r of live) {
+    const k = r.user_id + "|" + (r.device_id || "");
+    if (liveSeen.has(k)) continue; // একই ডিভাইসের গতকাল+আজ দুটো সারি → একবার
+    liveSeen.add(k);
+    liveUsers.push({
+      id: r.user_id, userId: r.user_id, email: r.email, deviceId: r.device_id || "", device: r.device || "",
+      platform: r.platform, appVersion: Number(r.app_version) || 0, lastAt: r.last_at, secondsToday: r.seconds,
+    });
+  }
+  const liveUserCount = new Set(liveUsers.map((u) => u.userId)).size;
+  let emails = new Map();
+  const topIds = [...userTotals.entries()].sort((a, b) => b[1].seconds - a[1].seconds).slice(0, 8).map(([id]) => id);
+  if (topIds.length) {
+    const e = await all(`SELECT id, email FROM users WHERE id IN (${topIds.map(() => "?").join(",")})`, ...topIds);
+    emails = new Map(e.map((x) => [x.id, x.email]));
+  }
+  const topUsers = topIds.map((id) => {
+    const ut = userTotals.get(id);
+    return { userId: id, email: emails.get(id) || "", seconds: ut.seconds, days: ut.days.size, lastAt: ut.lastAt };
+  });
+  let multiDeviceUsers = 0;
+  for (const ut of userTotals.values()) if (ut.devices.size > 1) multiDeviceUsers++;
+  const t = totals[0] || {};
+  const body = {
+    ok: true,
+    days,
+    tzMin: tz,
+    beatSec: acBeatSec(cfg),
+    time: new Date(now).toISOString(),
+    totals: { users: Number(t.users) || 0, banned: Number(t.banned) || 0, devices: Number(t.devices) || 0, tvDevices: Number(t.tvDevices) || 0, sessions: Number(t.sessions) || 0 },
+    liveWindowMs: AC_LIVE_WINDOW_MS,
+    liveCount: liveUserCount,
+    live: liveUsers.slice(0, 60),
+    dau: usersToday.size, wau: users7.size, mau: users30.size,
+    active: { today: usersToday.size, week: users7.size, month: users30.size },
+    today: series[series.length - 1],
+    series,
+    daily: series,
+    hours,
+    platforms: Object.fromEntries(Object.entries(platforms).map(([k, v]) => [k, { users: v.users.size, seconds: v.seconds }])),
+    versions: versions.map((v) => ({ platform: v.platform, version: Number(v.app_version) || 0, appVersion: v.app_version, n: v.n })),
+    multiDeviceUsers,
+    topUsers,
+    newUsers: dayList.map((d) => ({ day: d, n: newByDay.get(d) })),
+    topTitles: topTitles.map((x) => ({ type: x.type, id: x.tmdb_id, mbId: x.mb_id, title: x.title, poster: x.poster, viewers: x.viewers, last: x.last })),
+  };
+  adStatsCache = { key: String(days), at: now, body };
+  await adEdgePut(`https://mh-admin.cache/stats?days=${days}`, body, 60);
+  return adJson(body);
+}
+
+/* edge cache helpers — Workers-এর Cache API; টেস্ট/অন্য রানটাইমে (caches নেই) নিঃশব্দে বাদ */
+async function adEdgeGet(key) {
+  try {
+    if (typeof caches === "undefined" || !caches.default) return null;
+    const r = await caches.default.match(new Request(key));
+    return r ? await r.json() : null;
+  } catch { return null; }
+}
+async function adEdgePut(key, body, ttlSec) {
+  try {
+    if (typeof caches === "undefined" || !caches.default) return;
+    await caches.default.put(new Request(key), new Response(JSON.stringify(body), {
+      headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttlSec}` },
+    }));
+  } catch { /* ক্যাশ না হলেও উত্তর গেছে */ }
+}
+
+/**
+ * GET /v1/admin/active?days=1|7|30&q=&limit=200 — কে কে ছিল: ইমেইল, মোট সময়, কতবার খুলেছে,
+ * কিসে (ফোন/TV/ওয়েব), শেষ কখন, কটা ডিভাইস, এখন লাইভ কি না। `days=1` = আজ (স্থানীয় দিন)।
+ * একটা GROUP BY query + ডিভাইস গোনা; কোনো লেখা নয়।
+ */
+async function adActive(env, url) {
+  const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 1));
+  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 200));
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+  const now = adNow();
+  await acEnsure(env);
+  const tz = acTzMin(await mhConfig(env));
+  const since = acDays(now, tz, days)[0];
+  let rows = [];
+  try {
+    rows = (
+      await env.STORE.prepare(
+        `SELECT a.user_id AS id, u.email, u.status, u.created,
+                SUM(a.seconds) AS seconds, SUM(a.opens) AS opens, MAX(a.last_at) AS lastAt,
+                COUNT(DISTINCT a.day) AS days,
+                GROUP_CONCAT(DISTINCT a.platform) AS platforms,
+                COUNT(DISTINCT a.device_id) AS devices
+           FROM activity_days a JOIN users u ON u.id = a.user_id
+          WHERE a.day >= ? ${q ? "AND u.email LIKE ?" : ""}
+          GROUP BY a.user_id ORDER BY seconds DESC LIMIT ?`
+      )
+        .bind(...(q ? [since, `%${q}%`, limit] : [since, limit]))
+        .all()
+    ).results || [];
+  } catch { rows = []; }
+  const users = rows.map((r) => ({
+    id: r.id, userId: r.id, email: r.email, status: r.status, created: r.created,
+    seconds: Number(r.seconds) || 0, opens: Number(r.opens) || 0, lastAt: Number(r.lastAt) || 0,
+    days: Number(r.days) || 0, platforms: String(r.platforms || "").split(",").filter(Boolean),
+    devices: Number(r.devices) || 0, live: Number(r.lastAt) > now - AC_LIVE_WINDOW_MS,
+  }));
+  return adJson({ ok: true, days, since, count: users.length, users, liveSince: now - AC_LIVE_WINDOW_MS });
 }
 
 /**
@@ -422,7 +672,7 @@ async function adUserAction(request, env, sess, id, ip) {
 async function adDownloads(env, url) {
   const limit = Math.min(Number(url.searchParams.get("limit")) || 30, 100);
   const rows = await env.STORE.prepare(
-    `SELECT d.id, d.type, d.tmdb_id, d.season, d.episode, d.quality, d.status, d.created, u.email
+    `SELECT d.id, d.type, d.tmdb_id, d.season, d.episode, d.quality, d.status, d.created, d.title, d.poster, d.size_bytes, u.email
      FROM downloads d LEFT JOIN users u ON u.id = d.user_id
      ORDER BY d.created DESC LIMIT ?`
   )
@@ -477,7 +727,35 @@ async function adSecurity(env) {
       .bind(now - DAY)
       .all(),
   ]);
-  return adJson({ ok: true, recent: recent.results || [], suspicious: blocked.results || [] });
+  // ওয়েবসাইট (moviehouse-web worker) থেকে সাইন-ইন হলে ip = Cloudflare-এর নিজের ঠিকানা
+  // (2a06:98c0::/29, 2606:4700::/32, 172.64–71, 104.16–31, …) — সেটা কোনো মানুষ নয়, তাই
+  // "সন্দেহজনক" তালিকায় নয়; সারিতে via:"web" বলা থাকে। (২০২৬-১০-০৯: প্যানেল একে লাল দেখাত)
+  const viaWeb = (ip) => adIsCloudflareIp(ip);
+  const recentRows = (recent.results || []).map((r) => (viaWeb(r.ip) ? { ...r, via: "web" } : r));
+  const suspicious = (blocked.results || []).filter((r) => !viaWeb(r.ip));
+  return adJson({ ok: true, recent: recentRows, suspicious });
+}
+
+export function adIsCloudflareIp(ip) {
+  const s = String(ip || "").toLowerCase();
+  if (!s) return false;
+  if (/^(2a06:98c[0-7]|2606:4700|2803:f800|2405:b500|2405:8100|2c0f:f248):/.test(s)) return true;
+  const m = s.match(/^(\d+)\.(\d+)\./);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  if (a === 104 && b >= 16 && b <= 31) return true;   // 104.16.0.0/13, 104.24.0.0/14
+  if (a === 172 && b >= 64 && b <= 71) return true;   // 172.64.0.0/13
+  if (a === 162 && b >= 158 && b <= 159) return true; // 162.158.0.0/15
+  if (a === 141 && b === 101) return true;            // 141.101.64.0/18
+  if (a === 108 && b === 162) return true;            // 108.162.192.0/18
+  if (a === 173 && b === 245) return true;            // 173.245.48.0/20
+  if (a === 103 && (b === 21 || b === 22 || b === 31)) return true; // 103.21.244/22, 103.22.200/22, 103.31.4/22
+  if (a === 188 && b === 114) return true;            // 188.114.96.0/20
+  if (a === 190 && b === 93) return true;             // 190.93.240.0/20
+  if (a === 197 && b === 234) return true;            // 197.234.240.0/22
+  if (a === 198 && b === 41) return true;             // 198.41.128.0/17
+  if (a === 131 && b === 0) return true;              // 131.0.72.0/22
+  return false;
 }
 
 
@@ -607,6 +885,8 @@ export async function adminRoute(request, env, ctx, p) {
     return adJson({ ok: true });
   }
   if (p === "/v1/admin/overview" && GET) return adOverview(env);
+  if (p === "/v1/admin/stats" && GET) return adStats(env, url);
+  if (p === "/v1/admin/active" && GET) return adActive(env, url);
   if (p === "/v1/admin/users" && GET) return adUsers(request, env, url);
   if (p === "/v1/admin/downloads" && GET) return adDownloads(env, url);
   if (p === "/v1/admin/audit" && GET) return adAuditList(env, url);

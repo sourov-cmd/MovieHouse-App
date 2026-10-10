@@ -37,6 +37,7 @@ object Sources {
 
     private const val PREFS = "moviehouse"
     private const val KEY = "sources_legacy"
+    private const val KEY_LIBRARY = "sources_library"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -45,11 +46,25 @@ object Sources {
     var legacy: Boolean = false
         private set
 
+    /**
+     * True when the MovieHouse Library (the catalog's second source, see [Lib]) may be shown:
+     * the recipe's `sources.library`, remembered on disk like [legacy]. Default false, so a
+     * build paired with an older Worker shows exactly what it showed before.
+     */
+    @Volatile
+    var library: Boolean = false
+        private set
+
     fun init(ctx: Context) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         sp = p
         legacy = p.getBoolean(KEY, false)
+        library = p.getBoolean(KEY_LIBRARY, false)
     }
+
+    /** Pure: the recipe's answer for the Library switch — `sources.library`, otherwise false. */
+    fun libraryOf(json: JSONObject?): Boolean =
+        json?.optJSONObject("sources")?.optBoolean("library", false) ?: false
 
     /**
      * Pure: the recipe's answer for this switch. `sources.legacy` when it is there,
@@ -63,6 +78,11 @@ object Sources {
 
     /** Called on every recipe read, network or disk. Writes only when it changes. */
     fun remember(json: JSONObject?) {
+        val lib = libraryOf(json)
+        if (lib != library) {
+            library = lib
+            runCatching { sp?.edit()?.putBoolean(KEY_LIBRARY, lib)?.apply() }
+        }
         val v = legacyOf(json)
         if (v == legacy) return
         legacy = v

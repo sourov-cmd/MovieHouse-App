@@ -1643,6 +1643,18 @@ object MovieBoxMobile {
         runCatching { detailFrom(subjectId, data) }.getOrNull()
     }
 
+    /**
+     * Whether MovieBox holds a file for this subject now — their own `hasResource` on the
+     * detail answer, the same flag their cards carry. Null when they could not be asked, so
+     * a network failure is never read as "still no file" or as "arrived".
+     */
+    suspend fun hasFile(cfg: Cfg, subjectId: String): Boolean? = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext null
+        val p = cfg.path("detail", "/wefeed-mobile-bff/subject-api/get") + "?subjectId=$subjectId"
+        val data = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data") ?: return@withContext null
+        if (!data.has("hasResource")) null else data.optBoolean("hasResource", false)
+    }
+
     /** Every language edition of one subject, straight from MovieBox. */
     suspend fun dubs(cfg: Cfg, subjectId: String): List<Dub> = withContext(Dispatchers.IO) {
         if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()

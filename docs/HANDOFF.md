@@ -1785,3 +1785,48 @@ Music (subjectType 6) আসলে ইউটিউব রিপ (`resourceLink: 
 `:app:testDebugUnitTest` — **৬৬৮/৬৬৮** সবুজ (নতুন `player/OwnerRound1225Test` ১৭টা: আসল
 Edge-Cache কুকি, পুরনো CloudFront কুকি, ভুল কুকি, rung স্ন্যাপিং, পিলের লেবেল, মেনুর সারি,
 Back-এর দুই নিয়ম, জানালার shape, `sameStream`-এর সহনশীলতা)।
+
+## ৩০. ১.২.৪৪ (৬৬) + TV ১.২.৬ (৯) — ২০২৬-১০-০৯/১০: অ্যাডমিন প্যানেল সব ভার্সনে সত্যি, লাইভ ট্যাব, Home-এর Library সারি
+
+আগের AI-এর PR #60/#61 (৯-ট্যাব প্যানেল, Your Stats, Library-র Platforms সারি) ব্রাঞ্চে পড়ে ছিল, প্রকাশ হয়নি।
+এই রাউন্ডে সেটা **নিজে চালিয়ে** (HK ল্যাব emulator-5554, debug বিল্ড, প্রতিটা ট্যাবের screenshot) মাপা হয়েছে,
+তারপর মালিকের ৮–৯ অক্টোবরের তালিকা ধরে ফিক্স। D1-এর আসল সংখ্যা (২০২৬-১০-০৯): users 411, devices 462,
+sessions 689, activity_days **৩ সারি / ১ ইউজার** — অর্থাৎ প্যানেলের "Active 1/1/1" ভুল ছিল না, ডেটাই ছিল না:
+পুরনো অ্যাপ beat পাঠায় না, আর সার্ভারও অ্যাপ-খোলা রেকর্ড করত না।
+
+### ৩০.১ সার্ভার (`gateway/account-live`, BUILD `mh-account-2026-10-10-open`)
+
+| ফাইল | কী বদলালো |
+|---|---|
+| `activity.js` | `acTouchOpen(env, userId, deviceId, platform, appVersion, now)` — প্রতিটা অ্যাপ-খোলায় `activity_days`-এ দিনের সারি (seconds যোগ হয় না, শুধু opens/first/last); `AC_OPEN_GAP_MS` = ১০ মিনিট, তার মধ্যে আবার লিখে না। `AC_FIRST_BEAT_VERSION = 66` — এর নিচের ভার্সন beat পাঠায় না, তাই ওদের জন্য open-ই একমাত্র সংকেত |
+| `auth.js` | `/v1/auth/me`-তে `ahNoteOpen`: `X-App-Version`/`X-App-Variant` থেকে `devices.app_version`/`platform` হালনাগাদ (আগে শুধু লগইনে সেট হত, তাই তালিকা বাসি ছিল) + `acTouchOpen` |
+| `admin.js` | users list: `has_password`, `email_verified`, `devices`, `platforms`, `last_open`, `last_active`, `seconds_30d`, `days_30d`, `total`, `offset` (১০০ করে পাতা); `activity_days` না থাকলে fallback query। downloads: `title`, `poster`, `size_bytes`। Security: `adIsCloudflareIp` — CF-এর ওয়েব-সাইন-ইন ঠিকানা (2a06:98c0::/29, 172.64/13…) আর "suspicious" নয়, `via:"web"`। stats: `adEdgeGet/adEdgePut` — `caches.default` ৬০ s, তাই প্যানেল প্রতি মিনিটে রিফ্রেশ করলেও D1 পড়া মিনিটে সর্বোচ্চ ১ বার |
+
+টেস্ট: auth 112/112, admin 70/70, activity 46/46 (`node --test --experimental-sqlite account-live/*.test.mjs`; `app.test`-এর
+১টা env-only `FixedLengthStream` fail main-এও একই, `apk_parts=0` থাকায় পথটা বন্ধ)।
+
+### ৩০.২ অ্যাপ
+
+| ফাইল | কী বদলালো |
+|---|---|
+| `admin/AdminCharts.kt` | `animatedValues`/`animatedFraction` — সব chart খোলার সময় ভরে ওঠে, নতুন ডেটায় মসৃণ; `StatTile` গুনে ওঠে |
+| `admin/AdminScreen.kt` | Dashboard/Active `REFRESH_MS = 60 s` auto-refresh ("refreshes every minute" লেখা), `userLine()` (signed in 1h ago · 3 devices · TV · no password…), "Load the next 100", `versionLabel()` + `PHONE_VERSION_NAMES`/`TV_VERSION_NAMES` (66=1.2.44 … 61=1.2.39; TV 9=1.2.6 … 5=1.2.2), Downloads/Requests পোস্টার+নাম, "released YYYY" (পুরনো টাইটেলে "expected" নয়), donut-এর মাঝে মোট |
+| `admin/AdminApi.kt` | উপরের নতুন field-গুলোর model |
+| `ui/profile/YourStats.kt` | ১২০ s auto-refresh |
+| `ui/home/MbHome.kt` | Platforms সারি একা উপরে; "New in MovieHouse Library" সারি যে shelf-এ "WWE" আছে তার **নিচে** (`itemsIndexed`; shelf না পেলে শেষ shelf-এর পরে) — মালিকের কথা |
+| `ui/library/LibraryBrowseScreen.kt` | `PlatformLogo` — `Crop` + `matchParentSize`, লোগো সার্কেল edge-to-edge (cinefreak-এর মতো) |
+| `release/whatsnew.json` | 1.2.44: তারিখ 2026-10-10; মিথ্যা "Thousands more films… every half hour" বাদ, Platform-এর নাম = lib-এর আসল ৬টা (Netflix, Prime Video, Hungama, Hotstar, Apple TV, SonyLIV) |
+
+টেস্ট: `:app:testDebugUnitTest` **838/838**, `:tv:…` **27/27** (`--rerun --no-build-cache`), CI run 38000399162 (c9ad999) unit tests সবুজ।
+emulator screenshot: `/work/bots/moviehouse/review/shots-r1/` (Home উপরে Platforms, WWE-র নিচে Library সারি, ভার্সন নাম, "refreshes every minute", Requests পোস্টার)।
+
+### ৩০.৩ যা **এই** রিলিজে ইচ্ছা করেই নেই
+
+- "কত সময় অ্যাপে" — ৬৬-এর নিচের অ্যাপ beat পাঠায় না; বাধ্যতামূলক আপডেটের পর ভরবে।
+- Library crawler (cinefreak/movielinkbd) চালানো/বাড়ানো — মালিকের সাথে বলা সীমা; যা আছে তাই দেখায়। cinefreak-থেকে-আসা UI অংশ থাকছে (মালিক ১০-০৯)।
+- ল্যাব-নয়েজ: মালিকের অ্যাকাউন্টে emulator-এর `activity_days` (~26h), ডিভাইস `viktor-lab-2026`/`viktor-test`, ল্যাব অ্যাকাউন্ট `mhlab612607@maxxspace.com`/`mhtvlab152978@uberip.com` — প্রকাশের পর মুছতে হবে।
+
+### ৩০.৪ ডিপ্লয়/প্রকাশ
+
+সার্ভার: `skills/integrations/moviehouse_custom_apis/scripts/deploy_worker.py 2 mh-account gateway/account-live account-worker.js --push --build mh-account-2026-10-10-open`
+(লাইভ নামিয়ে diff → multipart PUT keep_bindings → health)। অ্যাপ: RUNBOOK §1 ধাপ ৮ক (KV `.p1..pN` ৫০০,০০০ B, তারপর app_config **এক** স্টেটমেন্টে), TV §1ক `--min 8`।

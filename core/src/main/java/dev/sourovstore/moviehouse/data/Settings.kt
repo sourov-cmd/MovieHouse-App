@@ -284,7 +284,12 @@ object Settings {
         ).joinToString("|")
         val kept = existing.split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
         val out = (listOf(line) + kept).take(200).joinToString("\n")
-        sp.edit().putString(K_HIST_LIST, out).apply()
+        val ed = sp.edit().putString(K_HIST_LIST, out)
+        // Watched again after being removed: the removal is over, or a late retry of it on the
+        // server would delete this new viewing.
+        val gone = historyGone()
+        if (key in gone) ed.putString(K_HIST_GONE, encodeGone(gone - key))
+        ed.apply()
     }
 
     fun history(): List<HistoryEntry> {
@@ -313,7 +318,143 @@ object Settings {
         }
     }
 
-    fun clearHistory() { if (::sp.isInitialized) sp.edit().remove(K_HIST_LIST).apply() }
+    fun clearHistory() {
+        if (!::sp.isInitialized) return
+        // Every row that is gone is remembered as gone (see [removeHistory]), so that the
+        // account's copy — if clearing it on the server fails right now — cannot bring them back.
+        val gone = historyGone().toMutableMap()
+        val now = System.currentTimeMillis()
+        for (h in history()) gone[historyKey(h)] = now
+        sp.edit().remove(K_HIST_LIST).putString(K_HIST_GONE, encodeGone(gone)).apply()
+    }
+
+    /** The row's identity, the same string the server keys on. */
+    fun historyKey(h: HistoryEntry) = "${h.type}:${h.id}:${h.season ?: 0}:${h.episode ?: 0}"
+
+    /*
+     * ONE ROW OUT OF THE HISTORY (owner, 2026-10-08: "একজন ইউজার আমাকে বলেছে … যেনো আমরা
+     * আমাদের Watch History Delete ও করে দিতে পারি")
+     * -------------------------------------------------------------------------
+     * Removing a row forgets the title's resume position too — otherwise its page would still
+     * say "Resume at 1h 05m" for something the viewer asked us to forget. The removal is also
+     * written down as a tombstone (key → when), because the account keeps a copy on the server:
+     * HistorySync deletes it there, and until that has succeeded a pull must not put the row
+     * back. A tombstone is only ever beaten by a row that is newer than it, i.e. the title was
+     * watched again after it was removed.
+     */
+    fun removeHistory(h: HistoryEntry) { takeOutHistory(h) }
+
+    /** What [removeHistory] threw away, enough to put it back exactly ([undoHistory]). */
+    class Removed internal constructor(internal val line: String, internal val position: Long, internal val duration: Long)
+
+    /**
+     * Like [removeHistory], but hands back the row so a mistaken tap can be undone (the ×
+     * has no confirmation; a 4-second "Undo" is the safety). Null when the row was not there.
+     */
+    fun takeOutHistory(h: HistoryEntry): Removed? {
+        if (!::sp.isInitialized) return null
+        val key = historyKey(h)
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val line = lines.firstOrNull { it.startsWith("$key|") }
+        val kept = lines.filter { !it.startsWith("$key|") }
+        val gone = historyGone().toMutableMap()
+        gone[key] = System.currentTimeMillis()
+        val pk = progressKey(h.type, h.id, h.season, h.episode, h.mbId)
+        val removed = line?.let { Removed(it, sp.getLong(pk, 0L), sp.getLong("dur_$pk", 0L)) }
+        sp.edit()
+            .putString(K_HIST_LIST, kept.joinToString("\n"))
+            .putString(K_HIST_GONE, encodeGone(gone))
+            .remove(pk).remove("dur_$pk")
+            .apply()
+        return removed
+    }
+
+    /** Puts a [takeOutHistory] row back where it was (by its time), with its resume point; the local tombstone goes. */
+    fun undoHistory(h: HistoryEntry, r: Removed) {
+        if (!::sp.isInitialized) return
+        val key = historyKey(h)
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
+        val at = r.line.split("|").getOrNull(3)?.toLongOrNull() ?: 0L
+        val out = ArrayList<String>(lines.size + 1)
+        var placed = false
+        for (l in lines) {
+            if (!placed && (l.split("|").getOrNull(3)?.toLongOrNull() ?: 0L) <= at) { out.add(r.line); placed = true }
+            out.add(l)
+        }
+        if (!placed) out.add(r.line)
+        val pk = progressKey(h.type, h.id, h.season, h.episode, h.mbId)
+        val ed = sp.edit().putString(K_HIST_LIST, out.take(200).joinToString("\n"))
+        if (r.duration > 0) ed.putLong(pk, r.position).putLong("dur_$pk", r.duration)
+        val gone = historyGone()
+        if (key in gone) ed.putString(K_HIST_GONE, encodeGone(gone - key))
+        ed.apply()
+    }
+
+    /**
+     * Removals that happened on another device (the server's tombstones; owner, 2026-10-08:
+     * "এক ডিভাইসে মুছলে সব ডিভাইসে মুছবে"). A local row older than its tombstone — or older
+     * than a "clear all" — goes, with its resume position; a row watched again since stays.
+     * Returns the keys that were dropped. Pure on its inputs apart from the store write.
+     */
+    fun applyRemoteRemovals(removed: Map<String, Long>, clearedAt: Long): List<String> {
+        if (!::sp.isInitialized || (removed.isEmpty() && clearedAt <= 0)) return emptyList()
+        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val dropped = ArrayList<String>()
+        val kept = ArrayList<String>(lines.size)
+        val ed = sp.edit()
+        for (l in lines) {
+            val p = l.split("|")
+            val key = p[0]
+            val at = p.getOrNull(3)?.toLongOrNull() ?: 0L
+            val buried = at <= clearedAt || at <= (removed[key] ?: Long.MIN_VALUE)
+            if (!buried) { kept.add(l); continue }
+            val k = key.split(":")
+            if (k.size >= 4) {
+                val pk = progressKey(
+                    k[0], k[1].toIntOrNull() ?: 0, k[2].toIntOrNull()?.takeIf { it > 0 },
+                    k[3].toIntOrNull()?.takeIf { it > 0 }, p.getOrNull(4)?.ifBlank { null },
+                )
+                ed.remove(pk).remove("dur_$pk")
+            }
+            dropped.add(key)
+        }
+        if (dropped.isEmpty()) return emptyList()
+        // The server already knows these are gone: no local tombstone needs to chase it.
+        val gone = historyGone()
+        if (dropped.any { it in gone }) ed.putString(K_HIST_GONE, encodeGone(gone - dropped.toSet()))
+        ed.putString(K_HIST_LIST, kept.joinToString("\n")).apply()
+        return dropped
+    }
+
+    /** Rows removed on this device that the server may still hold: key → removed at. */
+    fun historyGone(): Map<String, Long> =
+        if (!::sp.isInitialized) emptyMap() else parseGone(sp.getString(K_HIST_GONE, "") ?: "")
+
+    /** The server has forgotten these rows too; the tombstones have done their work. */
+    fun forgetHistoryGone(keys: kotlin.collections.Collection<String>) {
+        if (!::sp.isInitialized || keys.isEmpty()) return
+        val gone = historyGone().toMutableMap()
+        for (k in keys) gone.remove(k)
+        if (gone.isEmpty()) sp.edit().remove(K_HIST_GONE).apply()
+        else sp.edit().putString(K_HIST_GONE, encodeGone(gone)).apply()
+    }
+
+    fun parseGone(raw: String): Map<String, Long> =
+        raw.split("\n").mapNotNull { l ->
+            val i = l.lastIndexOf('|')
+            if (i <= 0) null else (l.substring(i + 1).toLongOrNull()?.let { l.substring(0, i) to it })
+        }.toMap()
+
+    fun encodeGone(m: Map<String, Long>): String =
+        // The newest 300, so the list can never grow without bound.
+        m.entries.sortedByDescending { it.value }.take(300).joinToString("\n") { "${it.key}|${it.value}" }
+
+    /**
+     * Pure: which of the server's rows may land on this device. A row whose key carries a
+     * tombstone stays out unless the row is newer than the removal (watched again elsewhere).
+     */
+    fun notRemoved(rows: List<HistoryEntry>, gone: Map<String, Long>): List<HistoryEntry> =
+        if (gone.isEmpty()) rows else rows.filter { r -> (gone[historyKey(r)] ?: Long.MIN_VALUE) < r.at }
 
     /**
      * HistorySync-এর "শেষ যা সার্ভারে পাঠানো হয়েছে" ছাপের তালিকা (২০২৬-১০-০৬)। রূপটা
@@ -349,6 +490,7 @@ object Settings {
     private const val K_MBID = "mbident_"
     private const val K_HIST_LIST = "history_v1"
     private const val K_HIST_PUSHED = "history_pushed_v1"
+    private const val K_HIST_GONE = "history_gone_v1"
 
     /**
      * Where this exact title was left.
@@ -393,8 +535,10 @@ object Settings {
      *
      * ফেরত দেয় কতগুলো সারি সত্যিই বদলাল — শূন্য হলে ইউআই আর নতুন করে আঁকে না।
      */
-    fun mergeRemoteHistory(rows: List<HistoryEntry>): Int {
-        if (!::sp.isInitialized || rows.isEmpty()) return 0
+    fun mergeRemoteHistory(remote: List<HistoryEntry>): Int {
+        if (!::sp.isInitialized || remote.isEmpty()) return 0
+        val rows = notRemoved(remote, historyGone())
+        if (rows.isEmpty()) return 0
         val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
         val byKey = linkedMapOf<String, Pair<String, Long>>()   // key -> (line, at)
         for (l in lines) {
@@ -490,10 +634,63 @@ object Settings {
 
     fun askedFor(subjectId: String): Boolean = askedList().contains(subjectId)
 
+    /**
+     * Bumped on every new ask. A search row or a card that reads it beside [askedFor]
+     * redraws as "Requested" the moment the page behind it is asked, instead of keeping
+     * the word it was first drawn with (seen on the emulator, 2026-10-08).
+     */
+    var askedTick by mutableIntStateOf(0); private set
+
     fun markAsked(subjectId: String) {
         if (!::sp.isInitialized || subjectId.isBlank() || askedFor(subjectId)) return
         val out = listOf(subjectId) + askedList()
         sp.edit().putString(K_ASKED, out.take(ASKED_MAX).joinToString("\n")).apply()
+        askedTick++
+    }
+
+    /*
+     * WHAT WAS ASKED FOR, SO THE PHONE CAN SAY WHEN IT ARRIVES (owner, 2026-10-08)
+     * ---------------------------------------------------------------------------
+     * The id alone cannot become a notification; the title and poster the viewer saw are
+     * kept beside it, as one JSON object per line. Read by RequestedTitles (the notifier),
+     * which removes an entry once it has been announced or once it is a year old.
+     */
+    private const val K_ASKED_DETAIL = "asked_detail"
+
+    class Asked(val subjectId: String, val title: String, val poster: String?, val type: String, val year: String?, val at: Long)
+
+    fun markAsked(subjectId: String, title: String, poster: String?, type: String, year: String?) {
+        markAsked(subjectId)
+        if (!::sp.isInitialized || subjectId.isBlank()) return
+        val keep = askedDetails().filter { it.subjectId != subjectId }
+        val o = org.json.JSONObject().put("id", subjectId).put("t", title).put("p", poster ?: "")
+            .put("k", type).put("y", year ?: "").put("at", System.currentTimeMillis())
+        val lines = listOf(o.toString()) + keep.map { asJson(it) }
+        sp.edit().putString(K_ASKED_DETAIL, lines.take(ASKED_MAX).joinToString("\n")).apply()
+    }
+
+    fun askedDetails(): List<Asked> =
+        if (!::sp.isInitialized) emptyList()
+        else (sp.getString(K_ASKED_DETAIL, "") ?: "").split("\n").filter { it.isNotBlank() }
+            .mapNotNull { runCatching { fromJson(it) }.getOrNull() }
+
+    /** Forget one ask (it was announced, or it is stale). The "Requested" button state stays. */
+    fun forgetAskedDetail(subjectId: String) {
+        if (!::sp.isInitialized) return
+        val keep = askedDetails().filter { it.subjectId != subjectId }
+        sp.edit().putString(K_ASKED_DETAIL, keep.joinToString("\n") { asJson(it) }).apply()
+    }
+
+    private fun asJson(a: Asked): String = org.json.JSONObject().put("id", a.subjectId).put("t", a.title)
+        .put("p", a.poster ?: "").put("k", a.type).put("y", a.year ?: "").put("at", a.at).toString()
+
+    private fun fromJson(s: String): Asked {
+        val o = org.json.JSONObject(s)
+        return Asked(
+            subjectId = o.getString("id"), title = o.optString("t"),
+            poster = o.optString("p").ifBlank { null }, type = o.optString("k").ifBlank { "movie" },
+            year = o.optString("y").ifBlank { null }, at = o.optLong("at"),
+        )
     }
 
     fun blocked(adult: Boolean) = familyMode && adult

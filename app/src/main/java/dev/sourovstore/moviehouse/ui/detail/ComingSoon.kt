@@ -14,7 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.MovieBoxCards
+import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.data.PlayableEdition
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -84,14 +89,34 @@ fun ComingSoonPanel(
     title: String,
     poster: String?,
     releaseDate: String?,
+    year: String? = null,
+    type: String = "movie",
+    /** Opens another card's page — the edition of this title that does play. */
+    onOpen: (Card) -> Unit = {},
 ) {
     var count by remember(subjectId) { mutableIntStateOf(0) }
     var asked by remember(subjectId) { mutableStateOf(Settings.askedFor(subjectId)) }
     var sending by remember(subjectId) { mutableStateOf(false) }
+    /*
+     * The same title in an edition that plays (owner, 2026-10-08). MovieBox names the
+     * other editions of a subject in its detail answer (`dubs`); the search for the title
+     * says which of them hold a file. "Pressure Cooker" (no file) → "Pressure Cooker
+     * [Bengali]" (plays), measured live. Null until looked up, empty when there is none.
+     */
+    var playable by remember(subjectId) { mutableStateOf<List<Card>?>(null) }
 
     LaunchedEffect(subjectId) {
         if (subjectId.isBlank()) return@LaunchedEffect
         count = Api.titleRequests(listOf(subjectId))[subjectId] ?: 0
+    }
+    LaunchedEffect(subjectId) {
+        if (subjectId.isBlank() || title.isBlank()) { playable = emptyList(); return@LaunchedEffect }
+        val dubIds = runCatching { MovieBoxClient.editionsOf(subjectId) }.getOrNull().orEmpty()
+            .map { it.subjectId }.filter { it != subjectId }.toSet()
+        val hits = runCatching { MovieBoxClient.catalogueSearch(MovieBoxCards.plainTitle(title)) }.getOrNull().orEmpty()
+        val cards = MovieBoxCards.cards(hits, collapseEditions = false)
+            .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        playable = PlayableEdition.candidates(subjectId, title, year, dubIds, cards).take(3)
     }
 
     val scope = rememberCoroutineScope()
@@ -102,19 +127,41 @@ fun ComingSoonPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    "Not released yet",
-                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                )
+                val soon = PlayableEdition.wording(releaseDate) == PlayableEdition.Wording.COMING_SOON
                 val date = comingSoonDate(releaseDate)
                 Text(
-                    if (date != null) "Expected $date. There is nothing to play or download yet."
-                    else "There is nothing to play or download yet.",
+                    if (soon) "Coming soon" else "Not in the library yet",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    when {
+                        soon && date != null -> "Expected $date. There is nothing to play or download yet."
+                        soon -> "There is nothing to play or download yet."
+                        date != null -> "Released $date. No file for this edition yet — request it and we will tell you when it arrives."
+                        else -> "No file for this edition yet — request it and we will tell you when it arrives."
+                    },
                     color = MhTextSecondary, fontSize = 11.sp, lineHeight = 16.sp,
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
+        // The edition that plays, one tap away — above Request, because it answers the
+        // question the viewer actually came with.
+        playable.orEmpty().forEach { c ->
+            Row(
+                Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(4.dp))
+                    .background(Color.White)
+                    .clickable { onOpen(c) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Watch " + c.title,
+                    color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(4.dp))
                 .then(
@@ -126,7 +173,7 @@ fun ComingSoonPanel(
                     // The button reads "Requested" the moment it is tapped; the number that
                     // appears under it is the one the gateway answers with.
                     asked = true
-                    Settings.markAsked(subjectId)
+                    Settings.markAsked(subjectId, title, poster, type, year)
                     scope.launch {
                         val n = Api.requestTitle(
                             subjectId = subjectId,

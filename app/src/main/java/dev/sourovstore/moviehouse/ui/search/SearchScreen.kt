@@ -49,6 +49,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Sources
 import dev.sourovstore.moviehouse.data.TopSearches
+import dev.sourovstore.moviehouse.search.playableRank
 import dev.sourovstore.moviehouse.search.relevance
 import dev.sourovstore.moviehouse.ui.common.WideArtwork
 import dev.sourovstore.moviehouse.ui.common.ScoreBadge
@@ -93,6 +94,16 @@ fun SearchScreen(
     /** Their own search tab, by their own spelling ("All", "Movie", "TV", "Music"…). */
     var tab by remember { mutableStateOf(SearchMemory.tab) }
     var results by remember { mutableStateOf(SearchMemory.results) }
+    /**
+     * MOVIEHOUSE LIBRARY (2026-10-08, see [dev.sourovstore.moviehouse.data.Lib])
+     * -------------------------------------------------------------------------
+     * The catalog's second-source titles, kept in their own list and drawn under their own
+     * heading below the MovieBox rows. Never merged into [results]: a Library row and a
+     * MovieBox row of the same name are two different copies and must stay two rows
+     * (owner, 2026-09-16 — one title's video must never open under another's name).
+     * Asked only while the recipe's `sources.library` switch is on.
+     */
+    var libResults by remember { mutableStateOf<List<Card>>(emptyList()) }
     var page by remember { mutableIntStateOf(SearchMemory.page) }
     var more by remember { mutableStateOf(SearchMemory.more) }
     var corrected by remember { mutableStateOf<String?>(null) }
@@ -192,12 +203,20 @@ fun SearchScreen(
     LaunchedEffect(query, tab) {
         val q = query.trim()
         if (q.isEmpty()) {
-            results = emptyList(); loading = false; page = 1; more = true
+            results = emptyList(); libResults = emptyList(); loading = false; page = 1; more = true
             SearchMemory.put("", tab, emptyList(), 1, true)
             return@LaunchedEffect
         }
         loading = true
         delay(140)
+        val fromLibrary = launch {
+            if (!Sources.library) { libResults = emptyList(); return@launch }
+            val want = when (tab) { "Movie" -> "movie"; "TV" -> "tv"; "All" -> null; else -> { libResults = emptyList(); return@launch } }
+            val got = runCatching { Api.libSearch(q) }.getOrNull()?.results.orEmpty()
+                .filter { want == null || it.type == want }
+                .filterNot { Settings.hidden(it.adult, it.mature, it.unrated) }
+            if (query.trim() == q) libResults = got
+        }
         /*
          * Both libraries at once, the current one first among equals.
          *
@@ -221,7 +240,10 @@ fun SearchScreen(
             val have = origin.map { c -> MovieBoxCards.norm(c.title) }.toSet()
             val merged = origin + tmdb.filter { c -> MovieBoxCards.norm(c.title) !in have }
             results = merged.sortedWith(
-                compareBy({ c -> relevance(c.title, q) }, { c -> if (c.isMovieBox) 0 else 1 })
+                // Playable first (owner, 2026-10-08): "Pressure Cooker" without a file sat
+                // above "Pressure Cooker [Bengali]" with one, and viewers who tapped the first
+                // row read "Not released yet" and asked for a film the library already held.
+                compareBy({ c -> playableRank(c.title, q, c.comingSoon) }, { c -> if (c.comingSoon) 1 else 0 }, { c -> if (c.isMovieBox) 0 else 1 })
             )
             page = 1
             SearchMemory.put(q, tab, results, 1, more)
@@ -240,7 +262,7 @@ fun SearchScreen(
             more = made.isNotEmpty()
             show()
         }
-        fromTmdb.join(); fromOrigin.join()
+        fromTmdb.join(); fromOrigin.join(); fromLibrary.join()
         if (query.trim() == q) {
             loading = false
             SearchMemory.put(q, tab, results, page, more)
@@ -544,7 +566,7 @@ fun SearchScreen(
             )
         }
 
-        if (!loading && query.isNotBlank() && results.isEmpty()) {
+        if (!loading && query.isNotBlank() && results.isEmpty() && libResults.isEmpty()) {
             Text(
                 "No results for \"$query\"",
                 color = MhTextSecondary,
@@ -565,6 +587,24 @@ fun SearchScreen(
                     }
                     putKeyboardAway()
                     onOpen(c)
+                }
+            }
+            if (query.isNotBlank() && libResults.isNotEmpty()) {
+                item(key = "lib-head") {
+                    Text(
+                        "MovieHouse Library",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                    )
+                }
+                itemsIndexed(libResults, key = { _, c -> "lib-" + c.id }) { _, c ->
+                    ResultRow(c, query.trim(), badge = "MH") {
+                        suggestOpen = false
+                        Settings.rememberSearch(query.trim())
+                        recents = Settings.recentSearches()
+                        putKeyboardAway()
+                        onOpen(c)
+                    }
                 }
             }
             if (paging) {
@@ -631,7 +671,7 @@ private val SEARCH_CHIPS = listOf(
 )
 
 @Composable
-private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> Unit) {
+private fun ResultRow(c: Card, query: String, rank: Int? = null, badge: String? = null, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -679,15 +719,41 @@ private fun ResultRow(c: Card, query: String, rank: Int? = null, onOpen: () -> U
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ScoreBadge(c.score, c.votes, small = true)
                 if (c.score != null) Spacer(Modifier.width(8.dp))
-                val sub = listOfNotNull(c.year, if (c.type == "tv") "Series" else "Film").joinToString(" • ")
+                val sub = listOfNotNull(c.year, if (c.type == "tv") "Series" else "Film", c.corner?.takeIf { badge != null }).joinToString(" • ")
                 Text(sub, color = Color(0xFF777777), fontSize = 11.sp)
+                if (badge != null) {
+                    // The Library's own mark, so a viewer can tell this copy from a MovieBox row of the same name.
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(MhRed).padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Color.Transparent),
-            contentAlignment = Alignment.Center
-        ) { IconPlay(15.dp, Color.White) }
+        if (c.comingSoon) {
+            // No file in the library yet: the row says what the page behind it offers
+            // (Request, and any edition that does play) instead of a Play arrow that cannot
+            // play. Not "Not available" — the owner's point (2026-10-08): that reads as
+            // "there is nothing here" and the viewer leaves instead of asking for it.
+            Settings.askedTick  // read so the row redraws once the page behind it is asked
+            val asked = Settings.askedFor(c.mbId ?: "")
+            Text(
+                if (asked) "Requested" else "Request",
+                color = if (asked) Color(0xFF9A9A9A) else Color.White,
+                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (asked) Color(0x33FFFFFF) else MhRed)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        } else {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) { IconPlay(15.dp, Color.White) }
+        }
     }
 }
 

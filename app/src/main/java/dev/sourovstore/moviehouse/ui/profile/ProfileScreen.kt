@@ -206,6 +206,11 @@ fun ProfileScreen(
                 }
             }
         }
+        // ---- The viewer's own numbers (signed in only; owner, 2026-10-08)
+        if (Account.signedIn) {
+            item { SectionTitle("Your watching") }
+            item { YourStatsCard(history) }
+        }
         item { SectionTitle("Library") }
         item {
             Group {

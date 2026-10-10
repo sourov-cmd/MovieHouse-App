@@ -130,6 +130,43 @@ object Api {
 
     suspend fun searches(): TopSearches = json.decodeFromString(get("/v1/searches"))
 
+    /**
+     * MovieHouse Library (see [Lib]): the catalog's second-source titles, as Cards with ids of
+     * 2,000,000,000 and up. Drawn in their own section, never mixed into the MovieBox rows.
+     */
+    suspend fun libSearch(q: String): SearchResponse =
+        json.decodeFromString(get("/v1/lib/search?q=" + enc(q) + fam()))
+
+    /** The newest Library titles, optionally of one language ("Bangla"). */
+    suspend fun libNew(lang: String? = null, limit: Int = 24): Row =
+        json.decodeFromString(get("/v1/lib/new?limit=$limit" + (if (lang.isNullOrBlank()) "" else "&lang=" + enc(lang)) + fam()))
+
+    /**
+     * The platforms the Library's titles came out on (Chorki, Hoichoi, Netflix, ...), most titles
+     * first, each with its logo: the round-logo row on the Home (owner, 2026-10-08).
+     */
+    suspend fun libPlatforms(): List<LibPlatform> =
+        json.decodeFromString<LibPlatforms>(get("/v1/lib/ott")).items
+
+    /** One platform's (or category's) Library titles, a page at a time, newest first. */
+    suspend fun libBrowse(ott: String? = null, cat: String? = null, page: Int = 1, limit: Int = 30): Row =
+        json.decodeFromString(
+            get("/v1/lib/browse?page=$page&limit=$limit" +
+                (if (ott.isNullOrBlank()) "" else "&ott=" + enc(ott)) +
+                (if (cat.isNullOrBlank()) "" else "&cat=" + enc(cat)) + fam())
+        )
+
+    /**
+     * The one Library title that is the same work as a MovieBox title — same name, same kind,
+     * year within one, same language — or null. Null is the honest answer whenever there is doubt.
+     */
+    suspend fun libMatch(title: String, type: String, year: String?, lang: String?): Card? =
+        json.decodeFromString<LibMatch>(
+            get("/v1/lib/match?title=" + enc(title) + "&type=" + type +
+                (if (year.isNullOrBlank()) "" else "&year=" + enc(year)) +
+                (if (lang.isNullOrBlank()) "" else "&lang=" + enc(lang)))
+        ).card
+
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 
     suspend fun title(type: String, id: Int): TitleDetail =
@@ -319,6 +356,17 @@ object Api {
 
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
+
+/** The gateway's answer to /v1/lib/match: the Library's copy of a MovieBox title, or nothing. */
+@kotlinx.serialization.Serializable
+data class LibMatch(val card: Card? = null)
+
+/** One streaming platform the Library knows, as the gateway's /v1/lib/ott lists it. */
+@kotlinx.serialization.Serializable
+data class LibPlatform(val slug: String, val name: String, val count: Int = 0, val logo: String? = null)
+
+@kotlinx.serialization.Serializable
+data class LibPlatforms(val items: List<LibPlatform> = emptyList())
 
 /** One line of the request book: a title our viewers asked for, and how many asked. */
 data class TitleRequest(

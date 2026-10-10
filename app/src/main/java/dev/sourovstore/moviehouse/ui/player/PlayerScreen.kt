@@ -529,6 +529,26 @@ fun PlayerScreen(
             chosen = bestOfEdition(sources, titleEdition) ?: sources.firstOrNull { it.usable }
             status = ""
         }
+        // A MovieHouse Library title (see Lib): the gateway's files and its embeds opened on
+        // this device, and nothing asked of MovieBox by name. No captions beyond the
+        // stream's own (the Library's HLS copies carry theirs in the playlist).
+        if (dev.sourovstore.moviehouse.data.Lib.isLib(id)) {
+            if (chosen == null) {
+                status = "Finding the best server"
+                val answer = runCatching { Api.play(type, id, season, episode) }.getOrNull()
+                val all = answer?.sources?.takeIf { it.isNotEmpty() }
+                    ?.let { dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(it) }.orEmpty()
+                if (all.isNotEmpty()) {
+                    PlayCache.put(type, id, season, episode, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
+                    sources = all
+                    chosen = bestOfEdition(all, titleEdition) ?: all.first()
+                    failed = false; status = ""
+                } else {
+                    failed = true; status = "No server has this yet"
+                }
+            }
+            return@LaunchedEffect
+        }
         // The extra library is now asked for EVERY title and EVERY episode, at the same
         // time as the gateway — not only for the cards that came out of its own catalogue.
         // ---------------------------------------------------------------------------
@@ -695,12 +715,15 @@ fun PlayerScreen(
              * (MbAvailability), and the viewer is told which they are instead of being told
              * something untrue. Playing season 14 in season 1's place is never an option.
              */
-            val have = MbAvailability.seasonSummary(MbRegistry.get(id)?.subjectId ?: mbId)
+            val subjectNow = MbRegistry.get(id)?.subjectId ?: mbId
+            val have = MbAvailability.seasonSummary(subjectNow)
+            val knownSeasons = MbAvailability.seasonsOf(subjectNow)
+            val seasonMissing = type == "tv" && season != null && knownSeasons.isNotEmpty() && !knownSeasons.contains(season)
             status = when {
-                have.isNotEmpty() && type == "tv" ->
+                seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
-                mbOnly -> "Could not reach MovieHouse"
-                else -> "No server has this yet"
+                else -> NoFile.episodeMessage(type == "tv", subjectNow, season, episode)
+                    ?: if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
             }
         }
         // A MovieBox-only title has a negative placeholder id, which no subtitle route

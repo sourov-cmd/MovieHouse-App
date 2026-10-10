@@ -556,5 +556,28 @@ check("পাসওয়ার্ড বসানো ইমেইল → next=p
 
 check("অজানা রুট 404", (await call("GET", "/v1/auth/nope")).status === 404);
 
+// /me = অ্যাপ খোলার ছাপ (beat না-পাঠানো পুরনো অ্যাপের জন্য) + ডিভাইসের ভার্সন হালনাগাদ
+{
+  const callV = (v, tok) => authRoute(new Request("https://api.sourovstore.dev/v1/auth/me", {
+    headers: { authorization: "Bearer " + tok, "x-app-version": String(v) },
+  }), env, {}, "/v1/auth/me");
+  const sess = (await (await call("POST", "/v1/auth/verify", { email: "sourov@example.com", code: lastCode, device: { id: "open-dev", name: "Old phone", platform: "android", appVersion: 61 } })).json());
+  if (!sess.token) { await call("POST", "/v1/auth/request-code", { email: "sourov@example.com" }); }
+  const tok2 = sess.token || (await (await call("POST", "/v1/auth/verify", { email: "sourov@example.com", code: lastCode, device: { id: "open-dev", name: "Old phone", platform: "android", appVersion: 61 } })).json()).token;
+  db.exec("DELETE FROM activity_days");
+  check("পুরনো অ্যাপের /me = activity_days-এ একটা খোলা", (await callV(65, tok2)).status === 200
+    && db.prepare("SELECT opens, seconds, app_version FROM activity_days WHERE device_id = 'open-dev'").get()?.opens === 1);
+  await callV(65, tok2);
+  check("১০ মিনিটের মধ্যে আবার /me = আর লেখা নয় (opens থাকে 1)",
+    db.prepare("SELECT opens FROM activity_days WHERE device_id = 'open-dev'").get().opens === 1);
+  check("/me-র হেডার থেকে ডিভাইসের app_version হালনাগাদ (61 → 65)",
+    db.prepare("SELECT app_version FROM devices WHERE id = 'open-dev'").get().app_version === 65);
+  db.exec("DELETE FROM activity_days");
+  await callV(66, tok2);
+  check("beat-পাঠানো অ্যাপ (66+) /me-তে খোলা লেখে না (beat নিজেই লেখে)",
+    (db.prepare("SELECT COUNT(*) n FROM activity_days").get().n === 0)
+    && db.prepare("SELECT app_version FROM devices WHERE id = 'open-dev'").get().app_version === 66);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

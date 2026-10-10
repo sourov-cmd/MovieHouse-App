@@ -1,0 +1,74 @@
+name: MovieHouse Library index (delta)
+
+# Every half hour: walk the source's newest pages, read the titles that changed, resolve their
+# files, and push the difference to the Library index (mh-lib on Cloudflare account 3).
+# The crawler's own state (ops/lib/cinefreak.py → index.sqlite) lives as the one asset of the
+# `lib-index` release of this repo, so a run picks up where the last one stopped and the worker
+# only ever receives rows that changed (ingest writes nothing for an unchanged hash).
+#
+# Secrets: LIB_INGEST_BASE (https://lib.moviehouse.bond), LIB_INGEST_KEY (the worker's INGEST_KEY).
+# Optional: LIB_PROXIES (comma-separated proxy URLs: extra egress lanes for the source's per-IP limit).
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Walk every category page (slow; only after the index was lost)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: lib-index
+  cancel-in-progress: false
+
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIB_DB: ${{ github.workspace }}/lib-state/index.sqlite
+      LIB_CONCURRENCY: "6"
+      LIB_PROXIES: ${{ secrets.LIB_PROXIES }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ops/lib
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet beautifulsoup4 lxml
+
+      - name: Fetch the crawler's state
+        run: |
+          mkdir -p lib-state
+          if gh release download lib-index --repo "$GITHUB_REPOSITORY" --pattern index.sqlite --dir lib-state 2>/dev/null; then
+            ls -la lib-state
+          else
+            echo "::warning::no saved state — this run starts from nothing"
+          fi
+
+      - name: Crawl what changed
+        run: |
+          cd ops/lib
+          if [ "${{ inputs.full }}" = "true" ]; then python3 cinefreak.py crawl --full; else python3 cinefreak.py crawl; fi
+
+      - name: Resolve the new files
+        run: cd ops/lib && python3 cinefreak.py resolve --limit 3000
+
+      - name: Push the difference to the index
+        env:
+          LIB_BASE: ${{ secrets.LIB_INGEST_BASE }}
+          LIB_KEY: ${{ secrets.LIB_INGEST_KEY }}
+        run: cd ops/lib && python3 cinefreak.py push
+
+      - name: Save the crawler's state
+        if: always()
+        run: |
+          cd ops/lib && python3 cinefreak.py stats | head -5
+          gh release view lib-index --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create lib-index --repo "$GITHUB_REPOSITORY" --title "Library index state" --notes "The crawler's sqlite state (ops/lib/cinefreak.py). Replaced by every run of lib-index.yml." --latest=false
+          gh release upload lib-index "$LIB_DB" --repo "$GITHUB_REPOSITORY" --clobber

@@ -167,6 +167,26 @@ check("অডিটে অ্যাডমিনের ইমেইল আছে"
 const sec = await (await admin("/v1/admin/security", { token: TOK })).json();
 check("সিকিউরিটি ভিউ কাজ করে", sec.ok && Array.isArray(sec.recent));
 
+/* ------------------------------------------- ২০২৬-১০-০৯: প্যানেলের সারির আসল তথ্য */
+{
+  const t0 = Date.now();
+  for (const e of ["w1@x.com", "w2@x.com", "w3@x.com"])
+    db.prepare("INSERT INTO auth_codes (id, email, code_hash, purpose, created, expires, ip) VALUES (?, ?, 'h', 'login', ?, ?, '2a06:98c0:3600::103')").run('ac-' + e, e, t0, t0 + 600000);
+  const sec2 = await (await admin("/v1/admin/security", { token: TOK })).json();
+  check("Cloudflare-এর নিজের ঠিকানা (ওয়েব সাইন-ইন) সন্দেহজনক তালিকায় নয়", !sec2.suspicious.some((x) => x.ip === "2a06:98c0:3600::103"));
+  check("ওই সারিগুলো via:web বলে", sec2.recent.some((x) => x.ip === "2a06:98c0:3600::103" && x.via === "web"));
+
+  const list = await (await admin("/v1/admin/users?limit=5", { token: TOK })).json();
+  const u = list.users[0];
+  check("users তালিকায় hasPassword/devices/lastOpen আছে (আর অ্যাপকে ধরে নিতে হয় না)",
+    list.ok && typeof u.hasPassword === "boolean" && typeof u.devices === "number" && "lastOpen" in u && typeof list.total === "number");
+
+  try { db.exec("ALTER TABLE downloads ADD COLUMN title TEXT"); db.exec("ALTER TABLE downloads ADD COLUMN poster TEXT"); } catch {}
+  db.prepare("INSERT INTO downloads (id,user_id,type,tmdb_id,quality,status,created,title,poster) VALUES ('dl-t','admin-u','movie',345,'720p','active',?, 'Khalifa', 'https://p/x.jpg')").run(t0);
+  const dl = await (await admin("/v1/admin/downloads", { token: TOK })).json();
+  check("downloads তালিকায় নাম ও পোস্টার যায়", dl.ok && dl.downloads.some((d) => d.id === "dl-t" && d.title === "Khalifa" && d.poster));
+}
+
 check("ADMIN_EMAILS থেকে বাদ দিলে সেশন অচল",
   (await adminRoute(req("/v1/admin/overview", { token: TOK }), { ...env, ADMIN_EMAILS: "other@x.com" }, {}, "/v1/admin/overview")).status === 401);
 

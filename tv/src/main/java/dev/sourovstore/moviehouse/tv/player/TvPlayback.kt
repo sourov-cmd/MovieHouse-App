@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import dev.sourovstore.moviehouse.data.HistorySync
+import dev.sourovstore.moviehouse.data.NoFile
 import dev.sourovstore.moviehouse.data.MbRegistry
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.PlaySource
@@ -226,7 +227,14 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     private suspend fun resolveAndPlay() {
         val sid = card.mbId.orEmpty()
         val entry = MbRegistry.get(card.id)
-        val found = withContext(Dispatchers.IO) {
+        val found = if (dev.sourovstore.moviehouse.data.Lib.isLib(card.id)) withContext(Dispatchers.IO) {
+            // A MovieHouse Library title: the gateway's files, proven there, and its embeds opened
+            // on this device (LibEmbed) — never a MovieBox resolve by name.
+            runCatching {
+                val answer = dev.sourovstore.moviehouse.data.Api.play(type, card.id, season, episode)
+                dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(answer.sources)
+            }.getOrNull().orEmpty()
+        } else withContext(Dispatchers.IO) {
             runCatching {
                 MovieBoxClient.resolve(
                     type, entry?.title ?: card.title, entry?.year ?: card.year, season, episode, startIndex = 1,
@@ -238,7 +246,9 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
         }
         Log.i(TAG, "resolve n=${found.size} for ${card.title} s=$season e=$episode")
         if (found.isEmpty()) {
-            fail("This title can not be played right now. Please try again in a moment.")
+            // A hole inside a season is the library's own gap, said as such (owner, 2026-10-08).
+            val gap = withContext(Dispatchers.IO) { NoFile.episodeMessage(type == "tv", sid.ifBlank { entry?.subjectId }, season, episode) }
+            fail(gap ?: "This title can not be played right now. Please try again in a moment.")
             return
         }
         // The same first ordering the phone's host makes before its race finishes.

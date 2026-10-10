@@ -112,11 +112,12 @@ data class WhatsNewItem(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** What changed in this TV version. Written for viewers, shipped in the APK (works offline). */
 val TV_WHATS_NEW = listOf(
-    // 1.2.3 (2026-10-05). Keep this list to THIS version: the overlay is shown once per update.
-    WhatsNewItem(TvIcons.Phone, "Sign in from the MovieHouse app", "Signed in on your phone? Open the app, Profile, Sign in on TV, scan the code and tap once. No e-mail, no password, nothing typed on the remote."),
-    WhatsNewItem(TvIcons.Lock, "One code, only while you look at it", "The TV's sign-in code works only while its page is open. Leave the page and it is cancelled at once; come back and a fresh one is drawn."),
-    WhatsNewItem(TvIcons.Home, "Home pauses the film", "Press Home while watching and the film pauses and keeps your place. It no longer plays on with the sound under the launcher."),
-    WhatsNewItem(TvIcons.Person, "Sign out asks first", "Sign out of this TV now opens a clear question with Cancel and Sign out, like the phone app."),
+    // 1.2.6 (2026-10-08). Keep this list to THIS version: the overlay is shown once per update.
+    WhatsNewItem(TvIcons.Search, "Copies that play come first", "Search puts the editions that play at the top. A title with no file yet sits below them, marked Request, so you never open one by mistake."),
+    WhatsNewItem(TvIcons.Info, "Honest words on a title that is not here", "A title that is already out but not in the library no longer says it is unreleased. It says the library has no file yet."),
+    WhatsNewItem(TvIcons.Play, "A missing episode says so", "When one episode in a season has no file, the player says which episode is missing and points you to the next one."),
+    WhatsNewItem(TvIcons.Trash, "Remove one title from your history", "Hold OK on a title in Watch history to remove just that one — here and on your account — without clearing the rest."),
+    WhatsNewItem(TvIcons.Captions, "See-through player menus", "Quality, Audio, Subtitles and Picture no longer darken the whole screen; the film shows through, as on the phone."),
 )
 
 /**

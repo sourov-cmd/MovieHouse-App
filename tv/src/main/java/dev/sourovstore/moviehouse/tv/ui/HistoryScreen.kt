@@ -51,15 +51,22 @@ fun historyCaption(season: Int?, episode: Int?, posMs: Long, leftMs: Long): Stri
 fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
     var items by remember { mutableStateOf(historyItems()) }
     var confirm by remember { mutableStateOf(false) }
+    // One row out (a viewer's ask, 2026-10-08): a long press of OK on a poster asks about
+    // that title alone; Yes removes it here, its resume position, and the account's copy.
+    var removing by remember { mutableStateOf<HistoryItem?>(null) }
     // The pressed button leaves the screen when the row swaps, so focus is put back by hand:
     // onto Cancel when the question opens (the safe answer), back onto "Clear history" after
     // Cancel. Without this focus fell out to the menu (seen on the CI build).
     val clearFr = remember { FocusRequester() }
     val cancelFr = remember { FocusRequester() }
+    val gridFr = remember { FocusRequester() }
     var asked by remember { mutableStateOf(false) }
-    LaunchedEffect(confirm) {
-        if (confirm) { asked = true; cancelFr.focusSoon() }
-        else if (asked && items.isNotEmpty()) clearFr.focusSoon()
+    // A question that came from a poster (remove one) ends on the grid, not on "Clear history":
+    // the lab (2026-10-08) saw focus land on the clear-all button after "Yes, remove".
+    var fromGrid by remember { mutableStateOf(false) }
+    LaunchedEffect(confirm, removing) {
+        if (confirm || removing != null) { asked = true; fromGrid = removing != null; cancelFr.focusSoon() }
+        else if (asked && items.isNotEmpty()) { if (fromGrid) gridFr.focusSoon() else clearFr.focusSoon() }
     }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { if (runCatching { HistorySync.sync() }.getOrDefault(0) > 0) items = historyItems() }
@@ -69,17 +76,30 @@ fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
         return
     }
     // BACK while the question is open answers it with Cancel, like the Cancel button.
-    androidx.activity.compose.BackHandler(enabled = confirm) { confirm = false }
+    androidx.activity.compose.BackHandler(enabled = confirm || removing != null) { confirm = false; removing = null }
     PosterGrid(
-        items.map { it.card }, SCREEN, headerHeight = 104.dp,
+        items.map { it.card }, SCREEN, headerHeight = 104.dp, firstFocus = gridFr,
         header = {
             Row(Modifier.fillMaxWidth().padding(top = 36.dp), verticalAlignment = Alignment.Top) {
+                val target = removing
                 Column(Modifier.weight(1f)) {
                     Text("Watch history", style = MaterialTheme.typography.headlineMedium)
-                    Text("Synced with your account", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (target != null) "Remove \"" + target.card.title + "\" from your history?"
+                        else "Synced with your account \u00b7 hold OK on a title to remove it",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.focusGroup()) {
-                    if (!confirm) MhButton("Clear history", TvIcons.Trash, modifier = Modifier.focusRequester(clearFr)) { confirm = true }
+                    if (target != null) {
+                        MhButton("Yes, remove", primary = true) {
+                            Settings.removeHistory(target.entry)
+                            items = items.filterNot { cardKey(it.card) == cardKey(target.card) }
+                            removing = null
+                            scope.launch { runCatching { HistorySync.forgetRemote(target.entry) } }
+                        }
+                        MhButton("Cancel", modifier = Modifier.focusRequester(cancelFr)) { removing = null }
+                    } else if (!confirm) MhButton("Clear history", TvIcons.Trash, modifier = Modifier.focusRequester(clearFr)) { confirm = true }
                     else {
                         MhButton("Yes, clear all", primary = true) {
                             Settings.clearHistory(); items = emptyList(); confirm = false
@@ -93,7 +113,9 @@ fun HistoryScreen(onResume: (HomeStore.ResumeItem) -> Unit) {
         progressOf = { byKey[cardKey(it)]?.progress ?: -1f },
         badgeOf = { editionBadge(it.title) },
         captionOf = { c -> byKey[cardKey(c)]?.let { historyCaption(it.entry.season, it.entry.episode, it.entry.positionMs, it.leftMs) } },
+        onLongClick = { c -> byKey[cardKey(c)]?.let { removing = it } },
         onClick = { c ->
+            if (removing != null) return@PosterGrid
             val h = byKey[cardKey(c)] ?: return@PosterGrid
             onResume(HomeStore.ResumeItem(h.card, h.entry.season, h.entry.episode, h.progress, h.leftMs))
         },

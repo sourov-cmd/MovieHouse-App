@@ -1462,6 +1462,14 @@ object MovieBoxClient {
      * that already has a poster and an overview must not lose them because one extra call
      * did not come back.
      */
+    /** MovieBox's own "has a file" flag for one subject; null when it could not be asked. */
+    suspend fun hasFile(subjectId: String): Boolean? = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext null
+        val mob = r.mobile ?: return@withContext null
+        if (!r.enabled || subjectId.isBlank()) return@withContext null
+        runCatching { MovieBoxMobile.hasFile(mob, subjectId) }.getOrNull()
+    }
+
     suspend fun detailOf(subjectId: String): MovieBoxMobile.Detail? = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext null
         val mob = r.mobile ?: return@withContext null

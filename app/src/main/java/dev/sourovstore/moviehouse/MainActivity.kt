@@ -378,6 +378,8 @@ class MainActivity : ComponentActivity() {
         // What this viewer watches in Clips, so the feed can lean their way (see ClipTaste).
         ClipTaste.init(applicationContext)
         Account.init(applicationContext)
+        // Who is in the app and for how long (the Admin Panel's active users; owner, 2026-10-08).
+        dev.sourovstore.moviehouse.account.Presence.install(application)
         dev.sourovstore.moviehouse.data.MyList.init(applicationContext)
         dev.sourovstore.moviehouse.ui.search.SearchHints.init(applicationContext)
         CodeGuard.init(applicationContext)
@@ -878,7 +880,10 @@ class MainActivity : ComponentActivity() {
                                     ClipsSeed.open(shelf.id, cards, at)
                                     clipsBackTo = Tab.HOME
                                     tab = Tab.CLIPS
-                                }
+                                },
+                                // A platform logo on the Library row opens that platform's
+                                // grid (owner, 2026-10-08); Back comes straight back to Home.
+                                onOpenPlatform = { p -> push(Screen.LibraryBrowse(p.slug, p.name, p.logo)) },
                             )
                             /*
                              * Clips and Music: their own sections, side by side, exactly as
@@ -1022,6 +1027,16 @@ class MainActivity : ComponentActivity() {
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { pop() },
+                    )
+
+                    is Screen.LibraryBrowse -> dev.sourovstore.moviehouse.ui.library.LibraryBrowseScreen(
+                        ott = cur.ott,
+                        name = cur.name,
+                        logo = cur.logo,
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                        onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                     )
 
                     Screen.MyListPage -> dev.sourovstore.moviehouse.ui.history.MyListScreen(

@@ -46,6 +46,32 @@ async function pgSha256(t) {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * মোছার ছাপ (tombstone) — ২০২৬-১০-০৮ (মালিক: "এক ডিভাইসে মুছলে অন্য ডিভাইসেও যাবে")।
+ * আগে per-row clear সার্ভারের সারি মুছত, কিন্তু অন্য ফোন/TV-র স্থানীয় কপি থেকে যেত আর
+ * pull (local ∪ server) তাকে কখনো সরাত না। এখন প্রতিটা মোছা `watch_removed`-এ একটা ছাপ
+ * রাখে (কোন সারি, কখন); "সব মোছা" = k '*'। GET /v1/progress ছাপগুলো ফেরত দেয়; ক্লায়েন্ট
+ * ছাপের চেয়ে পুরনো স্থানীয় সারি ফেলে দেয়। পরে আবার দেখলে (updated > removed) push
+ * ছাপটা মুছে দেয়। Write: শুধু মোছার সময়, ইউজার-প্রতি ≤ ${PG_TOMB_MAX}টা; ${PG_TOMB_DAYS} দিনে ঝরে যায়।
+ */
+const PG_TOMB_MAX = 60;
+const PG_TOMB_DAYS = 90;
+export const PG_TOMB_SCHEMA = `CREATE TABLE IF NOT EXISTS watch_removed (
+  user_id TEXT NOT NULL, k TEXT NOT NULL, removed INTEGER NOT NULL, PRIMARY KEY (user_id, k))`;
+let pgTombReady = false;
+async function pgTombEnsure(env) {
+  if (pgTombReady) return;
+  await env.STORE.prepare(PG_TOMB_SCHEMA).run();
+  pgTombReady = true;
+}
+export function pgTombResetForTests() { pgTombReady = false; }
+const pgTombKey = (row) => `${row.type}:${row.tmdb_id}:${row.season}:${row.episode}`;
+function pgTombOut(k, removed) {
+  if (k === "*") return null;
+  const [type, id, season, episode] = k.split(":");
+  return { type, id: Number(id), season: Number(season) || 0, episode: Number(episode) || 0, removed };
+}
+
 /** auth.js ও downloads.js-এর মতোই সেশন যাচাই — একই টেবিল, একই salt। */
 async function pgSession(env, request) {
   const m = (request.headers.get("authorization") || "").match(/^Bearer\s+([a-f0-9]{64})$/i);
@@ -126,7 +152,21 @@ async function pgList(request, env) {
     title: x.title || "",
     poster: x.poster || null,
   }));
-  return pgJson({ ok: true, count: rows.length, items: rows });
+  let removed = [], clearedAt = 0;
+  try {
+    await pgTombEnsure(env);
+    const t = (
+      await env.STORE.prepare("SELECT k, removed FROM watch_removed WHERE user_id = ? ORDER BY removed DESC LIMIT ?")
+        .bind(s.user_id, PG_TOMB_MAX + 1)
+        .all()
+    ).results || [];
+    for (const x of t) {
+      if (x.k === "*") { clearedAt = Math.max(clearedAt, Number(x.removed) || 0); continue; }
+      const o = pgTombOut(x.k, Number(x.removed) || 0);
+      if (o) removed.push(o);
+    }
+  } catch { /* ছাপ ছাড়া তালিকা তবু যায় */ }
+  return pgJson({ ok: true, count: rows.length, items: rows, removed, clearedAt });
 }
 
 /**
@@ -190,15 +230,31 @@ async function pgPush(request, env) {
     row.updated > old.updated ||
     (row.updated === old.updated && row.position_ms !== old.position);
 
+  // মোছার ছাপ: অন্য ডিভাইসের পুরনো কপি (updated ≤ removed) মোছা সারিকে ফিরিয়ে আনতে পারে না।
+  const tomb = new Map();
+  let clearedAt = 0;
+  try {
+    await pgTombEnsure(env);
+    const t = await env.STORE.prepare("SELECT k, removed FROM watch_removed WHERE user_id = ?").bind(s.user_id).all();
+    for (const x of t.results || []) {
+      if (x.k === "*") clearedAt = Math.max(clearedAt, Number(x.removed) || 0);
+      else tomb.set(x.k, Number(x.removed) || 0);
+    }
+  } catch { /* ছাপ পড়া না গেলে আগের মতোই চলে */ }
+
   const todo = [];
   let inserts = 0;
+  let skipped = 0;
   for (const [k, row] of rows) {
     const old = have.get(k);
-    if (old === undefined) inserts++;
-    else if (!pgChanged(row, old)) continue;
+    if (old === undefined) {
+      const at = Math.max(tomb.get(pgTombKey(row)) || 0, clearedAt);
+      if (row.updated <= at) { skipped++; continue; }
+      inserts++;
+    } else if (!pgChanged(row, old)) continue;
     todo.push(row);
   }
-  if (!todo.length) return pgJson({ ok: true, saved, written: 0, rows_written: 0 });
+  if (!todo.length) return pgJson({ ok: true, saved, written: 0, rows_written: 0, skipped });
 
   const upsert = env.STORE.prepare(
     `INSERT INTO watch_progress
@@ -231,10 +287,20 @@ async function pgPush(request, env) {
           )`
       ).bind(s.user_id, s.user_id, PG_MAX_ROWS)
     );
+  // আবার দেখা সারির ছাপ সরে যায় — নইলে অন্য ডিভাইস নতুন সারিটাকেও ফেলে দিত। শুধু
+  // সত্যিই লেখা সারিগুলোর জন্য; ছাপ না থাকলে ০ সারি বদলায় (D1 তবু statement গোনে না, সারি গোনে)।
+  if (todo.length) {
+    await pgTombEnsure(env);
+    const ph = todo.map(() => "?").join(",");
+    stmts.push(
+      env.STORE.prepare(`DELETE FROM watch_removed WHERE user_id = ? AND k IN (${ph})`)
+        .bind(s.user_id, ...todo.map(pgTombKey))
+    );
+  }
   const res = await env.STORE.batch(stmts);
   let rowsWritten = 0;
   for (const r of res) rowsWritten += Number(r?.meta?.rows_written) || 0;
-  return pgJson({ ok: true, saved, written: todo.length, rows_written: rowsWritten });
+  return pgJson({ ok: true, saved, written: todo.length, rows_written: rowsWritten, skipped });
 }
 
 /** ইতিহাস মুছে ফেলা — সব, বা শুধু কয়েকটা সারি। */
@@ -243,23 +309,47 @@ async function pgClear(request, env) {
   if (!s) return pgJson({ ok: false, error: "unauthorized" }, 401);
   const body = await request.json().catch(() => null);
   const items = Array.isArray(body?.items) ? body.items.slice(0, PG_MAX_BATCH) : null;
+  await pgTombEnsure(env);
+  const now = pgNow();
   if (!items) {
-    await env.STORE.prepare("DELETE FROM watch_progress WHERE user_id = ?").bind(s.user_id).run();
-    return pgJson({ ok: true, cleared: "all" });
+    // সব মোছা: সারিগুলো যায়, আলাদা ছাপগুলোও (একটা '*' ছাপই যথেষ্ট)।
+    await env.STORE.batch([
+      env.STORE.prepare("DELETE FROM watch_progress WHERE user_id = ?").bind(s.user_id),
+      env.STORE.prepare("DELETE FROM watch_removed WHERE user_id = ? AND k != '*'").bind(s.user_id),
+      env.STORE.prepare(
+        "INSERT INTO watch_removed (user_id, k, removed) VALUES (?, '*', ?) ON CONFLICT(user_id, k) DO UPDATE SET removed = excluded.removed"
+      ).bind(s.user_id, now),
+    ]);
+    return pgJson({ ok: true, cleared: "all", clearedAt: now });
   }
-  let n = 0;
+  const stmts = [];
+  const seen = new Set();
   for (const raw of items) {
     const row = pgRowOf(raw);
     if (!row) continue;
-    await env.STORE.prepare(
-      `DELETE FROM watch_progress
-        WHERE user_id = ? AND type = ? AND tmdb_id = ? AND season = ? AND episode = ?`
-    )
-      .bind(s.user_id, row.type, row.tmdb_id, row.season, row.episode)
-      .run();
-    n++;
+    const k = pgTombKey(row);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    stmts.push(
+      env.STORE.prepare(
+        `DELETE FROM watch_progress
+          WHERE user_id = ? AND type = ? AND tmdb_id = ? AND season = ? AND episode = ?`
+      ).bind(s.user_id, row.type, row.tmdb_id, row.season, row.episode),
+      env.STORE.prepare(
+        "INSERT INTO watch_removed (user_id, k, removed) VALUES (?, ?, ?) ON CONFLICT(user_id, k) DO UPDATE SET removed = excluded.removed"
+      ).bind(s.user_id, k, now)
+    );
   }
-  return pgJson({ ok: true, cleared: n });
+  if (!stmts.length) return pgJson({ ok: true, cleared: 0 });
+  // পুরনো/অতিরিক্ত ছাপ ঝরানো — সাধারণত ০ সারি, তাই প্রায় বিনামূল্যে।
+  stmts.push(
+    env.STORE.prepare(
+      `DELETE FROM watch_removed WHERE user_id = ? AND (removed < ? OR k NOT IN (
+         SELECT k FROM watch_removed WHERE user_id = ? ORDER BY removed DESC LIMIT ?))`
+    ).bind(s.user_id, now - PG_TOMB_DAYS * 86400000, s.user_id, PG_TOMB_MAX)
+  );
+  await env.STORE.batch(stmts);
+  return pgJson({ ok: true, cleared: seen.size, removedAt: now });
 }
 
 /** রুটিং। USE_PROGRESS বন্ধ থাকলে null — worker তখন 404 দেয়। */

@@ -1,4 +1,5 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
+import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
@@ -1413,12 +1414,20 @@ async function routeMbAdult(env) {
 
 async function routeMbRecipe(env, request) {
   let recipe = MB_RECIPE;
+  // MovieHouse Library switch (2026-10-08): `app_config.sources_library` = '1' shows the Library
+  // (search section, home row, "Watch from Library") on every phone within the recipe's six
+  // hours; anything else hides it. A D1 row, so it is flipped without a deploy. Phones before
+  // 1.2.44 do not know the key and are unaffected either way.
+  let libraryOn = false;
   try {
-    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_recipe'").first();
-    if (r && r.v) {
-      const o = JSON.parse(r.v);
-      // A stored recipe the app would refuse (version > 3) is ignored, not served.
-      if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+    const rows = await env.STORE.prepare("SELECT k, v FROM app_config WHERE k IN ('mb_recipe', 'sources_library')").all();
+    for (const r of (rows && rows.results) || []) {
+      if (r.k === "sources_library") { libraryOn = String(r.v) === "1"; continue; }
+      if (r.k === "mb_recipe" && r.v) {
+        const o = JSON.parse(r.v);
+        // A stored recipe the app would refuse (version > 3) is ignored, not served.
+        if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+      }
     }
   } catch {}
   let tailored = false;
@@ -1486,7 +1495,7 @@ async function routeMbRecipe(env, request) {
        * paths is still in the app and still in this Worker, and `legacy: true` here brings
        * them all back on every phone inside the recipe's six hours, with no release.
        */
-      sources: { legacy: false },
+      sources: { legacy: false, library: libraryOn },
       /* Clips: their short vertical dramas (subjectType 7), which page like any other
        * slice, and `shorts/mini-list/v2?subjectId=` for the episodes of one — measured
        * 2026-09-15: it answers with ready signed mp4 URLs (1080p, 23 MB, 131 s on the
@@ -6269,6 +6278,12 @@ export default {
       if (p === "/v1/searches") return routeSearches(env, ctx);
       if (p === "/v1/browse") return routeBrowse(env, url, countryOf(request, url), ctx);
       if (p === "/v1/search") return routeSearch(env, url, countryOf(request, url), ctx);
+      // MovieHouse Library (gateway/lib.js): the catalog's second-source titles, ids >= 2,000,000,000.
+      if (p === "/v1/lib/search") return routeLibSearch(env, url);
+      if (p === "/v1/lib/new") return routeLibNew(env, url);
+      if (p === "/v1/lib/match") return routeLibMatch(env, url);
+      if (p === "/v1/lib/ott") return routeLibOtt(env, url);
+      if (p === "/v1/lib/browse") return routeLibBrowse(env, url);
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
@@ -6280,12 +6295,15 @@ export default {
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
+      if (m && isLibId(m[2])) return routeLibTitle(env, m[1], m[2]);
       if (m) return routeTitle(env, m[1], m[2], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
+      if (m && isLibId(m[1])) return routeLibSeason(env, m[1], m[2]);
       if (m) return routeSeason(env, m[1], m[2], ctx);
       m = p.match(/^\/v1\/person\/(\d+)$/);
       if (m) return routePerson(env, m[1]);
       m = p.match(/^\/v1\/play\/(movie|tv)\/(\d+)$/);
+      if (m && isLibId(m[2])) return routeLibPlay(env, url, m[1], m[2], ctx);
       if (m) {
         try {
           return await routePlay(env, url, m[1], m[2], ctx, countryOf(request, url));
@@ -6299,6 +6317,7 @@ export default {
         }
       }
       m = p.match(/^\/v1\/subtitles\/(movie|tv)\/(\d+)$/);
+      if (m && isLibId(m[2])) return routeLibSubtitles(env, url, m[1], m[2], (src) => new URL(url.toString()).origin + "/v1/subtitle.vtt?src=" + encodeURIComponent(publicSubtitleSrc(src)));
       if (m) return routeSubtitles(env, url, m[1], m[2]);
       if (p === "/v1/subtitle.vtt") return routeSubtitleFile(env, url, ctx, request);
       if (p === "/v1/trailer") return routeTrailer(url);
