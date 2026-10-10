@@ -126,8 +126,16 @@ test("play lists the files of a film (season 0) and of one season of a series", 
 });
 
 test("ott and browse", async () => {
+  // A platform whose titles have no playable file yet still gets its logo on the row (owner, 2026-10-10).
+  const shelved = { ...film, num: 2000000002, slug: "nilar-baba-2026-full-movie-download", title: "Nilar Baba", ott: "Bongo BD, Hoichoi", hash: "nb1", files: [] };
+  await ingestTitle(LIB, shelved, 1010);
   const o = await libOtt(LIB);
-  assert.deepEqual(o, [{ slug: "chorki", name: "Chorki", n: 1 }]);
+  assert.deepEqual(o, [
+    { slug: "bongo-bd", name: "Bongo BD", n: 1, p: 0 },
+    { slug: "chorki", name: "Chorki", n: 1, p: 1 },
+    { slug: "hoichoi", name: "Hoichoi", n: 1, p: 0 },
+  ]);
+  assert.equal((await libBrowse(LIB, { ott: "bongo-bd", page: 1, limit: 10 })).items.length, 0, "browse still shows only what plays");
   const b = await libBrowse(LIB, { ott: "chorki", page: 1, limit: 10 });
   assert.equal(b.items.length, 1);
   assert.equal(b.items[0].corner, "Chorki");
@@ -149,7 +157,7 @@ test("the router: keys, ingest, health", async () => {
   assert.equal(body.ok, true);
   assert.equal(body.changed, 1, "the series changed back to two episodes; the film is unchanged");
   const h = await (await req("/health")).json();
-  assert.equal(h.titles, 3);
+  assert.equal(h.titles, 4, "film, series, the adult one, and the shelved Bongo title");
   assert.equal(h.playable, 3);
   assert.equal((await req("/api/lib/title?num=5", { headers: { "x-mh-lib-key": "k" } })).status, 400);
   assert.equal((await req("/api/lib/title?num=2000000009", { headers: { "x-mh-lib-key": "k" } })).status, 404);

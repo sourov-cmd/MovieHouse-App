@@ -11,7 +11,7 @@
 //   GET  /api/lib/play?num=&se=               {play:{files:[...]}}        (0 = a film)
 //   GET  /api/lib/new?limit=&lang=            {items}                     newest playable titles
 //   GET  /api/lib/match?title=&type=&year=&lang=   {item|null}            the one same work, or nothing
-//   GET  /api/lib/ott                         {items:[{slug,name,n}]}     the platforms the source names
+//   GET  /api/lib/ott                         {items:[{slug,name,n,p}]}   the platforms the source names (n = indexed titles, p = playable)
 //   GET  /api/lib/browse?ott=&cat=&lang=&type=&page=&limit=   {items,page,hasMore}
 //   GET  /logo/<slug>.png                     public; a platform logo from lib_assets (PUT /asset/<k> with x-lib-key stores one)
 //   GET  /health                              {ok, titles, files, playable, updatedAt}
@@ -21,7 +21,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-09-1";
+export const BUILD = "mh-lib-2026-10-10-platforms";
 
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store", ...extra } });
@@ -127,11 +127,25 @@ export async function libMatch(db, title, type, year, lang) {
   return byLang.length === 1 ? byLang[0] : null;
 }
 
+/**
+ * The platforms the source names, for the Home logo row — every indexed title counts, playable
+ * or not (owner, 2026-10-10: "Bongo, Hoichoi এরকম অনেককিছু ছিলো ওইগুলো কই … শুধু ওইগুলো আনেন
+ * যেনো একটু দেখতে ভালো লাগে"). Most of the Bangladeshi platforms (Bongo, Hoichoi, Chorki,
+ * iScreen…) have titles in the index but no playable file yet, and the row is for looks and
+ * browsing first; `p` is the playable count beside `n`, so a reader can still tell them apart.
+ * Sorted most titles first, so the platforms our (mostly Bangladeshi) users know come first.
+ */
 export async function libOtt(db) {
-  const r = await db.prepare("SELECT ott FROM lib_titles WHERE playable=1 AND adult=0 AND ott IS NOT NULL AND ott<>''").all();
+  const r = await db.prepare("SELECT ott, playable FROM lib_titles WHERE adult=0 AND ott IS NOT NULL AND ott<>''").all();
   const count = new Map();
-  for (const row of r.results || []) for (const name of splitList(row.ott)) count.set(name, (count.get(name) || 0) + 1);
-  return [...count.entries()].map(([name, n]) => ({ slug: slugOf(name), name, n })).sort((a, b) => b.n - a.n);
+  for (const row of r.results || []) {
+    for (const name of splitList(row.ott)) {
+      const c = count.get(name) || { n: 0, p: 0 };
+      c.n += 1; if (row.playable) c.p += 1;
+      count.set(name, c);
+    }
+  }
+  return [...count.entries()].map(([name, c]) => ({ slug: slugOf(name), name, n: c.n, p: c.p })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
 
 export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30 }) {
