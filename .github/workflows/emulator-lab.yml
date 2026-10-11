@@ -1,92 +1,75 @@
 name: Emulator lab (screen proof)
 
-# এই ওয়ার্কফ্লো অ্যাপটাকে GitHub-এর রানারে একটা সত্যিকারের Android এমুলেটরে
-# চালায়, স্ক্রিন রেকর্ড করে, স্ক্রিনশট নেয় এবং window/activity-র অবস্থা ডাম্প
-# করে — যাতে "Back চাপলে কী হয়", "PIP-এ গেল কি না" ধরনের দাবি অনুমান নয়,
-# প্রমাণ হয়। main-এ এর কিছুই নেই; শুধু ci/emulator-lab ব্রাঞ্চে চলে।
-#
-# ফল কোথায় যায়: artifact storage কোটা ভরা, তাই সব প্রমাণ (mp4 + png + txt)
-# force-push হয় ci-emulator-proof ব্রাঞ্চে, ঠিক যেভাবে mirror-apk.yml করে।
+# Runs a signed release APK (from a release record) on a real Android emulator on GitHub's runner,
+# drives it with ci/emulator/<SCRIPT> and pushes the proof (screenshots, screen recording, logcat,
+# claims.txt) to the ci-emulator-proof branch. Triggered ONLY by a change to ci/emulator/run.env
+# on this branch, so pushing scripts does not spend runner minutes.
 
 on:
   push:
     branches: [ ci/emulator-lab ]
-  workflow_dispatch:
+    paths: [ 'ci/emulator/run.env' ]
 
 permissions:
   contents: write
 
+concurrency:
+  group: emulator-lab
+  cancel-in-progress: true
+
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        api-level: [ 34 ]
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
 
-      # প্রথম চেষ্টায় এমুলেটর বুট হয়নি: রানারের ডিস্কে জায়গা ছিল না —
-      # "FATAL | Not enough space to create userdata partition. Available:
-      # 5778.85 MB, need 7372.80 MB"। তাই যেসব টুলচেইন আমরা ব্যবহার করি না
-      # (dotnet, ghc, swift, CodeQL, NDK) সেগুলো আগে মুছে জায়গা বের করি।
+      - name: Read run.env
+        id: env
+        run: |
+          set -a; . ci/emulator/run.env; set +a
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "script=$SCRIPT" >> "$GITHUB_OUTPUT"
+          cat ci/emulator/run.env
+
       - name: Free disk space
         run: |
-          echo "--- before ---"; df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk \
-                      /opt/ghc /usr/local/.ghcup /usr/share/swift \
-                      /opt/hostedtoolcache/CodeQL /usr/local/share/powershell \
-                      /usr/local/share/chromium /usr/local/lib/node_modules || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/.ghcup /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules || true
           sudo apt-get clean || true
-          docker image prune -af || true
-          echo "--- after ---"; df -h /
+          df -h /
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.1.0"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
-
-      # হার্ডওয়্যার একসিলারেশন ছাড়া এমুলেটর কচ্ছপের গতিতে চলে। GitHub-এর
-      # ubuntu রানারে /dev/kvm আছে, কিন্তু পারমিশন খুলে দিতে হয়।
       - name: Enable KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-          egrep -c '(vmx|svm)' /proc/cpuinfo
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Fetch the signed APK from its release record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apk
+          gh release download "${{ steps.env.outputs.tag }}" --repo "$GITHUB_REPOSITORY" -p '*.apk' -D apk
+          ls -la apk
 
-      - name: Run the on-device probe
+      - name: Run the on-device check
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MH_EMAIL: ${{ secrets.MH_TEST_EMAIL }}
+          MH_PASS: ${{ secrets.MH_TEST_PASS }}
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_5
           ram-size: 4096M
-          # ডিফল্ট userdata পার্টিশন ৭.২ GB চায়, রানারে অত জায়গা থাকে না।
           disk-size: 4096M
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          # অ্যানিমেশন বন্ধ করলে PIP/Back-এর আচরণ আসলের মতো থাকে না, তাই চালু।
           disable-animations: false
-          script: bash ci/emulator/probe.sh
+          script: bash ci/emulator/${{ steps.env.outputs.script }}
 
       - name: Publish the proof to the ci-emulator-proof branch
         if: always()
@@ -94,21 +77,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -d proof-out || { echo "no proof-out directory"; exit 0; }
+          test -d proof-out || { echo "no proof-out"; exit 0; }
           du -sh proof-out || true
           cd proof-out
           git init -q
           git checkout -qb ci-emulator-proof
           git config user.email "ci@moviehouse.local"
           git config user.name "MovieHouse CI"
-          printf '%s\n' \
-            "এই ব্রাঞ্চটা ইতিহাস নয়, প্রমাণ রাখার জায়গা।" \
-            "" \
-            "emulator-lab.yml প্রতিবার এখানে force-push করে: স্ক্রিন রেকর্ডিং," \
-            "স্ক্রিনশট, logcat এবং window/activity ডাম্প। যেকোনো সময় মুছে ফেলা যায়।" \
-            "" \
-            "run ${GITHUB_RUN_ID} · commit ${GITHUB_SHA}" > README.md
+          echo "run ${GITHUB_RUN_ID} · ${{ steps.env.outputs.script }} · ${{ steps.env.outputs.tag }}" > README.md
           git add -A
-          git commit -qm "Emulator proof from run ${GITHUB_RUN_ID} (${GITHUB_SHA})"
+          git commit -qm "Emulator proof from run ${GITHUB_RUN_ID}"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-emulator-proof
-          echo "pushed proof to branch ci-emulator-proof"
