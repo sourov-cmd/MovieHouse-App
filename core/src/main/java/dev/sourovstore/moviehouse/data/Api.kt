@@ -175,6 +175,10 @@ object Api {
     suspend fun libMore(id: Int): List<Card> =
         json.decodeFromString<Row>(get("/v1/lib/more?id=$id" + fam())).items
 
+    /** Whether the ranged copy of a Library Drive file (its host file id) exists yet; see ui.player.DriveCopy. */
+    suspend fun libCopy(fid: String): LibCopy =
+        json.decodeFromString(get("/v1/lib/copy/" + enc(fid)))
+
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 
     suspend fun title(type: String, id: Int): TitleDetail =
@@ -375,6 +379,17 @@ data class LibPlatform(val slug: String, val name: String, val count: Int = 0, v
 
 @kotlinx.serialization.Serializable
 data class LibPlatforms(val items: List<LibPlatform> = emptyList())
+
+/** The gateway's answer to "is this Drive file's seekable copy ready?" — see ui.player.DriveCopy. */
+@kotlinx.serialization.Serializable
+data class LibCopy(
+    val ready: Boolean = false,
+    val url: String = "",
+    val type: String = "",
+    val mime: String? = null,
+    val bytes: Long = 0,
+    val headers: Map<String, String> = emptyMap(),
+)
 
 /** One line of the request book: a title our viewers asked for, and how many asked. */
 data class TitleRequest(

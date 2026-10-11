@@ -195,7 +195,7 @@ fun InlineStage(
                     val side = if (forward) 1 else -1
                     skipTotal = if (skipSide == side) skipTotal + secs else secs
                     skipSide = side
-                    skipSeq += 1
+                    if (!PlaybackHost.unseekable) skipSeq += 1
                     PlaybackHost.nudge(if (forward) secs * 1000L else -secs * 1000L)
                 },
                 onSingleTap = { controls = !controls },

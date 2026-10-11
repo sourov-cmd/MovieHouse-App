@@ -944,6 +944,25 @@ fun PlayerScreen(
         player.play()
     }
 
+    // A Drive stream cannot be seeked; its ranged copy is being made. When it is ready the film moves to it at
+    // the same second (owner, 2026-10-11) — but never wakes a paused film: it waits until the viewer plays.
+    LaunchedEffect(chosen?.url) {
+        val drive = chosen
+        if (offline != null || DriveCopy.fidOf(drive) == null || drive == null) return@LaunchedEffect
+        val copy = DriveCopy.await(drive, active = { chosen?.url == drive.url }) ?: return@LaunchedEffect
+        while (!player.playWhenReady) delay(1000)
+        if (chosen?.url != drive.url) return@LaunchedEffect
+        Perf.mark("drive.swap at=" + player.currentPosition + "ms to=" + copy.id)
+        seekTarget = player.currentPosition
+        sources = DriveCopy.replaced(sources, drive, copy)
+        chosen = copy
+        mirrorIndex = -1
+        attempt = 0
+        containerAttempt = 0
+        pass = 0
+        failed = false
+    }
+
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -1313,6 +1332,7 @@ fun PlayerScreen(
             override val started: Boolean get() = startedOnce
             override fun playPause() { if (player.isPlaying) player.pause() else player.play() }
             override fun nudge(ms: Long) {
+                if (DriveCopy.fidOf(chosen) != null) return
                 player.seekTo((player.currentPosition + ms).coerceIn(0, player.duration.coerceAtLeast(0)))
             }
         }
@@ -1467,7 +1487,7 @@ fun PlayerScreen(
     LaunchedEffect(controls, playing, sheet) {
         if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
-    LaunchedEffect(flashSeq) { if (flash != null) { delay(650); flash = null } }
+    LaunchedEffect(flashSeq) { flash?.let { f -> delay(if (f.length > 30) 3000L else 650L); flash = null } }
     LaunchedEffect(fitNoteSeq) { if (fitNote != null) { delay(1400); fitNote = null } }
     LaunchedEffect(skipSeq) { if (skipSide != 0) { delay(750); skipSide = 0; skipTotal = 0 } }
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(750); gauge = null } }
@@ -1596,9 +1616,13 @@ fun PlayerScreen(
                         skipTotal = if (skipSide == side && now - skipAt < 900) skipTotal + secs else secs
                         skipSide = side
                         skipAt = now
-                        skipSeq += 1
-                        if (forward) player.seekTo(player.currentPosition + secs * 1000L)
-                        else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
+                        if (DriveCopy.fidOf(chosen) != null) {
+                            flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
+                        } else {
+                            skipSeq += 1
+                            if (forward) player.seekTo(player.currentPosition + secs * 1000L)
+                            else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
+                        }
                     },
                     onSingleTap = { if (coachStep < 0) controls = !controls },
                     onHold = { on ->
@@ -1609,8 +1633,12 @@ fun PlayerScreen(
                     },
                     onGestureEnd = {
                         scrubTo?.let { target ->
-                            player.seekTo(target)
-                            flash = fmt(target); flashSide = 0; flashSeq += 1
+                            if (DriveCopy.fidOf(chosen) != null) {
+                                flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
+                            } else {
+                                player.seekTo(target)
+                                flash = fmt(target); flashSide = 0; flashSeq += 1
+                            }
                         }
                         scrubTo = null
                         scrubFrom = -1L
@@ -1862,7 +1890,10 @@ fun PlayerScreen(
                         ScrubBar(
                             position = position,
                             duration = duration,
-                            onSeek = { player.seekTo(it) },
+                            onSeek = {
+                                if (DriveCopy.fidOf(chosen) != null) { flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1 }
+                                else player.seekTo(it)
+                            },
                             modifier = Modifier.weight(1f),
                             thickness = 3.dp,
                             dot = 11.dp,

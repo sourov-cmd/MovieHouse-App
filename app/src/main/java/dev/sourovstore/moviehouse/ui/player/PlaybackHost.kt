@@ -910,8 +910,27 @@ object PlaybackHost {
     }
 
     fun seekTo(ms: Long) {
+        if (refuseSeek()) return
         lastSeekAt = System.currentTimeMillis()
         exo?.seekTo(ms.coerceAtLeast(0))
+    }
+
+    /** True while a Drive stream plays: it cannot be seeked until its ranged copy arrives (see [DriveCopy]). */
+    val unseekable: Boolean get() = DriveCopy.fidOf(chosen) != null
+    private var seekHintAt = 0L
+
+    /**
+     * A seek on a Drive stream would read the film again from byte 0 and land at 0:00, so it is refused with
+     * one line saying why (at most every 4 s) — the copy this player moves to by itself is seekable.
+     */
+    private fun refuseSeek(): Boolean {
+        if (!unseekable) return false
+        val now = System.currentTimeMillis()
+        if (now - seekHintAt > 4000) {
+            seekHintAt = now
+            appContext?.let { runCatching { android.widget.Toast.makeText(it, DriveCopy.HINT, android.widget.Toast.LENGTH_LONG).show() } }
+        }
+        return true
     }
 
     /**
@@ -1023,6 +1042,7 @@ object PlaybackHost {
     }
 
     fun nudge(deltaMs: Long) {
+        if (refuseSeek()) return
         val p = exo ?: return
         lastSeekAt = System.currentTimeMillis()
         p.seekTo((p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0)))
@@ -1053,7 +1073,7 @@ object PlaybackHost {
     fun close() {
         saveProgress()
         appContext?.let { BackgroundPlay.stop(it) }
-        resolveJob?.cancel(); watchdog?.cancel()
+        resolveJob?.cancel(); watchdog?.cancel(); copyJob?.cancel(); copyFor = null
         mini = false
         handedOver = false
         pictureWasLent = false
@@ -1191,6 +1211,34 @@ object PlaybackHost {
         seekTarget = -1L
         status = ""
         if (!handedOver) p.play()
+        if (copyFor != s.url) { copyFor = s.url; watchCopy() }
+    }
+
+    private var copyJob: Job? = null
+    private var copyFor: String? = null
+
+    /**
+     * A Drive stream's ranged copy, moved to by itself at the same second once it is ready (owner, 2026-10-11;
+     * see [DriveCopy]). While the full screen has borrowed this player it is the one asking, so this waits; a
+     * paused film is never woken for it.
+     */
+    private fun watchCopy() {
+        copyJob?.cancel()
+        val drive = chosen ?: return
+        if (DriveCopy.fidOf(drive) == null) return
+        copyJob = scope.launch {
+            val copy = DriveCopy.await(drive, active = { chosen?.url == drive.url }, hold = { lent }) ?: return@launch
+            while (lent || exo?.playWhenReady != true) {
+                if (chosen?.url != drive.url) return@launch
+                delay(1000)
+            }
+            val p = exo ?: return@launch
+            if (chosen?.url != drive.url) return@launch
+            Perf.mark("host.drive.swap at=" + p.currentPosition + "ms to=" + copy.id)
+            seekTarget = p.currentPosition
+            sources = DriveCopy.replaced(sources, drive, copy)
+            use(copy)
+        }
     }
 
     private fun use(pick: PlaySource?) {

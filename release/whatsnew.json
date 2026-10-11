@@ -11,10 +11,14 @@
   },
   "releases": [
     {
-      "versionCode": 68,
-      "versionName": "1.2.46",
+      "versionCode": 69,
+      "versionName": "1.2.47",
       "date": "2026-10-11",
       "highlights": [
+        {
+          "title": "Skip around in every Library film",
+          "body": "A Library film that starts as a stream you can't skip through now moves by itself, within minutes, to a copy you can skip — carrying on from the same second, without you doing a thing."
+        },
         {
           "title": "Every quality in one tap",
           "body": "Library titles now list every picture size they have — 720p, 1080p and 4K — in the Quality menu, just like everything else. Pick one and it plays from the same second."
