@@ -172,6 +172,136 @@ async function hasAccount(request, env) {
   return ok;
 }
 
+/* ==================== THE THIRD LAYER: WHO CALLS, HOW OFTEN (2026-10-13) ====
+ * Measured on 2026-10-12 before this existed: 10.9k gateway requests a day, every
+ * one of them from the app's own User-Agent or refused at the first gate; the
+ * busiest real phone made 17 play calls in its busiest minute and 10 searches.
+ * Nothing was abusing the resolver yet — but nothing would have shown it either,
+ * and nothing would have slowed it down. This layer adds both, and it costs no
+ * D1 read on the hot path:
+ *
+ *   1. Speed limits per signed-in account: play 40/min, search 90/min,
+ *      everything else 400/min; three times that per IP for anything without
+ *      a verified account (an IP can be a whole carrier's CGNAT exit).
+ *      Ten times the busiest real phone, so a person never meets them; a
+ *      scraper that copied the User-Agent does. Cloudflare's Rate Limiting
+ *      binding (RL_PLAY/RL_SEARCH/RL_API) counts across the whole colo; without
+ *      it (tests, a missing binding) a per-isolate counter does the same job.
+ *   2. A block list the admin panel writes (`app_config.blocked_ips`), read at
+ *      most once per 30 s per isolate.
+ *   3. In "soft" and "on" modes, every request that came WITHOUT a valid account
+ *      is counted per hour, per IP and User-Agent, and written in one batch at
+ *      most once a minute per isolate (`gw_seen`, kept 8 days). That is what the
+ *      admin panel's Abuse page reads, and it is the measurement that says when
+ *      "on" can be switched without locking out a single real phone.
+ * ========================================================================= */
+const RL_RULES = { play: { limit: 40, b: "RL_PLAY" }, search: { limit: 90, b: "RL_SEARCH" }, api: { limit: 400, b: "RL_API" } };
+const rlLocal = new Map();          // `${cls}|${key}` -> { n, until }
+function rlClass(p) {
+  if (p.startsWith("/v1/play/")) return "play";
+  if (p === "/v1/search" || p === "/v1/lib/search") return "search";
+  return "api";
+}
+/** true = over the limit. Never throws: a broken limiter must not cost anybody playback. */
+async function overLimit(env, cls, key) {
+  const rule = RL_RULES[cls];
+  const b = env[rule.b];
+  // An IP can be a whole carrier's CGNAT exit, so it gets three times an account's
+  // allowance and is counted per isolate only; the colo-wide binding is for accounts.
+  const byIp = String(key).startsWith("ip:");
+  const limit = byIp ? rule.limit * 3 : rule.limit;
+  // Per-isolate counter first: exact, free. Measured 2026-10-13: Cloudflare's binding is
+  // deliberately permissive (limit 5 let 14 of 15 quick calls through), so it is the
+  // colo-wide backstop for a sustained flood spread over many isolates, not the only check.
+  const now = Date.now(), k = cls + "|" + key;
+  let e = rlLocal.get(k);
+  if (!e || now >= e.until) {
+    if (rlLocal.size > 5000) rlLocal.clear();
+    e = { n: 0, until: now + 60000 };
+    rlLocal.set(k, e);
+  }
+  e.n += 1;
+  if (e.n > limit) return true;
+  if (!byIp && b && typeof b.limit === "function") {
+    try { const r = await b.limit({ key: cls + ":" + key }); return !(r && r.success); } catch { return false; }
+  }
+  return false;
+}
+
+let blockedAt = 0;
+let blockedSet = new Set();
+/** `app_config.blocked_ips`: comma/space separated IPs, written by the admin panel. */
+async function blockedIps(env) {
+  const now = Date.now();
+  if (now < blockedAt) return blockedSet;
+  blockedAt = now + 30000;
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'blocked_ips'").first();
+    const list = String((r && r.v) || "").split(/[\s,]+/).map((x) => x.trim().toLowerCase())
+      .filter((x) => /^[0-9a-f.:]{3,45}$/.test(x) && /[.:]/.test(x));
+    blockedSet = new Set(list);
+  } catch {
+    // keep the last good list
+  }
+  return blockedSet;
+}
+
+const GW_LOG_MAX = 400;
+const GW_FLUSH_MS = 60000;
+let gwLog = new Map();              // `${hour}|${kind}|${ip}|${ua}` -> n
+let gwFlushAt = Date.now() + GW_FLUSH_MS;
+function gwNote(kind, ip, ua) {
+  const hour = Math.floor(Date.now() / 3600000);
+  const k = hour + "|" + kind + "|" + (ip || "") + "|" + String(ua || "").slice(0, 60).replace(/\|/g, "/");
+  if (!gwLog.has(k) && gwLog.size >= GW_LOG_MAX) return;
+  gwLog.set(k, (gwLog.get(k) || 0) + 1);
+}
+const GW_TABLE_SQL = "CREATE TABLE IF NOT EXISTS gw_seen (hour INTEGER NOT NULL, kind TEXT NOT NULL, ip TEXT NOT NULL, ua TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, kind, ip, ua))";
+/** One batch per isolate per minute. Lost on an isolate's death at worst — it is a measurement, not money. */
+async function gwFlush(env, force = false) {
+  if (!env.STORE || !gwLog.size) return 0;
+  if (!force && Date.now() < gwFlushAt) return 0;
+  gwFlushAt = Date.now() + GW_FLUSH_MS;
+  const rows = [...gwLog.entries()];
+  gwLog = new Map();
+  const stmt = (h, kind, ip, ua, n) => env.STORE.prepare(
+    "INSERT INTO gw_seen (hour, kind, ip, ua, n) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(hour, kind, ip, ua) DO UPDATE SET n = n + excluded.n")
+    .bind(h, kind, ip, ua, n);
+  const batch = () => env.STORE.batch(rows.map(([k, n]) => {
+    const [h, kind, ip, ...ua] = k.split("|");
+    return stmt(Number(h), kind, ip, ua.join("|"), n);
+  }));
+  try { await batch(); }
+  catch {
+    try { await env.STORE.prepare(GW_TABLE_SQL).run(); await batch(); } catch { return 0; }
+  }
+  return rows.length;
+}
+export async function gwSweep(env, now = Date.now()) {
+  if (!env.STORE) return 0;
+  try {
+    const r = await env.STORE.prepare("DELETE FROM gw_seen WHERE hour < ?1").bind(Math.floor(now / 3600000) - 8 * 24).run();
+    return (r && r.meta && r.meta.changes) || 0;
+  } catch { return 0; }
+}
+/** mb-diag is written by phones before sign-in; one phone wrote 240 rows in one minute on 2026-10-12
+ *  (a whole season's download ladder). 30 a minute per IP is kept, the rest answered and dropped. */
+const diagSeen = new Map();
+function diagAllowed(ip) {
+  const now = Date.now();
+  let e = diagSeen.get(ip);
+  if (!e || now >= e.until) {
+    if (diagSeen.size > 3000) diagSeen.clear();
+    e = { n: 0, until: now + 60000 };
+    diagSeen.set(ip, e);
+  }
+  e.n += 1;
+  return e.n <= 30;
+}
+export const __guard = { RL_RULES, rlClass, overLimit, gwNote, gwFlush, gwSweep, diagAllowed, blockedIps,
+  _reset() { rlLocal.clear(); gwLog = new Map(); gwFlushAt = 0; blockedAt = 0; blockedSet = new Set(); diagSeen.clear(); },
+  _log() { return gwLog; } };
+
 // ---------- TMDB with key rotation + edge cache ----------
 async function tmdb(env, path, params = {}, ttl = 900) {
   const keys = [env.TMDB_API_KEY, env.TMDB_API_KEY_2].filter(Boolean);
@@ -1637,6 +1767,7 @@ async function routeMbDiag(env, request, url, ctx) {
     }
   }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!diagAllowed(request.headers.get("cf-connecting-ip") || "?")) return json({ ok: true, kept: false });
   let b = null;
   try { b = await request.json(); } catch {}
   if (!b || typeof b !== "object") return json({ ok: false, error: "bad_request" }, 400);
@@ -6201,7 +6332,7 @@ async function routeHealth() {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(sweepStore(env));
+    ctx.waitUntil(Promise.all([sweepStore(env), gwSweep(env)]));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -6211,13 +6342,40 @@ export default {
     if (!PUBLIC_PATHS.has(p) && !isOurs(request, env, url)) {
       return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
     }
+    const ip = request.headers.get("cf-connecting-ip") || "";
+    const ua = request.headers.get("user-agent") || "";
+    const trusted = hasOpsKey(request, env, url) || hasWebKey(request, env);
+    // THE BLOCK LIST (admin panel → app_config.blocked_ips). Our own tools are never blocked.
+    if (ip && !trusted && !PUBLIC_PATHS.has(p) && (await blockedIps(env)).has(ip.toLowerCase())) {
+      gwNote("blocked", ip, ua);
+      if (ctx) ctx.waitUntil(gwFlush(env));
+      return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
+    }
     // THE SECOND GATE: the paths that cost us money want a real account.
     // The web server is ours and asks for sign-in itself before anything that costs money,
     // so it passes this gate like the ops key does.
-    if (!AUTH_FREE_PATHS.has(p) && !hasOpsKey(request, env, url) && !hasWebKey(request, env)) {
+    let who = "ip:" + ip;
+    if (!AUTH_FREE_PATHS.has(p) && !trusted) {
       const mode = await apiAuthMode(env);
-      if (mode !== "off" && !(await hasAccount(request, env)) && mode === "on") {
-        return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
+      if (mode !== "off") {
+        const h = request.headers.get("authorization") || "";
+        const tok = (h.match(/^Bearer\s+([a-f0-9]{64})$/i) || [])[1];
+        const okAcct = await hasAccount(request, env);
+        if (okAcct && tok) who = "acct:" + tok.slice(-32).toLowerCase();
+        else gwNote(tok ? "bad" : "none", ip, ua);
+        if (ctx) ctx.waitUntil(gwFlush(env));
+        if (!okAcct && mode === "on") {
+          return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
+        }
+      }
+    }
+    // THE SPEED LIMIT. See THE THIRD LAYER above. Public paths have their own rules.
+    if (!trusted && !PUBLIC_PATHS.has(p) && p !== "/" && p !== "/v1") {
+      const cls = rlClass(p);
+      if (await overLimit(env, cls, who)) {
+        gwNote("limited:" + cls, ip, ua);
+        if (ctx) ctx.waitUntil(gwFlush(env));
+        return json({ error: "slow_down", detail: "Too many requests, try again in a minute" }, 429, { "retry-after": "60" });
       }
     }
     try {

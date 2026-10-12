@@ -16,6 +16,7 @@ import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
 import { mhSecret } from "./secrets.js";
 import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
 import { acEnsure, acDays, acLocal, acTzMin, acBeatSec, AC_LIVE_WINDOW_MS } from "./activity.js";
+import { abOverview, abBlock } from "./abuse.js";
 
 // অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
 // অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
@@ -927,6 +928,15 @@ export async function adminRoute(request, env, ctx, p) {
   if (p === "/v1/admin/downloads" && GET) return adDownloads(env, url);
   if (p === "/v1/admin/audit" && GET) return adAuditList(env, url);
   if (p === "/v1/admin/security" && GET) return adSecurity(env);
+  // Signups & Abuse (abuse.js, 2026-10-13): are the new users real, who calls the API without an account,
+  // Brevo mails left today, and the IP block list the gateway reads.
+  if (p === "/v1/admin/abuse" && GET) return adJson(await abOverview(env));
+  if (p === "/v1/admin/abuse/block" && POST) {
+    const b = await adBody(request);
+    const r = await abBlock(env, b);
+    if (r.ok) await adAudit(env, sess, r.blocked ? "ip_block" : "ip_unblock", r.ip, null, ip);
+    return adJson(r, r.ok ? 200 : r.status || 400);
+  }
   if (p === "/v1/admin/config" && GET) return adJson({ ok: true, config: await mhConfig(env, true) });
   if (p === "/v1/admin/config" && POST) return adSetConfig(request, env, sess, ip);
 

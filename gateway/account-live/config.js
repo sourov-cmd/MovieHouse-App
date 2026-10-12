@@ -20,6 +20,8 @@ export const MH_CONFIG_DEFAULTS = {
   // "soft" = টোকেন যাচাই হয় কিন্তু কাউকে ফেরানো হয় না
   // "on"   = টোকেন ছাড়া play/title/search ইত্যাদি ৪০১
   api_auth: "off",
+  // অ্যাডমিন প্যানেলের Abuse পাতা থেকে ব্লক করা IP (কমা দিয়ে); moviehouse-api ৩০ সেকেন্ডে পড়ে নেয়
+  blocked_ips: "",
 
   // --- পাসওয়ার্ড সিস্টেম (v7) ---
   password_required: "1",  // 1 = পুরনো ইউজার অ্যাপ খুললেই পাসওয়ার্ড বসাতে বাধ্য

@@ -200,6 +200,11 @@ function ahTypoSuggest(email) {
   for (const p of AH_PROVIDERS) if (ahDamerau(dom, p) === 1) return email.slice(0, email.lastIndexOf("@") + 1) + p;
   return null;
 }
+/** For the admin Abuse page: what kind of address this is. */
+export function mhEmailFlags(email) {
+  const domain = String(email || "").toLowerCase().split("@")[1] || "";
+  return { domain, disposable: AH_BLOCKED_DOMAINS.has(domain), typo: ahTypoSuggest(String(email || "").toLowerCase()) };
+}
 
 /** ৬ অঙ্কের কোড, Math.random নয় — crypto */
 function ahMakeCode() {
@@ -316,34 +321,72 @@ function ahMailHtml(code, brand, logoUrl, supportEmail, kind = "login") {
 </body></html>`;
 }
 
+/* Brevo, more than one account (2026-10-13). The free plan sends 300 mails a day per account and on
+ * 2026-10-12 the one account had 114 left by 01:00 Dhaka time; when it runs dry nobody can sign in.
+ * Slots: BREVO_API_KEY + MAIL_FROM (the original), then BREVO_API_KEY_2 + MAIL_FROM_2, BREVO_API_KEY_3 +
+ * MAIL_FROM_3 — as Worker secrets or encrypted in app_secrets, so a new account is added without a deploy.
+ * The first slot is always tried first (its domain has the sending reputation); a slot that answers
+ * "out of credits" (402/429) or "key refused" (401/403) is skipped for 15 minutes in this isolate and the
+ * mail goes out from the next one. With a single slot this behaves exactly as before. */
+let ahBrevoKeyCache = { at: 0, keys: null };
+const ahBrevoSkip = new Map();          // slot -> skip until (ms)
+export async function mhBrevoKeys(env, now = Date.now()) {
+  if (ahBrevoKeyCache.keys && now - ahBrevoKeyCache.at < 5 * 60_000) return ahBrevoKeyCache.keys;
+  const keys = [];
+  for (const slot of [1, 2, 3]) {
+    const sfx = slot === 1 ? "" : "_" + slot;
+    const key = await mhSecret(env, "BREVO_API_KEY" + sfx);
+    const from = slot === 1 ? env.MAIL_FROM : (env["MAIL_FROM" + sfx] || (await mhSecret(env, "MAIL_FROM" + sfx)));
+    if (key && from) keys.push({ slot, key, from });
+  }
+  ahBrevoKeyCache = { at: now, keys };
+  return keys;
+}
+export function mhBrevoReset() { ahBrevoKeyCache = { at: 0, keys: null }; ahBrevoSkip.clear(); }
+
 export async function ahSendCode(env, email, code, kind = "login") {
-  const apiKey = await mhSecret(env, "BREVO_API_KEY");
-  if (!apiKey || !env.MAIL_FROM) return { ok: false, why: "mail_not_configured" };
+  const keys = await mhBrevoKeys(env);
+  if (!keys.length) return { ok: false, why: "mail_not_configured" };
   const brand = env.MAIL_FROM_NAME || MH_BRAND.name;
   const base = (env.PUBLIC_BASE || "https://account.sourovstore.dev").replace(/\/$/, "");
   const logoUrl = `${base}/assets/logo.png`;      // worker নিজেই সার্ভ করে
   const support = env.SUPPORT_EMAIL || env.MAIL_FROM;
-  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: { "api-key": apiKey, "content-type": "application/json" },
-    body: JSON.stringify({
-      sender: { name: brand, email: env.MAIL_FROM },
-      to: [{ email }],
-      subject:
-        kind === "admin" ? `${code} is your ${brand} admin sign-in code`
-        : kind === "reset" ? `${code} is your ${brand} password reset code`
-        : kind === "set" ? `${code} is your ${brand} password setup code`
-        : `${code} is your ${brand} sign-in code`,
-      htmlContent: ahMailHtml(code, brand, logoUrl, support, kind),
-      textContent:
-        `${brand}\n\nYour sign-in code: ${code}\n` +
-        `The code expires in 10 minutes. Never share it with anyone.\n\n` +
-        `If you did not request it, ignore this email.\nHelp: ${support}`,
-      tags: [kind === "admin" ? "admin-otp" : kind === "reset" ? "reset-otp" : kind === "set" ? "set-otp" : "login-otp"],
-    }),
-  });
-  if (!r.ok) return { ok: false, why: `brevo_${r.status}`, detail: (await r.text()).slice(0, 200) };
-  return { ok: true };
+  const now = Date.now();
+  const live = keys.filter((k) => !(ahBrevoSkip.get(k.slot) > now));
+  const order = live.length ? live : keys;        // all skipped: try them all anyway, never give up silently
+  let last = null;
+  for (const { slot, key: apiKey, from } of order) {
+    let r;
+    try {
+      r = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": apiKey, "content-type": "application/json" },
+        body: JSON.stringify({
+          sender: { name: brand, email: from },
+          to: [{ email }],
+          subject:
+            kind === "admin" ? `${code} is your ${brand} admin sign-in code`
+            : kind === "reset" ? `${code} is your ${brand} password reset code`
+            : kind === "set" ? `${code} is your ${brand} password setup code`
+            : `${code} is your ${brand} sign-in code`,
+          htmlContent: ahMailHtml(code, brand, logoUrl, support, kind),
+          textContent:
+            `${brand}\n\nYour sign-in code: ${code}\n` +
+            `The code expires in 10 minutes. Never share it with anyone.\n\n` +
+            `If you did not request it, ignore this email.\nHelp: ${support}`,
+          tags: [kind === "admin" ? "admin-otp" : kind === "reset" ? "reset-otp" : kind === "set" ? "set-otp" : "login-otp"],
+        }),
+      });
+    } catch {
+      last = { ok: false, why: "brevo_unreachable", slot };
+      continue;
+    }
+    if (r.ok) return { ok: true, slot };
+    last = { ok: false, why: `brevo_${r.status}`, detail: (await r.text()).slice(0, 200), slot };
+    if ([401, 402, 403, 429].includes(r.status)) ahBrevoSkip.set(slot, now + 15 * 60_000);
+    else if (r.status < 500) return last;         // a bad address etc.: another account will not help
+  }
+  return last || { ok: false, why: "mail_failed" };
 }
 
 /* ------------------------------------------------------------------- data */
