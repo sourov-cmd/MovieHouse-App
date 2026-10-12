@@ -3989,6 +3989,23 @@ async function sampleSegment(url, H, timeoutMs, q) {
 
 const STORE_TABLE = "kv";
 
+/* Expired rows are never read (storeGet treats them as missing) but nothing ever deleted them: on 2026-10-12 45,901 of
+ * the table's 77,543 rows (~90 MB of a 106 MB database; the free plan stops writes at 500 MB) were past their expiry,
+ * mostly the phones' 7-day mb-diag reports. The hourly cron deletes the oldest-expired rows in one bounded statement,
+ * so a backlog drains over a few days without ever spending more than a slice of the account's 100k daily row writes. */
+const SWEEP_ROWS = 400;   // ~3 rows written per delete (table + 2 indexes): 400/h ≈ 29k of the 100k daily writes
+export async function sweepStore(env, now = Math.floor(Date.now() / 1000)) {
+  if (!env.STORE) return { deleted: 0 };
+  try {
+    const r = await env.STORE.prepare(
+      `DELETE FROM ${STORE_TABLE} WHERE rowid IN (SELECT rowid FROM ${STORE_TABLE} WHERE exp IS NOT NULL AND exp < ?1 LIMIT ?2)`)
+      .bind(now, SWEEP_ROWS).run();
+    return { deleted: (r && r.meta && r.meta.changes) || 0 };
+  } catch (e) {
+    return { deleted: 0, error: String(e && e.message).slice(0, 120) };
+  }
+}
+
 async function storeGet(env, key) {
   if (env.STORE) {
     try {
@@ -6183,6 +6200,9 @@ async function routeHealth() {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(sweepStore(env));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
