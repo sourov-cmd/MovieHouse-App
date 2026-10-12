@@ -174,6 +174,33 @@ const ahIsAdminEmail = (env, email) =>
 
 const ahDomainBlocked = (email) => AH_BLOCKED_DOMAINS.has(String(email).split("@")[1] || "");
 
+/* A typo of a big provider's domain. 2026-10-12: 45 of 616 accounts never confirmed their e-mail (the week's 12 hard
+ * bounces are these), among them gamil.com and gmail.co — a transposition and a dropped letter of gmail.com. The code
+ * on its way to such an address is lost and the half-made account lingers. We refuse it with a suggestion instead of
+ * burning a Brevo credit on an address that can never receive it. Only a Damerau-Levenshtein distance of 1 from one of
+ * these exact domains counts, so a real address (gmail.com itself, or an unrelated domain) is never touched. */
+const AH_PROVIDERS = ["gmail.com","googlemail.com","yahoo.com","hotmail.com","outlook.com","icloud.com","proton.me","protonmail.com","live.com","aol.com"];
+function ahDamerau(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) d[i][0] = i;
+  for (let j = 0; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[m][n];
+}
+/* Real mail domains that sit one letter away from a provider above (mail.com/email.com ↔ gmail.com, ymail.com ↔
+ * gmail.com, live.ca …): never "corrected". */
+const AH_REAL_NEAR = new Set(["mail.com","email.com","ymail.com","gmx.com","me.com","mac.com","aim.com","live.ca","live.in","live.nl","live.de","live.fr","live.it","outlook.de","outlook.fr","outlook.in","yahoo.in","yahoo.de","yahoo.fr","yahoo.ca","hotmail.de","hotmail.fr","hotmail.it","hotmail.es","pm.me","proton.ch"]);
+function ahTypoSuggest(email) {
+  const dom = String(email).split("@")[1] || "";
+  if (!dom || AH_PROVIDERS.includes(dom) || AH_REAL_NEAR.has(dom)) return null;
+  for (const p of AH_PROVIDERS) if (ahDamerau(dom, p) === 1) return email.slice(0, email.lastIndexOf("@") + 1) + p;
+  return null;
+}
+
 /** ৬ অঙ্কের কোড, Math.random নয় — crypto */
 function ahMakeCode() {
   const a = new Uint32Array(1);
@@ -364,6 +391,7 @@ async function ahRequestCode(request, env) {
   const email = ahNormEmail(b.email);
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
+  { const sug = ahTypoSuggest(email); if (sug) return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug }); }
 
   const ip = request.headers.get("cf-connecting-ip") || null;
   const cfg = await mhConfig(env);
@@ -933,6 +961,7 @@ async function ahStart(request, env) {
   const email = ahNormEmail(b.email);
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
+  { const sug = ahTypoSuggest(email); if (sug) return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug }); }
 
   const ip = request.headers.get("cf-connecting-ip") || "noip";
   const g = await ahGuard(env, "start:" + ip, 120, 60 * 60 * 1000, 10 * 60 * 1000);
@@ -969,6 +998,7 @@ async function ahPwSignup(request, env) {
   const pw = String(b.password || "");
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
+  { const sug = ahTypoSuggest(email); if (sug) return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug }); }
   const bad = ahPwFails(pw);
   if (bad.length) return ahFail("weak_password", 400, { rules: bad });
 

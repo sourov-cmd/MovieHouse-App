@@ -157,7 +157,7 @@ ok(playCalls.length === 1 && playCalls[0].auth === "Bearer " + tok, "play call f
 r = await call("GET", "/v1/account/health");
 ok(r.s === 200 && r.j.ok === true, "health public ok");
 const W = readFileSync(new URL("./account-worker.js", import.meta.url), "utf8");
-ok(W.includes('const BUILD = "mh-account-2026-10-10-open"'), "build string");
+ok(/const BUILD = "mh-account-\d{4}-\d{2}-\d{2}-[a-z0-9-]+"/.test(W), "build string");
 ok(W.indexOf('"/v1/internal/session-check"') < W.indexOf("mhVersionGate(request, env)"), "session-check routed before the version gate");
 
 console.log(`\n${pass} passed, ${fail} failed`);

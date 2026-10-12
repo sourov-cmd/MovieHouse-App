@@ -160,6 +160,20 @@ db.prepare("DELETE FROM auth_codes").run();
   const dis = await (await call("POST", "/v1/auth/request-code", { email: "x@mailinator.com" })).json();
   check("temp mail → disposable", dis.error === "disposable" && dis.errorCode === "disposable_email");
 
+  /* বড় প্রোভাইডারের বানান-ভুল: পুরনো অ্যাপ invalid_email দেখায়, নতুন অ্যাপ suggestion দেখাবে। */
+  const t1 = await (await call("POST", "/v1/auth/request-code", { email: "Rahim@gamil.com" })).json();
+  check("gamil.com → gmail.com প্রস্তাব", t1.error === "invalid_email" && t1.errorCode === "bad_email" && t1.reason === "email_typo" && t1.suggestion === "rahim@gmail.com", JSON.stringify(t1));
+  const t2 = await (await call("POST", "/v1/auth/request-code", { email: "karim@gmail.co" })).json();
+  check("gmail.co → gmail.com প্রস্তাব", t2.reason === "email_typo" && t2.suggestion === "karim@gmail.com", JSON.stringify(t2));
+  const t3 = await (await call("POST", "/v1/auth/request-code", { email: "a@yaho.com" })).json();
+  check("yaho.com → yahoo.com প্রস্তাব", t3.suggestion === "a@yahoo.com", JSON.stringify(t3));
+  for (const ok of ["real1@gmail.com", "real2@mail.com", "real3@ymail.com", "real4@buft.edu.bd", "real5@email.com"]) {
+    const r = await call("POST", "/v1/auth/request-code", { email: ok });
+    const j = await r.json();
+    check(`আসল ঠিকানা আটকায় না: ${ok}`, j.reason !== "email_typo" && r.status !== 400, JSON.stringify(j));
+  }
+  db.prepare("DELETE FROM auth_codes").run();
+
   await call("POST", "/v1/auth/request-code", { email: "words@example.com" });
   const soon = await (await call("POST", "/v1/auth/request-code", { email: "words@example.com" })).json();
   check("৬০s-এর ভেতরে → cooldown + retryInMs", soon.error === "cooldown" && soon.retryInMs > 0);
