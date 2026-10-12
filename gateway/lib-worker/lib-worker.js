@@ -23,7 +23,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-12-shelves";
+export const BUILD = "mh-lib-2026-10-12-seasons";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -156,19 +156,41 @@ export function ftsQuery(q, join = "AND") {
  * every episode number a playable file covers, ascending; the gateway numbers them 1..n for the app and maps
  * back when one is played. A series with no playable file yet falls back to the page's own episode list.
  */
-async function seasonsOf(db, num) {
-  const f = await db.prepare("SELECT season se, ep_from a, ep_to b FROM lib_files WHERE num=? AND season IS NOT NULL AND host IN ('r2','gu')").bind(num).all();
+async function seasonsOf(db, nums) {
+  const f = await db.prepare(`SELECT num, season se, ep_from a, ep_to b FROM lib_files WHERE num IN (${nums.map(() => "?").join(",")}) AND season IS NOT NULL AND host IN ('r2','gu')`).bind(...nums).all();
+  const rows = f.results || [];
+  const owner = ownersOf(nums, rows);
   const by = new Map();
-  for (const x of f.results || []) {
+  for (const x of rows) {
     const se = Number(x.se); const a = Number(x.a); const b = Number(x.b ?? x.a);
-    if (!(a > 0)) continue;
+    if (!(a > 0) || owner.get(se) !== Number(x.num)) continue;
     const set = by.get(se) || new Set();
     for (let e = a; e <= Math.min(b, a + 400); e++) set.add(e);
     by.set(se, set);
   }
-  if (by.size) return [...by.entries()].sort((x, y) => x[0] - y[0]).map(([se, set]) => { const eps = [...set].sort((x, y) => x - y).slice(0, 3000); return { se, maxEp: eps.length, eps }; });
-  const r = await db.prepare("SELECT season se, MAX(ep) maxEp FROM lib_episodes WHERE num=? GROUP BY season ORDER BY season").bind(num).all();
-  return (r.results || []).map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) }));
+  if (by.size) return { owner, seasons: [...by.entries()].sort((x, y) => x[0] - y[0]).map(([se, set]) => { const eps = [...set].sort((x, y) => x - y).slice(0, 3000); return { se, maxEp: eps.length, eps }; }) };
+  const r = await db.prepare("SELECT season se, MAX(ep) maxEp FROM lib_episodes WHERE num=? GROUP BY season ORDER BY season").bind(nums[0]).all();
+  return { owner, seasons: (r.results || []).map((x) => ({ se: Number(x.se), maxEp: Number(x.maxEp) })) };
+}
+
+/**
+ * ONE CARD PER SHOW (owner, 2026-10-12: "একই টাইটেল প্রয়োজনের তুলনায় বেশিবার দেখানো হচ্ছে কি না"). The source posts a show
+ * season by season, so "Game of Thrones" was four cards and "Sweet Home" three. The matcher points every other post of
+ * the same show (same title, language set and TMDB id) at one main card (lib_flags.dup_of), the shelves and search
+ * already leave those posts out, and here the main card lists every season any of them has. `partsOf` is the main
+ * card first, then its other posts; `ownersOf` gives each season to the first of them that has files for it, so the
+ * main card's own copies always win and two posts of one season never mix in one list.
+ */
+async function partsOf(db, num) {
+  const r = await db.prepare("SELECT num FROM lib_flags WHERE dup_of=? ORDER BY num").bind(num).all();
+  return [num, ...(r.results || []).map((x) => Number(x.num)).filter((n) => n !== num).slice(0, 20)];
+}
+export function ownersOf(nums, rows) {
+  const has = new Map();
+  for (const x of rows) { const se = Number(x.se ?? x.season); const set = has.get(se) || new Set(); set.add(Number(x.num)); has.set(se, set); }
+  const owner = new Map();
+  for (const [se, set] of has) owner.set(se, nums.find((n) => set.has(n)));
+  return owner;
 }
 
 /** Similarity of two words, 0..1 (1 - edit distance / longer length). */
@@ -236,22 +258,32 @@ export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
 export async function libTitle(db, num) {
   const r = await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE num=?`).bind(num).first();
   if (!r) return null;
-  const seasons = Number(r.type) === 2 ? await seasonsOf(db, num) : [];
+  if (Number(r.type) !== 2) return itemOf(r, []);
+  const nums = await partsOf(db, num);
+  const { owner, seasons } = await seasonsOf(db, nums);
   const item = itemOf(r, seasons);
-  if (Number(r.type) === 2) {
-    const eps = await db.prepare("SELECT season, ep, name, aired, runtime FROM lib_episodes WHERE num=? ORDER BY season, ep").bind(num).all();
-    item.episodes = (eps.results || []).map((e) => ({ se: Number(e.season), ep: Number(e.ep), name: e.name || null, aired: e.aired || null, runtime: e.runtime || null }));
-  }
+  const eps = await db.prepare(`SELECT num, season, ep, name, aired, runtime FROM lib_episodes WHERE num IN (${nums.map(() => "?").join(",")}) ORDER BY season, ep`).bind(...nums).all();
+  // an episode's name comes from the post whose files play that season (the main card's for a season no post has files for)
+  item.episodes = (eps.results || []).filter((e) => Number(e.num) === (owner.get(Number(e.season)) ?? num))
+    .map((e) => ({ se: Number(e.season), ep: Number(e.ep), name: e.name || null, aired: e.aired || null, runtime: e.runtime || null }));
   return item;
 }
 
 export async function libPlay(db, num, se) {
   const t = await db.prepare("SELECT num, type, title, year, language FROM lib_titles WHERE num=?").bind(num).first();
   if (!t) return null;
-  const r = Number(t.type) === 2
-    ? await db.prepare("SELECT * FROM lib_files WHERE num=? AND season=? ORDER BY ep_from, quality").bind(num, se || 1).all()
-    : await db.prepare("SELECT * FROM lib_files WHERE num=? AND season IS NULL ORDER BY quality").bind(num).all();
-  const files = (r.results || []).map((f) => ({
+  let rows;
+  if (Number(t.type) === 2) {
+    const nums = await partsOf(db, num);
+    const all = (await db.prepare(`SELECT * FROM lib_files WHERE num IN (${nums.map(() => "?").join(",")}) AND season=? ORDER BY ep_from, quality`).bind(...nums, se || 1).all()).results || [];
+    // the same post the season list was built from (direct files first), so episode numbers and files agree
+    const direct = all.filter((f) => f.host === "r2" || f.host === "gu");
+    const own = ownersOf(nums, direct.length ? direct : all).get(se || 1);
+    rows = all.filter((f) => Number(f.num) === own);
+  } else {
+    rows = (await db.prepare("SELECT * FROM lib_files WHERE num=? AND season IS NULL ORDER BY quality").bind(num).all()).results || [];
+  }
+  const files = rows.map((f) => ({
     fid: f.fid, season: f.season == null ? null : Number(f.season), epFrom: f.ep_from == null ? null : Number(f.ep_from), epTo: f.ep_to == null ? null : Number(f.ep_to),
     quality: f.quality || null, hevc: !!f.hevc, sizeMb: f.size_mb || null, bytes: f.bytes || null, label: f.label || null, lang: f.lang || null,
     host: f.host || null, url: f.url || null, subUrl: f.sub_url || null, startMs: Number(f.start_ms || 0),
@@ -428,7 +460,7 @@ async function ingest(env, request) {
 /** Every title the matcher judges, with its current flag and the seasons its files cover. One read per row. */
 export async function flagTitles(db) {
   const t = await db.prepare(
-    "SELECT t.num, t.type, t.title, t.aka, t.year, t.language, t.playable, t.files_n, t.first_seen, t.adult, f.mb, f.dup_of, f.checked " +
+    "SELECT t.num, t.type, t.title, t.aka, t.year, t.language, t.tmdb_id, t.playable, t.files_n, t.first_seen, t.adult, f.mb, f.dup_of, f.checked " +
     "FROM lib_titles t LEFT JOIN lib_flags f ON f.num=t.num",
   ).all();
   const s = await db.prepare("SELECT DISTINCT num, season FROM lib_files WHERE season IS NOT NULL AND host IN ('r2','gu')").all();

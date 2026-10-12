@@ -93,3 +93,5 @@ CREATE TABLE IF NOT EXISTS lib_flags (
   mb_hit TEXT,                      -- the MovieBox title that covers it (for the audit)
   checked INTEGER NOT NULL DEFAULT 0
 );
+-- a series' main card lists the seasons of every post pointing at it (2026-10-12): one index probe per title page
+CREATE INDEX IF NOT EXISTS lib_flags_dup ON lib_flags(dup_of);

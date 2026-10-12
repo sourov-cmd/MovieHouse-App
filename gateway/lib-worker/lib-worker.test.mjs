@@ -317,3 +317,24 @@ test("the flags routes need their own key", async () => {
   r = await worker.fetch(new Request("https://lib.test/flags", { method: "POST", headers: { "x-flags-key": "nope" }, body: "{}" }), e2);
   assert.equal(r.status, 403);
 });
+
+test("a show posted season by season is one card with every season, each played from its own post", async () => {
+  const s1 = { ...series, num: 2000080001, slug: "sweet-home-2020-full-series-download", title: "Sweet Home", hash: "sh1",
+    episodes: [{ season: 1, ep: 1, name: "Main S1E1", aired: null, runtime: null, lang: "x" }],
+    files: [{ ...series.files[0], fid: "sh1a", season: 1, ep_from: 1, ep_to: 1, url: "https://pub-y.r2.dev/sh1.mkv" }] };
+  const s2 = { ...series, num: 2000080002, slug: "sweet-home-2023-season-2", title: "Sweet Home", hash: "sh2",
+    episodes: [{ season: 2, ep: 1, name: "Post S2E1", aired: null, runtime: null, lang: "x" }, { season: 1, ep: 1, name: "Post's copy of S1E1", aired: null, runtime: null, lang: "x" }],
+    files: [{ ...series.files[0], fid: "sh2a", season: 2, ep_from: 1, ep_to: 2, url: "https://pub-y.r2.dev/sh2.mkv" },
+            { ...series.files[0], fid: "sh2b", season: 1, ep_from: 1, ep_to: 1, url: "https://pub-y.r2.dev/sh2-s1copy.mkv" }] };
+  await ingestTitle(LIB, s1, 3000);
+  await ingestTitle(LIB, s2, 3001);
+  // before the matcher points the season-2 post at the main card, each is its own card, as before
+  assert.deepEqual((await libTitle(LIB, 2000080001)).seasonList.map((s) => s.se), [1]);
+  LIB.prepare("INSERT INTO lib_flags(num, mb, dup_of, checked) VALUES(?,?,?,?)").bind(2000080002, 0, 2000080001, 1).run();
+  const t = await libTitle(LIB, 2000080001);
+  assert.deepEqual(t.seasonList.map((s) => [s.se, s.maxEp]), [[1, 1], [2, 2]]);
+  assert.deepEqual(t.episodes.map((e) => e.name), ["Main S1E1", "Post S2E1"]);          // names from the post that plays the season
+  assert.deepEqual((await libPlay(LIB, 2000080001, 1)).files.map((f) => f.fid), ["sh1a"]); // the main card's own copy wins
+  assert.deepEqual((await libPlay(LIB, 2000080001, 2)).files.map((f) => f.fid), ["sh2a"]);
+  assert.equal((await libSearch(LIB, "sweet home")).filter((x) => x.num >= 2000080001).length, 1); // search shows one card
+});
