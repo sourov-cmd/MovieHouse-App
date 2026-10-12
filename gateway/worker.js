@@ -699,7 +699,13 @@ const MB_RECIPE = {
     },
     // Files this small are never a feature film or an episode.
     minBytes: 3000000,
-    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
+    // Decoys (2026-10-12): MovieBox rotated its notice clip on 2026-10-10 (now the 23 s "Update now.
+    // Keep watching." clip 80da5272…) and the old hash stopped matching, so the clip played as the
+    // episode on phones. Every decoy and promo they ever served sits under aoneroom.com/other/ (notice
+    // clips 09-04 and 10-10, partner-banner videos 08-21); real video is on hakunaymatata.com
+    // resource/ dash/ bt/. The folder rule catches the next rotation too. Captions (pacdn /other/*.srt)
+    // never pass through this check.
+    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9", "80da52722ee7de7a4303290af6783424", "aoneroom.com/other/"],
     maxVariants: 12,
   },
 
@@ -780,7 +786,13 @@ const MB_RECIPE = {
     // A short drama episode is a couple of minutes, so the film floor cannot apply here.
     // The smallest real episode measured was 17 MB; 300 KB only excludes an error page.
     minBytes: 300000,
-    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
+    // Decoys (2026-10-12): MovieBox rotated its notice clip on 2026-10-10 (now the 23 s "Update now.
+    // Keep watching." clip 80da5272…) and the old hash stopped matching, so the clip played as the
+    // episode on phones. Every decoy and promo they ever served sits under aoneroom.com/other/ (notice
+    // clips 09-04 and 10-10, partner-banner videos 08-21); real video is on hakunaymatata.com
+    // resource/ dash/ bt/. The folder rule catches the next rotation too. Captions (pacdn /other/*.srt)
+    // never pass through this check.
+    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9", "80da52722ee7de7a4303290af6783424", "aoneroom.com/other/"],
   },
 
   /*

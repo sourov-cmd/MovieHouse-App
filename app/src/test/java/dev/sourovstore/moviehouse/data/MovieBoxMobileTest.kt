@@ -144,6 +144,31 @@ class MovieBoxMobileTest {
     }
 
     @Test
+    fun `the rotated update-now clip and anything else in their other folder is refused`() {
+        // 2026-10-12: MovieBox replaced its notice clip on 2026-10-10 with a 23 s "Update now.
+        // Keep watching." clip, listed with a real-looking size and duration for every episode,
+        // and it played as Blue Box [Hindi] episode 1 on the owner's phone. Their decoys and
+        // promo videos all live under aoneroom.com/other/; real video is on hakunaymatata.com.
+        val shipped = JSONObject(
+            java.io.File("../core/src/main/assets/mb_recipe.json").takeIf { it.exists() }?.readText()
+                ?: java.io.File("core/src/main/assets/mb_recipe.json").readText()
+        )
+        for (block in listOf("mobile", "tv")) {
+            val cfg = MovieBoxMobile.Cfg(shipped.getJSONObject(block))
+            assertTrue(MovieBoxMobile.isDecoy(
+                "https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4", cfg))
+            assertTrue(MovieBoxMobile.isDecoy(
+                "https://macdn.aoneroom.com/other/2026/09/04/b164fbfb4347792950bdfbfb563d39d9.mp4", cfg))
+            assertTrue(MovieBoxMobile.isDecoy(
+                "https://macdn.aoneroom.com/other/2026/12/01/0123456789abcdef0123456789abcdef.mp4", cfg))
+            assertFalse(MovieBoxMobile.isDecoy(
+                "https://bcdn.hakunaymatata.com/resource/7d3c1a0b9e8f.mp4?sign=x&t=1", cfg))
+            assertFalse(MovieBoxMobile.isDecoy(
+                "https://sbcdn5.hakunaymatata.com/dash/4791488372160299856_1_1_1080_h265_396/index.mpd", cfg))
+        }
+    }
+
+    @Test
     fun `the best resolution on offer is the one the source is labelled with`() {
         assertEquals(1080, MovieBoxMobile.bestHeight("1080,720,480"))
         assertEquals(720, MovieBoxMobile.bestHeight("480,720"))
