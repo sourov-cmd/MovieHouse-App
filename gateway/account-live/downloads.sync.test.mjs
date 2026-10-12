@@ -10,6 +10,7 @@ import { downloadsRoute } from "./downloads.js";
 const db = new DatabaseSync(":memory:");
 db.exec(readFileSync(new URL("./migrations/0001_accounts_entitlement.sql", import.meta.url), "utf8"));
 db.exec(readFileSync(new URL("./migrations/0005_downloads_sync.sql", import.meta.url), "utf8"));
+db.exec(readFileSync(new URL("./migrations/0009_download_mb_ref.sql", import.meta.url), "utf8"));
 const STORE = {
   prepare(sql) {
     let a = [];
@@ -131,6 +132,25 @@ check("USE_DOWNLOADS বন্ধ থাকলে register-ও 404",
   check("forget works for a negative id", s1 === 200 && db.prepare("SELECT status FROM downloads WHERE tmdb_id = -1059517874").get().status !== "active", JSON.stringify(j1));
   [s1, j1] = await jcall("POST", "/v1/downloads/register", { items: [{ type: "movie", id: 0, title: "x" }, { type: "movie", id: 1.5, title: "y" }] }, T9);
   check("id 0 and fractions are still refused", s1 === 200 && (j1.added || 0) === 0, JSON.stringify(j1));
+}
+
+/* 1.2.49: a MovieBox download carries "<subjectId>|<detailPath>" so the account's other phones can open it */
+{
+  let [s1, j1] = await jcall("POST", "/v1/downloads/register", { items: [
+    { type: "movie", id: -77001, title: "Khalifa [Hindi]", mbRef: "5099123456789|khalifa-hindi-AbC9", completedAt: now - 10 },
+    { type: "movie", id: -77002, title: "Bad ref", mbRef: "x'); DROP TABLE downloads;--|p", completedAt: now - 10 },
+    { type: "movie", id: 77003, title: "Positive id", mbRef: "1|p", completedAt: now - 10 },
+  ] }, T9);
+  check("register with mbRef", s1 === 200 && j1.added === 3, JSON.stringify(j1));
+  const ref = (id) => db.prepare("SELECT mb_ref FROM downloads WHERE tmdb_id = ?").get(id)?.mb_ref ?? null;
+  check("a MovieBox ref is stored", ref(-77001) === "5099123456789|khalifa-hindi-AbC9", String(ref(-77001)));
+  check("a malformed ref is dropped, the download still kept", ref(-77002) === null);
+  check("a TMDB / Library title never stores a ref", ref(77003) === null);
+  [s1, j1] = await jcall("GET", "/v1/downloads", null, T9);
+  const row = (j1.downloads || []).find((x) => x.tmdb_id === -77001);
+  check("the shelf hands the ref back", row && row.mb_ref === "5099123456789|khalifa-hindi-AbC9", JSON.stringify(row));
+  [s1, j1] = await jcall("POST", "/v1/downloads/register", { items: [{ type: "movie", id: -77001, title: "Khalifa [Hindi]", completedAt: now - 5 }] }, T9);
+  check("re-registering without a ref (older app) keeps the ref", ref(-77001) === "5099123456789|khalifa-hindi-AbC9");
 }
 
 
