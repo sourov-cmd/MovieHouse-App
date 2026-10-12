@@ -14,6 +14,8 @@
 //   GET  /api/lib/ott                         {items:[{slug,name,n,p}]}   the platforms the source names (n = indexed titles, p = playable)
 //   GET  /api/lib/browse?ott=&cat=&lang=&type=&page=&limit=   {items,page,hasMore}
 //   GET  /logo/<slug>.png                     public; a platform logo from lib_assets (PUT /asset/<k> with x-lib-key stores one)
+//   GET  /flags/titles                        x-flags-key; every title with its flag (the matcher's input)
+//   POST /flags                               x-flags-key; {flags:[{num,mb,dup_of,mb_hit}]} writes only what changed
 //   GET  /health                              {ok, titles, files, playable (r2 + drive), r2, drive, updatedAt}
 //
 // Free-tier arithmetic (D1: 100k row writes/day, 5M row reads/day per account; this account holds only this):
@@ -21,7 +23,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-11-poster-search";
+export const BUILD = "mh-lib-2026-10-12-shelves";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -37,7 +39,18 @@ const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store", ...extra } });
 const SHORT = { "cache-control": "private, max-age=300" };
 
-const COLS = "num,slug,type,title,year,poster,overview,genres,language,country,rating,release_date,runtime,tmdb_id,imdb_id,status,cats,ott,playable,adult,first_seen,updated_at";
+const COLS = "num,slug,type,title,year,poster,overview,genres,language,country,rating,release_date,runtime,tmdb_id,imdb_id,status,cats,ott,playable,adult,first_seen,updated_at,aka";
+
+/*
+ * SHELVES SHOW ONLY WHAT MOVIEBOX DOES NOT (owner, 2026-10-12: "শুধু যেগুলো Moviebox এ নাই শুধু সেগুলোই ক্যাটাগরিগুলোতে
+ * ঢুকবে … আর সার্চে অবশ্যই পাওয়া যাবে"). lib_flags (written by the matcher, see schema.sql) marks a copy MovieBox already
+ * plays in the same language (mb = 1) and a weaker second copy of a Library title (dup_of). The Home shelf, the
+ * platform grids, their counts and "For you" leave both out (SHELF); search leaves out only the second copies (NODUP),
+ * because the phone itself merges MovieBox and Library results (LibMerge) and must still find every Library title.
+ * One primary-key probe per candidate row, so a page still stops after `limit` rows.
+ */
+const SHELF = "NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND (f.mb=1 OR f.dup_of IS NOT NULL))";
+const NODUP = "NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND f.dup_of IS NOT NULL)";
 
 // ---------- shapes ----------
 const splitList = (s) => (s || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -46,8 +59,11 @@ const slugOf = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replac
  * One platform, one name: the source writes some two ways ("prime video" beside "Amazon Prime Video" on 18 titles,
  * "Lions Gate play" beside "LionsgatePlay"), which put the same logo on the Home twice (owner, 2026-10-10).
  */
+// Disney+ Hotstar and JioCinema became one service, JioHotstar (2025); the source still names all three, which put
+// three logos for one app on the Home (audit 2026-10-12).
 const OTT_ALIAS = new Map([["prime video", "Amazon Prime Video"], ["amazon prime", "Amazon Prime Video"], ["lions gate play", "LionsgatePlay"],
-  ["daily motion", "Dailymotion"], ["voot select", "Voot"], ["hotstar", "Disney+ Hotstar"]]);
+  ["daily motion", "Dailymotion"], ["voot select", "Voot"], ["hotstar", "JioHotstar"], ["disney+ hotstar", "JioHotstar"], ["disney hotstar", "JioHotstar"],
+  ["jiocinema", "JioHotstar"], ["jio cinema", "JioHotstar"]]);
 export const ottOf = (s) => [...new Set(splitList(s).map((x) => OTT_ALIAS.get(x.toLowerCase()) || x))].join(", ");
 
 /*
@@ -90,9 +106,27 @@ async function servePoster(code, ctx) {
   return res;
 }
 
+/*
+ * A name as a person writes it (audit 2026-10-12): 14 posts carried their whole headline as the name ("Jinn 2023 WEB-DL
+ * [Bengali ] Full Movie Download | GDrive Link") and 17 an empty "()" where the year should be. Cut at the year or the
+ * first release word; a name with neither is left alone.
+ */
+const JUNK = /\b(?:web-?dl|webrip|web-?rip|hdrip|bluray|blu-ray|brrip|dvdrip|hdtv|hdts|hdcam|camrip|480p|720p|1080p|2160p|full\s+movie|full\s+series|short\s+fi?l?im\s+download|gdrive(?:\s+link)?|watch\s+online|cinefreak)\b/i;
+export function cleanTitle(t) {
+  let s = String(t || "").replace(/\s*\(\s*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+  if (JUNK.test(s)) {
+    const cut = s.search(/\s(?:\(?(?:19|20)\d{2}\)?)(?=\s|$)/);
+    const j = s.search(JUNK);
+    const at = cut > 0 && cut < j ? cut : j;
+    if (at > 0) s = s.slice(0, at);
+    s = s.replace(/^\s*18\+\s*/, "").replace(/[\s|\-–:,\[{(]+$/, "").trim();
+  }
+  return s || String(t || "").trim();
+}
+
 export function itemOf(r, seasonList = []) {
   return {
-    num: Number(r.num), slug: r.slug, type: Number(r.type), title: r.title, year: r.year || null,
+    num: Number(r.num), slug: r.slug, type: Number(r.type), title: r.title, aka: r.aka || null, year: r.year || null,
     poster: posterOf(r.poster), still: null, score: r.rating || null, overview: r.overview || null,
     genres: splitList(r.genres), language: r.language || null, country: r.country || null,
     releaseDate: r.release_date || null, runtime: r.runtime || null, tmdbId: r.tmdb_id || null, imdbId: r.imdb_id || null,
@@ -168,13 +202,15 @@ export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
   const needle = (q || "").trim();
   if (needle.length < 2) return [];
   const fam = family ? " AND adult=0" : "";
-  const prefix = `${normTitle(needle)}%`;
+  // D1 refuses a LIKE pattern over 50 bytes ("LIKE or GLOB pattern too complex": every query of 50+ letters answered
+  // 500, audit 2026-10-12); the ranking only needs the start of the name.
+  const prefix = `${normTitle(needle).slice(0, 40)}%`;
   const words = normTitle(needle).split(" ").filter(Boolean).slice(0, 8);
   if (!words.length) return [];
   const run = async (match, n) => {
     const r = await db.prepare(
-      `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?) AND ${PLAY_SQL(pl)}${fam} ORDER BY (lower(title) LIKE ?) DESC, (playable=1) DESC, first_seen DESC LIMIT ?`,
-    ).bind(match, prefix, n).all();
+      `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?) AND ${PLAY_SQL(pl)}${fam} AND ${NODUP} ORDER BY (lower(coalesce(aka, '')) LIKE ?) DESC,  (lower(title) LIKE ?) DESC, (playable=1) DESC, first_seen DESC LIMIT ?`,
+    ).bind(match, prefix, prefix, n).all();
     return r.results || [];
   };
   let rows = await run(ftsQuery(needle, "AND"), limit);
@@ -183,7 +219,7 @@ export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
   if (sig.length && words.length > 1) {
     rows = await run(sig.map((w) => `"${w}"*`).join(" OR "), 200);
     const need = sig.length;   // every significant word: only the short and numeric ones may be missing
-    rows = rows.filter((r) => { const tw = normTitle(r.title).split(" "); return sig.filter((w) => tw.some((t) => t.startsWith(w))).length >= need; });
+    rows = rows.filter((r) => { const tw = normTitle(`${r.title} ${r.aka || ""}`).split(" "); return sig.filter((w) => tw.some((t) => t.startsWith(w))).length >= need; });
     if (rows.length) return rows.slice(0, limit).map((x) => itemOf(x));
   }
   const fuzzy = sig.length ? sig : words.filter((w) => w.length >= 3);
@@ -191,7 +227,7 @@ export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
   const cut = fuzzy.map((w) => (w.length >= 5 ? w.slice(0, Math.max(4, Math.floor(w.length * 0.6))) : w));
   rows = await run(cut.map((w) => `"${w}"*`).join(" AND "), 200);
   const scored = rows.map((r) => {
-    const tw = normTitle(r.title).split(" ");
+    const tw = normTitle(`${r.title} ${r.aka || ""}`).split(" ");
     return { r, s: Math.min(...fuzzy.map((w) => fitOf(w, tw))) };
   }).filter((x) => x.s >= 0.72).sort((a, b) => b.s - a.s);
   return scored.slice(0, limit).map((x) => itemOf(x.r));
@@ -226,14 +262,15 @@ export async function libPlay(db, num, se) {
 export async function libNew(db, limit = 24, lang = "", pl = 1) {
   const where = lang ? " AND language LIKE ?" : "";
   const args = lang ? [`${lang}%`, limit] : [limit];
-  const r = await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0${where} ORDER BY first_seen DESC LIMIT ?`).bind(...args).all();
+  const r = await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0${where} AND ${SHELF} ORDER BY first_seen DESC LIMIT ?`).bind(...args).all();
   return (r.results || []).map((x) => itemOf(x));
 }
 
 export async function libMatch(db, title, type, year, lang, pl = 1) {
   const want = normTitle(title);
   if (!want) return null;
-  const cands = (await libSearch(db, title, 20, false, pl)).filter((c) => c.type === type && c.playable && normTitle(c.title) === want);
+  // the Library may know the work by its other name ("Nilar Baba" is MovieBox's "Deiva Thirumagal")
+  const cands = (await libSearch(db, title, 20, false, pl)).filter((c) => c.type === type && c.playable && (normTitle(c.title) === want || normTitle(c.aka) === want));
   const byYear = cands.filter((c) => !year || !c.year || Math.abs(Number(c.year) - Number(year)) <= 1);
   const byLang = lang ? byYear.filter((c) => !c.language || sameLang(c.language.split(/[&,(]/)[0], lang)) : byYear;
   return byLang.length === 1 ? byLang[0] : null;
@@ -245,9 +282,9 @@ export async function libMatch(db, title, type, year, lang, pl = 1) {
  * on an empty page). `n` and `p` are the same playable count (`p` kept for older readers).
  */
 export async function libOtt(db, pl = 1) {
-  const r = await db.prepare(`SELECT ott FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ott IS NOT NULL AND ott<>''`).all();
+  const r = await db.prepare(`SELECT ott FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ott IS NOT NULL AND ott<>'' AND ${SHELF}`).all();
   const count = new Map();
-  for (const row of r.results || []) for (const name of splitList(row.ott)) count.set(name, (count.get(name) || 0) + 1);
+  for (const row of r.results || []) for (const name of splitList(ottOf(row.ott))) count.set(name, (count.get(name) || 0) + 1);
   return [...count.entries()].map(([name, n]) => ({ slug: slugOf(name), name, n, p: n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
 
@@ -260,14 +297,14 @@ export async function libMore(db, num, pl = 1, limit = 20) {
   if (!t) return [];
   const genres = splitList(t.genres).slice(0, 4);
   const lang = (splitList((t.language || "").replace(/[&(]/g, ","))[0] || "").slice(0, 20);
-  const where = [`${PLAY_SQL(pl)}`, "adult=0", "num<>?", "type=?"];
+  const where = [`${PLAY_SQL(pl)}`, "adult=0", "num<>?", "type=?", SHELF];
   const args = [num, Number(t.type)];
   if (lang) { where.push("language LIKE ?"); args.push(`%${lang}%`); }
   if (genres.length) { where.push("(" + genres.map(() => "genres LIKE ?").join(" OR ") + ")"); args.push(...genres.map((g) => `%${g}%`)); }
   let rows = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${where.join(" AND ")} ORDER BY first_seen DESC LIMIT 80`).bind(...args).all()).results || [];
   if (rows.length < 6 && lang) {
     // a rare language: the same kind and language, any genre
-    const more = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND num<>? AND type=? AND language LIKE ? ORDER BY first_seen DESC LIMIT 40`).bind(num, Number(t.type), `%${lang}%`).all()).results || [];
+    const more = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND num<>? AND type=? AND language LIKE ? AND ${SHELF} ORDER BY first_seen DESC LIMIT 40`).bind(num, Number(t.type), `%${lang}%`).all()).results || [];
     const seen = new Set(rows.map((r) => r.num));
     rows = rows.concat(more.filter((r) => !seen.has(r.num)));
   }
@@ -278,9 +315,11 @@ export async function libMore(db, num, pl = 1, limit = 20) {
 }
 
 export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30, pl = 1 }) {
-  const where = [PLAY_SQL(pl), "adult=0"];
+  const where = [PLAY_SQL(pl), "adult=0", SHELF];
   const args = [];
-  if (ott) { where.push("(',' || lower(replace(ott, ', ', ',')) || ',') LIKE ?"); args.push(`%,${ott.toLowerCase().replace(/-/g, " ")},%`); }
+  // The slug drops a '+' ("Disney+ Hotstar" -> disney-hotstar, "Paramount+" -> paramount), so the stored name drops it
+  // too before the match; without this both platforms opened an empty page (owner, 2026-10-11).
+  if (ott) { where.push("(',' || lower(replace(replace(replace(ott, '+ ', ' '), '+', ''), ', ', ',')) || ',') LIKE ?"); args.push(`%,${ott.toLowerCase().replace(/-/g, " ")},%`); }
   if (cat) { where.push("(',' || lower(cats) || ',') LIKE ?"); args.push(`%,${cat.toLowerCase().replace(/-/g, " ")},%`); }
   if (lang) { where.push("language LIKE ?"); args.push(`${lang}%`); }
   if (type) { where.push("type=?"); args.push(type === "tv" || type === "2" ? 2 : 1); }
@@ -301,6 +340,9 @@ const isAdult = (t) => /(^|,)\s*adult\s*(,|$)/i.test(t.cats || "") || /(^|,)\s*a
 export async function ingestTitle(db, t, now) {
   const num = Number(t.num);
   if (!(num > LIB_BASE) || !t.slug || !t.title) return { written: 0, skipped: "bad" };
+  const title = cleanTitle(t.title);
+  const aka0 = t.aka ? cleanTitle(t.aka) : null;
+  const aka = aka0 && normTitle(aka0) && normTitle(aka0) !== normTitle(title) ? aka0 : null;
   const files = (t.files || []).map((f) => ({
     fid: String(f.fid), season: f.season ?? null, ep_from: f.ep_from ?? null, ep_to: f.ep_to ?? null, quality: f.quality ?? null, hevc: f.hevc ? 1 : 0,
     size_mb: f.size_mb ?? null, label: f.label || null, lang: f.lang || null, host: f.host || null, url: f.url || null, sub_url: f.sub_url || null, bytes: f.bytes ?? null,
@@ -317,14 +359,14 @@ export async function ingestTitle(db, t, now) {
   if (old && old.hash === hash) return { written: 0, skipped: "same" };
   const stmts = [];
   stmts.push(db.prepare(
-    "INSERT INTO lib_titles(num,slug,type,title,year,poster,overview,genres,language,country,rating,release_date,runtime,tmdb_id,imdb_id,status,cats,ott,published,modified,hash,files_n,playable,adult,first_seen,updated_at) " +
-    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(num) DO UPDATE SET slug=excluded.slug, type=excluded.type, title=excluded.title, year=excluded.year, poster=excluded.poster, " +
+    "INSERT INTO lib_titles(num,slug,type,title,year,poster,overview,genres,language,country,rating,release_date,runtime,tmdb_id,imdb_id,status,cats,ott,published,modified,hash,files_n,playable,adult,first_seen,updated_at,aka) " +
+    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(num) DO UPDATE SET slug=excluded.slug, type=excluded.type, title=excluded.title, aka=excluded.aka, year=excluded.year, poster=excluded.poster, " +
     "overview=excluded.overview, genres=excluded.genres, language=excluded.language, country=excluded.country, rating=excluded.rating, release_date=excluded.release_date, runtime=excluded.runtime, " +
     "tmdb_id=excluded.tmdb_id, imdb_id=excluded.imdb_id, status=excluded.status, cats=excluded.cats, ott=excluded.ott, published=excluded.published, modified=excluded.modified, hash=excluded.hash, " +
     "files_n=excluded.files_n, playable=excluded.playable, adult=excluded.adult, updated_at=excluded.updated_at",
-  ).bind(num, t.slug, t.type === "tv" || t.type === 2 ? 2 : 1, t.title, t.year ?? null, t.poster || null, t.overview || null, t.genres || null, t.language || null, t.country || null,
+  ).bind(num, t.slug, t.type === "tv" || t.type === 2 ? 2 : 1, title, t.year ?? null, t.poster || null, t.overview || null, t.genres || null, t.language || null, t.country || null,
     t.rating ?? null, t.releaseDate || null, t.runtime ?? null, t.tmdbId ?? null, t.imdbId || null, t.status || null, cats || null, ottOf(t.ott) || null, t.published || null, t.modified || null,
-    hash, files.length, playable, isAdult(t) ? 1 : 0, old ? old.first_seen : (t.published ? Math.floor(Date.parse(t.published) / 1000) || now : now), now));
+    hash, files.length, playable, isAdult(t) ? 1 : 0, old ? old.first_seen : (t.published ? Math.floor(Date.parse(t.published) / 1000) || now : now), now, aka));
   let written = 1;
   const oldParts = (old?.hash || "::").split(":");
   if (!old || oldParts[1] !== fh) {
@@ -382,6 +424,43 @@ async function ingest(env, request) {
   return json({ ok: errors.length === 0, titles: titles.length, changed, skipped, written, errors });
 }
 
+// ---------- shelf flags (the matcher) ----------
+/** Every title the matcher judges, with its current flag and the seasons its files cover. One read per row. */
+export async function flagTitles(db) {
+  const t = await db.prepare(
+    "SELECT t.num, t.type, t.title, t.aka, t.year, t.language, t.playable, t.files_n, t.first_seen, t.adult, f.mb, f.dup_of, f.checked " +
+    "FROM lib_titles t LEFT JOIN lib_flags f ON f.num=t.num",
+  ).all();
+  const s = await db.prepare("SELECT DISTINCT num, season FROM lib_files WHERE season IS NOT NULL AND host IN ('r2','gu')").all();
+  const seasons = new Map();
+  for (const r of s.results || []) { const a = seasons.get(r.num) || []; a.push(Number(r.season)); seasons.set(r.num, a); }
+  return (t.results || []).map((r) => ({ ...r, seasons: (seasons.get(r.num) || []).sort((a, b) => a - b) }));
+}
+
+/** Upsert flags; a row is written only when its values differ (or `checked` moved, for a re-check). */
+export async function writeFlags(db, flags) {
+  const nums = flags.map((f) => Number(f.num)).filter((n) => n > LIB_BASE);
+  if (!nums.length) return { written: 0 };
+  const cur = new Map();
+  for (let i = 0; i < nums.length; i += 90) {
+    const part = nums.slice(i, i + 90);
+    const r = await db.prepare(`SELECT num, mb, dup_of, mb_hit, checked FROM lib_flags WHERE num IN (${part.map(() => "?").join(",")})`).bind(...part).all();
+    for (const x of r.results || []) cur.set(Number(x.num), x);
+  }
+  const stmts = [];
+  for (const f of flags) {
+    const num = Number(f.num);
+    if (!(num > LIB_BASE)) continue;
+    const v = { mb: f.mb ? 1 : 0, dup_of: Number(f.dup_of) > LIB_BASE ? Number(f.dup_of) : null, mb_hit: f.mb_hit ? String(f.mb_hit).slice(0, 200) : null, checked: Number(f.checked) || 0 };
+    const c = cur.get(num);
+    if (c && c.mb === v.mb && (c.dup_of ?? null) === v.dup_of && (c.mb_hit ?? null) === v.mb_hit && Number(c.checked) === v.checked) continue;
+    stmts.push(db.prepare("INSERT INTO lib_flags(num, mb, dup_of, mb_hit, checked) VALUES(?,?,?,?,?) ON CONFLICT(num) DO UPDATE SET mb=excluded.mb, dup_of=excluded.dup_of, mb_hit=excluded.mb_hit, checked=excluded.checked")
+      .bind(num, v.mb, v.dup_of, v.mb_hit, v.checked));
+  }
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+  return { written: stmts.length };
+}
+
 // ---------- router ----------
 export default {
   async fetch(request, env, ctx) {
@@ -395,6 +474,18 @@ export default {
       const f = await env.LIB.prepare("SELECT COUNT(*) n FROM lib_files").first();
       const u = await env.LIB.prepare("SELECT v FROM lib_meta WHERE k='updated_at'").first();
       return json({ ok: true, build: BUILD, titles: Number(t?.n || 0), playable: Number(t?.p || 0) + Number(t?.d || 0), r2: Number(t?.p || 0), drive: Number(t?.d || 0), files: Number(f?.n || 0), updatedAt: Number(u?.v || 0) }, 200, { "cache-control": "public, max-age=60" });
+    }
+    if (p === "/flags/titles" || p === "/flags") {
+      if (!env.FLAGS_KEY || (request.headers.get("x-flags-key") || "") !== env.FLAGS_KEY) return json({ error: "forbidden" }, 403);
+      if (p === "/flags/titles" && request.method === "GET") return json({ items: await flagTitles(env.LIB) });
+      if (p === "/flags" && request.method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "bad_json" }, 400); }
+        const flags = Array.isArray(body?.flags) ? body.flags : [];
+        if (flags.length > 2000) return json({ error: "too_many" }, 413);
+        return json({ ok: true, ...(await writeFlags(env.LIB, flags)) });
+      }
+      return json({ error: "method" }, 405);
     }
     if (p === "/ingest") {
       if (request.method !== "POST") return json({ error: "method" }, 405);

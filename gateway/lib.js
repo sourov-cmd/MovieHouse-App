@@ -61,12 +61,21 @@ async function site(env, fn, params) {
   return r.json();
 }
 
+/**
+ * The list routes (search, Home shelf, platforms, grids, "For you", match) answer an empty list when the Library
+ * worker fails, instead of an error page (audit 2026-10-12: a 50-letter query made the worker answer 500 and the
+ * phone's search showed an error). Nothing empty is cached (memo keeps only non-null), so the next call retries.
+ */
+async function siteSoft(env, fn, params) {
+  try { return await site(env, fn, params); } catch { return null; }
+}
+
 // ---------- shapes the app decodes ----------
 const kind = (t) => (Number(t) === 2 ? "tv" : "movie");
 const list = (v) => (Array.isArray(v) ? v : (v || "").split(",").map((x) => x.trim()).filter(Boolean));
 export function card(it) {
   return {
-    id: it.num, type: kind(it.type), title: it.title, year: it.year ? String(it.year) : null,
+    id: it.num, type: kind(it.type), title: it.title, aka: it.aka || null, year: it.year ? String(it.year) : null,
     poster: it.poster, posterHi: it.poster, backdrop: it.still || it.poster,
     score: it.score || null, votes: null, adult: !!it.adult, cert: it.cert || null, mature: !!it.mature,
     overview: it.overview || null, source: "lib", corner: it.corner || it.language || null, unrated: !!it.unrated,
@@ -77,7 +86,7 @@ export function detail(it) {
   const seasons = (it.seasonList || []).map((s) => ({ number: s.se, name: "Season " + s.se, episodes: s.maxEp, air: null, poster: null }));
   const ott = list(it.ott);
   return {
-    id: it.num, type: kind(it.type), title: it.title, originalTitle: null, tagline: null, overview: it.overview || null,
+    id: it.num, type: kind(it.type), title: it.title, originalTitle: it.aka || null, tagline: null, overview: it.overview || null,
     year: it.year ? String(it.year) : null, releaseDate: it.releaseDate || null, lastAirDate: null,
     runtime: it.runtime || null, score: it.score || null, votes: null, popularity: null,
     certification: it.cert || null, mature: !!it.mature, adult: !!it.adult, status: it.status || null,
@@ -93,7 +102,7 @@ export async function routeLibSearch(env, url) {
   const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
   if (q.length < 2) return json({ query: q, page: 1, totalPages: 1, results: [] });
   const family = url.searchParams.get("family") === "1";
-  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => site(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
+  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => siteSoft(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
   let results = (r?.items || []).map(card);
   if (family) results = results.filter((c) => !c.adult && !c.mature && !c.unrated);
   return json({ query: q, page: 1, totalPages: 1, results }, 200, { "cache-control": "public, max-age=600" });
@@ -102,7 +111,7 @@ export async function routeLibSearch(env, url) {
 export async function routeLibNew(env, url) {
   const lang = (url.searchParams.get("lang") || "").trim().slice(0, 30);
   const limit = Math.min(40, Math.max(1, Number(url.searchParams.get("limit") || 24)));
-  const r = await memo(`new:${plOf(env)}:${lang}:${limit}`, TITLE_TTL_S, () => site(env, "new", { lang, limit }));
+  const r = await memo(`new:${plOf(env)}:${lang}:${limit}`, TITLE_TTL_S, () => siteSoft(env, "new", { lang, limit }));
   return json({ id: "lib-new", title: lang ? `New ${lang} — MovieHouse Library` : "New — MovieHouse Library", items: (r?.items || []).map(card), page: 1, hasMore: false }, 200, { "cache-control": "public, max-age=900" });
 }
 
@@ -112,7 +121,7 @@ export async function routeLibMatch(env, url) {
   const year = url.searchParams.get("year") || "";
   const lang = url.searchParams.get("lang") || "";
   if (!title) return json({ card: null });
-  const r = await memo(`match:${plOf(env)}:${type}:${year}:${lang}:${title.toLowerCase()}`, TITLE_TTL_S, () => site(env, "match", { title, type, year, lang }));
+  const r = await memo(`match:${plOf(env)}:${type}:${year}:${lang}:${title.toLowerCase()}`, TITLE_TTL_S, () => siteSoft(env, "match", { title, type, year, lang }));
   return json({ card: r?.item ? card(r.item) : null }, 200, { "cache-control": "public, max-age=600" });
 }
 
@@ -122,7 +131,7 @@ const LOGO_V = "20261010";
 
 /** The platforms the source names, most titles first: the Home logo row. The logo is a public file on the Library worker. */
 export async function routeLibOtt(env, url) {
-  const r = await memo(`ott:${plOf(env)}`, TITLE_TTL_S, () => site(env, "ott", {}));
+  const r = await memo(`ott:${plOf(env)}`, TITLE_TTL_S, () => siteSoft(env, "ott", {}));
   const base = (env.LIB_BASE || "").replace(/\/+$/, "");
   const items = (r?.items || []).filter((x) => x.n >= 1).map((x) => ({ slug: x.slug, name: x.name, count: x.n, logo: `${base}/logo/${x.slug}.png?v=${LOGO_V}` }));
   return json({ items }, 200, { "cache-control": "public, max-age=1800" });
@@ -135,7 +144,7 @@ export async function routeLibBrowse(env, url) {
   const type = (url.searchParams.get("type") || "").trim().slice(0, 5);
   const page = Math.max(1, Number(url.searchParams.get("page") || 1));
   const limit = Math.min(40, Math.max(1, Number(url.searchParams.get("limit") || 30)));
-  const r = await memo(`browse:${plOf(env)}:${ott}:${cat}:${lang}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => site(env, "browse", { ott, cat, lang, type, page, limit }));
+  const r = await memo(`browse:${plOf(env)}:${ott}:${cat}:${lang}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => siteSoft(env, "browse", { ott, cat, lang, type, page, limit }));
   const name = ott ? ott.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : cat ? cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "MovieHouse Library";
   return json({ id: `lib-${ott || cat || lang || "all"}`, title: name, items: (r?.items || []).map(card), page, hasMore: !!r?.hasMore }, 200, { "cache-control": "public, max-age=600" });
 }
@@ -144,15 +153,19 @@ export async function routeLibBrowse(env, url) {
 export async function routeLibMore(env, url) {
   const id = Number(url.searchParams.get("id") || 0);
   if (!isLibId(id)) return json({ id: "lib-more", title: "For you", items: [], page: 1, hasMore: false });
-  const r = await memo(`more:${plOf(env)}:${id}`, TITLE_TTL_S, () => site(env, "more", { num: id, limit: 20 }));
+  const r = await memo(`more:${plOf(env)}:${id}`, TITLE_TTL_S, () => siteSoft(env, "more", { num: id, limit: 20 }));
   return json({ id: "lib-more", title: "For you", items: (r?.items || []).map(card), page: 1, hasMore: false }, 200, { "cache-control": "public, max-age=1800" });
 }
 
-export async function routeLibTitle(env, type, id) {
+export async function routeLibTitle(env, type, id, ctx) {
   const r = await memo("title:" + id, TITLE_TTL_S, () => site(env, "title", { num: id }));
   if (!r?.item) return json({ error: "not_found" }, 404);
   const d = detail(r.item);
   if (d.type !== type) return json({ error: "not_found" }, 404);
+  // A Drive-only film's copy is asked for the moment its page opens (owner, 2026-10-11: chose "the app switches
+  // to the copy itself"), so the seekable file is often ready by the time Play is pressed. Only for callers that
+  // can play Drive titles at all (pl 2), only films (an episode is chosen later and asked for on play).
+  if (ctx && type === "movie" && plOf(env) === 2) ctx.waitUntil(warmCopy(env, id).catch(() => {}));
   return json(d, 200, { "cache-control": "public, max-age=3600" });
 }
 
@@ -295,6 +308,64 @@ async function requestCopy(fid) {
   if (cache) await cache.put(k, new Response("1", { headers: { "cache-control": "public, max-age=86400" } })).catch(() => {});
 }
 
+const FID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+const COPY_WAIT_TTL_S = 45;
+const COPY_READY_TTL_S = 15 * 60;
+
+/** A ranged copy of one host file that exists right now (its `/f/` page or, for a Drive file, `/x/`), or null. */
+export async function findCopy(fid) {
+  const bad = (u) => !u || /\.(zip|rar|7z)(\?|$)/i.test(u);
+  const fp = await hostPage("/f/" + fid).catch(() => "");
+  const r2 = R2_RE.exec(fp);
+  const cands = [];
+  if (r2 && !bad(unent(r2[0]))) cands.push(unent(r2[0]));
+  if (!cands.length) {
+    const xp = await hostPage("/x/" + fid).catch(() => "");
+    const em = /player\.yagaverse\.net\/embed2\/\?id=([^&"'\s]+)/.exec(xp);
+    const cand = em ? decodeURIComponent(unent(em[1])) : null;
+    if (cand && R2_RE.test(cand) && !bad(cand)) cands.push(cand);
+  }
+  for (const url of cands) {
+    const ok = await checkFile(url, { "User-Agent": MOBILE_UA }).catch(() => null);
+    if (ok && ok.ranged) return { url, ok };
+  }
+  return null;
+}
+
+/** The title page's head start: ask the host to copy the Drive file Play will open first (a Drive-only film only). */
+async function warmCopy(env, id) {
+  const p = await memo(`play:${id}:0`, TITLE_TTL_S, () => site(env, "play", { num: id, se: 0 }));
+  const files = p?.play?.files || [];
+  if (!files.length || files.some((f) => f.host === "r2" && f.url)) return;
+  const rank = (f) => ({ 720: 0, 1080: 1, 480: 2, 2160: 3 }[Number(f.quality)] ?? 4) * 10 + (f.hevc ? 1 : 0);
+  const first = files.filter((f) => f.host === "gu" && FID_RE.test(String(f.fid || ""))).sort((a, b) => rank(a) - rank(b))[0];
+  if (first) await requestCopy(first.fid);
+}
+
+/**
+ * GET /v1/lib/copy/<fid>: is the seekable copy of this Drive file ready yet? The phone (1.2.46+) asks this while it
+ * plays a Drive stream and, once it is, moves to the copy at the same second. Not ready: the copy is (re)requested
+ * and the answer is kept 45 s, so any number of viewers of one file cost the host one look per 45 s. Ready: kept
+ * 15 minutes (the host keeps the copy 24 hours).
+ */
+export async function routeLibCopy(env, fid, ctx) {
+  if (plOf(env) !== 2 || !FID_RE.test(fid)) return json({ ready: false, error: "bad_request" }, 400);
+  const ck = new Request("https://lib-copyready.moviehouse.internal/v1/" + fid);
+  let cache = null;
+  try { cache = caches.default; } catch { cache = null; }
+  if (cache) { const hit = await cache.match(ck); if (hit) return new Response(hit.body, { status: 200, headers: hit.headers }); }
+  const c = await findCopy(fid).catch(() => null);
+  if (!c) { const rq = requestCopy(fid); if (ctx) ctx.waitUntil(rq); else await rq; }
+  const mp4 = c && (/\.mp4(\?|$)/i.test(c.url) || /mp4/.test(c.ok.mime || ""));
+  const body = c
+    ? { ready: true, fid, url: c.url, type: mp4 ? "mp4" : "mkv", mime: mp4 ? "video/mp4" : "video/x-matroska", bytes: c.ok.bytes || 0, headers: { "User-Agent": MOBILE_UA } }
+    : { ready: false, fid };
+  const ttl = c ? COPY_READY_TTL_S : COPY_WAIT_TTL_S;
+  const res = json(body, 200, { "cache-control": `public, max-age=${ttl}` });
+  if (cache) { const put = cache.put(ck, res.clone()); if (ctx) ctx.waitUntil(put.catch(() => {})); else await put.catch(() => {}); }
+  return res;
+}
+
 /** This episode's (or film's) copies the index could not play directly, asked of the host now. At most 3. */
 export async function driveSources(files, ep, ctx) {
   const want = (files || []).filter((f) => (f.host === "gu" || f.host === "r2") &&
@@ -307,6 +378,19 @@ export async function driveSources(files, ep, ctx) {
       const r2 = R2_RE.exec(fp);
       let url = r2 ? unent(r2[0]) : null;
       let reason = "media";
+      let copy = false;
+      if (!url || /\.(zip|rar|7z)(\?|$)/i.test(url)) {
+        // The copy a Drive file gets once asked for (measured 2026-10-11): it never shows on /f/ but on the stream page
+        // /x/<fid>, as the player's ?id= — a normal ranged R2 file, kept 24 hours. Without this look every viewer got
+        // the Drive stream, which cannot be seeked, even after the copy had been made.
+        const xp = await hostPage("/x/" + f.fid).catch(() => "");
+        const em = /player\.yagaverse\.net\/embed2\/\?id=([^&"'\s]+)/.exec(xp);
+        const cand = em ? decodeURIComponent(unent(em[1])) : null;
+        if (cand && R2_RE.test(cand) && !/\.(zip|rar|7z)(\?|$)/i.test(cand)) {
+          const ok = await checkFile(cand, { "User-Agent": MOBILE_UA }).catch(() => null);
+          if (ok && ok.ranged) { url = cand; copy = true; }
+        }
+      }
       if (!url || /\.(zip|rar|7z)(\?|$)/i.test(url)) {
         const w = await hostPage("/w/" + f.fid);
         const gu = GU_RE.exec(w);
@@ -326,6 +410,7 @@ export async function driveSources(files, ep, ctx) {
         quality: q ? q + "p" : "Auto", height: q, type: mp4 ? "mp4" : "mkv", mime: mp4 ? "video/mp4" : "video/x-matroska",
         bytes: ok.bytes || f.bytes || (f.sizeMb ? Math.round(f.sizeMb * 1048576) : null), url, headers: { "User-Agent": MOBILE_UA },
         verified: true, ok: true, depth: "media", via: "gateway", codec: codecOf(f), subtitle: f.subUrl || null, reason: ok.ranged ? "media" : "no-range",
+        copy,
       };
     } catch { return null; }
   }));
@@ -357,7 +442,8 @@ export async function routeLibPlay(env, url, type, id, ctx) {
   if (!sources.length && pl === 2) {
     const more = await driveSources(p?.play?.files || [], real, ctx);
     sources = more;
-    drive = more.some((s) => s.reason === "no-range");
+    // a Drive stream or a copy made of it (the host keeps those 24 hours): any of them is kept 20 minutes, never 6 hours
+    drive = more.length > 0;
   }
   sources.forEach((s, i) => { s.provider = `Server ${i + 1}${s.reason === "no-range" ? " · Drive" : ""}`; });
   const body = {

@@ -227,7 +227,10 @@ private fun DashboardTab(bottomInset: Dp) {
         return
     }
     val o = overview?.stats
-    val labels = s.daily.map { shortDay(it.day) }
+    // The charts start on the first day usage was recorded (audit 2026-10-12: the 30-day chart drew 27 empty days
+    // and the "average" divided 3 days of users by 30, showing 9.6 where the true daily average was ~100).
+    val days = daysWithData(s.daily, s.dataSince)
+    val labels = days.map { shortDay(it.day) }
     val phoneSec = s.platforms["android"]?.seconds ?: 0L
     val tvSec = s.platforms["tv"]?.seconds ?: 0L
     val todaySec = s.daily.lastOrNull()?.seconds ?: 0L
@@ -256,22 +259,24 @@ private fun DashboardTab(bottomInset: Dp) {
 
             ChartCard("Active users — last 30 days", note = "phone red, TV blue") {
                 BarChart(
-                    values = s.daily.map { (it.users - it.tv).coerceAtLeast(0).toFloat() },
-                    stack = s.daily.map { it.tv.toFloat() },
+                    values = days.map { (it.users - it.tv).coerceAtLeast(0).toFloat() },
+                    stack = days.map { it.tv.toFloat() },
                     labels = labels,
+                    labelEvery = labelStep(days.size),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Today $todayUsers · best day ${s.daily.maxOfOrNull { it.users } ?: 0} · average ${"%.1f".format(s.daily.map { it.users }.average())}",
+                    "Today $todayUsers · best day ${days.maxOfOrNull { it.users } ?: 0} · average ${"%.1f".format(days.map { it.users }.average().takeIf { !it.isNaN() } ?: 0.0)}" +
+                        if (days.size < s.daily.size) " (${days.size} days of data)" else "",
                     color = MhTextDim, fontSize = 10.5.sp,
                 )
             }
 
             ChartCard("Time in app per day", note = "hours, all users") {
-                LineChart(values = s.daily.map { it.seconds / 3600f }, labels = labels)
+                LineChart(values = days.map { it.seconds / 3600f }, labels = labels, labelEvery = labelStep(days.size))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Today ${minutesOf(todaySec)} · 30 days ${minutesOf(s.daily.sumOf { it.seconds })} · ${s.daily.sumOf { it.opens }} app opens",
+                    "Today ${minutesOf(todaySec)} · ${if (days.size < s.daily.size) "${days.size} days" else "30 days"} ${minutesOf(days.sumOf { it.seconds })} · ${days.sumOf { it.opens }} app opens",
                     color = MhTextDim, fontSize = 10.5.sp,
                 )
             }
@@ -740,15 +745,43 @@ private fun partialSince(dataSince: String?, days: Int): String? {
     return "since " + java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).apply { timeZone = bd }.format(start)
 }
 
-private fun versionLabel(platform: String, code: Int): String {
+internal fun versionLabel(platform: String, code: Int): String {
     val who = when (platform) { "tv" -> "TV"; "web" -> "Web"; else -> "Phone" }
-    val name = if (platform == "tv") TV_VERSION_NAMES[code] else PHONE_VERSION_NAMES[code]
+    val name = if (platform == "tv") tvVersionName(code) else phoneVersionName(code)
     return if (name != null) "$who $name ($code)" else "$who build $code"
 }
 
-/* Release names by versionCode — the newest few; older builds show their code. (release/whatsnew.json) */
-private val PHONE_VERSION_NAMES = mapOf(66 to "1.2.44", 65 to "1.2.43", 64 to "1.2.42", 63 to "1.2.41", 62 to "1.2.40", 61 to "1.2.39")
-private val TV_VERSION_NAMES = mapOf(9 to "1.2.6", 8 to "1.2.5", 7 to "1.2.4", 6 to "1.2.3", 5 to "1.2.2")
+/*
+ * Release names by versionCode, for every build there has been (audit 2026-10-12: the panel listed "Phone build 26"
+ * because only the newest six had names). Read off version.properties' whole history: the phone went 1.0.x up to
+ * code 11, 1.1.x for 12-21 and 1.2.x from 22 (code 22 = 1.2.0, code 69 = 1.2.47); the TV line is 1.0.0, 1.1.0, 1.2.0
+ * and then 1.2.x (code 10 = 1.2.7). A code past the newest known keeps the same step, which is how each release
+ * has been numbered.
+ */
+internal fun phoneVersionName(code: Int): String? = when {
+    code >= 22 -> "1.2.${code - 22}"
+    code >= 12 -> "1.1.${code - 12}"
+    code >= 5 -> "1.0.${code - 2}"
+    else -> null
+}
+internal fun tvVersionName(code: Int): String? = when {
+    code >= 4 -> "1.2.${code - 3}"
+    code == 3 -> "1.2.0"
+    code == 2 -> "1.1.0"
+    code == 1 -> "1.0.0"
+    else -> null
+}
+
+/** The days from the first recorded one on ([dataSince]); all of them when it is unknown or older than the window. */
+internal fun <T> daysWithData(daily: List<T>, dataSince: String?, dayOf: (T) -> String): List<T> {
+    val d = dataSince ?: return daily
+    val from = daily.indexOfFirst { dayOf(it) >= d }
+    return if (from <= 0) daily else daily.drop(from)
+}
+private fun daysWithData(daily: List<DailyRow>, dataSince: String?): List<DailyRow> = daysWithData(daily, dataSince) { it.day }
+
+/** A date label every this many bars: about five labels whatever the span. */
+internal fun labelStep(n: Int): Int = maxOf(1, (n + 4) / 5)
 
 private const val REFRESH_MS = 60_000L
 private val TODAY_ISO: String get() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(Date())

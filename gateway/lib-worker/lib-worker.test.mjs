@@ -230,3 +230,90 @@ test("spelling pass: a Bangla name typed another way still finds the title, an u
   assert.ok(wordSim("opekkha", "opekkhay") >= 0.72);
   assert.ok(wordSim("richie", "richard") < 0.72);
 });
+
+// ---------------------------------------------------------------- 2026-10-12 audit fixes
+test("a query of 50+ letters searches instead of failing (D1 refuses LIKE patterns over 50 bytes)", async () => {
+  const q = "Kamen Rider Zero-One Others: Kamen Rider Vulcan & Valkyrie extended";
+  assert.ok(q.length > 49);
+  const r = await libSearch(LIB, q, 10, false, 2);
+  assert.ok(Array.isArray(r));
+});
+
+test("aka: the post's other name is stored, searchable, matched, and the name is cleaned", async () => {
+  const dub = { ...film, num: 2000057245, slug: "deiva-thirumagal-2011-full-movie-download", title: "Nilar Baba", aka: "Deiva Thirumagal", year: 2011, ott: "", hash: "nb1",
+    language: "Bengali Dubbed", files: [{ ...film.files[0], fid: "nb480", url: "https://pub-x.r2.dev/nb.mkv" }] };
+  await ingestTitle(LIB, dub, 2000);
+  const byAlias = await libSearch(LIB, "nilar baba", 10, false, 1);
+  assert.equal(byAlias[0]?.num, 2000057245);
+  assert.equal(byAlias[0].aka, "Deiva Thirumagal");
+  const byOriginal = await libSearch(LIB, "deiva thirumagal", 10, false, 1);
+  assert.ok(byOriginal.some((x) => x.num === 2000057245));
+  const m = await libMatch(LIB, "Deiva Thirumagal", 1, 2011, "Bengali", 1);
+  assert.equal(m?.num, 2000057245, "MovieBox's name finds the Library copy for Watch from Library");
+  // aka change alone rewrites the search row (trigger on aka) and the old aka stops matching
+  await ingestTitle(LIB, { ...dub, aka: "Deiva Magal", hash: "nb2" }, 2001);
+  assert.ok(!(await libSearch(LIB, "thirumagal", 10, false, 1)).some((x) => x.num === 2000057245 && x.aka === "Deiva Thirumagal"));
+  assert.ok((await libSearch(LIB, "deiva magal", 10, false, 1)).some((x) => x.num === 2000057245));
+  await ingestTitle(LIB, { ...dub, hash: "nb3" }, 2002);
+});
+
+test("cleanTitle: headline junk and empty () go, real names stay", async () => {
+  const { cleanTitle } = await import("./lib-worker.js");
+  assert.equal(cleanTitle("Jinn 2023 WEB-DL [Bengali ] Full Movie Download | GDrive Link"), "Jinn");
+  assert.equal(cleanTitle("18+ Choices 2024 WEB-DL [Hindi] Full Movie Download | CineFreak"), "Choices");
+  assert.equal(cleanTitle("Chokro 2024 WEB-DL S01 Bengali iScreen Download & Watch Online | Audio Problem Solved"), "Chokro");
+  assert.equal(cleanTitle("Kata 2024 WEB-DL [Bengali] BongoBD Short Flim Download | GDrive Link"), "Kata");
+  assert.equal(cleanTitle("Snake 4: The Lost World 2023 WEB-DL [Dual Audio] Full Movie Download | GDrive Link"), "Snake 4: The Lost World");
+  assert.equal(cleanTitle("Maiin Haan ()"), "Maiin Haan");
+  assert.equal(cleanTitle("Beinteha – Ek Anokhi Dastaan ()"), "Beinteha – Ek Anokhi Dastaan");
+  assert.equal(cleanTitle("2012"), "2012");
+  assert.equal(cleanTitle("Blade Runner 2049"), "Blade Runner 2049");
+  assert.equal(cleanTitle("1917"), "1917");
+  assert.equal(cleanTitle("The Download"), "The Download", "a word alone is not a headline… unless it is release junk");
+});
+
+test("shelf flags: a MovieBox copy leaves the shelves but stays in search; a second copy leaves both", async () => {
+  const { writeFlags, flagTitles } = await import("./lib-worker.js");
+  const a = { ...film, num: 2000070001, slug: "same-work-a", title: "Same Work", ott: "Hoichoi", hash: "sa", published: "2026-10-12T00:00:00+06:00", files: [{ ...film.files[0], fid: "sa1", url: "https://pub-x.r2.dev/sa.mkv" }] };
+  const b = { ...a, num: 2000070002, slug: "same-work-b", hash: "sb", files: [{ ...film.files[0], fid: "sb1", url: "https://pub-x.r2.dev/sb.mkv" }] };
+  const c = { ...a, num: 2000070003, slug: "on-moviebox", title: "On MovieBox", hash: "sc", files: [{ ...film.files[0], fid: "sc1", url: "https://pub-x.r2.dev/sc.mkv" }] };
+  for (const t of [a, b, c]) await ingestTitle(LIB, t, 3000);
+  const before = (await libOtt(LIB, 1)).find((x) => x.name === "Hoichoi")?.n || 0;
+  const w = await writeFlags(LIB, [{ num: 2000070002, mb: 0, dup_of: 2000070001, checked: 1 }, { num: 2000070003, mb: 1, mb_hit: "On MovieBox", checked: 1 }]);
+  assert.equal(w.written, 2);
+  assert.equal((await writeFlags(LIB, [{ num: 2000070003, mb: 1, mb_hit: "On MovieBox", checked: 1 }])).written, 0, "an unchanged flag is not written");
+  const shelf = (await libNew(LIB, 60, "", 1)).map((x) => x.num);
+  assert.ok(shelf.includes(2000070001));
+  assert.ok(!shelf.includes(2000070002) && !shelf.includes(2000070003));
+  const grid = (await libBrowse(LIB, { ott: "hoichoi", page: 1, limit: 30, pl: 1 })).items.map((x) => x.num);
+  assert.ok(grid.includes(2000070001) && !grid.includes(2000070002) && !grid.includes(2000070003));
+  assert.equal((await libOtt(LIB, 1)).find((x) => x.name === "Hoichoi")?.n, before - 2, "counts drop with them");
+  const s1 = (await libSearch(LIB, "on moviebox", 10, false, 1)).map((x) => x.num);
+  assert.ok(s1.includes(2000070003), "search still finds a MovieBox-covered copy (the phone merges)");
+  const s2 = (await libSearch(LIB, "same work", 10, false, 1)).map((x) => x.num);
+  assert.deepEqual(s2, [2000070001], "the second copy is gone from search");
+  const all = await flagTitles(LIB);
+  assert.equal(all.find((x) => x.num === 2000070003).mb, 1);
+  assert.ok(all.find((x) => x.num === 2000057201).seasons.includes(2));
+});
+
+test("JioHotstar: Disney+ Hotstar and JioCinema fold into it", async () => {
+  const j = { ...film, num: 2000070010, slug: "jio-a", title: "Jio A", ott: "Disney+ Hotstar, JioCinema", hash: "j1", files: [{ ...film.files[0], fid: "j1", url: "https://pub-x.r2.dev/j1.mkv" }] };
+  await ingestTitle(LIB, j, 3100);
+  assert.equal(db.prepare("SELECT ott FROM lib_titles WHERE num=?").get(2000070010).ott, "JioHotstar");
+  const names = (await libOtt(LIB, 1)).map((x) => x.name);
+  assert.ok(names.includes("JioHotstar") && !names.includes("Disney+ Hotstar") && !names.includes("JioCinema"));
+});
+
+test("the flags routes need their own key", async () => {
+  const e2 = { ...env, FLAGS_KEY: "fk" };
+  let r = await worker.fetch(new Request("https://lib.test/flags/titles"), e2);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(new Request("https://lib.test/flags/titles", { headers: { "x-flags-key": "fk" } }), e2);
+  assert.equal(r.status, 200);
+  assert.ok((await r.json()).items.length > 3);
+  r = await worker.fetch(new Request("https://lib.test/flags", { method: "POST", headers: { "x-flags-key": "fk" }, body: JSON.stringify({ flags: [{ num: 2000070010, mb: 1, checked: 5 }] }) }), e2);
+  assert.equal((await r.json()).written, 1);
+  r = await worker.fetch(new Request("https://lib.test/flags", { method: "POST", headers: { "x-flags-key": "nope" }, body: "{}" }), e2);
+  assert.equal(r.status, 403);
+});

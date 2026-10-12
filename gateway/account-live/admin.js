@@ -254,7 +254,7 @@ async function adUsers(request, env, url) {
        (u.password_hash IS NOT NULL) AS has_password, u.otp_exempt,
        (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.revoked = 0) AS devices,
        (SELECT MAX(a.last_at) FROM activity_days a WHERE a.user_id = u.id) AS last_open,
-       (SELECT COALESCE(SUM(a.seconds), 0) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ?) AS seconds_30d,
+       (SELECT COALESCE(SUM(a.seconds), 0) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ? AND ${AD_LAB}) AS seconds_30d,
        (SELECT COUNT(DISTINCT a.day) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ?) AS days_30d,
        (SELECT GROUP_CONCAT(DISTINCT d.platform) FROM devices d WHERE d.user_id = u.id AND d.revoked = 0) AS platforms`;
   const since30 = acDays(adNow(), acTzMin(await mhConfig(env)), 30)[0];
@@ -352,6 +352,16 @@ async function adUserDetail(env, id) {
  * `days` 7–90। ফল ৬০ সেকেন্ড isolate-এ ক্যাশ — মালিক প্যানেল বারবার খুললেও D1-এ চাপ নেই।
  */
 let adStatsCache = { key: "", at: 0, body: null };
+
+/*
+ * LAB DEVICES DO NOT COUNT (audit 2026-10-12). Of the 54 h "time in app" the panel showed for 30 days, 53 h 27 m came
+ * from the owner's Android emulators (phone "sdk_gphone64_x86_64", TV "sdk_google_atv64_x86_64") left playing during
+ * tests — every real phone's time was minutes. Usage sums (time, opens, active users, the hour strip, the top list)
+ * leave out devices whose name is an emulator's; the "Live now" list still shows them, since that is presence.
+ */
+// 2026-10-12 (2nd pass): also the audit tools' own device ids ("viktor-lab-2026", "viktor-audit-1012"), which have no
+// devices row and so slipped past the name test: the one "user" on 9 Oct was one of them, and it set dataSince a day early.
+const AD_LAB = "(a.device_id IS NULL OR (a.device_id NOT LIKE 'viktor-%' AND a.device_id NOT IN (SELECT d.id FROM devices d WHERE d.name LIKE '%sdk_g%' OR d.name LIKE '%Emulator%' OR d.name LIKE '%generic_x86%' OR d.name LIKE '%sdk_phone%')))";
 async function adStats(env, url) {
   const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
   const now = adNow();
@@ -372,7 +382,7 @@ async function adStats(env, url) {
     try { return (await env.STORE.prepare(sql).bind(...args).all()).results || []; } catch { return []; }
   };
   const [rows, live, newUsers, topTitles, totals, versions, since] = await Promise.all([
-    all("SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days WHERE day >= ?", dayList[0]),
+    all(`SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days a WHERE day >= ? AND ${AD_LAB}`, dayList[0]),
     all(
       `SELECT a.user_id, u.email, a.platform, a.device_id, a.app_version, a.last_at, a.seconds, d.name AS device
          FROM activity_days a JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id
@@ -414,7 +424,7 @@ async function adStats(env, url) {
     ),
     // the first day usage was recorded at all: a week or month that starts before it is not a full week or
     // month (2026-10-10: today, this week and this month all said 67 because recording began that day)
-    all("SELECT MIN(day) AS d FROM activity_days"),
+    all(`SELECT MIN(day) AS d FROM activity_days a WHERE ${AD_LAB}`),  // the first day a real phone was recorded
   ]);
 
   const byDay = new Map(dayList.map((d) => [d, { day: d, users: new Set(), seconds: 0, opens: 0, android: new Set(), tv: new Set(), web: new Set() }]));
@@ -542,7 +552,7 @@ async function adActive(env, url) {
                 GROUP_CONCAT(DISTINCT a.platform) AS platforms,
                 COUNT(DISTINCT a.device_id) AS devices
            FROM activity_days a JOIN users u ON u.id = a.user_id
-          WHERE a.day >= ? ${q ? "AND u.email LIKE ?" : ""}
+          WHERE a.day >= ? AND ${AD_LAB} ${q ? "AND u.email LIKE ?" : ""}
           GROUP BY a.user_id ORDER BY seconds DESC LIMIT ?`
       )
         .bind(...(q ? [since, `%${q}%`, limit] : [since, limit]))

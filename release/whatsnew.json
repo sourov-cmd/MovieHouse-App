@@ -11,6 +11,61 @@
   },
   "releases": [
     {
+      "versionCode": 70,
+      "versionName": "1.2.48",
+      "date": "2026-10-13",
+      "highlights": [
+        {
+          "title": "Skip around in every Library film",
+          "body": "A Library film that starts as a stream you can't skip through now moves by itself, within minutes, to a copy you can skip — carrying on from the same second, without you doing a thing."
+        },
+        {
+          "title": "Every quality in one tap",
+          "body": "Library titles now list every picture size they have — 720p, 1080p and 4K — in the Quality menu, just like everything else. Pick one and it plays from the same second."
+        },
+        {
+          "title": "Full sound on 4K",
+          "body": "4K copies with Dolby or DTS sound now play with sound on every phone and TV, even ones without a built-in decoder for it."
+        },
+        {
+          "title": "Quiet when the screen is off",
+          "body": "With Background play off, the floating window pauses when you switch the screen off, and carries on when you unlock."
+        },
+        {
+          "title": "Far more to watch in the Library",
+          "body": "The MovieHouse Library now brings in its whole collection — thousands of movies and series, newest first — and keeps itself up to date every hour."
+        },
+        {
+          "title": "Platforms that are never empty",
+          "body": "Every platform logo on the Home now opens to titles you can play. A platform appears as soon as it has something to watch."
+        },
+        {
+          "title": "One search, the best match first",
+          "body": "Library titles now sit in the same search list as everything else, ranked the same way, so the exact title you typed is at the top. A title you can already watch appears once, not twice."
+        },
+        {
+          "title": "Download Library titles",
+          "body": "Library movies and episodes can now be saved for offline viewing (a title playing from a backup copy can be saved a few minutes after its faster copy is ready), with the same progress bar and notification as every other download."
+        },
+        {
+          "title": "For you, under every Library title",
+          "body": "Library titles now show a For you row of similar titles in the same language, just like the rest of the app."
+        },
+        {
+          "title": "More copies that play",
+          "body": "When a Library title has no fast copy yet, it still plays straight away from a backup copy, and a faster one is prepared for next time."
+        },
+        {
+          "title": "Find a film by any of its names",
+          "body": "Library titles now come up under every name they go by. Search Nilar Baba and you get it, even though the film is also known as Deiva Thirumagal."
+        },
+        {
+          "title": "Each title once, across the Home",
+          "body": "The Library rows and platform pages now show the titles you can't already find elsewhere in the app, each one once. Hotstar, Disney+ Hotstar and JioCinema share one JioHotstar logo."
+        }
+      ]
+    },
+    {
       "versionCode": 69,
       "versionName": "1.2.47",
       "date": "2026-10-11",
