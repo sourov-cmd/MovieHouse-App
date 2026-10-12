@@ -119,5 +119,21 @@ check("অচেনা ধরন/আইডি ছাঁটা হয়, বা�
 check("USE_DOWNLOADS বন্ধ থাকলে register-ও 404",
   (await downloadsRoute(new Request("https://x/v1/downloads/register", { method: "POST" }), { ...env, USE_DOWNLOADS: "0" }, {}, "/v1/downloads/register")).status === 404);
 
+/* MovieBox titles carry a negative id (2026-10-12: every one of them was dropped by register and forget) */
+{
+  const mb = [{ type: "movie", id: -890279924, title: "Drishyam: The Conclusion [Hindi][CAM]", quality: "720p", container: "dash", sizeBytes: 900_000_000, completedAt: now - 500 },
+              { type: "tv", id: -1059517874, season: 1, episode: 3, title: "Blue Box [Hindi]", quality: "480p", container: "dash", sizeBytes: 120_000_000, completedAt: now - 600 }];
+  const before = db.prepare("SELECT COUNT(*) n FROM downloads").get().n;
+  let [s1, j1] = await jcall("POST", "/v1/downloads/register", { items: mb }, T9);
+  check("negative (MovieBox) ids are registered", s1 === 200 && j1.added === 2 && db.prepare("SELECT COUNT(*) n FROM downloads").get().n === before + 2, JSON.stringify(j1));
+  check("the stored id stays negative", db.prepare("SELECT COUNT(*) n FROM downloads WHERE tmdb_id IN (-890279924,-1059517874)").get().n === 2);
+  [s1, j1] = await jcall("POST", "/v1/downloads/forget", { type: "tv", id: -1059517874, season: 1, episode: 3 }, T9);
+  check("forget works for a negative id", s1 === 200 && db.prepare("SELECT status FROM downloads WHERE tmdb_id = -1059517874").get().status !== "active", JSON.stringify(j1));
+  [s1, j1] = await jcall("POST", "/v1/downloads/register", { items: [{ type: "movie", id: 0, title: "x" }, { type: "movie", id: 1.5, title: "y" }] }, T9);
+  check("id 0 and fractions are still refused", s1 === 200 && (j1.added || 0) === 0, JSON.stringify(j1));
+}
+
+
 console.log(`\n${pass} passed, ${fail} failed`);
+
 process.exit(fail ? 1 : 0);

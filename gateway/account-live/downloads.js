@@ -324,7 +324,11 @@ async function dlRefresh(request, env) {
 function dlCleanItem(x) {
   const type = String(x?.type || "").toLowerCase();
   const tmdb = Number(x?.id ?? x?.tmdbId ?? 0);
-  if (!["movie", "tv"].includes(type) || !Number.isFinite(tmdb) || tmdb <= 0) return null;
+  // MovieBox titles carry a NEGATIVE id (the app's catalogue since 1.2.1, 2026-09-15) and Library titles 2000xxxxxx.
+  // `tmdb <= 0` dropped every MovieBox download: no row was written from 2026-09-16 on, so the admin Downloads tab,
+  // "downloaded today" and the shelf on the account's other phones stayed empty (measured 2026-10-12: 80 rows, all
+  // positive, while watch_progress held 2,961 negative ids). Same rule as progress.js: any whole non-zero id.
+  if (!["movie", "tv"].includes(type) || !Number.isSafeInteger(tmdb) || tmdb === 0) return null;
   const num = (v) => {
     const n = Number(v);
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
