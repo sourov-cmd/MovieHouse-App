@@ -1506,6 +1506,11 @@ function appVersion(request) {
 /** env for the Library routes: LIB_PL 2 for the phone app from 1.2.45 (never the TV app), else as is. */
 function libCallerEnv(env, request) {
   const ua = request.headers.get("user-agent") || "";
+  // 2026-10-13: the Drive-only titles (3,748) stopped playing on 2026-10-11 — their files come from the source's
+  // file host on every play, and it now redirects every direct request (9 of 9 tested: no_file). Listing titles
+  // that cannot play only sends viewers away empty-handed, so they are hidden from everyone until the plain-text
+  // binding LIB_DRIVE = "1" is set again (no deploy of code needed, nothing else changes).
+  if (env.LIB_DRIVE !== "1") return env;
   if (/ TV\//.test(ua) || !atLeast(request, 1, 2, 45)) return env;
   return Object.assign(Object.create(env), { LIB_PL: 2 });
 }
