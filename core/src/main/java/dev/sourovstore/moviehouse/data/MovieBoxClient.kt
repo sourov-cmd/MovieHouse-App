@@ -78,6 +78,8 @@ object MovieBoxClient {
         val cookieName get() = json.optJSONObject("auth")?.optString("cookieName") ?: "token"
         val searchPath get() = json.optJSONObject("search")?.optString("path").orEmpty()
         val playPath get() = json.optJSONObject("play")?.optString("path").orEmpty()
+        /** The copy shipped in the APK carries no signing key (1.2.49); only the gateway's answer does. */
+        val keyless get() = json.optJSONObject("mobile")?.optString("signKey").isNullOrBlank()
 
         /**
          * Their web door's download list. Not in the recipe today, so the measured default is
@@ -114,6 +116,7 @@ object MovieBoxClient {
 
     @Volatile private var cached: Recipe? = null
     @Volatile private var cachedAt = 0L
+    @Volatile private var keylessRetryAt = 0L
     private const val RECIPE_TTL = 6 * 60 * 60 * 1000L
     /** How long the copy on disk is trusted across process restarts before the gateway is asked. */
     private const val RECIPE_DISK_TTL = 2 * 60 * 60 * 1000L
@@ -170,6 +173,9 @@ object MovieBoxClient {
         runCatching { Sources.init(ctx) }
     }
 
+    private fun recipeToken(): String? =
+        runCatching { dev.sourovstore.moviehouse.account.Account.token }.getOrNull()?.takeIf { it.isNotBlank() }
+
     private fun recipeFromDisk(): Recipe? = runCatching {
         val f = recipeFile ?: return null
         if (!f.exists()) return null
@@ -181,7 +187,13 @@ object MovieBoxClient {
 
     private fun recipe(): Recipe? {
         val now = System.currentTimeMillis()
-        cached?.let { if (now - cachedAt < RECIPE_TTL) return it }
+        cached?.let {
+            // A key-less recipe (first launch, or fetched before sign-in) is asked again as soon as
+            // there is an account to send — at most every 10 s — instead of waiting RECIPE_RETRY.
+            val retryKeyless = it.keyless && recipeToken() != null && now - keylessRetryAt > 10_000L
+            if (now - cachedAt < RECIPE_TTL && !retryKeyless) return it
+            if (retryKeyless) keylessRetryAt = now
+        }
         // A recipe the gateway gave this phone less than RECIPE_DISK_TTL ago is still the
         // recipe: the process restarted, the shape did not. Before 2026-10-07 every cold start
         // asked the gateway again (389 recipe requests on 2026-10-06 for ~30 viewers), and
@@ -198,6 +210,9 @@ object MovieBoxClient {
             val req = Request.Builder()
                 .url(BuildConfig.API_BASE + "/v1/mb-recipe")
                 .header("User-Agent", AppIdentity.userAgent)
+                // 1.2.49: the recipe (and the signing key in it) is for signed-in phones; the
+                // gateway's "strict" mode refuses it without this. The key no longer ships in the APK.
+                .apply { recipeToken()?.let { header("Authorization", "Bearer $it") } }
                 .build()
             client.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) return@runCatching null

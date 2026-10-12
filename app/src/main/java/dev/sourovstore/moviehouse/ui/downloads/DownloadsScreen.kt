@@ -158,7 +158,7 @@ fun DownloadsScreen(
                             // The shelf on the account's other phones should not keep offering
                             // something this phone no longer has.
                             if (meta != null) scope.launch {
-                                runCatching { DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode) }
+                                runCatching { DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode, mbId = meta.mbId) }
                             }
                         },
                         onUseMobileData = {
@@ -187,7 +187,16 @@ fun DownloadsScreen(
                             )
                         }
                     }
-                    items(remote.size) { i -> RemoteRow(remote[i]) { onOpenTitle(remote[i].type, remote[i].tmdb_id) } }
+                    items(remote.size) { i ->
+                        RemoteRow(remote[i]) {
+                            val r = remote[i]
+                            // A MovieBox title from another phone: teach this phone what the id stands for first.
+                            if (r.tmdb_id < 0) SyncRules.mbRefParts(r.mb_ref)?.let { (sid, path) ->
+                                dev.sourovstore.moviehouse.data.MbRegistry.put(r.tmdb_id, sid, path, r.title.orEmpty(), null)
+                            }
+                            onOpenTitle(r.type, r.tmdb_id)
+                        }
+                    }
                 }
             }
         }

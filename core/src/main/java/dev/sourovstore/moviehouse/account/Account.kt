@@ -447,6 +447,8 @@ data class StartResult(
     val error: String? = null,
     val errorCode: String? = null,
     val message: String? = null,
+    /** 1.2.49: "gamil.com" → the server's corrected address (reason = "email_typo"). */
+    val suggestion: String? = null,
 )
 
 @Serializable
@@ -460,6 +462,8 @@ data class SimpleResult(
     val next: String? = null,
     /** সার্ভারের নিজের কথা (maintenance / busy) — থাকলে পর্দায় সেটাই দেখানো হয়। */
     val message: String? = null,
+    /** 1.2.49: the corrected address when the server saw a typo (gamil.com → gmail.com). */
+    val suggestion: String? = null,
 )
 
 @Serializable

@@ -131,4 +131,45 @@ class DownloadSyncTest {
             SyncRules.forgetBody("movie", 155, null, null, true)
         )
     }
+
+    // ---- 1.2.49: MovieBox downloads (negative ids) travel with their reference ----
+
+    @Test
+    fun `a MovieBox download from another phone is offered only with its reference`() {
+        val withRef = row(id = -1059517874).copy(mb_ref = "5099123456789|blue-box-hindi-AbC9")
+        val without = row(id = -77)
+        val out = SyncRules.elsewhere(listOf(withRef, without), emptySet())
+        assertEquals(listOf(-1059517874), out.map { it.tmdb_id })
+    }
+
+    @Test
+    fun `the reference is checked and split`() {
+        assertEquals("5099123456789" to "blue-box-hindi-AbC9", SyncRules.mbRefParts("5099123456789|blue-box-hindi-AbC9"))
+        assertEquals("5099" to "", SyncRules.mbRefParts("5099|"))
+        assertEquals(null, SyncRules.mbRefParts(null))
+        assertEquals(null, SyncRules.mbRefParts("x'); drop|p"))
+        assertEquals("5099|blue-box", SyncRules.mbRefOf("5099", "blue-box"))
+        // characters outside a MovieBox path (space, slash, angle brackets) are dropped, never sent
+        assertEquals("5099|bluebox", SyncRules.mbRefOf("5099", "blue box/<>"))
+        assertEquals(null, SyncRules.mbRefOf("", "p"))
+    }
+
+    @Test
+    fun `the reference goes into the register body only for MovieBox titles`() {
+        val body = SyncRules.registerBody(listOf(
+            SyncRules.Sent("tv", -1059517874, 1, 3, "Blue Box [Hindi]", null, "480p", "dash", 66_000_000, 9, mbRef = "5099|blue-box"),
+            SyncRules.Sent("movie", 155, null, null, "The Dark Knight", null, null, null, 1, 1),
+        ))
+        assertTrue(body.contains("\"id\":-1059517874"))
+        assertTrue(body.contains("\"mbRef\":\"5099|blue-box\""))
+        assertEquals(1, body.split("mbRef").size - 1)
+    }
+
+    @Test
+    fun `the id every phone gives a MovieBox subject is the same on every phone`() {
+        val a = dev.sourovstore.moviehouse.data.MovieBoxCards.idFor("5099123456789")
+        val b = dev.sourovstore.moviehouse.data.MovieBoxCards.idFor("5099123456789")
+        assertEquals(a, b)
+        assertTrue(a < 0)
+    }
 }

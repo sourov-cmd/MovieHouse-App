@@ -1118,6 +1118,23 @@ private fun ControlsTab(bottomInset: Dp) {
             Toggle("Allow new sign-ups", "Turn off to stop new accounts.", cfg["signups_open"] != "0") { set("signups_open", if (it) "1" else "0") }
             Toggle("Downloads enabled", "Turn off to stop all new downloads.", cfg["downloads_enabled"] != "0") { set("downloads_enabled", if (it) "1" else "0") }
             Toggle("Require captcha on sign-in", "Invisible check, only shown as a note.", cfg["require_turnstile"] == "1") { set("require_turnstile", if (it) "1" else "0") }
+            Spacer(Modifier.height(14.dp))
+            Text("API PROTECTION", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Who may use the movie API. Measure = check every account but refuse nobody (see Security for the count). " +
+                    "On = no account, no play/search. Strict = the MovieBox recipe too (only after the TV app sends accounts as well).",
+                color = MhTextSecondary, fontSize = 11.sp, lineHeight = 16.sp,
+            )
+            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("off" to "Off", "soft" to "Measure", "on" to "On", "strict" to "Strict").forEach { (v, l) ->
+                    val on = (cfg["api_auth"] ?: "off") == v
+                    Box(
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) MhRed else MhCard)
+                            .clickable { set("api_auth", v) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) { Text(l, color = Color.White, fontSize = 11.5.sp) }
+                }
+            }
             Spacer(Modifier.height(18.dp))
             Text("ACTIVITY TRACKING", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
@@ -1181,14 +1198,148 @@ private fun Toggle(title: String, sub: String, checked: Boolean, onChange: (Bool
 
 /* --------------------------------------------------------- security/audit */
 
+/**
+ * Security = "Signups & Abuse" on top (server abuse.js, 2026-10-13), then the last sign-in attempts.
+ * The owner's question it answers: are these users real, or is someone abusing us — and what can I do
+ * about it from here (block an address, see how many sign-in mails are left today).
+ */
 @Composable
 private fun SecurityTab(bottomInset: Dp) {
     var data by remember { mutableStateOf<SecurityView?>(null) }
-    LaunchedEffect(Unit) { data = AdminApi.security() }
-    val d = data ?: run { Loading(); return }
+    var abuse by remember { mutableStateOf<AbuseView?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var blockField by remember { mutableStateOf("") }
+    var reload by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(reload) {
+        data = AdminApi.security()
+        abuse = AdminApi.abuse()
+        loaded = true
+    }
+    fun block(ip: String, on: Boolean) {
+        scope.launch {
+            val err = AdminApi.blockIp(ip, on)
+            msg = err ?: if (on) "Blocked $ip. It takes effect within 30 seconds." else "Unblocked $ip."
+            if (err == null) { blockField = ""; reload++ }
+        }
+    }
+    if (!loaded) { Loading(); return }
+    val d = data ?: SecurityView()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
+            Text("SIGNUPS & ABUSE", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            val a = abuse
+            if (a == null || !a.ok) {
+                Text("Could not load the abuse report.", color = MhRed, fontSize = 12.sp)
+            } else {
+                val share = a.realShare
+                val tone = when { share == null -> MhTextSecondary; share >= 50 -> MhGreen; share >= 25 -> Color(0xFFE0A030); else -> MhRed }
+                Text(a.verdict, color = tone, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Last 7 days: ${a.last7.signups} new · ${a.last7.verified} confirmed e-mail · ${a.last7.device} on a phone · " +
+                        "${a.last7.watched} watched · ${a.last7.returned} came back another day",
+                    color = MhTextSecondary, fontSize = 11.5.sp, lineHeight = 16.sp,
+                )
+                if (a.last7.disposable + a.last7.typo > 0)
+                    Text("${a.last7.disposable} temporary-mail · ${a.last7.typo} misspelled address", color = MhTextDim, fontSize = 11.sp)
+                Spacer(Modifier.height(10.dp))
+                // day by day: new → watched or came back
+                a.series.takeLast(7).forEach { r ->
+                    val pct = if (r.signups > 0) (100 * r.active / r.signups) else 0
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.day.takeLast(5), color = MhTextDim, fontSize = 11.sp, modifier = Modifier.width(46.dp))
+                        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(MhCard)) {
+                            val max = (a.series.maxOfOrNull { it.signups } ?: 1).coerceAtLeast(1)
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(r.signups.toFloat() / max).background(MhTextDim.copy(alpha = 0.5f)))
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(r.active.toFloat() / max).background(MhGreen))
+                        }
+                        Text("${r.signups} new · $pct% real", color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp).width(104.dp))
+                    }
+                }
+                Text("Green = watched something or came back on another day.", color = MhTextDim, fontSize = 10.5.sp)
+
+                Spacer(Modifier.height(16.dp))
+                Text("SIGN-IN MAILS (BREVO)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                val b = a.brevo
+                val low = b.dailyLimit > 0 && b.creditsLeft < b.dailyLimit / 5
+                Text("${b.creditsLeft} of ${b.dailyLimit} left today", color = if (low) MhRed else MhGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                b.accounts.forEach { acc ->
+                    Text(
+                        "Account ${acc.slot} · ${acc.from} · " + (if (acc.ok) "${acc.creditsLeft ?: "?"} left" else (acc.error ?: "not reachable")),
+                        color = if (acc.ok) MhTextSecondary else MhRed, fontSize = 11.sp,
+                    )
+                }
+                if (b.accounts.size < 2) Text("Only one Brevo account: when it runs out, nobody can get a sign-in code until tomorrow.", color = MhTextDim, fontSize = 10.5.sp, lineHeight = 15.sp)
+
+                Spacer(Modifier.height(16.dp))
+                Text("API CALLS WITHOUT AN ACCOUNT (24h)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                val g = a.gateway
+                Text(
+                    "Mode: " + when (g.mode) { "soft" -> "measuring"; "on" -> "account required"; "strict" -> "account required (recipe too)"; else -> "off" } +
+                        " · ${g.last24h.noAccount} without account · ${g.last24h.badToken} bad token · ${g.last24h.limited} slowed · ${g.last24h.blocked} blocked",
+                    color = MhTextSecondary, fontSize = 11.5.sp, lineHeight = 16.sp,
+                )
+                g.top.take(12).forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${r.ip}${if (r.via == "web") "  (our website)" else ""}", color = Color.White, fontSize = 12.sp)
+                            Text("${r.n}× ${r.kind} · ${r.ua.take(40)}", color = MhTextDim, fontSize = 10.5.sp)
+                        }
+                        if (r.via != "web") SmallChip(if (r.isBlocked) "Unblock" else "Block", !r.isBlocked) { block(r.ip, !r.isBlocked) }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("BLOCKED ADDRESSES", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (a.blockedIps.isEmpty()) Text("None.", color = MhTextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                a.blockedIps.forEach { ip ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(ip, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        SmallChip("Unblock", false) { block(ip, false) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                MhField(blockField, { blockField = it.trim() }, "Block an IP address")
+                Spacer(Modifier.height(6.dp))
+                MhButton("Block") { if (blockField.isNotBlank()) block(blockField, true) }
+                msg?.let { Text(it, color = MhGreen, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
+
+                if (a.signupIps.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("ONE ADDRESS, MANY E-MAILS (24h)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    a.signupIps.forEach {
+                        Text(
+                            "${it.ip} — ${it.emails} e-mails, ${it.codes} codes" + if (it.via == "web") " (our website: many people)" else "",
+                            color = if (it.via == "web") MhTextDim else MhRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                if (a.sharedDevices.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("ONE PHONE, MANY ACCOUNTS", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    a.sharedDevices.forEach { Text("${it.device} — ${it.accounts} accounts", color = MhRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+                }
+                if (a.manyDevices.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("ONE ACCOUNT, MANY PHONES", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    a.manyDevices.forEach { Text("${it.email} — ${it.devices} devices", color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+                }
+                if (a.domains.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("E-MAIL DOMAINS OTHER THAN GMAIL (14 days)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        a.domains.take(15).joinToString(" · ") { it.domain + " " + it.n + (if (it.disposable) " (temp)" else if (it.typo) " (typo)" else "") },
+                        color = MhTextSecondary, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
             Text("SUSPICIOUS ADDRESSES (24h)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             if (d.suspicious.isEmpty()) Text("Nothing unusual.", color = MhGreen, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             d.suspicious.forEach {
@@ -1210,6 +1361,14 @@ private fun SecurityTab(bottomInset: Dp) {
         }
         item { Spacer(Modifier.height(bottomInset + 40.dp)) }
     }
+}
+
+@Composable
+private fun SmallChip(label: String, danger: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(if (danger) MhRed else MhCard)
+            .clickable { onClick() }.padding(horizontal = 12.dp, vertical = 6.dp),
+    ) { Text(label, color = Color.White, fontSize = 11.sp) }
 }
 
 @Composable
