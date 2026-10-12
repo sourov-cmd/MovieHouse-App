@@ -149,9 +149,25 @@ class DownloadSyncTest {
         assertEquals(null, SyncRules.mbRefParts(null))
         assertEquals(null, SyncRules.mbRefParts("x'); drop|p"))
         assertEquals("5099|blue-box", SyncRules.mbRefOf("5099", "blue-box"))
-        // characters outside a MovieBox path (space, slash, angle brackets) are dropped, never sent
-        assertEquals("5099|bluebox", SyncRules.mbRefOf("5099", "blue box/<>"))
+        // characters outside a MovieBox path (space, angle brackets) are dropped; the path's slashes stay
+        assertEquals("5099|bluebox/", SyncRules.mbRefOf("5099", "blue box/<>"))
+        assertEquals("5099|/detail/blue-box-hindi-0enb9E1woE2", SyncRules.mbRefOf("5099", "/detail/blue-box-hindi-0enb9E1woE2"))
+        assertEquals("5099" to "/detail/blue-box-hindi-0enb9E1woE2", SyncRules.mbRefParts("5099|/detail/blue-box-hindi-0enb9E1woE2"))
         assertEquals(null, SyncRules.mbRefOf("", "p"))
+    }
+
+    @Test
+    fun `a MovieBox row from another phone opens with a card, a TMDB row without one`() {
+        val mb = ShelfRow(type = "tv", tmdb_id = -1793041690, title = "Blue Box S1-S2 [Hindi]", poster = "https://p/x.jpg",
+            mb_ref = "2225435141369905464|/detail/blue-box-hindi-0enb9E1woE2")
+        val c = SyncRules.mbCardOf(mb)!!
+        assertEquals(-1793041690, c.id)
+        assertEquals("tv", c.type)
+        assertEquals("moviebox", c.source)
+        assertEquals("2225435141369905464", c.mbId)
+        assertEquals("/detail/blue-box-hindi-0enb9E1woE2", c.mbPath)
+        assertEquals(null, SyncRules.mbCardOf(mb.copy(mb_ref = null)))
+        assertEquals(null, SyncRules.mbCardOf(ShelfRow(type = "movie", tmdb_id = 155, mb_ref = "1|p")))
     }
 
     @Test

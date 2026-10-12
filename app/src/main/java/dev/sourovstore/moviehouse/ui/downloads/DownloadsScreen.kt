@@ -57,6 +57,7 @@ fun DownloadsScreen(
     bottomInset: Dp,
     onPlay: (String) -> Unit = {},
     onOpenTitle: (String, Int) -> Unit = { _, _ -> },
+    onOpenCard: (dev.sourovstore.moviehouse.data.Card) -> Unit = { onOpenTitle(it.type, it.id) },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -86,7 +87,13 @@ fun DownloadsScreen(
     val items = remember(onPhone, viewer, shelfRevision) { DownloadShelf.mine(onPhone, viewer) }
     val othersHere = remember(onPhone, viewer, shelfRevision) { DownloadShelf.hasOthers(onPhone, viewer) }
     val active = items.any { it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED }
+    // A download that finishes while the shelf is open is told to the account at once (one
+    // register + one read), so the account's other phones see it and this phone stops
+    // offering it from "On your other phones" (lab, 2026-10-13: the offer stayed until reopen).
+    var wasActive by remember { mutableStateOf(false) }
     LaunchedEffect(active) {
+        if (active) wasActive = true
+        else if (wasActive) { wasActive = false; runCatching { DownloadSync.sync(context) } }
         while (active) { delay(1000); tick += 1 }
     }
 
@@ -107,7 +114,12 @@ fun DownloadsScreen(
             )
         }
 
-        val remote = DownloadSync.elsewhere
+        // Never offer from another phone what this phone already holds, even before the next sync.
+        val elsewhereNow = DownloadSync.elsewhere
+        val remote = remember(elsewhereNow, onPhone, viewer) {
+            val here = runCatching { DownloadSync.localItems(onPhone, viewer).map { it.localKey() }.toSet() }.getOrDefault(emptySet())
+            elsewhereNow.filter { SyncRules.key(it) !in here }
+        }
         if (items.isEmpty() && remote.isEmpty()) {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 34.dp).padding(bottom = bottomInset + 90.dp),
@@ -190,11 +202,15 @@ fun DownloadsScreen(
                     items(remote.size) { i ->
                         RemoteRow(remote[i]) {
                             val r = remote[i]
-                            // A MovieBox title from another phone: teach this phone what the id stands for first.
-                            if (r.tmdb_id < 0) SyncRules.mbRefParts(r.mb_ref)?.let { (sid, path) ->
-                                dev.sourovstore.moviehouse.data.MbRegistry.put(r.tmdb_id, sid, path, r.title.orEmpty(), null)
+                            // A MovieBox title from another phone: teach this phone what the id stands
+                            // for, and open its page with the card (a bare number has no page).
+                            val card = SyncRules.mbCardOf(r)
+                            if (card != null) {
+                                dev.sourovstore.moviehouse.data.MbRegistry.put(r.tmdb_id, card.mbId.orEmpty(), card.mbPath.orEmpty(), card.title, null)
+                                onOpenCard(card)
+                            } else {
+                                onOpenTitle(r.type, r.tmdb_id)
                             }
-                            onOpenTitle(r.type, r.tmdb_id)
                         }
                     }
                 }

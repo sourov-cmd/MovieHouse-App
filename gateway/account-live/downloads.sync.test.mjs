@@ -140,12 +140,14 @@ check("USE_DOWNLOADS বন্ধ থাকলে register-ও 404",
     { type: "movie", id: -77001, title: "Khalifa [Hindi]", mbRef: "5099123456789|khalifa-hindi-AbC9", completedAt: now - 10 },
     { type: "movie", id: -77002, title: "Bad ref", mbRef: "x'); DROP TABLE downloads;--|p", completedAt: now - 10 },
     { type: "movie", id: 77003, title: "Positive id", mbRef: "1|p", completedAt: now - 10 },
+    { type: "tv", id: -77004, season: 1, episode: 3, title: "Blue Box [Hindi]", mbRef: "2225435141369905464|/detail/blue-box-hindi-0enb9E1woE2", completedAt: now - 10 },
   ] }, T9);
-  check("register with mbRef", s1 === 200 && j1.added === 3, JSON.stringify(j1));
+  check("register with mbRef", s1 === 200 && j1.added === 4, JSON.stringify(j1));
   const ref = (id) => db.prepare("SELECT mb_ref FROM downloads WHERE tmdb_id = ?").get(id)?.mb_ref ?? null;
   check("a MovieBox ref is stored", ref(-77001) === "5099123456789|khalifa-hindi-AbC9", String(ref(-77001)));
   check("a malformed ref is dropped, the download still kept", ref(-77002) === null);
   check("a TMDB / Library title never stores a ref", ref(77003) === null);
+  check("a path with slashes is kept exactly", ref(-77004) === "2225435141369905464|/detail/blue-box-hindi-0enb9E1woE2", String(ref(-77004)));
   [s1, j1] = await jcall("GET", "/v1/downloads", null, T9);
   const row = (j1.downloads || []).find((x) => x.tmdb_id === -77001);
   check("the shelf hands the ref back", row && row.mb_ref === "5099123456789|khalifa-hindi-AbC9", JSON.stringify(row));

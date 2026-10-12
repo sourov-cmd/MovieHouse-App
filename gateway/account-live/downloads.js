@@ -347,7 +347,7 @@ function dlCleanItem(x) {
     completedAt: num(x.completedAt),
     localId: str(x.localId, 120),
     // "<subjectId>|<detailPath>" for a MovieBox title (negative id) — lets another phone open it (1.2.49)
-    mbRef: tmdb < 0 && typeof x.mbRef === "string" && /^[A-Za-z0-9_-]{1,40}\|[A-Za-z0-9_.~%-]{0,200}$/.test(x.mbRef) ? x.mbRef : null,
+    mbRef: tmdb < 0 && typeof x.mbRef === "string" && /^[A-Za-z0-9_-]{1,40}\|[A-Za-z0-9_.~%\/-]{0,200}$/.test(x.mbRef) ? x.mbRef : null,
   };
 }
 

@@ -164,9 +164,24 @@ object SyncRules {
         return sid to ref.substringAfter('|', "")
     }
 
+    /**
+     * The card a MovieBox row from another phone opens with. A MovieBox title has no TMDB page,
+     * so its own page needs the subject and path on a card (the same way a shared link opens);
+     * the bare number alone made the title page answer "HTTP 404" (lab, 2026-10-13).
+     */
+    fun mbCardOf(row: ShelfRow): dev.sourovstore.moviehouse.data.Card? {
+        if (row.tmdb_id >= 0) return null
+        val (sid, path) = mbRefParts(row.mb_ref) ?: return null
+        return dev.sourovstore.moviehouse.data.Card(
+            id = row.tmdb_id, type = if (row.type == "tv") "tv" else "movie", title = row.title.orEmpty(),
+            poster = row.poster, posterHi = row.poster, backdrop = row.poster,
+            source = "moviebox", mbId = sid, mbPath = path,
+        )
+    }
+
     fun mbRefOf(subjectId: String, detailPath: String?): String? =
         subjectId.takeIf { s -> s.isNotBlank() && s.length <= 40 && s.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
-            ?.let { it + "|" + detailPath.orEmpty().filter { c -> c.isLetterOrDigit() || c in "-_.~%" }.take(200) }
+            ?.let { it + "|" + detailPath.orEmpty().filter { c -> c.isLetterOrDigit() || c in "-_.~%/" }.take(200) }
 
     fun forgetBody(type: String, tmdbId: Int, season: Int?, episode: Int?, allDevices: Boolean): String =
         "{\"type\":${q(type)},\"id\":$tmdbId," +
