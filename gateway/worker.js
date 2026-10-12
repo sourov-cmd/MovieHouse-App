@@ -110,6 +110,7 @@ function isOurs(request, env, url) {
  *   "soft"  checked, never refused — for the window where the new APK is out
  *           but a phone may still be on the old one
  *   "on"    refused with 401 when there is no valid session
+ *   "strict" as "on", and /v1/mb-recipe + /v1/mb-adult want a session too (2026-10-13)
  * It is set to "on" in the same breath as publishing the release that teaches
  * the app to send its token, because `force_all_updates` makes that release
  * mandatory the moment it exists — no later flip by hand, ever.
@@ -139,7 +140,7 @@ async function apiAuthMode(env) {
   try {
     const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'api_auth'").first();
     const v = String((r && r.v) || "off").toLowerCase();
-    authModeVal = v === "on" || v === "soft" ? v : "off";
+    authModeVal = v === "on" || v === "soft" || v === "strict" ? v : "off";
   } catch {
     authModeVal = "off";
   }
@@ -6355,16 +6356,21 @@ export default {
     // The web server is ours and asks for sign-in itself before anything that costs money,
     // so it passes this gate like the ops key does.
     let who = "ip:" + ip;
-    if (!AUTH_FREE_PATHS.has(p) && !trusted) {
+    // "strict" (2026-10-13) = "on" + the MovieBox recipe wants an account too. 1.2.49 sends its token
+    // with the recipe; the TV app and 1.2.43 do not, so strict waits until both have updated.
+    const recipePath = p === "/v1/mb-recipe" || p === "/v1/mb-adult";
+    if ((!AUTH_FREE_PATHS.has(p) || recipePath) && !trusted) {
       const mode = await apiAuthMode(env);
-      if (mode !== "off") {
+      if (recipePath && mode !== "strict") {
+        // as before: open to the app's User-Agent
+      } else if (mode !== "off") {
         const h = request.headers.get("authorization") || "";
         const tok = (h.match(/^Bearer\s+([a-f0-9]{64})$/i) || [])[1];
         const okAcct = await hasAccount(request, env);
         if (okAcct && tok) who = "acct:" + tok.slice(-32).toLowerCase();
         else gwNote(tok ? "bad" : "none", ip, ua);
         if (ctx) ctx.waitUntil(gwFlush(env));
-        if (!okAcct && mode === "on") {
+        if (!okAcct && (mode === "on" || mode === "strict")) {
           return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
         }
       }

@@ -172,6 +172,13 @@ db.prepare("DELETE FROM auth_codes").run();
     const j = await r.json();
     check(`আসল ঠিকানা আটকায় না: ${ok}`, j.reason !== "email_typo" && r.status !== 400, JSON.stringify(j));
   }
+  /* an existing confirmed account on a typo domain keeps working (3 such accounts live, 2026-10-13) */
+  db.prepare("INSERT INTO users (id,email,email_verified,status,created) VALUES ('typo-old','old@gamil.com',1,'active',1)").run();
+  const st = await (await call("POST", "/v1/auth/start", { email: "old@gamil.com" })).json();
+  check("a confirmed account on gamil.com can still start sign-in", st.ok === true && st.exists === true, JSON.stringify(st));
+  const st2 = await (await call("POST", "/v1/auth/start", { email: "new@gamil.com" })).json();
+  check("a NEW address on gamil.com gets the suggestion at the first step", st2.reason === "email_typo" && st2.suggestion === "new@gmail.com", JSON.stringify(st2));
+  db.prepare("DELETE FROM users WHERE id='typo-old'").run();
   db.prepare("DELETE FROM auth_codes").run();
 
   await call("POST", "/v1/auth/request-code", { email: "words@example.com" });

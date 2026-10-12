@@ -19,6 +19,7 @@ export const MH_CONFIG_DEFAULTS = {
   // "off"  = আগের মতোই শুধু User-Agent দেখা হয়
   // "soft" = টোকেন যাচাই হয় কিন্তু কাউকে ফেরানো হয় না
   // "on"   = টোকেন ছাড়া play/title/search ইত্যাদি ৪০১
+  // "strict" = "on" + MovieBox recipe-ও টোকেন চায় (১.২.৪৯ ও TV আপডেটের পরে)
   api_auth: "off",
   // অ্যাডমিন প্যানেলের Abuse পাতা থেকে ব্লক করা IP (কমা দিয়ে); moviehouse-api ৩০ সেকেন্ডে পড়ে নেয়
   blocked_ips: "",

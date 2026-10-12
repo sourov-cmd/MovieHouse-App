@@ -200,6 +200,18 @@ function ahTypoSuggest(email) {
   for (const p of AH_PROVIDERS) if (ahDamerau(dom, p) === 1) return email.slice(0, email.lastIndexOf("@") + 1) + p;
   return null;
 }
+/** A typo of a big provider → refuse with a suggestion, unless a confirmed account already lives on that
+ *  exact address (3 did on 2026-10-13: two on gamil.com, one on gmail.co — they must keep signing in). */
+async function ahTypoFail(env, email) {
+  const sug = ahTypoSuggest(email);
+  if (!sug) return null;
+  try {
+    const u = await env.STORE.prepare("SELECT email_verified FROM users WHERE email = ?").bind(email).first();
+    if (u && u.email_verified) return null;
+  } catch { /* unreadable: refuse as a typo — a new code would go nowhere anyway */ }
+  return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug });
+}
+
 /** For the admin Abuse page: what kind of address this is. */
 export function mhEmailFlags(email) {
   const domain = String(email || "").toLowerCase().split("@")[1] || "";
@@ -434,7 +446,7 @@ async function ahRequestCode(request, env) {
   const email = ahNormEmail(b.email);
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
-  { const sug = ahTypoSuggest(email); if (sug) return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug }); }
+  { const tf = await ahTypoFail(env, email); if (tf) return tf; }
 
   const ip = request.headers.get("cf-connecting-ip") || null;
   const cfg = await mhConfig(env);
@@ -1004,7 +1016,7 @@ async function ahStart(request, env) {
   const email = ahNormEmail(b.email);
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
-  { const sug = ahTypoSuggest(email); if (sug) return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug }); }
+  { const tf = await ahTypoFail(env, email); if (tf) return tf; }
 
   const ip = request.headers.get("cf-connecting-ip") || "noip";
   const g = await ahGuard(env, "start:" + ip, 120, 60 * 60 * 1000, 10 * 60 * 1000);
@@ -1041,7 +1053,7 @@ async function ahPwSignup(request, env) {
   const pw = String(b.password || "");
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
-  { const sug = ahTypoSuggest(email); if (sug) return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug }); }
+  { const tf = await ahTypoFail(env, email); if (tf) return tf; }
   const bad = ahPwFails(pw);
   if (bad.length) return ahFail("weak_password", 400, { rules: bad });
 

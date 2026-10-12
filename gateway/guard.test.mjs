@@ -268,3 +268,21 @@ test("mb-diag: 30 rows a minute per IP are kept, the rest answered ok and droppe
   }
   assert.equal(wrote, 30);
 });
+
+test('"strict": the recipe wants an account; "on" and "soft" leave it open to the app', async () => {
+  for (const [mode, want401] of [["strict", true], ["on", false], ["soft", false], ["off", false]]) {
+    const m = await fresh();
+    accountStub([TOKEN]);
+    const env = { STORE: store({ mode }) };
+    const r = await call(m.default, env, "/v1/mb-recipe");
+    assert.equal(r.status === 401, want401, mode + " no token -> " + r.status);
+    const ok = await call(m.default, env, "/v1/mb-recipe", { headers: { authorization: "Bearer " + TOKEN } });
+    assert.notEqual(ok.status, 401, mode + " with token");
+  }
+  const m = await fresh();
+  accountStub([TOKEN]);
+  const r = await call(m.default, { STORE: store({ mode: "strict" }) }, "/v1/play/movie/550");
+  assert.equal(r.status, 401, "strict also gates play like on");
+  const h = await call(m.default, { STORE: store({ mode: "strict" }) }, "/v1/home");
+  assert.notEqual(h.status, 401, "home stays open for the Welcome screen");
+});
