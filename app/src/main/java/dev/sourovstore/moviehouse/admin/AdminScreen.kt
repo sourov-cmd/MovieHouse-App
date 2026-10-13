@@ -231,8 +231,6 @@ private fun DashboardTab(bottomInset: Dp) {
     // and the "average" divided 3 days of users by 30, showing 9.6 where the true daily average was ~100).
     val days = daysWithData(s.daily, s.dataSince)
     val labels = days.map { shortDay(it.day) }
-    val phoneSec = s.platforms["android"]?.seconds ?: 0L
-    val tvSec = s.platforms["tv"]?.seconds ?: 0L
     val todaySec = s.daily.lastOrNull()?.seconds ?: 0L
     val todayUsers = s.daily.lastOrNull()?.users ?: 0
 
@@ -279,13 +277,27 @@ private fun DashboardTab(bottomInset: Dp) {
                     "Today ${minutesOf(todaySec)} · ${if (days.size < s.daily.size) "${days.size} days" else "30 days"} ${minutesOf(days.sumOf { it.seconds })} · ${days.sumOf { it.opens }} app opens",
                     color = MhTextDim, fontSize = 10.5.sp,
                 )
+                // Time is reported only by app 1.2.44 (66) and newer; say how much of the audience that is,
+                // so a small number is read as "not reported yet", not as "nobody watches".
+                val phones = s.versions.filter { it.platform == "android" }
+                val total = phones.sumOf { it.n }
+                if (total > 0) {
+                    val reporting = phones.filter { it.version >= 66 }.sumOf { it.n }
+                    Text(
+                        "Counted only from app 1.2.44 and newer: ${reporting * 100 / total}% of phones (${reporting} of ${total})",
+                        color = MhTextDim, fontSize = 10.5.sp,
+                    )
+                }
             }
 
-            ChartCard("Phone vs TV", note = "time in app, 30 days") {
+            // 2026-10-13: the slices were seconds while the centre counted people. Apps before 1.2.44 send no
+            // time, so 485 phone users and 22 TV users read "Phone 100% · TV 0%". The ring now splits the
+            // same people the centre counts.
+            ChartCard("Phone vs TV", note = "people, 30 days") {
                 DonutChart(
                     parts = listOf(
-                        Triple("Phone", phoneSec.toFloat(), MhRed),
-                        Triple("TV", tvSec.toFloat(), MhBlue),
+                        Triple("Phone", (s.platforms["android"]?.users ?: 0).toFloat(), MhRed),
+                        Triple("TV", (s.platforms["tv"]?.users ?: 0).toFloat(), MhBlue),
                     ),
                     centre = "${(s.platforms["android"]?.users ?: 0) + (s.platforms["tv"]?.users ?: 0)}",
                 )

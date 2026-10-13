@@ -24,6 +24,9 @@
  * ১৬০+ জনের সেশন মরে যায়। কোড দিয়েই বন্ধ করার পথ খোলা রইল, কিন্তু কোনো binding ছোঁয়া হলো না।
  */
 
+import { acTouchOpen, AC_FIRST_BEAT_VERSION } from "./activity.js";
+import { mhAppVersion, mhIsTv } from "./app.js";
+
 const PG_MAX_ROWS = 300;        // এক অ্যাকাউন্টে যতগুলো সারি রাখা হয় (Netflix-ও শেষহীন নয়)
 const PG_MAX_BATCH = 100;       // এক কলে যতগুলো সারি নেওয়া হয়
 const PG_TITLE_MAX = 200;
@@ -300,6 +303,13 @@ async function pgPush(request, env) {
   const res = await env.STORE.batch(stmts);
   let rowsWritten = 0;
   for (const r of res) rowsWritten += Number(r?.meta?.rows_written) || 0;
+  // Watching = being in the app. Old apps (< 66) send no beat, so a saved position marks the day
+  // (2026-10-13: 41 people watched today and were not in "active today"). Throttled inside acTouchOpen.
+  try {
+    const v = mhAppVersion(request) || null;
+    if (!v || v < AC_FIRST_BEAT_VERSION)
+      await acTouchOpen(env, s, { platform: mhIsTv(request, null) ? "tv" : "android", appVersion: v, opens: 0 });
+  } catch { /* ইতিহাস জমা হয়ে গেছে; হিসাব না হলেও চলবে */ }
   return pgJson({ ok: true, saved, written: todo.length, rows_written: rowsWritten, skipped });
 }
 
