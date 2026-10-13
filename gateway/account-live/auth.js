@@ -793,6 +793,14 @@ async function ahIssueSession(request, env, user, dev = {}, extra = {}) {
   )
     .bind(await ahSha256(token + (env.AUTH_SALT || "")), user.id, deviceId, now, now, now + AH_SESSION_TTL_MS, signKey)
     .run();
+  // A sign-in is an app open. Old apps (< 66) send no beat and often no /me after it, so it is marked here
+  // (2026-10-13: 86 of today's sign-ins were missing from "active today").
+  try {
+    const v = mhAppVersion(request) || Number(dev.appVersion) || null;
+    if (!v || v < AC_FIRST_BEAT_VERSION)
+      await acTouchOpen(env, { user_id: user.id, device_id: deviceId },
+        { platform: devPlat === "tv" || devPlat === "web" ? devPlat : (mhIsTv(request, null) ? "tv" : "android"), appVersion: v });
+  } catch { /* হিসাব না হলেও সাইন-ইন যাবে */ }
 
   return ahJson({
     ok: true,

@@ -398,15 +398,18 @@ async function adStats(env, url) {
      * open. A "most watched this month" list does not change by the minute, so it is computed at most once per
      * 15 minutes per period and every other refresh reads it from the edge cache (0 rows).
      */
+    // 2026-10-13: the panel's only list of this is the card "Most watched — 7 days", and it asks stats(30) —
+    // it showed 30 days under a 7-day title. The list is now always 7 days (same 15-minute cache), whatever
+    // period the charts use; no app update needed.
     (async () => {
-      const key = `https://mh-admin.cache/top?days=${days}`;
+      const key = `https://mh-admin.cache/top?days=7`;
       const hit = await adEdgeGet(key);
       if (Array.isArray(hit)) return hit;
       const rows = await all(
         `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
            FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
           GROUP BY type, tmdb_id ORDER BY viewers DESC, last DESC LIMIT 12`,
-        now - days * DAY
+        now - 7 * DAY
       );
       await adEdgePut(key, rows, 900);
       return rows;
@@ -506,6 +509,7 @@ async function adStats(env, url) {
     multiDeviceUsers,
     topUsers,
     newUsers: dayList.map((d) => ({ day: d, n: newByDay.get(d) })),
+    topTitlesDays: 7,
     topTitles: topTitles.map((x) => ({ type: x.type, id: x.tmdb_id, mbId: x.mb_id, title: x.title, poster: x.poster, viewers: x.viewers, last: x.last })),
   };
   adStatsCache = { key: String(days), at: now, body };
@@ -537,7 +541,8 @@ async function adEdgePut(key, body, ttlSec) {
  */
 async function adActive(env, url) {
   const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 1));
-  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 200));
+  // 2026-10-13: the app asks without a limit; at 200 the week list stopped at 200 of 296 people.
+  const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit")) || 2000));
   const q = (url.searchParams.get("q") || "").trim().toLowerCase();
   const now = adNow();
   await acEnsure(env);
