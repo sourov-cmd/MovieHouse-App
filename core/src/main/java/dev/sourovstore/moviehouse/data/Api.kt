@@ -84,6 +84,8 @@ object Api {
                     // all the Welcome screen needs.
                     sessionToken()?.let { header("Authorization", "Bearer $it") }
                 }
+                // প্রতি-রিকোয়েস্ট সাইন (round 1) — সাইন-ইন করা থাকলে X-MH-Sig/Dev/BH যোগ হয়।
+                .apply { ReqSigner.headers("GET", path, null).forEach { (k, v) -> header(k, v) } }
                 .build()
             try {
                 client.newCall(req).execute().use { res ->
@@ -277,6 +279,7 @@ object Api {
                     .url(BuildConfig.API_BASE + "/v1/clips/react")
                     .header("User-Agent", AppIdentity.userAgent)
                     .apply { sessionToken()?.let { header("Authorization", "Bearer $it") } }
+                    .apply { ReqSigner.headers("POST", "/v1/clips/react", body).forEach { (k, v) -> header(k, v) } }
                     .post(body.toRequestBody("application/json".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { res ->

@@ -148,29 +148,75 @@ async function apiAuthMode(env) {
 }
 
 /** Ask the account worker once, then remember. Returns true when signed in. */
-async function hasAccount(request, env) {
+/**
+ * Ask the account worker whether the token is real — and, when [wantSig] (the money
+ * path) or on a cache miss, also whether the request's X-MH-Sig is a valid signature
+ * for this session. The signing key lives only in the account worker, so this worker
+ * forwards the request's method/path/sig/deviceKey/bodyHash and reads the verdict.
+ * Token validity is cached 120 s per token exactly as before; the signature verdict is
+ * NOT cached (it is per request), so a cache hit on a cheap path costs no subrequest.
+ * Returns { ok, sigPresent, sigOk, sigChecked }.
+ */
+async function hasAccount(request, env, wantSig = false) {
   const h = request.headers.get("authorization") || "";
   const m = h.match(/^Bearer\s+([a-f0-9]{64})$/i);
-  if (!m) return false;
+  const sigPresent = !!request.headers.get("x-mh-sig");
+  if (!m) return { ok: false, sigPresent, sigOk: false, sigChecked: false };
   const tok = m[1].toLowerCase();
   const now = Date.now();
   const hit = sessCache.get(tok);
-  if (hit && now < hit.until) return hit.ok;
-  let ok = false;
+  const cached = hit && now < hit.until;
+  // Cheap path: token known-good and we do not need the signature verdict -> no subrequest.
+  if (cached && !wantSig) return { ok: hit.ok, sigPresent, sigOk: false, sigChecked: false };
+  let ok = cached ? hit.ok : false;
+  let sigOk = false, sigChecked = false;
   try {
+    const u = new URL(request.url);
+    const body = JSON.stringify({
+      method: request.method,
+      path: u.pathname.replace(/\/+$/, "") || "/",
+      sig: request.headers.get("x-mh-sig") || "",
+      deviceKey: request.headers.get("x-mh-dev") || "",
+      bodyHash: request.headers.get("x-mh-bh") || "",
+    });
     const r = await fetch(ACCOUNT_BASE + "/v1/internal/session-check", {
       method: "POST",
       headers: { authorization: "Bearer " + tok, "content-type": "application/json" },
-      body: "{}",
+      body,
     });
-    if (r.status >= 500) return true;          // verifier unwell -> never punish the viewer
+    if (r.status >= 500) return { ok: true, sigPresent, sigOk: true, sigChecked: false }; // verifier unwell -> never punish
     ok = r.status === 200;
+    if (ok) {
+      const j = await r.json().catch(() => ({}));
+      sigOk = !!j.sigOk;
+      sigChecked = !!j.sigPresent;
+    }
   } catch {
-    return true;                               // unreachable -> same
+    return { ok: true, sigPresent, sigOk: true, sigChecked: false }; // unreachable -> allow
   }
   if (sessCache.size > SESS_CACHE_MAX) sessCache.clear();
   sessCache.set(tok, { ok, until: now + (ok ? SESS_OK_TTL_MS : SESS_NO_TTL_MS) });
-  return ok;
+  return { ok, sigPresent, sigOk, sigChecked };
+}
+
+/**
+ * app_config.blocked_ips-এ একটা IP যোগ করা (canary trip বা admin block)। বিদ্যমান
+ * তালিকার সাথে জুড়ে দেয়, ডুপ্লিকেট ছাড়ে, ৬৪টার বেশি রাখে না (সবচেয়ে নতুনগুলো)।
+ */
+async function addBlockedIp(env, ip) {
+  if (!ip || !/^[0-9a-f.:]{3,45}$/i.test(ip)) return;
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'blocked_ips'").first();
+    const cur = String((r && r.v) || "").split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (cur.includes(ip.toLowerCase())) return;
+    const next = [ip.toLowerCase(), ...cur].slice(0, 64).join(" ");
+    await env.STORE.prepare(
+      "INSERT INTO app_config (k, v) VALUES ('blocked_ips', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v"
+    ).bind(next).run();
+    blockedAt = 0; // force the 30 s cache to re-read
+  } catch {
+    /* a write failure must never cost a viewer playback */
+  }
 }
 
 /* ==================== THE THIRD LAYER: WHO CALLS, HOW OFTEN (2026-10-13) ====
@@ -299,7 +345,7 @@ function diagAllowed(ip) {
   e.n += 1;
   return e.n <= 30;
 }
-export const __guard = { RL_RULES, rlClass, overLimit, gwNote, gwFlush, gwSweep, diagAllowed, blockedIps,
+export const __guard = { RL_RULES, rlClass, overLimit, gwNote, gwFlush, gwSweep, diagAllowed, blockedIps, addBlockedIp, hasAccount,
   _reset() { rlLocal.clear(); gwLog = new Map(); gwFlushAt = 0; blockedAt = 0; blockedSet = new Set(); diagSeen.clear(); },
   _log() { return gwLog; } };
 
@@ -6357,6 +6403,21 @@ export default {
       if (ctx) ctx.waitUntil(gwFlush(env));
       return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
     }
+    /**
+     * CANARY / honeypot (round 1, 2026-10-13). The real app never sends X-MH-Preview and
+     * never calls /v1/_int/preview — both sit in dead, decoy-looking code in the APK. The
+     * only way to trip them is to have read the reverse-engineered code and tried the fake
+     * path, so a hit is a reverse-engineer at work: block the IP at once (the admin block
+     * list) and refuse. Trusted tools and public paths are exempt, so no real user is hit.
+     */
+    if (!trusted && (request.headers.get("x-mh-preview") || p === "/v1/_int/preview")) {
+      gwNote("canary", ip, ua);
+      if (ctx) {
+        if (ip) ctx.waitUntil(addBlockedIp(env, ip));
+        ctx.waitUntil(gwFlush(env));
+      }
+      return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
+    }
     // THE SECOND GATE: the paths that cost us money want a real account.
     // The web server is ours and asks for sign-in itself before anything that costs money,
     // so it passes this gate like the ops key does.
@@ -6371,12 +6432,42 @@ export default {
       } else if (mode !== "off") {
         const h = request.headers.get("authorization") || "";
         const tok = (h.match(/^Bearer\s+([a-f0-9]{64})$/i) || [])[1];
-        const okAcct = await hasAccount(request, env);
+        // The money path (play) always gets a full signature verdict; everything else
+        // relies on the 120 s token cache and a free local freshness check.
+        const wantSig = p.startsWith("/v1/play/");
+        const chk = await hasAccount(request, env, wantSig);
+        const okAcct = chk.ok;
         if (okAcct && tok) who = "acct:" + tok.slice(-32).toLowerCase();
         else gwNote(tok ? "bad" : "none", ip, ua);
+        /**
+         * PER-REQUEST SIGNATURE (round 1, 2026-10-13). Safe by construction:
+         *   - sig MISSING: old APKs (1.2.43/1.2.49) and the TV app send none, so a missing
+         *     signature is NEVER penalised and NEVER refused — not even in "strict". (Requiring
+         *     every client to sign is a later flag, once 1.2.50 is everywhere.)
+         *   - sig PRESENT but bad (stale clock = replay, forged MAC, wrong device): only a
+         *     tampered/replayed client does this, since a real 1.2.50 always signs correctly.
+         *     Refused in "on" and "strict"; only measured in "soft".
+         */
+        let sigBad = false, sigWhy = "";
+        if (okAcct && mode !== "off") {
+          const sigHdr = request.headers.get("x-mh-sig") || "";
+          if (sigHdr) {
+            const ts = Number((sigHdr.split("|")[0]) || 0);
+            const fresh = Number.isFinite(ts) && Math.abs(Date.now() - ts) <= 300000;
+            if (!fresh) sigWhy = "stale";
+            else if (chk.sigChecked && !chk.sigOk) sigWhy = "badmac";
+            if (sigWhy) {
+              gwNote("sig:" + sigWhy, ip, ua);
+              if (mode === "on" || mode === "strict") sigBad = true;
+            }
+          }
+        }
         if (ctx) ctx.waitUntil(gwFlush(env));
         if (!okAcct && (mode === "on" || mode === "strict")) {
           return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
+        }
+        if (sigBad) {
+          return json({ error: "unauthorized", detail: "Update MovieHouse to continue" }, 401);
         }
       }
     }

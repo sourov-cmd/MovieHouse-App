@@ -231,6 +231,67 @@ function ahMakeToken() {
   return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/* ===================== প্রতি-রিকোয়েস্ট সাইনিং (round 1, 2026-10-13) =========
+ * সার্ভার সাইন-ইনে একটা র‍্যান্ডম 32-বাইট চাবি দেয় (base64)। ফোন এটা Keystore-এ
+ * রাখে আর প্রতিটা কলে X-MH-Sig হেডার বানায়:
+ *   X-MH-Sig: <ts_ms>|<keyVersion>|<base64 HMAC-SHA256(canonical)>
+ *   canonical = METHOD "\n" path+query "\n" ts_ms "\n" sha256hex(body||"") "\n" deviceKey
+ * এখানে সেই চাবি রাখা, জেনারেট করা আর মিলিয়ে দেখা হয় — সার্ভারই একমাত্র জায়গা যে
+ * চাবি জানে, তাই api ওয়ার্কারকে কোনো সিক্রেট ধরতে হয় না। */
+const AH_SIGN_SKEW_MS = 300000; // ৫ মিনিট — ঘড়ির পার্থক্য + স্বাভাবিক দেরির জন্য
+
+function ahMakeSignKey() {
+  const a = new Uint8Array(32);
+  crypto.getRandomValues(a);
+  let bin = "";
+  for (const b of a) bin += String.fromCharCode(b);
+  return btoa(bin); // base64
+}
+
+async function ahHmacSha256B64(keyB64, msg) {
+  const raw = Uint8Array.from(atob(keyB64), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(msg));
+  let bin = "";
+  for (const b of new Uint8Array(mac)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/**
+ * সেশন [s]-এর চাবি দিয়ে সাইন মিলিয়ে দেখা। [meta] api ওয়ার্কার থেকে আসে:
+ *   { method, path, ts, bodyHash, deviceKey, sig }  (sig = "ts|ver|mac")
+ * ফেরত: { ok, reason }.  deviceKey দেওয়া থাকলে সেশনের ডিভাইসের সাথে মিলতে হবে।
+ */
+async function ahVerifySig(s, meta) {
+  if (!s || !s.sign_key) return { ok: false, reason: "no_key" };
+  const sig = String(meta.sig || "");
+  const parts = sig.split("|");
+  if (parts.length !== 3) return { ok: false, reason: "malformed" };
+  const [tsStr, verStr, mac] = parts;
+  const ts = Number(tsStr);
+  if (!Number.isFinite(ts)) return { ok: false, reason: "bad_ts" };
+  if (Math.abs(ahNow() - ts) > AH_SIGN_SKEW_MS) return { ok: false, reason: "stale" };
+  if (Number(verStr) !== Number(s.sign_key_version || 1)) return { ok: false, reason: "bad_version" };
+  // device binding: এই সেশনের চাবি যে ফোনে দেওয়া হয়েছিল, কল সেই ফোন থেকেই আসছে কি না।
+  // সৎ সীমা: deviceKey ক্লায়েন্ট পাঠায় (ANDROID_ID), তাই রুট করা ফোনে চাবি+key দুটোই
+  // বের করে নকল করা সম্ভব; কিন্তু শুধু টোকেন চুরি করে পিসি/অন্য ফোনে বসালে চলবে না।
+  const dk = String(meta.deviceKey || "");
+  if (meta.expectedDeviceKey && dk && meta.expectedDeviceKey !== dk)
+    return { ok: false, reason: "wrong_device" };
+  const canonical = [
+    String(meta.method || "").toUpperCase(),
+    String(meta.path || ""),
+    tsStr,
+    String(meta.bodyHash || ""),
+    dk,
+  ].join("\n");
+  const want = await ahHmacSha256B64(s.sign_key, canonical);
+  if (!ahEq(want, mac)) return { ok: false, reason: "mismatch" };
+  return { ok: true };
+}
+
 async function ahBody(request) {
   try {
     return await request.json();
@@ -726,15 +787,19 @@ async function ahIssueSession(request, env, user, dev = {}, extra = {}) {
     .run();
 
   const token = ahMakeToken();
+  const signKey = ahMakeSignKey();
   await env.STORE.prepare(
-    "INSERT INTO sessions (token_hash,user_id,device_id,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+    "INSERT INTO sessions (token_hash,user_id,device_id,created,last_seen,expires,revoked,sign_key,sign_key_version) VALUES (?,?,?,?,?,?,0,?,1)"
   )
-    .bind(await ahSha256(token + (env.AUTH_SALT || "")), user.id, deviceId, now, now, now + AH_SESSION_TTL_MS)
+    .bind(await ahSha256(token + (env.AUTH_SALT || "")), user.id, deviceId, now, now, now + AH_SESSION_TTL_MS, signKey)
     .run();
 
   return ahJson({
     ok: true,
     token,
+    // প্রতি-রিকোয়েস্ট সাইনিং-এর চাবি — শুধু এইবারই যায় (HTTPS), ফোন Keystore-এ রাখে।
+    signKey,
+    signKeyVersion: 1,
     expiresAt: now + AH_SESSION_TTL_MS,
     user: ahUserOut(env, user),
     entitlement: ahEntOut(ent),
@@ -973,6 +1038,12 @@ async function ahEnsure(env) {
   for (const sql of [
     "ALTER TABLE devices ADD COLUMN device_key TEXT",
     "ALTER TABLE users ADD COLUMN otp_exempt INTEGER NOT NULL DEFAULT 0",
+    // Protection round 1 (2026-10-13): প্রতি সেশনের নিজস্ব HMAC চাবি, যা সার্ভার
+    // সাইন-ইনে একবার দেয় আর ফোনে Keystore-এ থাকে। প্রতিটা রিকোয়েস্ট এই চাবি দিয়ে
+    // সাইন করা হয় (X-MH-Sig), তাই শুধু টোকেন চুরি করে স্ক্রিপ্ট দিয়ে রিপ্লে করা যায় না।
+    // version রাখা হলো যাতে ভবিষ্যতে চাবির স্কিম ঘুরানো যায়।
+    "ALTER TABLE sessions ADD COLUMN sign_key TEXT",
+    "ALTER TABLE sessions ADD COLUMN sign_key_version INTEGER NOT NULL DEFAULT 1",
   ]) {
     try {
       await env.STORE.prepare(sql).run();
@@ -1323,7 +1394,26 @@ export async function mhSessionCheck(request, env) {
   if (!u) return ahJson({ ok: false, error: "unauthorized" }, 401);
   if (u.status === "banned") return ahJson({ ok: false, error: "banned" }, 403);
   if (u.status === "deleted") return ahJson({ ok: false, error: "unauthorized" }, 401);
-  return ahJson({ ok: true, userId: u.id, deviceId: s.device_id || null });
+
+  // প্রতি-রিকোয়েস্ট সাইন যাচাই — api ওয়ার্কার তার ইনকামিং রিকোয়েস্টের তথ্য এখানে
+  // ফরোয়ার্ড করে (method/path/ts/bodyHash/sig/deviceKey)। সেশনের চাবি একমাত্র
+  // এখানেই আছে, তাই যাচাইও এখানেই। সাইন না এলে sigPresent=false — soft মোডে কিছু
+  // হয় না, api ওয়ার্কারই মোড বুঝে সিদ্ধান্ত নেয়।
+  const meta = await ahBody(request);
+  let sigPresent = false, sigOk = false, sigReason = "none";
+  if (meta && meta.sig) {
+    sigPresent = true;
+    let expectedDeviceKey = null;
+    if (s.device_id) {
+      const d = await env.STORE.prepare("SELECT device_key FROM devices WHERE id = ?")
+        .bind(s.device_id).first();
+      expectedDeviceKey = (d && d.device_key) || null;
+    }
+    const v = await ahVerifySig(s, { ...meta, expectedDeviceKey });
+    sigOk = v.ok;
+    sigReason = v.reason || (v.ok ? "ok" : "fail");
+  }
+  return ahJson({ ok: true, userId: u.id, deviceId: s.device_id || null, sigPresent, sigOk, sigReason });
 }
 
 export async function authRoute(request, env, ctx, p) {

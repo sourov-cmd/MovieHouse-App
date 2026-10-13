@@ -49,6 +49,9 @@ object Account {
     private const val K_DEVICE = "device_id"
     private const val K_DEVICE_KEY = "device_key"
     private const val K_EXPIRES = "expires"
+    // প্রতি-সেশন সাইনিং চাবি (round 1) — সার্ভার সাইন-ইনে দেয়, ঐ ফোনেই থাকে।
+    private const val K_SIGN_KEY = "sign_key"
+    private const val K_SIGN_VER = "sign_ver"
 
     private lateinit var sp: SharedPreferences
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
@@ -128,15 +131,22 @@ object Account {
     }
     val token: String? get() = sp.getString(K_TOKEN, null)
 
-    private fun save(token: String, mail: String, expiresAt: Long) {
-        sp.edit().putString(K_TOKEN, token).putString(K_EMAIL, mail).putLong(K_EXPIRES, expiresAt).apply()
+    /** প্রতি-রিকোয়েস্ট সাইনিং-এর চাবি ও তার version (ReqSigner পড়ে)। সাইন-ইন না থাকলে null। */
+    val signKey: String? get() = sp.getString(K_SIGN_KEY, null)
+    val signKeyVersion: Int get() = sp.getInt(K_SIGN_VER, 1)
+
+    private fun save(token: String, mail: String, expiresAt: Long, signKey: String? = null, signVer: Int = 1) {
+        val e = sp.edit().putString(K_TOKEN, token).putString(K_EMAIL, mail).putLong(K_EXPIRES, expiresAt)
+        // চাবি শুধু তখনই লেখা হয় যখন সার্ভার দেয় (পুরনো সেশন রিফ্রেশে null এলে আগেরটা থাকে)।
+        if (!signKey.isNullOrEmpty()) e.putString(K_SIGN_KEY, signKey).putInt(K_SIGN_VER, signVer)
+        e.apply()
         email = mail
         signedIn = true
     }
 
     /** সেশন আর নেই — টোকেন সরে যায়, পরের পর্দা সাইন-ইন। */
     fun clear() {
-        sp.edit().remove(K_TOKEN).remove(K_EXPIRES).apply()
+        sp.edit().remove(K_TOKEN).remove(K_EXPIRES).remove(K_SIGN_KEY).remove(K_SIGN_VER).apply()
         signedIn = false; user = null; entitlement = null
     }
 
@@ -153,6 +163,10 @@ object Account {
             .header("X-Device-Id", deviceId)
         AppIdentity.extraHeaders().forEach { (k, v) -> b.header(k, v) }
         if (auth != null) b.header("Authorization", "Bearer $auth")
+        // প্রতি-রিকোয়েস্ট সাইন (round 1) — চাবি থাকলে (সাইন-ইন করা থাকলে) যোগ হয়;
+        // সাইন-ইন/স্টার্ট কলে চাবি নেই, তাই ওগুলো আগের মতোই অস্বাক্ষরিত থাকে।
+        dev.sourovstore.moviehouse.data.ReqSigner.headers(if (bodyJson != null) "POST" else "GET", path, bodyJson)
+            .forEach { (k, v) -> b.header(k, v) }
         if (bodyJson != null) b.post(bodyJson.toRequestBody("application/json".toMediaType()))
         return b.build()
     }
@@ -372,7 +386,7 @@ object Account {
     /** সেশন পাওয়া গেলে সেটা ফোনে বসিয়ে দেওয়া — সব পথের শেষ ধাপ একই। */
     private fun adopt(res: VerifyResult, mail: String): VerifyResult {
         if (res.ok && res.token != null) {
-            save(res.token, mail.trim().lowercase(), res.expiresAt)
+            save(res.token, mail.trim().lowercase(), res.expiresAt, res.signKey, res.signKeyVersion)
             CodeGuard.clear()
             user = res.user
             entitlement = res.entitlement
@@ -480,6 +494,9 @@ data class VerifyResult(
     val ok: Boolean = false,
     val token: String? = null,
     val expiresAt: Long = 0,
+    // প্রতি-রিকোয়েস্ট সাইনিং চাবি (round 1) — সাইন-ইনে একবারই আসে।
+    val signKey: String? = null,
+    val signKeyVersion: Int = 1,
     val user: MhUser? = null,
     val entitlement: Entitlement? = null,
     val deviceId: String? = null,
