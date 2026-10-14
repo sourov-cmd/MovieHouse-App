@@ -98,3 +98,15 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   Both chain hourly afterwards with no AI needed (GitHub free minutes, public repo). Rollback: set the two variables
   to 0 / disable the workflows; mh-lib rollback = deploy version 062af814.
   Not touched: users' app (app_config), moviehouse-api, website (CF4), CF5.
+- 2026-10-14 15:20Z: Owner asked for movielinkbd 18+ posts too ("midnight এ রাখবেন"). mlbd.py on viktor/mlbd (5b0c97e0):
+  KINDS/PATH_RE/listing include download18plus; payload badges "Adult" for /download18plus/ paths (mh-lib isAdult ->
+  adult=1: off every shelf, platform, For you and family search); MLBD_ONLY env for a test; stats print by kind.
+  Test run 38586694474 (branch mlbd.yml now has its own concurrency group lib-mlbd-push, so a test never waits
+  behind production). NOT on main yet. App side still needed: a Library rail inside the Midnight tab (one update).
+- 2026-10-14 15:15Z: App 1.2.49 (71) smoke test on the HK emulator (avd mh, service mhemu; /root/ui.py driver;
+  installed build = branch head app code): home (MovieBox shelves, Platforms, "New in MovieHouse Library"), search
+  (MovieBox + Library), Library play (Nilar Baba), MovieBox play (Sardar 2), downloads of both (deleted after),
+  Library "For you" on the new mh-lib: all OK. Note: search lists MovieBox "Sardar 2" and the Library copy (mb=1)
+  as two lines (by design: search keeps MovieBox-covered copies). Nilar Baba (cinefreak, Bengali Dubbed) has mb=1
+  with mb_hit "Deiva Thirumagal" (its Tamil original) -> check whether MovieBox really has a Bengali track.
+  HK trial server expires ~2026-10-14 18:00-19:00Z.
