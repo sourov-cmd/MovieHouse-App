@@ -110,3 +110,10 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   as two lines (by design: search keeps MovieBox-covered copies). Nilar Baba (cinefreak, Bengali Dubbed) has mb=1
   with mb_hit "Deiva Thirumagal" (its Tamil original) -> check whether MovieBox really has a Bengali track.
   HK trial server expires ~2026-10-14 18:00-19:00Z.
+- 2026-10-14 16:50Z: 18+ parser fix. Test 1 (38586694474): 80 adult pages read, 0 files, because 18+ posts link
+  `/file18plus/` and `_buttons` only took `/file/`. Fixed (viktor/mlbd 6add5db7), test budget raised (e19ae575).
+  Test 3 (38597212731): crawl 80/80, resolve 176/176 ok, playable by kind {download18plus: 80}, 429s 446, errors 0.
+  mlbd/mlbd.py put on lib-index main (blob-identical to viktor/mlbd; branch test mlbd.yml NOT copied), [skip ci].
+  Old main never indexed /download18plus/ (not in KINDS), so the next production index pass adds the 303 posts as
+  new: no re-crawl needed. The running backfill 38585196510 uses the old code; the chained run after it uses the new.
+  Live D1: lib_titles 10,713 (adult 50 from cinefreak, already off shelves/family search). Library pushes working.
