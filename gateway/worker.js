@@ -1,4 +1,5 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
+import MB_ADULT_SNAPSHOT from "./mb_adult_snapshot.js";
 import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibMore, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles, routeLibCopy } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
@@ -1590,47 +1591,100 @@ function atLeast(request, major, minor, patch) {
  * carries no verified rating, so a failure here costs coverage and never safety.
  */
 let mbAdultCache = { at: 0, body: null };
-async function routeMbAdult(env) {
+/* 2026-10-14 — NEVER AN EMPTY LIST.
+ * Measured on 2026-10-13: once D1 hit its free daily limit (12:00 UTC) this route answered
+ * `{version:0, adult:[]}`, and app 1.2.43 treats an empty index as "not loaded yet" and asks
+ * again on every card it builds: /v1/mb-adult went from 30-90 calls an hour to 5,453, about
+ * 31k of the account's 74k requests that day. Now the answer is always the last good list:
+ * memory → this colo's edge cache (free, no KV/D1 quota) → the snapshot shipped with the code.
+ * A failed D1 read is retried after 60 s instead of being remembered for 10 minutes. */
+const MB_ADULT_EDGE_KEY = "https://mh-internal.sourovstore.dev/lastgood/mb-adult";
+function mbAdultValid(o) { return o && Array.isArray(o.adult) && o.adult.length > 0 && Number(o.version) > 0; }
+async function routeMbAdult(env, ctx) {
   const now = Date.now();
-  if (mbAdultCache.body && now - mbAdultCache.at < 600000) {
-    return json(mbAdultCache.body, 200, { "cache-control": "public, max-age=21600" });
-  }
-  let out = { version: 0, adult: [], safe: [] };
+  const hdr = { "cache-control": "public, max-age=21600" };
+  if (mbAdultCache.body && now - mbAdultCache.at < 600000) return json(mbAdultCache.body, 200, hdr);
+  let out = null;
   try {
     const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_adult'").first();
     if (r && r.v) {
       const o = JSON.parse(r.v);
       if (o && Array.isArray(o.adult)) {
-        out = {
-          version: Number(o.version) || 1,
-          adult: o.adult.map(String),
-          safe: Array.isArray(o.safe) ? o.safe.map(String) : [],
-        };
+        out = { version: Number(o.version) || 1, adult: o.adult.map(String), safe: Array.isArray(o.safe) ? o.safe.map(String) : [] };
       }
     }
   } catch {}
-  mbAdultCache = { at: now, body: out };
-  return json(out, 200, { "cache-control": "public, max-age=21600" });
+  if (out) {
+    const changed = !mbAdultCache.body || mbAdultCache.body.version !== out.version;
+    mbAdultCache = { at: now, body: out };
+    if (changed && mbAdultValid(out)) {
+      const put = caches.default.put(MB_ADULT_EDGE_KEY, new Response(JSON.stringify(out), {
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=2592000" } })).catch(() => {});
+      if (ctx) ctx.waitUntil(put);
+    }
+    return json(out, 200, hdr);
+  }
+  // D1 unreadable: keep serving what we had, try D1 again in a minute.
+  let last = mbAdultValid(mbAdultCache.body) ? mbAdultCache.body : null;
+  if (!last) {
+    try {
+      const hit = await caches.default.match(MB_ADULT_EDGE_KEY);
+      if (hit) { const o = await hit.json(); if (mbAdultValid(o)) last = o; }
+    } catch {}
+  }
+  if (!last) last = MB_ADULT_SNAPSHOT;
+  mbAdultCache = { at: now - 600000 + 60000, body: last };
+  return json(last, 200, hdr);
 }
 
+/* 2026-10-14: the two recipe rows are read at most once a minute per isolate, and when D1 cannot be
+ * read the last values that were read are kept (before: an unreadable D1 switched the Library off). */
+let mbRecipeRows = { at: 0, ok: false, libraryOn: false, stored: null };
+const MB_RECIPE_EDGE_KEY = "https://mh-internal.sourovstore.dev/lastgood/mb-recipe-rows";
 async function routeMbRecipe(env, request) {
   let recipe = MB_RECIPE;
   // MovieHouse Library switch (2026-10-08): `app_config.sources_library` = '1' shows the Library
   // (search section, home row, "Watch from Library") on every phone within the recipe's six
   // hours; anything else hides it. A D1 row, so it is flipped without a deploy. Phones before
   // 1.2.44 do not know the key and are unaffected either way.
-  let libraryOn = false;
-  try {
-    const rows = await env.STORE.prepare("SELECT k, v FROM app_config WHERE k IN ('mb_recipe', 'sources_library')").all();
-    for (const r of (rows && rows.results) || []) {
-      if (r.k === "sources_library") { libraryOn = String(r.v) === "1"; continue; }
-      if (r.k === "mb_recipe" && r.v) {
-        const o = JSON.parse(r.v);
-        // A stored recipe the app would refuse (version > 3) is ignored, not served.
-        if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+  if (!mbRecipeRows.ok || Date.now() - mbRecipeRows.at > 60000) {
+    try {
+      const rows = await env.STORE.prepare("SELECT k, v FROM app_config WHERE k IN ('mb_recipe', 'sources_library')").all();
+      let lib = false, stored = null;
+      for (const r of (rows && rows.results) || []) {
+        if (r.k === "sources_library") { lib = String(r.v) === "1"; continue; }
+        if (r.k === "mb_recipe" && r.v) {
+          try {
+            const o = JSON.parse(r.v);
+            // A stored recipe the app would refuse (version > 3) is ignored, not served.
+            if (o && typeof o === "object" && Number(o.version) <= 3) stored = o;
+          } catch {}
+        }
       }
+      const changed = !mbRecipeRows.ok || mbRecipeRows.libraryOn !== lib || JSON.stringify(mbRecipeRows.stored) !== JSON.stringify(stored);
+      mbRecipeRows = { at: Date.now(), ok: true, libraryOn: lib, stored };
+      if (changed) {
+        try {
+          await caches.default.put(MB_RECIPE_EDGE_KEY, new Response(JSON.stringify({ libraryOn: lib, stored }), {
+            headers: { "content-type": "application/json", "cache-control": "public, max-age=2592000" } }));
+        } catch {}
+      }
+    } catch {
+      // keep the last good values (this isolate's, else this colo's edge copy); retry in a minute
+      if (!mbRecipeRows.ok) {
+        try {
+          const hit = await caches.default.match(MB_RECIPE_EDGE_KEY);
+          if (hit) {
+            const o = await hit.json();
+            mbRecipeRows = { at: Date.now(), ok: true, libraryOn: !!o.libraryOn, stored: o.stored || null };
+          }
+        } catch {}
+      }
+      mbRecipeRows = { ...mbRecipeRows, at: Date.now() };
     }
-  } catch {}
+  }
+  let libraryOn = mbRecipeRows.libraryOn;
+  if (mbRecipeRows.stored) recipe = mbRecipeRows.stored;
   let tailored = false;
   /* 1.2.1 and later: home is theirs, arranged their way.
    *
@@ -1840,7 +1894,7 @@ async function routeMbDiag(env, request, url, ctx) {
     country: (request.cf && request.cf.country) || null,
   };
   const key = `mbdiag:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-  const write = storePut(env, key, JSON.stringify(row), 7 * 86400);
+  const write = storePut(env, key, JSON.stringify(row), 7 * 86400, { kv: false });
   if (ctx) ctx.waitUntil(write); else await write;
   return json({ ok: true });
 }
@@ -4204,8 +4258,12 @@ async function storeGet(env, key) {
   return null;
 }
 
-/** Returns true when the value was really persisted somewhere durable. */
-async function storePut(env, key, value, ttlSeconds) {
+/** Returns true when the value was really persisted somewhere durable.
+ * 2026-10-14: `kv: false` = D1 only. KV's free allowance is 1,000 writes a day for the whole account
+ * (APK + HEALTH); on 2026-10-13 the D1 outage pushed 537 fallback writes into it (50% alert).
+ * Diagnostics and play-result copies (the edge cache already holds those) no longer fall back to KV;
+ * nothing a viewer does depends on them being written. */
+async function storePut(env, key, value, ttlSeconds, opts) {
   const exp = ttlSeconds ? Math.floor(Date.now() / 1000) + ttlSeconds : null;
   if (env.STORE) {
     try {
@@ -4216,7 +4274,7 @@ async function storePut(env, key, value, ttlSeconds) {
       return true;
     } catch {}
   }
-  if (env.HEALTH) {
+  if (env.HEALTH && !(opts && opts.kv === false)) {
     try {
       await env.HEALTH.put(key, value, ttlSeconds ? { expirationTtl: ttlSeconds } : undefined);
       return true;
@@ -4313,6 +4371,7 @@ function hostSpeedBucket(health, host) {
  */
 let HEALTH_DIRTY = false;
 let HEALTH_SAVED_AT = 0;
+let HEALTH_KV_AT = 0;
 
 async function saveHealth(env, updates) {
   if (!updates.length) return;
@@ -4337,7 +4396,13 @@ async function saveHealth(env, updates) {
     // is carried by whichever request happens to be the one that flushes.
     if (Date.now() - HEALTH_SAVED_AT < 60000) return;
     HEALTH_SAVED_AT = Date.now();
-    const ok = await storePut(env, HEALTH_KEY, JSON.stringify(data), 60 * 60 * 24 * 14);
+    // D1 first; only when D1 cannot be written does the host table go to KV, and then at most
+    // once every 15 minutes per isolate (2026-10-14: was once a minute, the main KV write cost).
+    let ok = await storePut(env, HEALTH_KEY, JSON.stringify(data), 60 * 60 * 24 * 14, { kv: false });
+    if (!ok && env.HEALTH && Date.now() - HEALTH_KV_AT >= 900000) {
+      HEALTH_KV_AT = Date.now();
+      try { await env.HEALTH.put(HEALTH_KEY, JSON.stringify(data), { expirationTtl: 60 * 60 * 24 * 14 }); ok = true; } catch {}
+    }
     if (ok) HEALTH_DIRTY = false;
   } catch {}
 }
@@ -5909,7 +5974,7 @@ async function routePlay(env, url, type, id, ctx, country, opts = {}) {
     // The row outlives its own freshness on purpose: stale-while-revalidate above needs
     // something to serve while the refresh runs, and a 45-minute row is what makes the
     // difference between "one viewer waits" and "every viewer after ten minutes waits".
-    ctx.waitUntil(storePut(env, kvKey, body, Math.max(keepFor + 60, 2700)).catch(() => {}));
+    ctx.waitUntil(storePut(env, kvKey, body, Math.max(keepFor + 60, 2700), { kv: false }).catch(() => {}));
     if (full && payload.working > 0) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
       // The quick key is not written separately any more. It doubled every play's write
@@ -5917,7 +5982,7 @@ async function routePlay(env, url, type, id, ctx, country, opts = {}) {
       // thing here: KV's free allowance is 1000 a day and this gateway was spending five
       // or six of them per tap.
       const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
-      ctx.waitUntil(storePut(env, quickKey, body, Math.max(keepFor + 60, 2700)).catch(() => {}));
+      ctx.waitUntil(storePut(env, quickKey, body, Math.max(keepFor + 60, 2700), { kv: false }).catch(() => {}));
     }
     // Bingeing: while this episode plays, the next one is resolved, so the tap after the
     // credits is instant instead of a fresh 12-20 second cold pass. Only from a real
@@ -6499,7 +6564,7 @@ export default {
       }
       if (p === "/v1/config") return routeConfig(env);
       if (p === "/v1/mb-recipe") return routeMbRecipe(env, request);
-      if (p === "/v1/mb-adult") return routeMbAdult(env);
+      if (p === "/v1/mb-adult") return routeMbAdult(env, ctx);
       if (p === "/v1/mb-diag") return routeMbDiag(env, request, url, ctx);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
