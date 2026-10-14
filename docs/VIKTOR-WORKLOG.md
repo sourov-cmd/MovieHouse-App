@@ -44,3 +44,19 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
 
 ## Log
 - 2026-10-14 11:00Z: live verification done (above); movielinkbd chain re-proven; worklog started.
+- 2026-10-14 11:30Z: ROOT CAUSE of the broken Cinefreak titles: cinefreak.py `_FID = cinecloud\.site/([fxwd])/([a-z0-9]+)`
+  cut the host's new ~62-char mixed-case file codes to their first lowercase run ("utr", "2", "x"). Live D1: 2,309
+  lib_files rows with cut codes (host unknown) in 543 titles; cut codes collide across titles (fid is the PK).
+  Fix on branch viktor/cf-browser: `[A-Za-z0-9_-]+` + a one-time re-read (meta key `fidfix`) of every title holding
+  cut/unknown/wall files; mh-lib ingest drops a title's files that are no longer sent, so the push cleans D1.
+- 2026-10-14 12:30Z: GitHub test 1 (copy of the state, no push): fidfix re-read 1,032 titles; ~10.4k real files now
+  wait for resolution (they had collapsed onto the cut codes). Plain /f/ = 403 Turnstile for all 3,000 tried.
+  Browser pass got 0/6: the click came before the in-page Turnstile box drew. Diagnosis run on the runner with the
+  probe click pattern (wait for the frame, click at ~6 s / 20 s / 40 s): 6/6 pages passed, 24 s first page, 10 s after.
+  _br_page rewritten to that pattern; plain resolve now stops after 5 wall hits (no 3,000 wasted requests).
+- 2026-10-14 12:36Z: mlbd GitHub test: challenge passed on the runner, index 13,220 posts, 200 pages read, 385/386
+  files resolved to FSL direct links (1 page had no FSL). 1,284 x 429 during the 1,296 search shards (48 at once) ->
+  now 12 at a time with a 1 s pause. ~10 files/post, mostly series episodes -> an episode keeps ONE file (720p first).
+- 2026-10-14 12:50Z: D1 READ COST of Library search: the planner scans every playable title (6,112 rows per search)
+  because `playable=1` picks the playable index; `+playable=1` drives the query from FTS -> 5 rows per search.
+  Needed before Library search reaches all users (5M reads/day free cap on account 3). Not deployed yet.
