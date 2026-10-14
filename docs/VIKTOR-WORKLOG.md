@@ -117,3 +117,12 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   Old main never indexed /download18plus/ (not in KINDS), so the next production index pass adds the 303 posts as
   new: no re-crawl needed. The running backfill 38585196510 uses the old code; the chained run after it uses the new.
   Live D1: lib_titles 10,713 (adult 50 from cinefreak, already off shelves/family search). Library pushes working.
+- 2026-10-14 20:50Z: Backfill results. Cinefreak 38585192021: 16 browser rounds, r2 2,440 / v2 2,094 / wall fails 167,
+  278 titles pushed; all 46,936 files resolved; cinefreak titles playable 10,087 (r2 6,351). Chain started 38632176527.
+  movielinkbd 38585196510: index 13,222 posts, crawled 3,988, resolved 9,250 files -> 0 playable (no fsl () 8,948,
+  A http -1 302), 400s 10,932 (cookie_too_large 3,868). Causes: (1) /file/ A links change per page view and go stale;
+  resolve ran ~2 h after crawl (tests resolved right after, so passed); (2) Session.open() added every per-title
+  cookie to the kept set after a mid-run challenge, so prune stopped working. Fix on viktor/mlbd d632fc27: resolve
+  re-reads the title page right before its files unless read <600 s ago in this run; prune keeps only first-challenge
+  names + cf cookies, runs between titles only (tidy), hard prune on a 2nd consecutive too-large; one-time reset of
+  failed files/pages (meta reset_stale_20261014). Local mock test OK. Branch test: 2,200 pages + resolve.
