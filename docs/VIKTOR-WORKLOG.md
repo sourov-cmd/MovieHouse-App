@@ -126,3 +126,17 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   re-reads the title page right before its files unless read <600 s ago in this run; prune keeps only first-challenge
   names + cf cookies, runs between titles only (tidy), hard prune on a 2nd consecutive too-large; one-time reset of
   failed files/pages (meta reset_stale_20261014). Local mock test OK. Branch test: 2,200 pages + resolve.
+- 2026-10-14 20:45Z: HANDOFF FOR THE NEXT AI (credits running out). Pending, in order:
+  1. Branch test run 38633479212 (lib-index, viktor/mlbd d632fc27, started 20:36Z, ~1.5 h). Pass = crawl goes past
+     ~1,800 pages, few 400/cookie_too_large, resolve mostly ok (log shows "re-read N"), playable titles > 0.
+  2. If pass: copy ONLY mlbd/mlbd.py + mlbd/mlbd_browser.py from viktor/mlbd to main with "[skip ci]"; NEVER copy the
+     branch's test mlbd.yml (fresh state, no push). Verify blobs equal. Next chained/scheduled mlbd run (LIB_MLBD_CHAIN=1,
+     cron 23 * * * *) uses it; reset_stale_once retries the 9,250 failed files. If none queued, dispatch mlbd.yml minutes=330.
+     Keep D1 writes (CF3 moviehouse-lib) < 40k/day for mlbd, 45k cinefreak; free limit 100k/day/account.
+  3. If resolve still "no fsl ()": resolve each title's files right after reading its page / restart the browser session.
+  4. Cinefreak chain 38632176527 should keep chaining hourly (sync.yml, LIB_SYNC_CHAIN=1); if walls, LIB_BROWSER_TABS=1-2.
+  5. 2026-10-15 11:00Z: re-check that a saved Nilar Baba FSL link still plays (link expiry -> periodic re-resolve).
+  6. App (one single update, owner approval once, with full report + proof): Midnight Library rail for adult=1
+     (mh-lib route + app), check Nilar Baba mb_hit "Deiva Thirumagal" matcher, full retest, APK to owner, then app_config.
+  Owner rules: verify against live systems; no subagents; website moviehouse.cyou + rtally parked; code must stay
+  limit-optimized; reply in Bangla.
