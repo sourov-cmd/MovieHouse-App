@@ -82,3 +82,19 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   merge viktor/cf-browser + viktor/mlbd to lib-index main, deploy mh-lib from viktor/lib-reads (rollback 062af814),
   backfills (cinefreak 2 runs; mlbd ~6 days at 40k rows/day), then flags.yml with a big budget. Users (677 Android on
   1.2.43/65) have no Library UI, so none of this changes their app. App 1.2.49 test on the HK server comes next.
+- 2026-10-14 14:51Z: OWNER APPROVED (the one approval). Done, each verified live:
+  1. lib-index main = 95b58111 ([skip ci]): cinefreak.py, mbmatch.py, test_mbmatch.py, sync.yml from viktor/cf-browser
+     (1c37211) + mlbd/ from viktor/mlbd (5c5a634), blob-identical (checked by tree SHAs). mlbd.yml on main gained
+     `schedule: 23 * * * *` and a self-chain step (repo variable LIB_MLBD_CHAIN=1), like sync.yml (LIB_SYNC_CHAIN=1).
+     Throwaway workflows (br_diag, cf_browser_test, probes) were NOT merged; they live only on their branches.
+  2. mh-lib (CF3) deployed from viktor/lib-reads: version 974eb721 at 100% (rollback 062af814), compat date kept
+     2025-09-01, bindings kept. /health shows BUILD mh-lib-2026-10-14-reads. Unit tests updated for the new SHELF rule
+     (shelf titles marked as asked; new test "not asked yet = off shelves, in search"): 23/23 pass (MovieHouse-App
+     viktor/lib-reads 3cd173f6). Live D1: old vs new search SQL give identical results; rows read 6,112 -> 5 (weapons),
+     6,114 -> 9 (hana), 10,105 -> 7,732 ("the"). Through the real gateway with the test login (UA + x-app-version 71):
+     search, more (For you, 20 items), ott (26), new, browse all 200 with items; test session logged out.
+  3. Library sync.yml re-enabled (was disabled_manually); dispatched run 38585192021 (minutes 330, crawl 30).
+  4. mlbd dispatched run 38585196510 (minutes 330, listing 3; first run builds the index from sitemaps + shards).
+  Both chain hourly afterwards with no AI needed (GitHub free minutes, public repo). Rollback: set the two variables
+  to 0 / disable the workflows; mh-lib rollback = deploy version 062af814.
+  Not touched: users' app (app_config), moviehouse-api, website (CF4), CF5.
