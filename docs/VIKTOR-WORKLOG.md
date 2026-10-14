@@ -60,3 +60,25 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
 - 2026-10-14 12:50Z: D1 READ COST of Library search: the planner scans every playable title (6,112 rows per search)
   because `playable=1` picks the playable index; `+playable=1` drives the query from FTS -> 5 rows per search.
   Needed before Library search reaches all users (5M reads/day free cap on account 3). Not deployed yet.
+- 2026-10-14 13:40Z: test 2 (run 38565549910, 1 tab): fidfix 1,033 pages (1,028 changed); browser 187/400 in 46 min:
+  r2 150, v2 63, wall 13 (first cold pages). mlbd test 2 (run 38566199675): 609/610 ok, 429s 1,284 -> 432.
+- 2026-10-14 13:45Z: cinefreak.py `cmd_bresolve` runs N tabs (LIB_BROWSER_TABS, default 3) in one persistent profile,
+  shared work list, 4 s stagger. mbmatch.py dup_groups: a series without tmdb_id (mlbd) joins the one TMDB-known show of
+  the same title + language set when its year is within that show's years +-1 (test added; 17/17 pass).
+  mlbd.py: shards still 429 are asked once more after 30 s (6 at a time). Production sync.yml variant (patchright +
+  xvfb, LIB_BROWSER_ROUND=300, TABS=3, LIB_DAILY_ROWS=45000) is on viktor/cf-browser, NOT on main.
+- 2026-10-14 13:50Z: D1 read audit (account 3, 10-13: 3.16M reads): search 961k (fixed: 6,112 -> 5 rows), "For you"
+  (libMore) ~6,000 rows per call because SHELF walks every playable title -> mh-lib now keeps one cached shelf list
+  (caches.default, 1 h, key has BUILD) and fetches the top 20 by PK (~21 rows). SHELF also requires f.checked>0, so a
+  new mlbd title stays off shelves until mbmatch checked it (today still 1,039 / 1,726 shelf titles). Staged as
+  MovieHouse-App branch viktor/lib-reads gateway/lib-worker/lib-worker.js (BUILD mh-lib-2026-10-14-reads), NOT deployed.
+  Offline compare of libMore old vs new on a copy of lib_titles+lib_flags: same sets (order differs only among ties).
+- 2026-10-14 14:17Z: test 3 (run 38574842380, 3 tabs): 400/400 files in 15.5 min (~26/min vs ~4/min), 0 walls:
+  r2 191 (720p 110, 1080p 81), v2 209 (480p 119 by rule, 720/1080 90 with no FSL button). 39 titles gained r2.
+  Stats: files 46,935; r2 13,277; v2 209; wall 10,052 left (~6.5 h at 3 tabs = 2 runs). mlbd test 3 (run 38574804329):
+  542/543 ok (1 "type"), 13,220 posts; 428 x 429 are retried inside get_many (no data lost, no shard needed a 2nd pass).
+- 2026-10-14 14:40Z: cinefreak.py push-hold pushed (1c372113, [skip ci]): a title waits while any file is host='wall'
+  AND res_err IS NULL, so each title is written once. Owner report written; waiting on ONE approval:
+  merge viktor/cf-browser + viktor/mlbd to lib-index main, deploy mh-lib from viktor/lib-reads (rollback 062af814),
+  backfills (cinefreak 2 runs; mlbd ~6 days at 40k rows/day), then flags.yml with a big budget. Users (677 Android on
+  1.2.43/65) have no Library UI, so none of this changes their app. App 1.2.49 test on the HK server comes next.
