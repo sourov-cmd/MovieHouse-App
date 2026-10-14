@@ -53,7 +53,10 @@ const COLS = "num,slug,type,title,year,poster,overview,genres,language,country,r
  * because the phone itself merges MovieBox and Library results (LibMerge) and must still find every Library title.
  * One primary-key probe per candidate row, so a page still stops after `limit` rows.
  */
-const SHELF = "NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND (f.mb=1 OR f.dup_of IS NOT NULL))";
+// 2026-10-14 (Viktor): a title reaches the shelves only AFTER the matcher has asked MovieBox about it (checked > 0) and
+// found it missing there. Before, a title not yet asked counted as "not on MovieBox", so the ~13,000 movielinkbd posts
+// would have shown on the shelves for the days the matcher needs to ask about them all. Same 1,039 / 1,726 titles today.
+const SHELF = "EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND f.mb=0 AND f.dup_of IS NULL AND f.checked>0)";
 const NODUP = "NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND f.dup_of IS NOT NULL)";
 
 // ---------- shapes ----------
