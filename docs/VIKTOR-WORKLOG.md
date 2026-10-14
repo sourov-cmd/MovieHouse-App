@@ -140,3 +140,8 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
      (mh-lib route + app), check Nilar Baba mb_hit "Deiva Thirumagal" matcher, full retest, APK to owner, then app_config.
   Owner rules: verify against live systems; no subagents; website moviehouse.cyou + rtally parked; code must stay
   limit-optimized; reply in Bangla.
+- 2026-10-14 22:16Z: Fix test 38633479212 PASSED: crawl 1,840 pages in 55 min (1,834 changed), requests 5,941
+  {200: 5,068, 429: 866, 403: 6}, 0 HTTP 400, 0 cookie_too_large (prune 23), resolve 878 -> 876 ok (1 HTTP error,
+  1 subtitle file), re-read per batch 13-38, 81 titles playable. mlbd.py + mlbd_browser.py put on lib-index main
+  (a96d550a, blob-identical to viktor/mlbd d632fc27; test mlbd.yml NOT copied). Production run dispatched minutes=330:
+  38646355619 (ends ~03:45Z); reset_stale_once retries the old failures. Handoff steps 1-2 done; continue from 3-6.
