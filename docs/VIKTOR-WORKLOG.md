@@ -145,3 +145,14 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   1 subtitle file), re-read per batch 13-38, 81 titles playable. mlbd.py + mlbd_browser.py put on lib-index main
   (a96d550a, blob-identical to viktor/mlbd d632fc27; test mlbd.yml NOT copied). Production run dispatched minutes=330:
   38646355619 (ends ~03:45Z); reset_stale_once retries the old failures. Handoff steps 1-2 done; continue from 3-6.
+- 2026-10-14 22:30Z: OWNER APPROVED: build the Midnight 18+ rail now, then give him a new TEST APK; he releases to all
+  users only after his test. Spec (not started; credits ran out):
+  a) mh-lib (CF3, live 974eb721, source = deployed version; keep all bindings incl. ratelimit): add read-only route
+     listing lib_titles WHERE adult=1 AND playable>0 ORDER BY updated DESC, paged (limit<=30, cursor), same item shape
+     as the existing shelf/new routes, edge-cached (Cache API, ~10 min) so D1 reads stay tiny. Existing routes untouched.
+  b) MovieHouse-App (branch viktor/live-2026-10-14, 1.2.49/71): in the Midnight section add a "Library 18+" rail +
+     see-all grid from that route; open/play/download through the existing Library detail/player path; hidden when
+     family mode is on. Bump to next versionCode, build signed test APK (GitHub Actions), test login from .secrets.
+  c) Test: Midnight rail loads, an adult title (mlbd download18plus + cinefreak Adult) plays + downloads, adult titles
+     still absent from home shelves and family search, MovieBox home/search/play unchanged. Then APK to owner. NO
+     app_config / forced update until owner OKs.
