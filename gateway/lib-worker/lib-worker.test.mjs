@@ -22,6 +22,8 @@ const LIB = {
   batch(stmts) { db.exec("BEGIN"); try { const o = stmts.map((x) => x.run()); db.exec("COMMIT"); return o; } catch (e) { db.exec("ROLLBACK"); throw e; } },
 };
 const env = { LIB, LIB_KEY: "k", INGEST_KEY: "ik" };
+// 2026-10-14: a title reaches the shelves only once the matcher has asked MovieBox about it (lib_flags.checked > 0)
+const asked = (...nums) => { for (const n of nums) db.prepare("INSERT INTO lib_flags(num, mb, checked) VALUES(?, 0, 1) ON CONFLICT(num) DO UPDATE SET checked=MAX(checked, 1)").run(n); };
 
 const film = {
   num: 2000057194, slug: "happily-married-2026-full-movie-download", type: "movie", title: "Happily Married", year: 2026,
@@ -126,6 +128,7 @@ test("play lists the files of a film (season 0) and of one season of a series", 
 });
 
 test("ott and browse", async () => {
+  asked(2000057194, 2000057201);
   const o = await libOtt(LIB);
   assert.deepEqual(o, [{ slug: "chorki", name: "Chorki", n: 1, p: 1 }]);
   const b = await libBrowse(LIB, { ott: "chorki", page: 1, limit: 10 });
@@ -143,6 +146,7 @@ test("Drive-only titles: playable 2, seen only by readers that pass pl=2; For yo
   const dead = { ...drive, num: 2000099002, slug: "dead-2019", title: "Dead Film", hash: "d2", files: [{ ...drive.files[0], fid: "dd2", host: "gdid" }] };
   await ingestTitle(LIB, drive, 1791600000);
   await ingestTitle(LIB, dead, 1791600000);
+  asked(2000099001, 2000099002);
   assert.equal(db.prepare("SELECT playable FROM lib_titles WHERE num=2000099001").get().playable, 2);
   assert.equal(db.prepare("SELECT playable FROM lib_titles WHERE num=2000099002").get().playable, 0);
   assert.equal((await libSearch(LIB, "Drive Only")).length, 0, "old apps never see it");
@@ -278,6 +282,7 @@ test("shelf flags: a MovieBox copy leaves the shelves but stays in search; a sec
   const b = { ...a, num: 2000070002, slug: "same-work-b", hash: "sb", files: [{ ...film.files[0], fid: "sb1", url: "https://pub-x.r2.dev/sb.mkv" }] };
   const c = { ...a, num: 2000070003, slug: "on-moviebox", title: "On MovieBox", hash: "sc", files: [{ ...film.files[0], fid: "sc1", url: "https://pub-x.r2.dev/sc.mkv" }] };
   for (const t of [a, b, c]) await ingestTitle(LIB, t, 3000);
+  asked(2000070001, 2000070002, 2000070003);
   const before = (await libOtt(LIB, 1)).find((x) => x.name === "Hoichoi")?.n || 0;
   const w = await writeFlags(LIB, [{ num: 2000070002, mb: 0, dup_of: 2000070001, checked: 1 }, { num: 2000070003, mb: 1, mb_hit: "On MovieBox", checked: 1 }]);
   assert.equal(w.written, 2);
@@ -300,6 +305,7 @@ test("shelf flags: a MovieBox copy leaves the shelves but stays in search; a sec
 test("JioHotstar: Disney+ Hotstar and JioCinema fold into it", async () => {
   const j = { ...film, num: 2000070010, slug: "jio-a", title: "Jio A", ott: "Disney+ Hotstar, JioCinema", hash: "j1", files: [{ ...film.files[0], fid: "j1", url: "https://pub-x.r2.dev/j1.mkv" }] };
   await ingestTitle(LIB, j, 3100);
+  asked(2000070010);
   assert.equal(db.prepare("SELECT ott FROM lib_titles WHERE num=?").get(2000070010).ott, "JioHotstar");
   const names = (await libOtt(LIB, 1)).map((x) => x.name);
   assert.ok(names.includes("JioHotstar") && !names.includes("Disney+ Hotstar") && !names.includes("JioCinema"));
@@ -337,4 +343,18 @@ test("a show posted season by season is one card with every season, each played 
   assert.deepEqual((await libPlay(LIB, 2000080001, 1)).files.map((f) => f.fid), ["sh1a"]); // the main card's own copy wins
   assert.deepEqual((await libPlay(LIB, 2000080001, 2)).files.map((f) => f.fid), ["sh2a"]);
   assert.equal((await libSearch(LIB, "sweet home")).filter((x) => x.num >= 2000080001).length, 1); // search shows one card
+});
+
+test("a title the matcher has not asked about yet stays off the shelves, platforms and For you, but search finds it", async () => {
+  const n = { ...film, num: 2000090001, slug: "not-asked-yet", title: "Not Asked Yet", ott: "Chorki", hash: "na1", files: [{ ...film.files[0], fid: "na1", url: "https://pub-x.r2.dev/na.mkv" }] };
+  const chorki = (await libOtt(LIB, 1)).find((x) => x.slug === "chorki")?.n || 0;
+  await ingestTitle(LIB, n, 3200);
+  assert.equal((await libNew(LIB, 60, "", 1)).some((x) => x.num === 2000090001), false);
+  assert.equal((await libBrowse(LIB, { ott: "chorki", page: 1, limit: 30, pl: 1 })).items.some((x) => x.num === 2000090001), false);
+  assert.equal((await libOtt(LIB, 1)).find((x) => x.slug === "chorki")?.n || 0, chorki);
+  assert.equal((await libMore(LIB, 2000057194, 1)).some((x) => x.num === 2000090001), false);
+  assert.ok((await libSearch(LIB, "not asked yet", 10, false, 1)).some((x) => x.num === 2000090001));
+  asked(2000090001);
+  assert.ok((await libNew(LIB, 60, "", 1)).some((x) => x.num === 2000090001), "once asked and missing on MovieBox it shows");
+  db.exec("DELETE FROM lib_titles WHERE num=2000090001; DELETE FROM lib_files WHERE fid='na1'; DELETE FROM lib_flags WHERE num=2000090001");
 });
