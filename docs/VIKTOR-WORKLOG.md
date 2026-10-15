@@ -156,3 +156,22 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   c) Test: Midnight rail loads, an adult title (mlbd download18plus + cinefreak Adult) plays + downloads, adult titles
      still absent from home shelves and family search, MovieBox home/search/play unchanged. Then APK to owner. NO
      app_config / forced update until owner OKs.
+
+- 2026-10-15 00:20Z (new Viktor, took over 2026-10-14 ~23:00Z): LIVE re-audit of every claim above, see the owner
+  report. True: fid-cut fix, browser pass, R2 links play (45/45 random files 206 + exact size), hourly chains, search
+  read fix. Gaps found: (1) "all files resolved" != playable; ~2,950 cinefreak titles are NEVER pushed because
+  cmd_push requires an r2/gu file (crawler log: titles 13,726, pushed 10,776); cinefreak site listing 13,108 posts,
+  playable=1 in D1 only 6,554 titles (10,775 total). (2) mlbd 81 playable was a no-push TEST; live D1 still 19 mlbd
+  titles (13 adult) until production run 38646355619 ends ~03:45Z (pending scheduled run 38653189968 behind it).
+  (3) ~388 cinefreak 18+ posts not in D1 (only 50 adult). Owner's 22:30Z approval of the Midnight rail + owner-only
+  test APK stands; new Viktor builds it.
+- 2026-10-15 00:15Z: OWNER APPROVED "Coming soon" on moviehouse.cyou. Done + verified:
+  CF4 worker moviehouse-web = static Coming-soon module (no D1/KV use; bindings kept), version 338e7eae
+  (ROLLBACK = version eec11904-9274-4823-83b1-b412e57c1977 + put back cron "*/30 * * * *"). Cron removed (it read
+  >1M D1 rows/hour). / and every path = 503 + Retry-After 86400 (search engines keep the pages), www -> 301 apex,
+  robots.txt 200. Buttons: APK https://account.sourovstore.dev/download (200, apk), moviehouse.bond.
+  moviehouse-web-index "Catalog sync" (sync.yml, pushed to moviehouse.cyou/ingest, was failing every run) DISABLED
+  (rtally.yml was already disabled). WARNING: a push to moviehouse-web main redeploys the old site only if the repo
+  secret CLOUDFLARE_API_TOKEN exists - do not push there until the website work starts. Source of the page: Viktor
+  project folder coming-soon/worker.js (copy below in this repo is not needed; re-create from this note if lost).
+  mh-share (CF2) still shows a "Watch on the web" link -> lands on the Coming-soon page (harmless; fix in the one app/web update).
