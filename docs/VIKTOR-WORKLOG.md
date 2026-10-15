@@ -238,3 +238,8 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - lib-index main f84e652 (fix; rollback = revert it): `_br_fsl` follows relay, maps account→pub by equal size (meta r2pub:<acct>), expired → host 'expired' + title re-read, adult files first, store_title carries r2 urls over on fid rotation, one-time fslfix resets 143 v2 → wall. 1cf9d6a: probe.yml uses crawler's own functions. Probe 38722962662: 6/6 → public R2, sizes match.
 - Run 38724028019 (1cf9d6a, 10:58Z): after ~20 min D1 cf adult playable 47 → 140 (cf playable 6601 → 6686, files r2 21808 → 21939). Gateway /v1/play: Mocktail, The Scandal, Truly Naked → 2 sources each; all 6 URLs 206 + MKV magic, sizes equal. Note: r2.dev answers 403 to UA "Python-urllib" only (okhttp/ExoPlayer 206) — use a browser UA in checks.
 - Backfill 38724131343 (330 min, 1cf9d6a) queued behind it. HK test server still unreachable (since ~01:40Z); APK 1.2.52 not emulator-tested yet.
+
+## 2026-10-15 12:05Z — first fixed run measured (Viktor)
+- Run 38724028019: fslfix reset 225; browser round 300 → r2 91, v2 186 (149 are 480p adult = by design, not opened), expired 14, wall:relay 6, gd 3. State export n4: 409 new r2 files since 11:00Z, 0 decoys, size-off rate 0.7% (old 0.8%), name-mismatch 2.0% (old 2.9%, alternate titles).
+- Probe 38731489038: v2 1080p pages offer only Instant/V2/Resumable (no FSL) → no R2 copy, v2 correct. "relay: not an R2 link" = FSL redirects straight to decoy `CINEFREAK.NET - Watch Online (HD).mp4` → correctly refused.
+- D1 12:03Z: cf adult playable 216 (from 47), cf playable 6759. Backfill 38724131343 running on 1cf9d6a.
