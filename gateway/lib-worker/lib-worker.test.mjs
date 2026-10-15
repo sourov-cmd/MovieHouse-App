@@ -276,7 +276,7 @@ test("cleanTitle: headline junk and empty () go, real names stay", async () => {
   assert.equal(cleanTitle("The Download"), "The Download", "a word alone is not a headline… unless it is release junk");
 });
 
-test("shelf flags: a MovieBox copy leaves the shelves but stays in search; a second copy leaves both", async () => {
+test("shelf flags: a MovieBox copy leaves the shelves (not its platform page) but stays in search; a second copy leaves all", async () => {
   const { writeFlags, flagTitles } = await import("./lib-worker.js");
   const a = { ...film, num: 2000070001, slug: "same-work-a", title: "Same Work", ott: "Hoichoi", hash: "sa", published: "2026-10-12T00:00:00+06:00", files: [{ ...film.files[0], fid: "sa1", url: "https://pub-x.r2.dev/sa.mkv" }] };
   const b = { ...a, num: 2000070002, slug: "same-work-b", hash: "sb", files: [{ ...film.files[0], fid: "sb1", url: "https://pub-x.r2.dev/sb.mkv" }] };
@@ -291,8 +291,11 @@ test("shelf flags: a MovieBox copy leaves the shelves but stays in search; a sec
   assert.ok(shelf.includes(2000070001));
   assert.ok(!shelf.includes(2000070002) && !shelf.includes(2000070003));
   const grid = (await libBrowse(LIB, { ott: "hoichoi", page: 1, limit: 30, pl: 1 })).items.map((x) => x.num);
-  assert.ok(grid.includes(2000070001) && !grid.includes(2000070002) && !grid.includes(2000070003));
-  assert.equal((await libOtt(LIB, 1)).find((x) => x.name === "Hoichoi")?.n, before - 2, "counts drop with them");
+  // 2026-10-15: a platform page keeps the MovieBox-covered copy (it is on that platform and plays); only the second copy leaves
+  assert.ok(grid.includes(2000070001) && !grid.includes(2000070002) && grid.includes(2000070003));
+  assert.equal((await libOtt(LIB, 1)).find((x) => x.name === "Hoichoi")?.n, before - 1, "the count drops only by the second copy");
+  const cat = (await libBrowse(LIB, { ott: "hoichoi", cat: "web-series", page: 1, limit: 30, pl: 1 })).items.map((x) => x.num);
+  assert.ok(!cat.includes(2000070003), "a category grid still leaves MovieBox copies out");
   const s1 = (await libSearch(LIB, "on moviebox", 10, false, 1)).map((x) => x.num);
   assert.ok(s1.includes(2000070003), "search still finds a MovieBox-covered copy (the phone merges)");
   const s2 = (await libSearch(LIB, "same work", 10, false, 1)).map((x) => x.num);

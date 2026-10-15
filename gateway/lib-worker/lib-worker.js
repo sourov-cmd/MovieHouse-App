@@ -24,7 +24,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-15-midnight";
+export const BUILD = "mh-lib-2026-10-15-platforms";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -321,8 +321,16 @@ export async function libMatch(db, title, type, year, lang, pl = 1) {
  * with none is left out (owner, 2026-10-10: show only the platforms that have videos, so no logo opens
  * on an empty page). `n` and `p` are the same playable count (`p` kept for older readers).
  */
+// A PLATFORM PAGE LISTS EVERY PLAYABLE LIBRARY TITLE THE SOURCE FILES UNDER IT (owner, 2026-10-15: "Plartform গুলোতে
+// ফুলফিলভাবে ও সঠিকভাবে নাই"). It used SHELF, so the ~75% the matcher found on MovieBox too were missing from it: Prime
+// Video showed 108 of its 761 playable titles, Netflix 72 of 516 (measured on D1). A platform page is the one place
+// that answers "what is on Prime", so it keeps every title (only weaker second copies, dup_of, stay out); the Home
+// shelf, the category grids and "For you" keep SHELF exactly as before. Like SHELF, a title waits until the matcher
+// has asked about it (a second copy is only known then).
+const PLATFORM = "EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND f.dup_of IS NULL AND f.checked>0)";
+
 export async function libOtt(db, pl = 1) {
-  const r = await db.prepare(`SELECT ott FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ott IS NOT NULL AND ott<>'' AND ${SHELF}`).all();
+  const r = await db.prepare(`SELECT ott FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ott IS NOT NULL AND ott<>'' AND ${PLATFORM}`).all();
   const count = new Map();
   for (const row of r.results || []) for (const name of splitList(ottOf(row.ott))) count.set(name, (count.get(name) || 0) + 1);
   return [...count.entries()].map(([name, n]) => ({ slug: slugOf(name), name, n, p: n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
@@ -378,7 +386,8 @@ export async function libMore(db, num, pl = 1, limit = 20) {
 }
 
 export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30, pl = 1 }) {
-  const where = [PLAY_SQL(pl), "adult=0", SHELF];
+  // a platform page (ott, nothing else asked) is PLATFORM; a category or language grid stays SHELF
+  const where = [PLAY_SQL(pl), "adult=0", ott && !cat ? PLATFORM : SHELF];
   const args = [];
   // The slug drops a '+' ("Disney+ Hotstar" -> disney-hotstar, "Paramount+" -> paramount), so the stored name drops it
   // too before the match; without this both platforms opened an empty page (owner, 2026-10-11).
