@@ -175,3 +175,14 @@ optimize for GitHub/Cloudflare free limits. Website moviehouse.cyou (CF account 
   secret CLOUDFLARE_API_TOKEN exists - do not push there until the website work starts. Source of the page: Viktor
   project folder coming-soon/worker.js (copy below in this repo is not needed; re-create from this note if lost).
   mh-share (CF2) still shows a "Watch on the web" link -> lands on the Coming-soon page (harmless; fix in the one app/web update).
+
+## 2026-10-15 01:15Z — Test APK 1.2.51 (73) verified on the emulator, sent to the owner only (Viktor)
+- Build: android.yml workflow_dispatch run 38660067890 on branch viktor/midnight-2026-10-15 (commit 89e2ed6). Artifact MovieHouse-release-apk, sha256 494544bd…4ba6e. app_config untouched (latest still 65 / 1.2.43): no user got it.
+- Emulator (HK test server, mhemu): `adb install -r` over 1.2.49 → Success (same key), versionCode 73.
+- Checked: App Settings → "Show 18+ categories on Home" (age dialog) → Midnight tab → "Library 18+" row under the first shelf; See all grid pages; cinefreak Mocktail plays; mlbd Young Girl plays + 720p download completed (615 MB); Family Mode on → Midnight tab gone, search "Young Girl" shows no Library adult; MovieBox Young Sherlock plays; Library Hoichoi → Roktofolok plays with subs.
+- Known: 2100015649 Ek Anjaan Rishtey Ka Guilt 5 (film-like series) plays only after the next mlbd run (fix 4bc91b60). Fake Profile shows 3× = 3 separate cinefreak season posts. Family-mode TMDB search still lists "Young Aunt 3" (pre-existing, to investigate before the user update).
+## 2026-10-15 ~01:00Z — cinefreak: why ~2,950 titles never reached the app (measured on the real crawler state)
+- New workflow `.github/workflows/export.yml` (read-only): decrypts the `state` release with LIB_STATE_KEY and re-encrypts it with repo secret VIKTOR_EXPORT_KEY into a 1-day artifact; never writes state.
+- index.sqlite: 13,726 titles. Not pushed: 1,616 only old Drive ids (gdid, no permanent link); 1,017 NO files at all; 314+38 still behind the wall (browser pass at ~900 files/run is working through 2,776 wall files); 21 v2-only.
+- The 1,017 "no files" are a PARSER bug, not missing links: (a) older series layout `.episode-grid .ep-card` (no #cfSeries) was read as a film with no files; (b) 18+ posts redirect to a sister site whose buttons are `generate.php?id=<base64 of the /f/ URL>`; (c) `_settle_title` dropped every file when the field had a curly apostrophe (Charlotte’s Web vs Charlotte's Web). Also the movie parser took the aria-hidden decoy block (tabindex=-1) as a real file.
+- 280 adult titles in the crawler, only 53 had files → (b) is the missing ~230 cinefreak 18+.
