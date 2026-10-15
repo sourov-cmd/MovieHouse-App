@@ -254,3 +254,10 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - Freshness: cinefreak homepage top 20 vs D1: 14 in app; Jailer 2, Crystal Lake, The Secret of Devkaali, Marvel's The Punisher, Return of the Jedi wait in the push queue (budget). Both crawlers self-chain hourly (sync 38775766815, mlbd 38759633958 running).
 - HK server still unreachable (port closed) → 1.2.52 not emulator-tested; diff vs emulator-tested 1.2.51 = SearchScreen.kt Family filter (9 lines) + version/whatsnew.
 - Next: 00:40Z 10-16 re-check those titles + mlbd 2100015649 after budget reset.
+
+## 2026-10-15 18:40Z — Owner request: Jailer 2 now (Viktor)
+- Jailer 2 posted on cinefreak 18:11Z (post 58578), after the daily D1 write budget was used, so the hourly run would only push it after 00:00Z.
+- Added `.github/workflows/one.yml` to lib-index (b42937a): dispatch with a slug; reads the saved state (read only), reads the title page, resolves the files the same way as the hourly run (browser, FSL relay → public R2 copy, size match), pushes that one title. It never saves the state back, so the hourly run stays the only writer of the state; it takes the title in its own turn (same objects).
+- Run 38785554831: 480p page = only FAST CLOUD [V2] / Instant Download / Instant Download [V2] / Cloud [Resumable] (no FSL) → v2. 720p and 1080p → r2. Pushed num 2000058578: ok, written=6.
+- Verified with the owner's account through the gateway: 4/4 files return 206, MKV magic 1a45dfa3, Content-Range total == bytes, file names "Jailer 2 (2026) HDTC-V2 … 720p / 1080p / HQ-Rip 1080p / HQ 1080p". Search "Jailer 2" returns it first. D1: playable=1, adult=0.
+- 480p across the cinefreak state (export 11:46Z): 3 of ~13,900 480p files have a lasting R2 copy; the rest are Drive (gu/gdid) or V2, i.e. temporary links.
