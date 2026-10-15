@@ -11,8 +11,8 @@
   },
   "releases": [
     {
-      "versionCode": 73,
-      "versionName": "1.2.51",
+      "versionCode": 74,
+      "versionName": "1.2.52",
       "date": "2026-10-15",
       "highlights": [
         {
@@ -45,11 +45,11 @@
         },
         {
           "title": "Library 18+ in Midnight",
-          "body": "The Midnight tab has a new Library 18+ row with its own See all page. It never shows when Family Mode is on."
+          "body": "The Midnight tab has a new Library 18+ row with its own See all page. It never shows when Family Mode is on, and with Family Mode on, search shows only titles with a checked age rating."
         },
         {
-          "title": "Platforms that are never empty",
-          "body": "Every platform logo on the Home now opens to titles you can play. A platform appears as soon as it has something to watch."
+          "title": "Full platform pages",
+          "body": "Every platform logo on the Home now opens to all the titles from that platform you can play — Prime Video, Netflix, Hoichoi, Chorki and more — and a platform appears as soon as it has something to watch."
         },
         {
           "title": "One search, the best match first",
@@ -61,7 +61,7 @@
         },
         {
           "title": "Each title once, across the Home",
-          "body": "The Library rows and platform pages now show the titles you can't already find elsewhere in the app, each one once. Hotstar, Disney+ Hotstar and JioCinema share one JioHotstar logo. Titles whose copies stopped working are hidden until they play again."
+          "body": "The Library rows show the titles you can't already find elsewhere in the app, each one once. Hotstar, Disney+ Hotstar and JioCinema share one JioHotstar logo. Titles whose copies stopped working are hidden until they play again."
         }
       ]
     },
