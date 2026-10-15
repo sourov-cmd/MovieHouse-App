@@ -231,3 +231,10 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - D1 05:40Z: cf titles 10789, playable 6588, adult 50 (47 playable); mlbd 782/782 (was 666); files r2 21654; Hoichoi 182, Chorki 73.
 - mlbd 38666311830 printed `[reset] 12 film-like series will be sent again as films`, but mlbd's push stopped at its daily estimate (38,936 of 40,000 est. rows; real CF3 D1 writes today 32,260). Push order is newest first, so the 12 (incl. 2100015649 Ek Anjaan Rishtey Ka Guilt 5, still tv/0 sources) go out after 00:00Z. Not forced: the budget is the D1 safety limit.
 - HK test server still unreachable.
+
+## 2026-10-15 11:20Z — relay fix live, 18+ proof (Viktor)
+- Site change ~05:00Z: every cinecloud button is now a relay `/f/<token>`; FSL relay → 307 to signed `<acct>.r2.cloudflarestorage.com/neodrive/<key>`; same object public at `pub-<id>.r2.dev/<key>`. Old code marked these 'v2' (143 rows since 05:00Z).
+- ~200 "no buttons" files = page title "Link expired" (codes live ≥6 h, gone within ~20 h); old bresolve retried them first each round.
+- lib-index main f84e652 (fix; rollback = revert it): `_br_fsl` follows relay, maps account→pub by equal size (meta r2pub:<acct>), expired → host 'expired' + title re-read, adult files first, store_title carries r2 urls over on fid rotation, one-time fslfix resets 143 v2 → wall. 1cf9d6a: probe.yml uses crawler's own functions. Probe 38722962662: 6/6 → public R2, sizes match.
+- Run 38724028019 (1cf9d6a, 10:58Z): after ~20 min D1 cf adult playable 47 → 140 (cf playable 6601 → 6686, files r2 21808 → 21939). Gateway /v1/play: Mocktail, The Scandal, Truly Naked → 2 sources each; all 6 URLs 206 + MKV magic, sizes equal. Note: r2.dev answers 403 to UA "Python-urllib" only (okhttp/ExoPlayer 206) — use a browser UA in checks.
+- Backfill 38724131343 (330 min, 1cf9d6a) queued behind it. HK test server still unreachable (since ~01:40Z); APK 1.2.52 not emulator-tested yet.
