@@ -9,6 +9,7 @@
 //   /v1/lib/match            the one Library title that is the same work as a MovieBox title, or nothing
 //   /v1/lib/ott              the platforms the source names (Chorki, Hoichoi, ...) with counts — the Home logo row
 //   /v1/lib/browse?ott=      one platform's / category's titles as a Row
+//   /v1/lib/adult?page=      the 18+ titles as a Row, for the Midnight tab only (family=1 answers an empty Row)
 //   /v1/title/{type}/{id}    TitleDetail, when id >= LIB_BASE
 //   /v1/season/{id}/{se}     SeasonDetail, when id >= LIB_BASE (episode names and air dates from the index)
 //   /v1/play/{type}/{id}     PlayResponse, when id >= LIB_BASE: the direct files, proven here with one ranged GET
@@ -147,6 +148,20 @@ export async function routeLibBrowse(env, url) {
   const r = await memo(`browse:${plOf(env)}:${ott}:${cat}:${lang}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => siteSoft(env, "browse", { ott, cat, lang, type, page, limit }));
   const name = ott ? ott.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : cat ? cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "MovieHouse Library";
   return json({ id: `lib-${ott || cat || lang || "all"}`, title: name, items: (r?.items || []).map(card), page, hasMore: !!r?.hasMore }, 200, { "cache-control": "public, max-age=600" });
+}
+
+/**
+ * Midnight's "Library 18+" rail and its grid (owner, 2026-10-14): the Library's adult titles, newest first, 30 a page.
+ * Family mode never sees them (the phone hides the Midnight tab and the rail there too; this is the second lock).
+ * Each page is kept 10 min at the edge, so the Library's D1 is read about once per page per edge per 10 min.
+ */
+export async function routeLibAdult(env, url) {
+  const page = Math.max(1, Math.min(200, Number(url.searchParams.get("page") || 1) || 1));
+  const limit = Math.min(30, Math.max(1, Number(url.searchParams.get("limit") || 30) || 30));
+  const empty = { id: "lib-adult", title: "Library 18+", items: [], page, hasMore: false };
+  if (url.searchParams.get("family") === "1") return json(empty, 200, { "cache-control": "private, no-store" });
+  const r = await memo(`adult:${plOf(env)}:${page}:${limit}`, SEARCH_TTL_S, () => siteSoft(env, "adult", { page, limit }));
+  return json({ ...empty, items: (r?.items || []).map(card), hasMore: !!r?.hasMore }, 200, { "cache-control": "private, max-age=600" });
 }
 
 /** "For you" under a Library title: the index's own like-this list (same kind and language, shared genres). */

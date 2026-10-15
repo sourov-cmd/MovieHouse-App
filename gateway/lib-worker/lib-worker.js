@@ -13,6 +13,7 @@
 //   GET  /api/lib/match?title=&type=&year=&lang=   {item|null}            the one same work, or nothing
 //   GET  /api/lib/ott                         {items:[{slug,name,n,p}]}   the platforms the source names (n = indexed titles, p = playable)
 //   GET  /api/lib/browse?ott=&cat=&lang=&type=&page=&limit=   {items,page,hasMore}
+//   GET  /api/lib/adult?page=&limit=          {items,page,hasMore}        the 18+ titles, for the Midnight tab only
 //   GET  /logo/<slug>.png                     public; a platform logo from lib_assets (PUT /asset/<k> with x-lib-key stores one)
 //   GET  /flags/titles                        x-flags-key; every title with its flag (the matcher's input)
 //   POST /flags                               x-flags-key; {flags:[{num,mb,dup_of,mb_hit}]} writes only what changed
@@ -23,7 +24,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-12-seasons";
+export const BUILD = "mh-lib-2026-10-15-midnight";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -34,6 +35,10 @@ const PL = (v) => (Number(v) === 2 ? 2 : 1);
 // lib_titles_seen (first_seen DESC) and filters, so a "newest first" page stops after `limit` rows
 // instead of sorting the whole catalogue (D1 bills every row read).
 const PLAY_SQL = (pl) => (PL(pl) === 2 ? "+playable BETWEEN 1 AND 2" : "playable=1");
+// SEARCH READS FROM THE WORD INDEX FIRST (Viktor, 2026-10-14). With a bare "playable=1" SQLite chose the playable
+// index and walked every playable title (6,112 rows read per search, measured on D1); the "+" keeps that index out,
+// so the search starts from the few titles the words match (5 rows read for "weapons"). Same answers.
+const SEARCH_PLAY = (pl) => (PL(pl) === 2 ? "+playable BETWEEN 1 AND 2" : "+playable=1");
 
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store", ...extra } });
@@ -49,7 +54,10 @@ const COLS = "num,slug,type,title,year,poster,overview,genres,language,country,r
  * because the phone itself merges MovieBox and Library results (LibMerge) and must still find every Library title.
  * One primary-key probe per candidate row, so a page still stops after `limit` rows.
  */
-const SHELF = "NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND (f.mb=1 OR f.dup_of IS NOT NULL))";
+// 2026-10-14 (Viktor): a title reaches the shelves only AFTER the matcher has asked MovieBox about it (checked > 0) and
+// found it missing there. Before, a title not yet asked counted as "not on MovieBox", so the ~13,000 movielinkbd posts
+// would have shown on the shelves for the days the matcher needs to ask about them all. Same 1,039 / 1,726 titles today.
+const SHELF = "EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND f.mb=0 AND f.dup_of IS NULL AND f.checked>0)";
 const NODUP = "NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND f.dup_of IS NOT NULL)";
 
 // ---------- shapes ----------
@@ -231,7 +239,7 @@ export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
   if (!words.length) return [];
   const run = async (match, n) => {
     const r = await db.prepare(
-      `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?) AND ${PLAY_SQL(pl)}${fam} AND ${NODUP} ORDER BY (lower(coalesce(aka, '')) LIKE ?) DESC,  (lower(title) LIKE ?) DESC, (playable=1) DESC, first_seen DESC LIMIT ?`,
+      `SELECT ${COLS} FROM lib_titles WHERE num IN (SELECT rowid FROM lib_fts WHERE lib_fts MATCH ?) AND ${SEARCH_PLAY(pl)}${fam} AND ${NODUP} ORDER BY (lower(coalesce(aka, '')) LIKE ?) DESC,  (lower(title) LIKE ?) DESC, (playable=1) DESC, first_seen DESC LIMIT ?`,
     ).bind(match, prefix, prefix, n).all();
     return r.results || [];
   };
@@ -321,6 +329,23 @@ export async function libOtt(db, pl = 1) {
 }
 
 /**
+ * FOR YOU WITHOUT A SCAN PER TITLE (Viktor, 2026-10-14). Only ~1,000 of the ~6,100 playable titles reach the shelves
+ * (MovieBox plays the rest), so the old "For you" query walked every playable title to find its 20: ~6,000 D1 rows per
+ * Library title opened (measured). The shelf list (number, kind, genres, language, first seen) is read once an hour per
+ * edge location and kept in the edge cache; a title page then reads its own row and its 20 picks (~21 rows).
+ */
+async function shelfPool(db, pl) {
+  const key = new Request(`https://lib-pool.moviehouse.internal/${BUILD}/${PL(pl)}`);
+  let cache = null;
+  try { cache = caches.default; } catch { cache = null; }
+  if (cache) { const hit = await cache.match(key).catch(() => null); if (hit) return hit.json(); }
+  const r = await db.prepare(`SELECT num, type, genres, language, first_seen FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ${SHELF} ORDER BY first_seen DESC`).all();
+  const rows = r.results || [];
+  if (cache) await cache.put(key, new Response(JSON.stringify(rows), { headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" } })).catch(() => {});
+  return rows;
+}
+
+/**
  * "For you" under a Library title: other playable titles of the same kind and language, most shared
  * genres first, newest among equals. Never the title itself.
  */
@@ -329,17 +354,23 @@ export async function libMore(db, num, pl = 1, limit = 20) {
   if (!t) return [];
   const genres = splitList(t.genres).slice(0, 4);
   const lang = (splitList((t.language || "").replace(/[&(]/g, ","))[0] || "").slice(0, 20);
-  const where = [`${PLAY_SQL(pl)}`, "adult=0", "num<>?", "type=?", SHELF];
-  const args = [num, Number(t.type)];
-  if (lang) { where.push("language LIKE ?"); args.push(`%${lang}%`); }
-  if (genres.length) { where.push("(" + genres.map(() => "genres LIKE ?").join(" OR ") + ")"); args.push(...genres.map((g) => `%${g}%`)); }
-  let rows = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${where.join(" AND ")} ORDER BY first_seen DESC LIMIT 80`).bind(...args).all()).results || [];
-  if (rows.length < 6 && lang) {
-    // a rare language: the same kind and language, any genre
-    const more = (await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND num<>? AND type=? AND language LIKE ? AND ${SHELF} ORDER BY first_seen DESC LIMIT 40`).bind(num, Number(t.type), `%${lang}%`).all()).results || [];
-    const seen = new Set(rows.map((r) => r.num));
-    rows = rows.concat(more.filter((r) => !seen.has(r.num)));
+  // the same choice the two queries below made before (newest 80 of the kind, language and a shared genre; a rare
+  // language: newest 40 of the kind and language), now made on the cached shelf list instead of a D1 scan
+  const has = (v, w) => (v || "").toLowerCase().includes(w.toLowerCase());
+  const pool = (await shelfPool(db, pl)).filter((r) => Number(r.num) !== Number(num) && Number(r.type) === Number(t.type));
+  const byLang = lang ? pool.filter((r) => has(r.language, lang)) : pool;
+  let picks = (genres.length ? byLang.filter((r) => genres.some((g) => has(r.genres, g))) : byLang).slice(0, 80);
+  if (picks.length < 6 && lang) {
+    const seen = new Set(picks.map((r) => r.num));
+    picks = picks.concat(byLang.slice(0, 40).filter((r) => !seen.has(r.num)));
   }
+  const wantG = new Set(genres.map((g) => g.toLowerCase()));
+  const sharedG = (r) => splitList(r.genres).filter((g) => wantG.has(g.toLowerCase())).length;
+  picks.sort((a, b) => sharedG(b) - sharedG(a) || Number(b.first_seen || 0) - Number(a.first_seen || 0));
+  const top = picks.slice(0, limit).map((r) => Number(r.num));
+  if (!top.length) return [];
+  const got = new Map(((await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE num IN (${top.map(() => "?").join(",")})`).bind(...top).all()).results || []).map((r) => [Number(r.num), r]));
+  let rows = top.map((n) => got.get(n)).filter(Boolean);
   const want = new Set(genres.map((g) => g.toLowerCase()));
   const shared = (r) => splitList(r.genres).filter((g) => want.has(g.toLowerCase())).length;
   rows.sort((a, b) => shared(b) - shared(a) || Number(b.first_seen || 0) - Number(a.first_seen || 0));
@@ -359,6 +390,25 @@ export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30
   const r = await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE ${where.join(" AND ")} ORDER BY first_seen DESC LIMIT ? OFFSET ?`).bind(...args, limit + 1, off).all();
   const rows = r.results || [];
   return { items: rows.slice(0, limit).map((x) => itemOf(x)), page, hasMore: rows.length > limit };
+}
+
+/**
+ * MIDNIGHT: THE LIBRARY'S 18+ TITLES (owner, 2026-10-14: cinefreak and movielinkbd 18+ "midnight এ রাখবেন"). Every other
+ * list leaves adult=1 out; this one lists only them, newest first, for the app's Midnight tab (never shown in family
+ * mode; the gateway answers family=1 with nothing). A title MovieBox already plays (mb=1) or a weaker second copy
+ * (dup_of) is left out like on the shelves, but a title the matcher has not asked about yet is shown: adult titles are
+ * few and Midnight is their only place. Cost (measured on D1, 2026-10-15): the (playable, adult, first_seen) index,
+ * 62 rows read for a page of 30 with pl=1, 101 with pl=2; the gateway keeps each page 10 min at the edge.
+ */
+export async function libAdult(db, { page = 1, limit = 30, pl = 1 }) {
+  const lim = Math.min(30, Math.max(1, Number(limit) || 30));
+  const off = Math.max(0, (Math.max(1, Number(page) || 1) - 1) * lim);
+  const play = PL(pl) === 2 ? "playable IN (1,2)" : "playable=1";
+  const r = await db.prepare(
+    `SELECT ${COLS} FROM lib_titles WHERE ${play} AND adult=1 AND NOT EXISTS (SELECT 1 FROM lib_flags f WHERE f.num=lib_titles.num AND (f.mb=1 OR f.dup_of IS NOT NULL)) ORDER BY first_seen DESC, num DESC LIMIT ? OFFSET ?`,
+  ).bind(lim + 1, off).all();
+  const rows = r.results || [];
+  return { items: rows.slice(0, lim).map((x) => itemOf(x)), page: Math.max(1, Number(page) || 1), hasMore: rows.length > lim };
 }
 
 // ---------- ingest ----------
@@ -583,6 +633,7 @@ export default {
           type: url.searchParams.get("type") || "", page: Math.max(1, Number(url.searchParams.get("page") || 1)), limit, pl,
         }), 200, SHORT);
       }
+      if (fn === "adult") return json(await libAdult(db, { page: Math.max(1, Number(url.searchParams.get("page") || 1)), limit, pl }), 200, SHORT);
       return json({ error: "not_found" }, 404);
     } catch (e) {
       return json({ error: "lib_error", message: String(e?.message || e).slice(0, 200) }, 500);

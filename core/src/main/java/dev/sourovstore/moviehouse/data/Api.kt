@@ -159,6 +159,14 @@ object Api {
         )
 
     /**
+     * Midnight's "Library 18+" (owner, 2026-10-14): the Library's adult titles (cinefreak and movielinkbd 18+ posts),
+     * newest first, 30 a page. Drawn only on the Midnight tab, which family mode never shows; the gateway answers an
+     * empty page to family=1 as a second lock.
+     */
+    suspend fun libAdult(page: Int = 1, limit: Int = 30): Row =
+        json.decodeFromString(get("/v1/lib/adult?page=$page&limit=$limit" + fam()))
+
+    /**
      * The one Library title that is the same work as a MovieBox title — same name, same kind,
      * year within one, same language — or null. Null is the honest answer whenever there is doubt.
      */

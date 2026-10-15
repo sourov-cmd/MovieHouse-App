@@ -353,6 +353,10 @@ private fun MbHomePage(
                 // "New in MovieHouse Library" sits under the "Netflix WWE Live & Replay" shelf
                 // (owner, 2026-10-09: "New In MovieHouse Library এরগুলো আমাদের Netflix WWE Live
                 // & Replay এর নিচে থাকুক"); a tab without that shelf shows it after its last one.
+                // MIDNIGHT'S "LIBRARY 18+" (owner, 2026-10-14: cinefreak and movielinkbd 18+ "midnight এ রাখবেন"): the
+                // Library's adult titles, one row under Midnight's first shelf, "See all" opens their grid. Only where the
+                // Midnight tab itself is allowed (adultOnHome: family mode off, consent and age given).
+                val libAdultHere = Sources.library && tabId == "adult" && Settings.adultOnHome()
                 val libAfter = if (!libHere) -1 else shelves.indexOfFirst { it.title.contains("WWE", ignoreCase = true) }
                     .let { if (it >= 0) it else shelves.lastIndex }
                 itemsIndexed(shelves) { i, r ->
@@ -372,7 +376,9 @@ private fun MbHomePage(
                         MbRail(r, onOpen) { opened -> openRail = opened }
                     }
                     if (i == libAfter) LibraryNewRow(tabId, onOpen)
+                    if (i == 0 && libAdultHere) LibraryAdultRow(onOpen, onOpenPlatform)
                 }
+                if (libAdultHere && shelves.isEmpty()) item(key = "lib-adult") { LibraryAdultRow(onOpen, onOpenPlatform) }
                 if (libHere && shelves.isEmpty()) item(key = "lib-new:$tabId") { LibraryNewRow(tabId, onOpen) }
                 item { Spacer(Modifier.height(bottomInset + 96.dp)) }
             }
@@ -1234,6 +1240,34 @@ private fun MbRail(
         }
     }
 }
+
+/** Midnight's "Library 18+" row (see Api.libAdult): the first page, kept while the screen lives; "See all" opens the grid. */
+@Composable
+private fun LibraryAdultRow(onOpen: (Card) -> Unit, onOpenAll: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit) {
+    val cards = MbHomeMemory.libraryRows
+    LaunchedEffect(Unit) {
+        if (cards.containsKey(LIB_ADULT_KEY)) return@LaunchedEffect
+        val got = runCatching { Api.libAdult(page = 1) }.getOrNull()?.items.orEmpty()
+            .filter { !Settings.hidden(it.adult, it.mature, it.unrated) }
+        cards[LIB_ADULT_KEY] = got
+    }
+    val list = cards[LIB_ADULT_KEY].orEmpty()
+    if (list.isEmpty() || !Settings.adultOnHome()) return
+    Column {
+        Spacer(Modifier.height(18.dp))
+        Box {
+            dev.sourovstore.moviehouse.ui.detail.ForYouRow(list, "Library 18+", onOpen)
+            Text(
+                "See all",
+                color = Color(0xFFB3B3B3), fontSize = 13.sp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 16.dp)
+                    .clickable { onOpenAll(dev.sourovstore.moviehouse.data.LibPlatform(dev.sourovstore.moviehouse.ui.library.LIB_ADULT_SLUG, "Library 18+")) },
+            )
+        }
+    }
+}
+
+private const val LIB_ADULT_KEY = "midnight-lib-18plus"
 
 /**
  * "New in MovieHouse Library": the newest titles of the catalog's second source, from the gateway
