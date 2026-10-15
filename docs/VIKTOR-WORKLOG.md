@@ -243,3 +243,14 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - Run 38724028019: fslfix reset 225; browser round 300 → r2 91, v2 186 (149 are 480p adult = by design, not opened), expired 14, wall:relay 6, gd 3. State export n4: 409 new r2 files since 11:00Z, 0 decoys, size-off rate 0.7% (old 0.8%), name-mismatch 2.0% (old 2.9%, alternate titles).
 - Probe 38731489038: v2 1080p pages offer only Instant/V2/Resumable (no FSL) → no R2 copy, v2 correct. "relay: not an R2 link" = FSL redirects straight to decoy `CINEFREAK.NET - Watch Online (HD).mp4` → correctly refused.
 - D1 12:03Z: cf adult playable 216 (from 47), cf playable 6759. Backfill 38724131343 running on 1cf9d6a.
+
+## 2026-10-15 17:50Z — backfill 38724131343 result, final checks before the owner report (Viktor)
+- Backfill 38724131343 (1cf9d6a, 10:59→17:15Z) success. Browser rounds of 300 each: r2 resolved per round 48–251 (≈2,700 files total), v2 the rest (Drive-only/480p adult by design), expired 33 left (re-read path), wall:relay 3, wall:moment 37 (CF challenge, retried after 6 h), wall:nobuttons ~17.
+- Push stopped at the daily D1 budget from 15:46Z (cinefreak LIB_DAILY_ROWS 45000): 157 cinefreak titles wait for 00:00Z. mlbd (40k/day share) used its budget too: 1,178 titles waiting at 15:01Z (872 ready at 11:46Z ≈ 40k est rows ≈ 1 day). mlbd state: 1,991 playable titles, 816 pushed.
+- Real D1 usage (CF GraphQL d1AnalyticsAdaptiveGroups): moviehouse-lib 10-15 rowsWritten 57,916 (est. 85k → factor 4 is conservative), rowsRead 2.48M; moviehouse-store 10-13 rowsRead 5.81M → 10-15 0.65M (website Coming soon), rowsWritten 10-14 85,170 (watch).
+- D1 17:41Z (temp/meas3.py): cf titles 10,970, playable 6,877, adult 219, **adult playable 217** (baseline 47); mlbd 828/828, adult 13; files 48,506, r2 22,613. Platforms: Netflix 474, Prime 719, JioHotstar 258, ZEE5 112, Hoichoi 182, Chorki 74.
+- Gateway play with the owner's account (temp/gwfull.py, browser UA ranged GET): Papa's Friend, Monamour, Parthenope (4 files), Yowayowa Sensei, Swimming Pool (3), Dil Padosi, Hollywood Arts, The Diplomat S4 (2) — 18/18 files 206, MKV magic 1a45dfa3, Content-Range total == bytes, file names match titles.
+- /v1/lib/adult p1/p2 30/30 adult, hasMore; family=1 → 0; /v1/lib/new 0 adult; family search adult 0.
+- Freshness: cinefreak homepage top 20 vs D1: 14 in app; Jailer 2, Crystal Lake, The Secret of Devkaali, Marvel's The Punisher, Return of the Jedi wait in the push queue (budget). Both crawlers self-chain hourly (sync 38775766815, mlbd 38759633958 running).
+- HK server still unreachable (port closed) → 1.2.52 not emulator-tested; diff vs emulator-tested 1.2.51 = SearchScreen.kt Family filter (9 lines) + version/whatsnew.
+- Next: 00:40Z 10-16 re-check those titles + mlbd 2100015649 after budget reset.
