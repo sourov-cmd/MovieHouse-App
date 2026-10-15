@@ -224,3 +224,10 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - Fix lib-index a53374c: `_unwrap` follows generate.php's redirect (direct line, then proxy lanes; never stores a newgo32 code; a page whose link does not redirect fails and is retried in 6 h); one-time `genfix` (meta key) deletes the 620 decoy files and re-reads the 219 pages; cmd_bresolve also takes host 'unknown' (res_err NULL); a browser 'unknown' result is marked `browser: no known button` so it is not retaken every run; plain resolve stands down when its 5 probes are all wall/unknown (saves ~30 min per run for the browser). Local check: new parser on 3 cached 18+ pages + live Sing Naked page → 62-char codes, exactly the ones the probe proved.
 - Browser queue after genfix: 7,347 files (2,052 are 480p → instant 'v2', not opened). Backfill sync dispatched: run 38679828349 (minutes 330) on a53374c, queued behind hourly run 38678081135.
 - movielinkbd: run 38646355619 (a96d550, 22:15–03:46Z) re-read all; D1 now 666 titles, 666 playable, 13 adult. The film-like resend (4bc91b6) runs in 38666311830 (394797b, started ~03:46Z); 2100015649 still tv/0 sources until then.
+
+## 2026-10-15 05:45Z — check (Viktor)
+- Hourly 38678081135 (old code 61f2e0b): plain resolve 1500+1204 files, push 0, no browser pass — confirms why a53374c's stand-down was needed.
+- Backfill 38679828349 (a53374c) running since 04:38Z; first push at 05:20Z: 55 cinefreak titles, all playable, 0 adult. Logs only after it ends (~10:15Z).
+- D1 05:40Z: cf titles 10789, playable 6588, adult 50 (47 playable); mlbd 782/782 (was 666); files r2 21654; Hoichoi 182, Chorki 73.
+- mlbd 38666311830 printed `[reset] 12 film-like series will be sent again as films`, but mlbd's push stopped at its daily estimate (38,936 of 40,000 est. rows; real CF3 D1 writes today 32,260). Push order is newest first, so the 12 (incl. 2100015649 Ek Anjaan Rishtey Ka Guilt 5, still tv/0 sources) go out after 00:00Z. Not forced: the budget is the D1 safety limit.
+- HK test server still unreachable.
