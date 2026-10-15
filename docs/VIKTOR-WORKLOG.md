@@ -203,3 +203,7 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - Gateway check (/v1/lib/ott, /v1/lib/browse paged to the end): counts match D1, no duplicates, 0 adult. Three newly shown MovieBox-covered titles (Enna Vilai, Practical Magic, Welcome to Samdal-ri) play from R2 via /v1/play.
 - Crawler lib-index 61f2e0b: Hoichoi/Chorki card badges (the source's own category filing) join the page's platforms: 178 titles (140 Hoichoi). REFINE_V 2 re-sends ~195 refined titles once; the worker rewrites only those whose hash moved (~146).
 - Not done (accuracy): mlbd posts carry no platform at all; MovieBox titles are not added to platform pages (the platform page is Library-only and a TMDB provider list does not prove a title plays).
+
+## 2026-10-15 01:55Z — Family Mode search leak + share page
+- Family search "Young Girl" (test phone, 1.2.51) listed Young Mother / Young Aunt 3 / A Real Young Girl. Cause: SearchScreen merged MovieBox (origin) cards without Settings.hidden(); every shelf filters it, search did not (only the Library half did). Fix on viktor/midnight-2026-10-15 6c19d72 (first page + loadMore; paging continues when Family Mode empties a page). Needs the next test build (1.2.52) + emulator check. Gateway /v1/search?family=1 answered 500 once then 200 (cold certificate look-ups); the app fails closed there.
+- mh-share live c8787bfb (rollback 64370d1c): WEB_LIVE=false, no "Watch on the web" while moviehouse.cyou is Coming soon. Repo gateway/share/worker.js had lagged live (no web button at all); now = live.
