@@ -261,3 +261,11 @@ Next check: first run on 85c479d (≈02:02Z): "[layouts] N pages…" line, then 
 - Run 38785554831: 480p page = only FAST CLOUD [V2] / Instant Download / Instant Download [V2] / Cloud [Resumable] (no FSL) → v2. 720p and 1080p → r2. Pushed num 2000058578: ok, written=6.
 - Verified with the owner's account through the gateway: 4/4 files return 206, MKV magic 1a45dfa3, Content-Range total == bytes, file names "Jailer 2 (2026) HDTC-V2 … 720p / 1080p / HQ-Rip 1080p / HQ 1080p". Search "Jailer 2" returns it first. D1: playable=1, adult=0.
 - 480p across the cinefreak state (export 11:46Z): 3 of ~13,900 480p files have a lasting R2 copy; the rest are Drive (gu/gdid) or V2, i.e. temporary links.
+
+### 2026-10-16 ~01:05Z — post-reset check (Viktor)
+- D1 write budget reset 00:00Z. cinefreak sync 38830340292 pushed at 00:44:51Z: Return of the Jedi (2000058580), Marvel's The Punisher (2000058582), The Secret of Devkaali (2000058597), Crystal Lake (2000058599) are in D1 with playable=1; gwfull through the owner's account: all files 206, MKV magic 1a45dfa3, sizes equal.
+- Jailer 2 (2000058578) unchanged since one.yml (5 files, 4 r2, playable=1).
+- mlbd run 38823323495 pushed 294/1514 at 00:13Z (est 13,128 rows); mlbd titles in D1 828 -> 1,122. Next runs continue within the 40,000 est budget.
+- PROBLEM FOUND: the 12 "film-like series" reset at 04:36Z 10-15 (resend_filmlike_once) never got pushed (budget used up on 10-15), so 11 mlbd titles in the app were type=2 with only season-NULL files = shown but unplayable (incl. Ek Anjaan Rishtey Ka Guilt 5, measured: no sources as tv s1e1 nor movie).
+- FIX (server-side, D1 moviehouse-lib): UPDATE lib_titles SET type=1 for those 11 nums (bots/moviehouse/scripts/fix_filmlike.py; rollback SQL saved: SET type=2 for the same nums). No lib_episodes rows existed. This is the same thing the crawler's next push of these titles does (payload as_film, hash ":m").
+- Verified after: 10/10 nums play as movie via gateway (206, MKV, sizes equal). 2100015649 still served the cached empty answer (my own pre-check cached it, TTL 1 h) -> recheck ~02:00Z.
