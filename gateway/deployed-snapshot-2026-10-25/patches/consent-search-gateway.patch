@@ -1,0 +1,25 @@
+diff --git a/snapshot/lib.js b/mod_lib.mjs
+index 1c4a82a..07b556d 100644
+--- a/snapshot/lib.js
++++ b/mod_lib.mjs
+@@ -104,11 +104,19 @@ export function detail(it) {
+ export async function routeLibSearch(env, url) {
+   const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
+   if (q.length < 2) return json({ query: q, page: 1, totalPages: 1, results: [] });
+   const family = url.searchParams.get("family") === "1";
+-  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => siteSoft(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
++  // 18+ CONSENT RIDES THE SAME QUERY AS FAMILY MODE (owner, 2026-10-24)
++  // "Adult কন্টেন্ট ইউজার চালু না করলেও সার্চ থেকে শুরু করে যেকোনো যায়গায় দেখাবে না".
++  // The app sends adult=1 only when all three consent locks are open (Api.fam → Settings.adultOnHome);
++  // every other caller — an old build, a bot, a stray URL — gets adult rows filtered HERE at the
++  // gateway, so the rule holds even before the index worker learns the flag. The consent flag is
++  // part of the cache key: a consenting and a non-consenting phone never share an answer.
++  const adultOk = url.searchParams.get("adult") === "1" && !family;
++  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:${adultOk ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => siteSoft(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
+   let results = (r?.items || []).map(card);
+   if (family) results = results.filter((c) => !c.adult && !c.mature && !c.unrated);
++  else if (!adultOk) results = results.filter((c) => !c.adult);
+   return json({ query: q, page: 1, totalPages: 1, results }, 200, { "cache-control": "public, max-age=600" });
+ }
+ 
+ export async function routeLibNew(env, url) {

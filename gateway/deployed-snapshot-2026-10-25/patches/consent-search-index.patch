@@ -1,0 +1,35 @@
+diff --git a/snapshot/lib-worker.js b/post_lib-worker.mjs
+index 6d034bd..05369f1 100644
+--- a/snapshot/lib-worker.js
++++ b/post_lib-worker.mjs
+@@ -227,12 +227,17 @@ const fitOf = (w, titleWords) => Math.max(0, ...titleWords.map((t) => (t.startsW
+  *   3. a spelling pass for Bangla names written in English several ways ("Saptadinger" / "Saptadingar",
+  *      "Opekkha" / "Opekkhay"): each long word cut to its first 60% as a prefix, then every typed word must be
+  *      at least 72% like a word of the title.
+  */
+-export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
++export async function libSearch(db, q, limit = 30, family = false, pl = 1, adultOk = false) {
+   const needle = (q || "").trim();
+   if (needle.length < 2) return [];
+-  const fam = family ? " AND adult=0" : "";
++  // 18+ CONSENT IS DECIDED HERE, NOT ON THE SCREEN (owner, 2026-10-24):
++  // "Adult কন্টেন্ট ইউজার চালু না করলেও সার্চ থেকে শুরু করে যেকোনো যায়গায় দেখাবে না".
++  // The app sends adult=1 only when all three consent locks are open; Family Mode always
++  // overrides it. Every other caller — an old build, a bot, a stray URL — gets adult rows
++  // refused by default (fail closed).
++  const fam = (family || !adultOk) ? " AND adult=0" : "";
+   // D1 refuses a LIKE pattern over 50 bytes ("LIKE or GLOB pattern too complex": every query of 50+ letters answered
+   // 500, audit 2026-10-12); the ranking only needs the start of the name.
+   const prefix = `${normTitle(needle).slice(0, 40)}%`;
+   const words = normTitle(needle).split(" ").filter(Boolean).slice(0, 8);
+@@ -652,9 +657,9 @@ export default {
+     const pl = PL(url.searchParams.get("pl"));
+     try {
+       if (fn === "search") {
+         const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
+-        return json({ items: q ? await libSearch(db, q, limit, url.searchParams.get("family") === "1", pl) : [] }, 200, SHORT);
++        return json({ items: q ? await libSearch(db, q, limit, url.searchParams.get("family") === "1", pl, url.searchParams.get("adult") === "1") : [] }, 200, SHORT);
+       }
+       if (fn === "title") {
+         if (!(num >= LIB_BASE)) return json({ error: "bad_num" }, 400);
+         const item = await libTitle(db, num);
