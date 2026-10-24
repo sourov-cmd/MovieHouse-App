@@ -107,6 +107,41 @@ fun DownloadsScreen(
             )
         }
 
+        // DELETE EVERYTHING AT ONCE, SAFELY (owner, 2026-10-24)
+        // -----------------------------------------------------------------------------
+        // *"অনেক কয়টা ভিডিও ডিলিট করা একসাথে"* crashed the old path — one service start per
+        // tap, five taps in a row. One "Delete all" here walks the shelf once and hands the
+        // engine one removal per file with every step caught, so a shelf-full leaves in a
+        // single motion. Two taps: the first asks, the second does.
+        var confirmClear by remember { mutableStateOf(false) }
+        if (items.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 2.dp)) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (confirmClear) "Tap again to delete everything" else "Delete all",
+                    color = MhRed, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clickable {
+                            if (!confirmClear) {
+                                confirmClear = true
+                            } else {
+                                confirmClear = false
+                                for (d in items) {
+                                    val meta = DownloadMeta.fromBytes(d.request.data)
+                                    PosterStore.forget(context, d.request.id)
+                                    Downloads.remove(context, d.request.id)
+                                    if (meta != null) scope.launch {
+                                        runCatching {
+                                            DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                )
+            }
+        }
         val remote = DownloadSync.elsewhere
         if (items.isEmpty() && remote.isEmpty()) {
             Column(
