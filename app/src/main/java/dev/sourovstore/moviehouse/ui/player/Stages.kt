@@ -535,11 +535,11 @@ fun MiniWindow(onOpen: () -> Unit) {
      * went to sleep over the running sound after the system timeout. Awake while the
      * film really plays ([PlaybackHost.playing]), asleep with it; no extra tapping.
      */
+    val activityWindow = (LocalContext.current as? android.app.Activity)?.window
     DisposableEffect(PlaybackHost.playing) {
-        val window = (LocalContext.current as? android.app.Activity)?.window
-        if (PlaybackHost.playing) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        if (PlaybackHost.playing) activityWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // THE WINDOW IS THE SHAPE OF THE FILM (owner, 2026-09-18)
