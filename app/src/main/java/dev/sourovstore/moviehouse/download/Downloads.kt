@@ -396,8 +396,29 @@ object Downloads {
     }
 
     fun remove(context: Context, id: String) {
-        DownloadService.sendRemoveDownload(context, MhDownloadService::class.java, id, false)
-        OfflineSubs.remove(context, id)
+        /*
+         * DELETING MUST NOT DEPEND ON STARTING A SERVICE (owner, 2026-10-24)
+         * =============================================================================
+         * *"অনেক কয়টা ভিডিও ডিলিট করতে গেলে অ্যাপ ক্রাস করে"* — deleting one was fine, deleting
+         * several quickly was not. The old path sent every delete through
+         * `DownloadService.sendRemoveDownload`, which is a service start per tap: delete five
+         * rows in ten seconds and the shelf has asked Android to start the service five times,
+         * and the service stops itself after each removal — five starts and five stops in a
+         * row, a churn Android does not have to tolerate (a refused start on a settling process
+         * is an IllegalStateException the old code did not catch, and an ANR while the disk
+         * clears a large file is the "kicked out of the app" the shelf has been blamed for).
+         *
+         * The engine lives in this process, so the manager is nearly always here and the
+         * removal goes through it directly — one call, off the UI thread's critical path,
+         * each failure caught on its own. The service route stays only for the rare case the
+         * manager is not here (the process restarted while the service survived).
+         */
+        runCatching {
+            val m = managerRef
+            if (m != null) m.removeDownload(id)
+            else DownloadService.sendRemoveDownload(context, MhDownloadService::class.java, id, false)
+        }
+        runCatching { OfflineSubs.remove(context, id) }
         failed.remove(id)
         revision += 1
     }
