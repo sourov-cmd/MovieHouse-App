@@ -1090,13 +1090,22 @@ fun ClipsScreen(
         }
         LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(500)
-            while (true) {
+            /*
+             * THE HAND STEPS ASIDE BY ITSELF (owner, 2026-10-24)
+             * -----------------------------------------------------------------------------
+             * *"Preview দেখায় সেটা মনে হয় বারবার দেখাতেই থাকে"* — the hand used to loop until the
+             * viewer tapped something, and a viewer who only wanted to watch read that as a bug.
+             * Now it plays twice — enough to learn the gesture — and then closes itself exactly
+             * as a tap would, one time, for ever.
+             */
+            repeat(2) {
                 // In step with the hand: it presses at 14% of a cycle and is at the top by 62%.
                 kotlinx.coroutines.delay((CLIPS_COACH_CYCLE_MS * 0.14f).toLong())
                 runCatching { pager.animateScrollBy(peekPx, androidx.compose.animation.core.tween((CLIPS_COACH_CYCLE_MS * 0.46f).toInt())) }
                 runCatching { pager.animateScrollBy(-peekPx, androidx.compose.animation.core.tween((CLIPS_COACH_CYCLE_MS * 0.30f).toInt())) }
                 kotlinx.coroutines.delay((CLIPS_COACH_CYCLE_MS * 0.10f).toLong())
             }
+            Settings.markClipsCoachDone()
         }
         LaunchedEffect(pager.currentPage) { if (pager.currentPage != startPage) Settings.markClipsCoachDone() }
         ClipsSwipeCoach(
