@@ -164,10 +164,17 @@ const fitOf = (w, titleWords) => Math.max(0, ...titleWords.map((t) => (t.startsW
  *      "Opekkha" / "Opekkhay"): each long word cut to its first 60% as a prefix, then every typed word must be
  *      at least 72% like a word of the title.
  */
-export async function libSearch(db, q, limit = 30, family = false, pl = 1) {
+export async function libSearch(db, q, limit = 30, family = false, pl = 1, adultOk = false) {
   const needle = (q || "").trim();
   if (needle.length < 2) return [];
-  const fam = family ? " AND adult=0" : "";
+  // THE SERVER, NOT THE SCREEN, DECIDES WHO SEES 18+ (owner, 2026-10-24)
+  // "Adult কন্টেন্ট ইউজার চালু না করলেও সার্চ থেকে শুরু করে যেকোনো যায়গায় দেখাবে না".
+  // Family Mode is one lock; the other is the app's own 18+ consent (all three locks open —
+  // see Settings.adultOnHome). The app carries that consent as adult=1, and EVERY other
+  // caller — an old build, a bot, a stray URL — lands on the same default: adult=0 rows only.
+  // The shelves (new/browse/ott/more/match) have always walked this way; only search used to
+  // show an adult title to whoever typed a word of its name.
+  const fam = (family || !adultOk) ? " AND adult=0" : "";
   const prefix = `${normTitle(needle)}%`;
   const words = normTitle(needle).split(" ").filter(Boolean).slice(0, 8);
   if (!words.length) return [];
@@ -429,7 +436,7 @@ export default {
     try {
       if (fn === "search") {
         const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
-        return json({ items: q ? await libSearch(db, q, limit, url.searchParams.get("family") === "1", pl) : [] }, 200, SHORT);
+        return json({ items: q ? await libSearch(db, q, limit, url.searchParams.get("family") === "1", pl, url.searchParams.get("adult") === "1") : [] }, 200, SHORT);
       }
       if (fn === "title") {
         if (!(num >= LIB_BASE)) return json({ error: "bad_num" }, 400);

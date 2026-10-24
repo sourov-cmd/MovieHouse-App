@@ -82,11 +82,13 @@ test("ingest writes a series with its episodes", async () => {
   assert.equal(r2.written, 3);
 });
 
-test("adult category marks the title; family search and the shelves hide it", async () => {
+test("adult category marks the title; no consent flag, no adult title — in search either", async () => {
   await ingestTitle(LIB, adult, 1006);
   assert.equal(db.prepare("SELECT adult FROM lib_titles WHERE num=?").get(2000000001).adult, 1);
-  assert.equal((await libSearch(LIB, "secret night", 10, true)).length, 0);
-  assert.equal((await libSearch(LIB, "secret night", 10, false)).length, 1);
+  assert.equal((await libSearch(LIB, "secret night", 10, true)).length, 0, "family mode hides it");
+  assert.equal((await libSearch(LIB, "secret night", 10, false)).length, 0, "owner 2026-10-24: without the app's adult=1 the index refuses adult rows even with Family Mode off");
+  assert.equal((await libSearch(LIB, "secret night", 10, false, 1, true)).length, 1, "adult=1 — the 18+ locks are open — shows it");
+  assert.equal((await libSearch(LIB, "secret night", 10, true, 1, true)).length, 0, "family mode still wins over adult=1");
   assert.ok((await libNew(LIB, 10)).every((x) => x.num !== 2000000001));
 });
 

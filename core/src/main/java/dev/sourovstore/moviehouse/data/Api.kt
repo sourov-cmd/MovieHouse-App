@@ -51,9 +51,21 @@ object Api {
             .build()
     }
 
-    /** Family Mode is enforced server side as well as in the UI, so it cannot be bypassed. */
-    private fun fam(first: Boolean = false) =
-        if (Settings.familyMode) (if (first) "?family=1" else "&family=1") else ""
+    /**
+     * The consent the phone and TV carry on every gateway ask.
+     *
+     * Family Mode is enforced server side as well as in the UI, so it cannot be bypassed.
+     * The 18+ consent is now the same: [adultOnHome]'s three locks open, and the app says so
+     * explicitly with `adult=1`; the library index refuses adult titles to every caller that
+     * does not (owner's rule, 2026-10-24 — Adult কন্টেন্ট ইউজার চালু না করলেও সার্চ থেকে
+     * শুরু করে যেকোনো যায়গায় দেখাবে না). Public so the rule is testable where it lives.
+     */
+    fun fam(first: Boolean = false): String =
+        when {
+            Settings.familyMode -> (if (first) "?" else "&") + "family=1"
+            Settings.adultOnHome() -> (if (first) "?" else "&") + "adult=1"
+            else -> ""
+        }
 
     /**
      * One retry on a 5xx, because a 5xx from this gateway is not a verdict about the title.

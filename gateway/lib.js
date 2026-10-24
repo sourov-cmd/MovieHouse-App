@@ -93,7 +93,12 @@ export async function routeLibSearch(env, url) {
   const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
   if (q.length < 2) return json({ query: q, page: 1, totalPages: 1, results: [] });
   const family = url.searchParams.get("family") === "1";
-  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => site(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
+  // 18+ consent rides the same query as Family Mode: the app sends adult=1 only when all
+  // three consent locks are open, the index (lib-worker) filters adult rows otherwise.
+  // The consent flag is part of the cache key, so a consenting and a non-consenting phone
+  // can never be handed each other's answer.
+  const adultOk = url.searchParams.get("adult") === "1" && !family;
+  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:${adultOk ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => site(env, "search", { q, limit: 30, family: family ? 1 : 0, adultOk: adultOk ? 1 : 0 }));
   let results = (r?.items || []).map(card);
   if (family) results = results.filter((c) => !c.adult && !c.mature && !c.unrated);
   return json({ query: q, page: 1, totalPages: 1, results }, 200, { "cache-control": "public, max-age=600" });
