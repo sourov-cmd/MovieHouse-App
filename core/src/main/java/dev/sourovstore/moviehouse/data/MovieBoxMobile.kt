@@ -753,9 +753,12 @@ object MovieBoxMobile {
      * headers off the wire, so "the Content-Type really arrives on a GET" is a checked
      * fact rather than a belief about OkHttp. See MovieBoxWireHeaderTest.
      */
-    fun call(cfg: Cfg, host: String, pathWithQuery: String, method: String, body: String?): Answer {
+    fun call(cfg: Cfg, host: String, pathWithQuery: String, method: String, body: String?, signPath: String? = null): Answer {
         val ts = System.currentTimeMillis()
-        val sig = signature(cfg.signKey, canonical(method, ts, body, pathWithQuery), cfg.sigVersion, ts)
+        // [signPath] lets the signature name a different string from the one on the wire:
+        // their server canonicalises over the DECODED query, so a keyword with a space is
+        // signed raw while the URL itself is sent percent-encoded. See [searchSuggest].
+        val sig = signature(cfg.signKey, canonical(method, ts, body, signPath ?: pathWithQuery), cfg.sigVersion, ts)
         val b = Request.Builder().url(host + pathWithQuery)
         for ((name, value) in headersFor(cfg, ts, sig, tokenOf(cfg))) b.header(name, value)
         // Bytes, not String: String.toRequestBody would append "; charset=utf-8".
@@ -771,10 +774,10 @@ object MovieBoxMobile {
     }
 
     /** Tries the host that worked last, then the rest of the pool. */
-    private fun rotateOnce(cfg: Cfg, pathWithQuery: String, method: String, body: String?): Pair<String, JSONObject>? {
+    private fun rotateOnce(cfg: Cfg, pathWithQuery: String, method: String, body: String?, signPath: String? = null): Pair<String, JSONObject>? {
         val order = (listOfNotNull(goodHosts[cfgKey(cfg)]) + cfg.hosts).distinct()
         for (host in order) {
-            val a = call(cfg, host, pathWithQuery, method, body)
+            val a = call(cfg, host, pathWithQuery, method, body, signPath)
             if (a.code == 200 && a.body != null) {
                 val j = runCatching { JSONObject(a.body) }.getOrNull() ?: continue
                 if (j.optInt("code", 0) == 0) {
@@ -805,27 +808,29 @@ object MovieBoxMobile {
      */
     private fun rotate(
         cfg: Cfg, pathWithQuery: String, method: String, body: String?, heal: Boolean = true,
+        signPath: String? = null,
     ): Pair<String, JSONObject>? {
         // The page's own shelves are kept on disk and served from there with no connection
         // — see OfflineShelves. Everything else behaves exactly as before.
-        if (!OfflineShelves.eligible(pathWithQuery)) return rotateLive(cfg, pathWithQuery, method, body, heal)
+        if (!OfflineShelves.eligible(pathWithQuery)) return rotateLive(cfg, pathWithQuery, method, body, heal, signPath)
         val k = OfflineShelves.key(method, pathWithQuery, body)
         fun fromDisk(): Pair<String, JSONObject>? =
             OfflineShelves.get(k)?.let { t -> runCatching { JSONObject(t) }.getOrNull() }?.let { "disk" to it }
         if (!Connectivity.online) return fromDisk()
-        val got = rotateLive(cfg, pathWithQuery, method, body, heal)
+        val got = rotateLive(cfg, pathWithQuery, method, body, heal, signPath)
         if (got != null) { OfflineShelves.put(k, got.second.toString()); return got }
         return if (lastHttp == -1) fromDisk() else null
     }
 
     private fun rotateLive(
         cfg: Cfg, pathWithQuery: String, method: String, body: String?, heal: Boolean = true,
+        signPath: String? = null,
     ): Pair<String, JSONObject>? {
-        val got = rotateOnce(cfg, pathWithQuery, method, body)
+        val got = rotateOnce(cfg, pathWithQuery, method, body, signPath)
         if (got != null) return got
         if (heal && lastHttp == 401) {
             tokens.remove(cfgKey(cfg))
-            if (mintToken(cfg)) return rotateOnce(cfg, pathWithQuery, method, body)
+            if (mintToken(cfg)) return rotateOnce(cfg, pathWithQuery, method, body, signPath)
         }
         return null
     }
@@ -927,7 +932,27 @@ object MovieBoxMobile {
             val kw = keyword.trim()
             if (!cfg.usable || kw.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
             val base = cfg.path("searchSuggest", "/wefeed-mobile-bff/subject-api/search-suggest")
-            val r = rotate(cfg, "$base?keyword=$kw", "GET", null) ?: return@withContext emptyList()
+            /*
+             * THE SPACE THAT ATE THE SUGGESTIONS (owner, 2026-10-24)
+             * =============================================================================
+             * *"Music এ কোনো গান সার্চ করতে গেলে টাইপ করার সাথে সাথেই সেই অনুযায়ী সাজেস্ট করে না"*.
+             * A song's name is two or three words, and the keyword went into the URL raw. Measured
+             * live on 2026-10-25 with the app's own signing: "keyword=tup" answers 200 with words,
+             * while "keyword=arijit singh" is refused **407 Signature invalid on every host** —
+             * the space reaches the wire raw, their server reads the request target only up to
+             * the space, and the signature no longer matches. In the app the 407 was silent:
+             * the ask is wrapped in a runCatching, so a one-word query showed suggestions and a
+             * song's real name showed nothing, with no error anywhere (filmed on the emulator,
+             * app 1.2.43: "arijit" → five suggestions; "arijit singh" → none).
+             *
+             * What is SIGNED stays the raw keyword, and only what is SENT is encoded — measured
+             * both ways on the live API: signing over "keyword=arijit%20singh" is 407 even when
+             * the wire carries exactly that, while signing over the raw space and sending %20 is
+             * 200. So the signature target keeps the raw text and the URL gets %20.
+             */
+            val encoded = java.net.URLEncoder.encode(kw, "UTF-8").replace("+", "%20")
+            val r = rotate(cfg, "$base?keyword=$encoded", "GET", null, signPath = "$base?keyword=$kw")
+                ?: return@withContext emptyList()
             val items = r.second.optJSONObject("data")?.optJSONArray("items")
                 ?: return@withContext emptyList()
             val out = LinkedHashSet<String>()
