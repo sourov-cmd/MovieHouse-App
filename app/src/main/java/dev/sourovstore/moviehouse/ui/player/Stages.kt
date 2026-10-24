@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.ui.player
 
 import android.media.AudioManager
 import android.view.SurfaceView
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -524,6 +525,22 @@ fun MiniWindow(onOpen: () -> Unit) {
     var dragY by remember { mutableStateOf<Float?>(null) }
     var controls by remember { mutableStateOf(true) }
     val aspect = PlaybackHost.aspect.takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
+
+    /*
+     * THE FLOATING WINDOW KEEPS THE SCREEN ON WHILE ITS FILM RUNS (owner, 2026-10-24:
+     * *"আবার ছোটো পর্দায়ও কিছুক্ষণ পরে বন্ধ হয়ে যায়"*).
+     * -----------------------------------------------------------------------------
+     * The big player holds FLAG_KEEP_SCREEN_ON while there is a picture ([PlayerScreen]);
+     * this window, which shows the very same film after Back, did not — so the display
+     * went to sleep over the running sound after the system timeout. Awake while the
+     * film really plays ([PlaybackHost.playing]), asleep with it; no extra tapping.
+     */
+    DisposableEffect(PlaybackHost.playing) {
+        val window = (LocalContext.current as? android.app.Activity)?.window
+        if (PlaybackHost.playing) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // THE WINDOW IS THE SHAPE OF THE FILM (owner, 2026-09-18)
         // ---------------------------------------------------------------------------------

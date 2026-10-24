@@ -2,6 +2,7 @@ package dev.sourovstore.moviehouse.ui.clips
 
 import android.content.Intent
 import android.view.SurfaceView
+import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -292,6 +293,25 @@ fun ClipsScreen(
             }
     }
     DisposableEffect(Unit) { onDispose { player.release(); onImmersive(false) } }
+
+    /*
+     * THE CLIPS PAGE KEEPS THE SCREEN ON WHILE THERE IS SOMETHING TO WATCH (owner, 2026-10-24:
+     * *"এখন clips গুলো দেখতে গেলে কিছুক্ষণ পরে স্ক্রিন বন্ধ হয়ে যাচ্ছে … ইউজাররা কি সবসময়
+     * স্ক্রিনের উপর ক্লিক করবে নাকি যেনো স্ক্রিন বন্ধ হয়ে না যায় হাস্যকর সিস্টেম"*).
+     * -----------------------------------------------------------------------------
+     * This page never held FLAG_KEEP_SCREEN_ON: only the big player did ([PlayerScreen]).
+     * So a clip running with nobody touching the screen was treated like a still page, and
+     * Android put the display to sleep after the system timeout while the sound went on.
+     * The same rule the big player lives by applies here: awake while a clip is playing or
+     * still filling its buffer, asleep the moment the viewer pauses. No touching needed.
+     */
+    DisposableEffect(paused, buffering) {
+        val window = (ctx as? android.app.Activity)?.window
+        val keep = !paused || buffering
+        if (keep) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     DisposableEffect(player) {
         // The picture is drawn on a plain SurfaceView, which renders no text, so the
         // player's cues are read out and drawn by hand — same approach as the big player.
