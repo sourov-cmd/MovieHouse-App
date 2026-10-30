@@ -104,12 +104,59 @@ const ahFail = (error, status, extra = {}) =>
  * এখন সব অ্যাকাউন্ট খালি হলে 503 + retryAfterMs, নাহলে আগের মতো 502।
  */
 function ahMailFail(sent) {
-  if (sent && sent.why === "mail_unavailable")
+  if (sent && sent.why === "mail_unavailable") {
+    const wait = ahMailResetInMs();
     return ahFail("mail_unavailable", 503, {
-      retryAfterMs: 10 * 60 * 1000,
-      message: "We cannot send e-mail right now. Please try again in a few minutes.",
+      retryAfterMs: wait,
+      retryInMs: wait,
+      retryAtMs: Date.now() + wait,
+      message: "E-mail delivery is paused for a short while. Please try again later.",
     });
+  }
   return ahFail("mail_failed", 502, { detail: sent && sent.why });
+}
+
+/**
+ * 2026-10-31: the app reads `retryInMs` (Account.kt SimpleResult / RequestCodeResult), but this
+ * function only ever sent `retryAfterMs` — so the countdown never appeared and `mail_unavailable`
+ * fell through authError()'s when() to "Could not reach MovieHouse. Check your connection.", i.e.
+ * the app blamed the user's network for our empty Brevo quota. Both keys are sent now, plus an
+ * absolute `retryAtMs` so the client can tick a real clock instead of guessing.
+ *
+ * Brevo's free plan allows 300 sends per day and the counter resets at 00:00 UTC (06:00 in
+ * Bangladesh, the panel's own timezone). When every slot is empty the honest answer is "come back
+ * after the reset", not "in a few minutes" — so the wait is computed, never hardcoded.
+ */
+function ahMailResetInMs(now = Date.now()) {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0, 0);
+  return Math.max(60_000, next - now);
+}
+
+/**
+ * 2026-10-31 (owner): a paused sign-up / password reset must never look like the user's fault.
+ * The app shows "Sign-ups reopen at 06:00" plus a live countdown, so the server has to say WHEN.
+ * 06:00 in Bangladesh (UTC+6) is 00:00 UTC — the same instant Brevo's daily counter resets, which
+ * is why the pause exists in the first place.
+ */
+function ahSignupReopenInMs(now = Date.now()) {
+  return ahMailResetInMs(now);
+}
+
+/**
+ * 2026-10-31 (owner): "New sign-ups are paused right now. Please try later." told the user nothing
+ * and read like a fault on their side. The pause is ours, so the answer now carries the exact
+ * moment it lifts (`retryAtMs`) and a neutral English sentence — the app renders a live countdown
+ * from it. An admin-set `notice` still wins, so the owner can word it himself.
+ */
+function ahSignupsClosed(cfg) {
+  const wait = ahSignupReopenInMs();
+  return ahFail("signups_closed", 403, {
+    retryAfterMs: wait,
+    retryInMs: wait,
+    retryAtMs: Date.now() + wait,
+    message: (cfg && cfg.notice) || "New sign-ups are paused for a short while. Please try again later.",
+  });
 }
 
 /* auth_codes.status — 'sent' = Brevo সত্যিই নিয়েছে, 'failed' = পাঠানো যায়নি (2026-10-30)।
@@ -458,7 +505,12 @@ export async function mhBrevoKeys(env, now = Date.now()) {
 export function mhBrevoReset() { ahBrevoKeyCache = { at: 0, keys: null }; ahBrevoSkip.clear(); ahBrevoCredits.clear(); }
 
 /* Remaining free sends per Brevo account (GET /v3/account -> plan[].credits where creditsType = sendLimit). */
-export const MH_BREVO_RESERVE = 15;          // stop using an account when this few sends remain (several isolates may overshoot a little)
+/* 2026-10-31 (live outage): this was 15, and on 2026-10-31 all four accounts sat at 6/11/12/14 left —
+ * so `live` came out empty, ahSendCode returned mail_unavailable, and NOBODY could sign in or reset a
+ * password even though 43 sends were still available. A reserve exists to keep a few sends for the
+ * next hour, not to refuse mail that we can still deliver. It is now 2, and the fallback below uses
+ * any account that still has a positive balance instead of giving up. */
+export const MH_BREVO_RESERVE = 2;           // stop using an account when this few sends remain (several isolates may overshoot a little)
 const ahBrevoCredits = new Map();            // slot -> { at, left }
 export async function mhBrevoLeft({ slot, key }, now = Date.now()) {
   const c = ahBrevoCredits.get(slot);
@@ -505,8 +557,12 @@ export async function ahSendCode(env, email, code, kind = "login") {
    * পাঠানোর চেষ্টা করত। Brevo কোটা শেষ হলেও 201 ফেরায়, তাই কোড ভাবত "সফল", ইউজার "কোড পাঠানো
    * হয়েছে" দেখত, অথচ মেইল কখনো আসত না। এখন স্পষ্ট করে বলি যে পাঠানো যাচ্ছে না। */
   if (!pool.length) {
-    if (!live.length) return { ok: false, why: "mail_unavailable", exhausted: true, left };
-    pool = live;                                  // সব স্লট হাতে বন্ধ, কিন্তু খালি নয় — তবু পাঠাই
+    /* 2026-10-31: before giving up, use any account that still has a positive balance — the reserve
+     * is a preference, not a reason to refuse a mail we can actually deliver. Only a true zero on
+     * every account is an outage. */
+    const anyLeft = keys.filter((k, i) => !(ahBrevoSkip.get(k.slot) > now) && (left[i] === null || left[i] > 0));
+    if (!anyLeft.length) return { ok: false, why: "mail_unavailable", exhausted: true, left };
+    pool = anyLeft;
   }
   if (wanted) pool = [...pool.filter((k) => k.slot === wanted), ...pool.filter((k) => k.slot !== wanted)];
   const order = pool;
@@ -608,11 +664,19 @@ async function ahRequestCode(request, env) {
   if (!(await ahTurnstileOk(env, b.turnstileToken, ip)))
     return ahFail("turnstile_failed", 403);
   if (!mhCfgOn(cfg, "signups_open") && !(await ahUserByEmail(env, email)))
-    return ahFail("signups_closed", 403, { message: cfg.notice || null });
+    return ahSignupsClosed(cfg);
 
   const now = ahNow();
+  /* the cooldown query below filters on `status`, so the column must exist first — on a fresh DB
+   * (and in the test harness) it is added lazily, and this used to happen only after the SELECT. */
+  await ahEnsureStatusCol(env);
+  /* 2026-10-31 (owner: "ব্লক হওয়া ইউজারদের মেইল"): only a code that Brevo actually accepted may
+   * start the 60 s cooldown or eat one of the 5 hourly slots. Before this, a row was written as
+   * 'failed' and still counted — so a user whose mail we could not send was locked out for an hour
+   * for OUR failure, and the retry they were told to make was refused. The IP guards below still
+   * count every row, because those exist to stop abuse, not to punish an outage. */
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   )
     .bind(email, now - 60 * 60 * 1000)
     .first();
@@ -621,25 +685,33 @@ async function ahRequestCode(request, env) {
       retryAfterMs: AH_RESEND_MS - (now - recent.last),
       retryInMs: AH_RESEND_MS - (now - recent.last),
     });
-  if (recent && recent.n >= AH_HOURLY_LIMIT)
-    return ahFail("rate_limited", 429);
+  /* 2026-10-31: every limit below now carries the moment it lifts. Without it the app could only
+   * say "too many attempts" with no clock, which reads like the user broke something. */
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   /* IP-\u09ad\u09bf\u09a4\u09cd\u09a4\u09bf\u0995 abuse \u0997\u09be\u09b0\u09cd\u09a1 \u2014 \u098f\u0995 \u09b2\u09be\u0987\u09a8 \u09a5\u09c7\u0995\u09c7 \u0997\u09a3\u09b9\u09be\u09b0\u09c7 \u0985\u09cd\u09af\u09be\u0995\u09be\u0989\u09a8\u09cd\u099f \u09ac\u09be\u09a8\u09be\u09a8\u09cb \u09a0\u09c7\u0995\u09be\u09af\u09bc */
   if (ip) {
     const ipHour = await env.STORE.prepare(
-      "SELECT COUNT(*) AS n FROM auth_codes WHERE ip = ? AND created > ?"
+      "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE ip = ? AND created > ?"
     )
       .bind(ip, now - 60 * 60 * 1000)
       .first();
-    if (ipHour && ipHour.n >= AH_IP_HOURLY)
-      return ahFail("rate_limited_ip", 429);
+    if (ipHour && ipHour.n >= AH_IP_HOURLY) {
+      const wait = Math.max(60_000, (ipHour.last || now) + 60 * 60 * 1000 - now);
+      return ahFail("rate_limited_ip", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+    }
     const ipDay = await env.STORE.prepare(
-      "SELECT COUNT(DISTINCT email) AS n FROM auth_codes WHERE ip = ? AND created > ?"
+      "SELECT COUNT(DISTINCT email) AS n, MAX(created) AS last FROM auth_codes WHERE ip = ? AND created > ?"
     )
       .bind(ip, now - 24 * 60 * 60 * 1000)
       .first();
-    if (ipDay && ipDay.n >= AH_IP_DAILY_EMAILS && !(await ahUserByEmail(env, email)))
-      return ahFail("signup_limit_ip", 429);
+    if (ipDay && ipDay.n >= AH_IP_DAILY_EMAILS && !(await ahUserByEmail(env, email))) {
+      const wait = Math.max(60_000, (ipDay.last || now) + 24 * 60 * 60 * 1000 - now);
+      return ahFail("signup_limit_ip", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+    }
   }
 
   const code = ahMakeCode();
@@ -1206,7 +1278,7 @@ async function ahStart(request, env) {
     return ahFail("maintenance", 503, { message: cfg.notice || null });
   if (user && user.status === "banned") return ahFail("banned", 403);
   if (!user && !mhCfgOn(cfg, "signups_open"))
-    return ahFail("signups_closed", 403, { message: cfg.notice || null });
+    return ahSignupsClosed(cfg);
 
   /* \u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09ac\u09b8\u09be\u09a8\u09cb\u09b0 \u0986\u0997\u09c7\u0987 \u09af\u09a6\u09bf \u0995\u09c7\u0989 \u09b8\u09be\u0987\u09a8-\u0986\u09aa \u099b\u09c7\u09a1\u09bc\u09c7 \u099a\u09b2\u09c7 \u09af\u09be\u09af\u09bc, \u09a4\u09be\u09b0 \u09b8\u09be\u09b0\u09bf \u09a5\u09c7\u0995\u09c7 \u09af\u09be\u09af\u09bc
      (email_verified = 0)\u0964 \u09b8\u09c7\u099f\u09be \"\u0985\u09cd\u09af\u09be\u0995\u09be\u0989\u09a8\u09cd\u099f \u0986\u099b\u09c7\" \u09a8\u09af\u09bc \u2014 \u09b8\u09c7 \u0986\u09ac\u09be\u09b0 \u09a8\u09a4\u09c1\u09a8 \u0995\u09b0\u09c7 \u09b6\u09c1\u09b0\u09c1 \u0995\u09b0\u09ac\u09c7\u0964 */
@@ -1244,15 +1316,18 @@ async function ahPwSignup(request, env) {
   let user = await ahUserByEmail(env, email);
   if (user && user.email_verified)
     return ahFail("email_taken", 409);          // \u0985\u09cd\u09af\u09be\u09aa \u098f\u0995\u0987 \u09aa\u09b0\u09cd\u09a6\u09be\u09af\u09bc "\u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09a6\u09bf\u09a8"-\u098f \u09a8\u09bf\u09af\u09bc\u09c7 \u09af\u09be\u09ac\u09c7
-  if (!mhCfgOn(cfg, "signups_open")) return ahFail("signups_closed", 403, { message: cfg.notice || null });
+  if (!mhCfgOn(cfg, "signups_open")) return ahSignupsClosed(cfg);
 
   /* \u09ae\u09c7\u0987\u09b2\u09c7\u09b0 \u09b2\u09be\u0997\u09be\u09ae \u2014 request-code-\u098f\u09b0 \u09b9\u09bf\u09b8\u09be\u09ac\u0987 \u09ae\u09be\u09a8\u09be \u09b9\u09af\u09bc, \u09a8\u0987\u09b2\u09c7 \u09b8\u09be\u0987\u09a8-\u0986\u09aa \u09a6\u09bf\u09af\u09bc\u09c7 \u0995\u09cb\u099f\u09be \u09b6\u09c7\u09b7 \u0995\u09b0\u09be \u09af\u09c7\u09a4 */
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   ).bind(email, now - 60 * 60 * 1000).first();
   if (recent && recent.last && now - recent.last < AH_RESEND_MS)
     return ahFail("too_soon", 429, { retryInMs: AH_RESEND_MS - (now - recent.last) });
-  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   const hash = await ahPwHash(pw);
   if (user) {
@@ -1405,11 +1480,14 @@ async function ahPwSetCode(request, env) {
   if (!user.email_verified) return ahFail("otp_required", 403, { next: "create" });
 
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   ).bind(email, now - 60 * 60 * 1000).first();
   if (recent && recent.last && now - recent.last < AH_RESEND_MS)
     return ahFail("too_soon", 429, { retryInMs: AH_RESEND_MS - (now - recent.last) });
-  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   const code = ahMakeCode();
   await ahEnsureStatusCol(env);
@@ -1437,11 +1515,14 @@ async function ahPwForgot(request, env) {
   if (!user) return ahJson({ ok: true, expiresInMs: AH_CODE_TTL_MS });
 
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   ).bind(email, now - 60 * 60 * 1000).first();
   if (recent && recent.last && now - recent.last < AH_RESEND_MS)
     return ahFail("too_soon", 429, { retryInMs: AH_RESEND_MS - (now - recent.last) });
-  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   const code = ahMakeCode();
   await ahEnsureStatusCol(env);

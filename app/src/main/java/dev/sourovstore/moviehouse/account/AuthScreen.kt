@@ -85,6 +85,9 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableIntStateOf(0) }
+    /* absolute instant the temporary block lifts; 0 = no countdown */
+    var retryAt by remember { mutableLongStateOf(0L) }
+    var retryLeft by remember { mutableIntStateOf(0) }
     var devices by remember { mutableStateOf<List<DeviceInfo>>(emptyList()) }
     var maxDevices by remember { mutableIntStateOf(3) }
     /* কোটা ছাড়ানোর পর কোন কাজে ফিরতে হবে — লগইন না পাসওয়ার্ড বসানো */
@@ -92,6 +95,17 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(cooldown) { if (cooldown > 0) { delay(1000); cooldown -= 1 } }
+
+    /* the live countdown: recompute from the absolute instant, so it stays right even if the
+     * device sleeps or the composition restarts */
+    LaunchedEffect(retryAt) {
+        while (retryAt > 0L) {
+            val left = ((retryAt - System.currentTimeMillis()) / 1000L).toInt()
+            retryLeft = left.coerceAtLeast(0)
+            if (left <= 0) { retryAt = 0L; break }
+            delay(1000)
+        }
+    }
 
     /* ফিরে আসার সময় সত্যি কথাটা বলা, আর "Resend" ঘড়িটা যেখানে ছিল সেখান থেকেই */
     LaunchedEffect(Unit) {
@@ -108,7 +122,17 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         }
     }
 
-    fun clearMsg() { error = null; info = null }
+    fun clearMsg() { error = null; info = null; retryAt = 0L }
+
+    /**
+     * 2026-10-31 (owner): a temporary block must never look like the user's fault. The server now
+     * sends `retryInMs` (and `retryAtMs`) for signups_closed / mail_unavailable / rate limits, so
+     * instead of a dead sentence the screen keeps a real clock and ticks it down every second.
+     */
+    fun setErr(code: String?, message: String? = null, retryInMs: Long = 0, maxDevices: Int? = null) {
+        error = authError(code, message, retryInMs, maxDevices)
+        retryAt = if (retryInMs > 0) System.currentTimeMillis() + retryInMs else 0L
+    }
 
     /** device_limit এলে তালিকার পর্দা দেখাও — আর কোনো পথ ইউজারের হাতে নেই */
     fun handleLimit(r: VerifyResult, back: AuthStage): Boolean {
@@ -140,7 +164,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 r.ok && r.next == "password" -> stage = AuthStage.LOGIN
                 r.ok && r.next == "set" -> stage = AuthStage.SET
                 r.ok && r.next == "create" -> stage = AuthStage.CREATE
-                else -> error = authError(r.errorCode ?: r.error, r.message)
+                else -> setErr(r.errorCode ?: r.error, r.message)
             }
         }
     }
@@ -164,7 +188,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     pw = ""; pw2 = ""
                     info = "This email already has an account — enter its password."
                 }
-                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
+                else -> setErr(r.errorCode ?: r.error, r.message, r.retryInMs)
             }
         }
     }
@@ -182,7 +206,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 r.errorCode == "otp_required" -> { stage = AuthStage.CREATE; info = "Finish creating your account first." }
                 r.errorCode == "bad_password" ->
                     error = "That password is not right." + (r.left?.let { " $it tries left." } ?: "")
-                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
+                else -> setErr(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
             }
         }
     }
@@ -207,14 +231,14 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                         PendingCode.save(email, AuthStage.SET_CODE.name)
                         info = "This phone is new for that account, so we emailed a 6-digit code to ${email.trim()} to be safe."
                         cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
-                    } else error = authError(sent.errorCode ?: sent.error, null, sent.retryInMs)
+                    } else setErr(sent.errorCode ?: sent.error, null, sent.retryInMs)
                 }
                 r.errorCode == "wrong_code" -> {
                     busy = false
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
                 }
                 r.errorCode == "has_password" -> { busy = false; stage = AuthStage.LOGIN; pw = ""; pw2 = ""; info = "This account already has a password." }
-                else -> { busy = false; error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices) }
+                else -> { busy = false; setErr(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices) }
             }
         }
     }
@@ -230,7 +254,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 handleLimit(r, AuthStage.CODE) -> {}
                 r.errorCode == "wrong_code" ->
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
-                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
+                else -> setErr(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
             }
         }
     }
@@ -254,7 +278,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 info = "A new code is on its way."
                 PendingCode.save(email, kind.name)
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
-            } else error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
+            } else setErr(r.errorCode ?: r.error, r.message, r.retryInMs)
         }
     }
 
@@ -270,7 +294,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 PendingCode.save(email, AuthStage.RESET_CODE.name)
                 info = "We emailed a 6-digit code to ${email.trim()}."
                 cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
-            } else error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
+            } else setErr(r.errorCode ?: r.error, r.message, r.retryInMs)
         }
     }
 
@@ -283,7 +307,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
             when {
                 r.ok -> { stage = AuthStage.RESET_PW; pw = ""; pw2 = "" }
                 r.errorCode == "wrong_code" -> error = "That code doesn't match. Check the newest email."
-                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
+                else -> setErr(r.errorCode ?: r.error, r.message, r.retryInMs)
             }
         }
     }
@@ -300,7 +324,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     stage = AuthStage.RESET_CODE
                     error = "That code doesn't match." + (r.left?.let { " $it attempts left." } ?: "")
                 }
-                else -> error = authError(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
+                else -> setErr(r.errorCode ?: r.error, r.message, r.retryInMs, r.maxDevices)
             }
         }
     }
@@ -315,7 +339,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 devices = devices.filterNot { it.id == dev.id }
                 info = "Removed. You can sign in on this phone now."
                 stage = afterDevices
-            } else error = authError(r.errorCode ?: r.error, r.message, r.retryInMs)
+            } else setErr(r.errorCode ?: r.error, r.message, r.retryInMs)
         }
     }
 
@@ -484,6 +508,15 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         if (error != null) {
             Spacer(Modifier.height(18.dp))
             Text(error!!, color = MhRed, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 18.sp)
+            /* the live clock — only for a temporary block, never for a real mistake, and not when
+             * the sentence already carries the wait (rate limits say "Try again in …") */
+            if (retryAt > 0L && error?.contains("Try again in") != true) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Available again in " + LadderRules.humanWait(retryLeft.coerceAtLeast(1)),
+                    color = MhTextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center,
+                )
+            }
         }
 
         Spacer(Modifier.height(28.dp))
@@ -562,8 +595,12 @@ internal fun authError(code: String?, message: String? = null, retryInMs: Long =
         "signup_limit_ip" -> "Too many new accounts from this connection today."
         "device_limit" -> "This account is already on ${maxDevices ?: 3} devices. Remove one to continue."
         "banned" -> "This account has been suspended."
-        "signups_closed" -> message?.ifBlank { null } ?: "New sign-ups are paused right now. Please try later."
+        "signups_closed" -> message?.ifBlank { null } ?: "New sign-ups are paused for a short while. Please try again later."
         "maintenance" -> message?.ifBlank { null } ?: "MovieHouse is under maintenance. Please try again shortly."
+        /* 2026-10-31: this code had no branch at all, so an empty Brevo quota fell through to
+         * "Could not reach MovieHouse. Check your connection." — the app blamed the user's network
+         * for our own mail outage. It is a temporary system limit, and it says so. */
+        "mail_unavailable" -> "Email delivery is paused for a short while. Please try again later."
         "mail_failed" -> "We could not send the email. Please try again in a minute."
         "otp_required" -> "For safety we need to email you a code first."
         else -> "Could not reach MovieHouse. Check your connection."
