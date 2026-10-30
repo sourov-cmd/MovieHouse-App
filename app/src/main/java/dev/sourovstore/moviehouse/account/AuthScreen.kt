@@ -512,10 +512,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
              * the sentence already carries the wait (rate limits say "Try again in …") */
             if (retryAt > 0L && error?.contains("Try again in") != true) {
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Available again in " + LadderRules.humanWait(retryLeft.coerceAtLeast(1)),
-                    color = MhTextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center,
-                )
+                RetryCountdown(retryLeft)
             }
         }
 
@@ -605,6 +602,19 @@ internal fun authError(code: String?, message: String? = null, retryInMs: Long =
         "otp_required" -> "For safety we need to email you a code first."
         else -> "Could not reach MovieHouse. Check your connection."
     }
+}
+
+/**
+ * 2026-10-31 (owner): the live clock under a temporary block. Kept as its own composable so the
+ * screenshot test can draw it at a real size — the owner asked to SEE the countdown, not to be told
+ * it exists.
+ */
+@Composable
+internal fun RetryCountdown(secondsLeft: Int) {
+    Text(
+        "Available again in " + LadderRules.humanWait(secondsLeft.coerceAtLeast(1)),
+        color = MhTextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center,
+    )
 }
 
 @Composable
