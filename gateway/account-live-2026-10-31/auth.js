@@ -108,12 +108,30 @@ const ahFail = (error, status, extra = {}) =>
  * এখন সব অ্যাকাউন্ট খালি হলে 503 + retryAfterMs, নাহলে আগের মতো 502।
  */
 function ahMailFail(sent) {
-  if (sent && sent.why === "mail_unavailable")
+  if (sent && sent.why === "mail_unavailable") {
+    /* 2026-10-31 (PR #64 + Viktor): the app reads `retryInMs`; only `retryAfterMs` was sent, so no countdown
+     * appeared. The wait is the next refill of any Brevo account (learned, see ahBrevoTrack), never hardcoded. */
+    const wait = Math.max(60_000, Number(sent.resetInMs) || ahNextUtcMidnightMs());
     return ahFail("mail_unavailable", 503, {
-      retryAfterMs: 10 * 60 * 1000,
-      message: "We cannot send e-mail right now. Please try again in a few minutes.",
+      retryAfterMs: wait,
+      retryInMs: wait,
+      retryAtMs: Date.now() + wait,
+      message: "E-mail delivery is paused for a short while. Please try again later.",
     });
+  }
   return ahFail("mail_failed", 502, { detail: sent && sent.why });
+}
+function ahNextUtcMidnightMs(now = Date.now()) {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now;
+}
+/* 2026-10-31 (owner): a paused sign-up must never look like the user's fault — say WHEN it lifts. */
+function ahSignupsClosed(cfg) {
+  const wait = Math.max(60_000, ahNextUtcMidnightMs());
+  return ahFail("signups_closed", 403, {
+    retryAfterMs: wait, retryInMs: wait, retryAtMs: Date.now() + wait,
+    message: (cfg && cfg.notice) || "New sign-ups are paused for a short while. Please try again later.",
+  });
 }
 
 /* auth_codes.status — 'sent' = Brevo সত্যিই নিয়েছে, 'failed' = পাঠানো যায়নি (2026-10-30)।
@@ -483,6 +501,51 @@ export async function mhBrevoLeft({ slot, key }, now = Date.now()) {
     return null;
   }
 }
+/* 2026-10-31 (Viktor): Brevo does NOT refill every account at 00:00 UTC — measured live: slot 3 refilled at
+ * ~00:16 UTC while the others were still empty. So each account's refill time is learned: the last balance
+ * seen is kept per slot in D1 (written at most once per 5 min per isolate), and a jump from <60 to >=250 records
+ * that time of day. When every account is empty, the user is told the next refill of ANY account. */
+let ahTrackAt = 0;
+async function ahBrevoState(env) {
+  await env.STORE.prepare("CREATE TABLE IF NOT EXISTS brevo_state (slot INTEGER PRIMARY KEY, left INTEGER, at INTEGER, reset_tod INTEGER, reset_at INTEGER)").run();
+  return (await env.STORE.prepare("SELECT slot, left, at, reset_tod, reset_at FROM brevo_state").all()).results || [];
+}
+export async function ahBrevoTrack(env, keys, left, now = Date.now(), force = false) {
+  if (!env || !env.STORE || (!force && now - ahTrackAt < 5 * 60_000)) return;
+  ahTrackAt = now;
+  try {
+    const rows = new Map((await ahBrevoState(env)).map((r) => [r.slot, r]));
+    const stmts = [];
+    keys.forEach((k, i) => {
+      const v = left[i];
+      if (typeof v !== "number") return;
+      const old = rows.get(k.slot);
+      let tod = old ? old.reset_tod : null, rat = old ? old.reset_at : null;
+      if (old && typeof old.left === "number" && old.left < 60 && v >= 250 && now - old.at < 6 * 3600_000) {
+        tod = Math.round(((old.at + now) / 2) % 86_400_000);      // refill happened between the two looks
+        rat = now;
+      }
+      stmts.push(env.STORE.prepare("INSERT INTO brevo_state (slot, left, at, reset_tod, reset_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(slot) DO UPDATE SET left = excluded.left, at = excluded.at, reset_tod = excluded.reset_tod, reset_at = excluded.reset_at").bind(k.slot, v, now, tod, rat));
+    });
+    if (stmts.length) await env.STORE.batch(stmts);
+  } catch { /* tracking is best-effort */ }
+}
+/** ms until the next refill of any account (learned time of day; unknown slots count as 00:00 UTC). */
+export async function ahBrevoNextResetMs(env, keys, now = Date.now()) {
+  let rows = [];
+  try { rows = await ahBrevoState(env); } catch {}
+  const by = new Map(rows.map((r) => [r.slot, r]));
+  const tod = now % 86_400_000;
+  let best = null;
+  for (const k of keys) {
+    const r = by.get(k.slot);
+    const t = r && Number.isFinite(r.reset_tod) ? r.reset_tod : 0;
+    let wait = t - tod + 2 * 60_000;                 // 2 min margin
+    if (wait <= 0) wait += 86_400_000;
+    if (best === null || wait < best) best = wait;
+  }
+  return best === null ? ahNextUtcMidnightMs(now) : best;
+}
 function mhBrevoUsed(slot) {
   const c = ahBrevoCredits.get(slot);
   if (c && typeof c.left === "number") c.left -= 1;
@@ -501,6 +564,7 @@ export async function ahSendCode(env, email, code, kind = "login") {
    * counted down locally in between) and leave an account out once it is nearly empty. If the lookup fails the
    * slot is treated as available, exactly as before. */
   const left = await Promise.all(keys.map((k) => mhBrevoLeft(k, now)));
+  await ahBrevoTrack(env, keys, left, now);
   const live = keys.filter((k, i) => !(ahBrevoSkip.get(k.slot) > now) && !(left[i] !== null && left[i] <= MH_BREVO_RESERVE));
   /* Owner's manual control (admin mail page): mail_off = slots never used, mail_slot = slot tried first. */
   let cfgM = {};
@@ -512,8 +576,11 @@ export async function ahSendCode(env, email, code, kind = "login") {
    * পাঠানোর চেষ্টা করত। Brevo কোটা শেষ হলেও 201 ফেরায়, তাই কোড ভাবত "সফল", ইউজার "কোড পাঠানো
    * হয়েছে" দেখত, অথচ মেইল কখনো আসত না। এখন স্পষ্ট করে বলি যে পাঠানো যাচ্ছে না। */
   if (!pool.length) {
-    if (!live.length) return { ok: false, why: "mail_unavailable", exhausted: true, left };
-    pool = live;                                  // সব স্লট হাতে বন্ধ, কিন্তু খালি নয় — তবু পাঠাই
+    /* 2026-10-31 (PR #64): before giving up, use any account that still has a positive balance — the reserve is
+     * a preference, not a reason to refuse a mail we can deliver. Only zero everywhere is an outage. */
+    const anyLeft = (live.length ? live : keys.filter((k, i) => !(ahBrevoSkip.get(k.slot) > now) && (left[i] === null || left[i] > 0)));
+    if (!anyLeft.length) return { ok: false, why: "mail_unavailable", exhausted: true, left, resetInMs: await ahBrevoNextResetMs(env, keys, now) };
+    pool = anyLeft.filter((k) => !offSet.has(k.slot)).length ? anyLeft.filter((k) => !offSet.has(k.slot)) : anyLeft;
   }
   if (wanted) pool = [...pool.filter((k) => k.slot === wanted), ...pool.filter((k) => k.slot !== wanted)];
   const order = pool;
@@ -615,11 +682,12 @@ async function ahRequestCode(request, env) {
   if (!(await ahTurnstileOk(env, b.turnstileToken, ip)))
     return ahFail("turnstile_failed", 403);
   if (!mhCfgOn(cfg, "signups_open") && !(await ahUserByEmail(env, email)))
-    return ahFail("signups_closed", 403, { message: cfg.notice || null });
+    return ahSignupsClosed(cfg);
 
   const now = ahNow();
+  await ahEnsureStatusCol(env);   // the per-email limits read `status` (PR #64)
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   )
     .bind(email, now - 60 * 60 * 1000)
     .first();
@@ -628,8 +696,10 @@ async function ahRequestCode(request, env) {
       retryAfterMs: ahResendWait(recent.n) - (now - recent.last),
       retryInMs: ahResendWait(recent.n) - (now - recent.last),
     });
-  if (recent && recent.n >= AH_HOURLY_LIMIT)
-    return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   /* IP-\u09ad\u09bf\u09a4\u09cd\u09a4\u09bf\u0995 abuse \u0997\u09be\u09b0\u09cd\u09a1 \u2014 \u098f\u0995 \u09b2\u09be\u0987\u09a8 \u09a5\u09c7\u0995\u09c7 \u0997\u09a3\u09b9\u09be\u09b0\u09c7 \u0985\u09cd\u09af\u09be\u0995\u09be\u0989\u09a8\u09cd\u099f \u09ac\u09be\u09a8\u09be\u09a8\u09cb \u09a0\u09c7\u0995\u09be\u09af\u09bc */
   if (ip) {
@@ -1213,7 +1283,7 @@ async function ahStart(request, env) {
     return ahFail("maintenance", 503, { message: cfg.notice || null });
   if (user && user.status === "banned") return ahFail("banned", 403);
   if (!user && !mhCfgOn(cfg, "signups_open"))
-    return ahFail("signups_closed", 403, { message: cfg.notice || null });
+    return ahSignupsClosed(cfg);
 
   /* \u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09ac\u09b8\u09be\u09a8\u09cb\u09b0 \u0986\u0997\u09c7\u0987 \u09af\u09a6\u09bf \u0995\u09c7\u0989 \u09b8\u09be\u0987\u09a8-\u0986\u09aa \u099b\u09c7\u09a1\u09bc\u09c7 \u099a\u09b2\u09c7 \u09af\u09be\u09af\u09bc, \u09a4\u09be\u09b0 \u09b8\u09be\u09b0\u09bf \u09a5\u09c7\u0995\u09c7 \u09af\u09be\u09af\u09bc
      (email_verified = 0)\u0964 \u09b8\u09c7\u099f\u09be \"\u0985\u09cd\u09af\u09be\u0995\u09be\u0989\u09a8\u09cd\u099f \u0986\u099b\u09c7\" \u09a8\u09af\u09bc \u2014 \u09b8\u09c7 \u0986\u09ac\u09be\u09b0 \u09a8\u09a4\u09c1\u09a8 \u0995\u09b0\u09c7 \u09b6\u09c1\u09b0\u09c1 \u0995\u09b0\u09ac\u09c7\u0964 */
@@ -1251,15 +1321,19 @@ async function ahPwSignup(request, env) {
   let user = await ahUserByEmail(env, email);
   if (user && user.email_verified)
     return ahFail("email_taken", 409);          // \u0985\u09cd\u09af\u09be\u09aa \u098f\u0995\u0987 \u09aa\u09b0\u09cd\u09a6\u09be\u09af\u09bc "\u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09a6\u09bf\u09a8"-\u098f \u09a8\u09bf\u09af\u09bc\u09c7 \u09af\u09be\u09ac\u09c7
-  if (!mhCfgOn(cfg, "signups_open")) return ahFail("signups_closed", 403, { message: cfg.notice || null });
+  if (!mhCfgOn(cfg, "signups_open")) return ahSignupsClosed(cfg);
 
   /* \u09ae\u09c7\u0987\u09b2\u09c7\u09b0 \u09b2\u09be\u0997\u09be\u09ae \u2014 request-code-\u098f\u09b0 \u09b9\u09bf\u09b8\u09be\u09ac\u0987 \u09ae\u09be\u09a8\u09be \u09b9\u09af\u09bc, \u09a8\u0987\u09b2\u09c7 \u09b8\u09be\u0987\u09a8-\u0986\u09aa \u09a6\u09bf\u09af\u09bc\u09c7 \u0995\u09cb\u099f\u09be \u09b6\u09c7\u09b7 \u0995\u09b0\u09be \u09af\u09c7\u09a4 */
+  await ahEnsureStatusCol(env);   // the per-email limits read `status` (PR #64)
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   ).bind(email, now - 60 * 60 * 1000).first();
   if (recent && recent.last && now - recent.last < ahResendWait(recent.n))
     return ahFail("too_soon", 429, { retryInMs: ahResendWait(recent.n) - (now - recent.last) });
-  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   const hash = await ahPwHash(pw);
   if (user) {
@@ -1411,12 +1485,16 @@ async function ahPwSetCode(request, env) {
   if (user.password_hash) return ahFail("has_password", 409, { next: "password" });
   if (!user.email_verified) return ahFail("otp_required", 403, { next: "create" });
 
+  await ahEnsureStatusCol(env);   // the per-email limits read `status` (PR #64)
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   ).bind(email, now - 60 * 60 * 1000).first();
   if (recent && recent.last && now - recent.last < ahResendWait(recent.n))
     return ahFail("too_soon", 429, { retryInMs: ahResendWait(recent.n) - (now - recent.last) });
-  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   const code = ahMakeCode();
   await ahEnsureStatusCol(env);
@@ -1443,12 +1521,16 @@ async function ahPwForgot(request, env) {
   /* \u0985\u09cd\u09af\u09be\u0995\u09be\u0989\u09a8\u09cd\u099f \u09a8\u09be \u09a5\u09be\u0995\u09b2\u09c7\u0993 \u098f\u0995\u0987 \u0989\u09a4\u09cd\u09a4\u09b0 \u2014 \u0995\u09cb\u09a8 \u0987\u09ae\u09c7\u0987\u09b2 \u0986\u09ae\u09be\u09a6\u09c7\u09b0 \u0995\u09be\u099b\u09c7 \u0986\u099b\u09c7, \u09b8\u09c7\u099f\u09be \u09ab\u09be\u0981\u09b8 \u09b9\u09af\u09bc \u09a8\u09be */
   if (!user) return ahJson({ ok: true, expiresInMs: AH_CODE_TTL_MS });
 
+  await ahEnsureStatusCol(env);   // the per-email limits read `status` (PR #64)
   const recent = await env.STORE.prepare(
-    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ?"
+    "SELECT COUNT(*) AS n, MAX(created) AS last FROM auth_codes WHERE email = ? AND created > ? AND status = 'sent'"
   ).bind(email, now - 60 * 60 * 1000).first();
   if (recent && recent.last && now - recent.last < ahResendWait(recent.n))
     return ahFail("too_soon", 429, { retryInMs: ahResendWait(recent.n) - (now - recent.last) });
-  if (recent && recent.n >= AH_HOURLY_LIMIT) return ahFail("rate_limited", 429);
+  if (recent && recent.n >= AH_HOURLY_LIMIT) {
+    const wait = Math.max(60_000, (recent.last || now) + 60 * 60 * 1000 - now);
+    return ahFail("rate_limited", 429, { retryAfterMs: wait, retryInMs: wait, retryAtMs: now + wait });
+  }
 
   const code = ahMakeCode();
   await ahEnsureStatusCol(env);

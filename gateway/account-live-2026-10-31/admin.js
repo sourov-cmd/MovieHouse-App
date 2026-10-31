@@ -14,7 +14,7 @@
 
 import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
 import { mhSecret, mhSecretSet } from "./secrets.js";
-import { mhBrevoKeys, mhBrevoLeft, mhBrevoReset, mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard, MH_BREVO_RESERVE } from "./auth.js";
+import { mhBrevoKeys, mhBrevoLeft, mhBrevoReset, mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard, MH_BREVO_RESERVE, ahBrevoTrack, ahBrevoNextResetMs } from "./auth.js";
 import { acEnsure, acDays, acLocal, acTzMin, acBeatSec, AC_LIVE_WINDOW_MS } from "./activity.js";
 import { abOverview, abBlock } from "./abuse.js";
 
@@ -1071,6 +1071,16 @@ async function adMailStatus(env) {
   })));
   /* 2026-10-30: প্যানেলে স্পষ্ট ব্যানার — কোন স্লট খালি, কতগুলো বাকি, আর এখনই মেইল বন্ধ কি না।
    * আগে প্যানেল শুধু সংখ্যা দেখাত; সব স্লট খালি হয়ে গেলে কেউ টের পেত না (আজ সারাদিন তাই হয়েছে)। */
+  /* 2026-10-31: every panel look also feeds the learned refill times (Brevo refills accounts at different hours). */
+  const nowMs = Date.now();
+  await ahBrevoTrack(env, keys, accounts.map((a) => a.creditsLeft), nowMs, true);
+  let resets = [];
+  try { resets = (await env.STORE.prepare("SELECT slot, reset_tod, reset_at FROM brevo_state").all()).results || []; } catch {}
+  for (const a of accounts) {
+    const r = resets.find((x) => x.slot === a.slot);
+    a.refillUtc = r && Number.isFinite(r.reset_tod) ? new Date(r.reset_tod).toISOString().slice(11, 16) : null;
+  }
+  const nextRefillInMs = await ahBrevoNextResetMs(env, keys, nowMs);
   const active = accounts.filter((a) => !a.off);
   const usable = active.filter((a) => a.creditsLeft === null || a.creditsLeft > MH_BREVO_RESERVE);
   const totalLeft = active.reduce((n, a) => n + (a.creditsLeft || 0), 0);
@@ -1082,7 +1092,7 @@ async function adMailStatus(env) {
         ? { level: "warn", message: `Only ${totalLeft} sends left across all accounts.` }
         : { level: "ok", message: "" };
   return adJson({ ok: true, mode: Number(cfg.mail_slot) || 0, off: [...off], accounts,
-    totalLeft, reserve: MH_BREVO_RESERVE, usableSlots: usable.map((a) => a.slot), alert });
+    totalLeft, reserve: MH_BREVO_RESERVE, usableSlots: usable.map((a) => a.slot), nextRefillInMs, alert });
 }
 /* 2026-10-31 (Viktor): add, replace or remove a Brevo account (slots 2–10) from the panel. The key is checked
  * against Brevo before it is saved; the sender is checked against the account's verified senders (a warning

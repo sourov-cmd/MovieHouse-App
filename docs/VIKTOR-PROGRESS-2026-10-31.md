@@ -18,7 +18,9 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 - [x] mh-account: Brevo slots 1–10; POST /v1/admin/mail/account {slot 2–10, key, from | remove} stores key encrypted in app_secrets (checked against Brevo first)
 - [x] mh-account: progressive resend wait 60 s → 3 min → 10 min (29–30 Oct: 1,303 of 1,645 resends came <10 min with the first code unused)
 - [x] cf2 D1 moviehouse-store: ix_auth_codes_ip(ip, created), ix_devices_user_seen(user_id, revoked, last_seen) — EXPLAIN verified
-- [ ] Brevo reset times: NOT 00:00 UTC for all accounts (slot 3 reset ~00:18 UTC, others not yet) — measure, then fix countdown
+- [x] PR #64 server part ported (retryInMs/retryAtMs on mail_unavailable, signups_closed, rate limits; per-email limits count status='sent' only; send from any account with >0 before declaring an outage)
+- [x] Brevo refill times are LEARNED per account (D1 table brevo_state; jump <60 → ≥250 records time of day). mail_unavailable countdown = next refill of any account. Measured: slot 3 refilled ~00:16 UTC 31 Oct, others not by 00:25 UTC
+- [ ] App side of PR #64 (English countdown UI) → goes into 1.2.53
 - [ ] Library move: D1 moviehouse-lib + worker mh-lib from cf3 (free) → cf2 (paid)
 - [ ] Mark "18+"/Erotic titles adult; cache PLATFORM ott list
 - [ ] Crawlers: cinefreak resolver (`wall:nobuttons`), mlbd backfill (~2,055) + mlbd /adult18plus, dedupe, HTML entities, Bengali Dubbed category, platform enrichment
@@ -43,6 +45,8 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
 
 ## Done log (newest first; every production change lists its rollback)
+- 2026-10-31 06:24 mh-account version 093ecd99-cd99-4c73-a0d0-7c6b784f0156 (PR #64 server port + learned refill). ROLLBACK to 3bb5a64b-5e88-4e36-b0e5-980c4b2b2dcf (or original 2aa0082d-88ca-4a76-848c-db0cf12c715f). auth tests 118/118 (gateway/account-live-2026-10-31/auth.test.mjs), admin 66/66. Live: sign-ins succeed after deploy (5 used codes, 5 new sessions in 15 min).
+- 2026-10-31 06:21 Library migration started: crawler workflows sync/mlbd/chain/flags/one DISABLED (re-enable + dispatch after move!). New D1 on cf2: moviehouse-lib ec7e4602-d4de-4500-95c5-f03f69cd35c2 (APAC). Old cf3 D1 bef15648-3b2a-4a88-b679-2beed65010ce kept untouched as backup.
 - 2026-10-31 06:17 mh-account deployed version 3bb5a64b-5e88-4e36-b0e5-980c4b2b2dcf (code: gateway/account-live-2026-10-31/).
   ROLLBACK: POST /accounts/<cf2>/workers/scripts/mh-account/deployments {"strategy":"percentage","versions":[{"version_id":"2aa0082d-88ca-4a76-848c-db0cf12c715f","percentage":100}]}
   Verified: health 200, app/latest 200, admin mail/overview/active/stats 200, 24 bindings intact. Tests: admin 66/66; auth 106/108
