@@ -30,6 +30,7 @@ jobs:
           set -a; . ci/emulator/run.env; set +a
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "script=$SCRIPT" >> "$GITHUB_OUTPUT"
+          echo "run_id=${RUN_ID:-}" >> "$GITHUB_OUTPUT"
           cat ci/emulator/run.env
 
       - name: Free disk space
@@ -51,7 +52,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p apk
-          gh release download "${{ steps.env.outputs.tag }}" --repo "$GITHUB_REPOSITORY" -p '*.apk' -D apk
+          # RUN_ID (Viktor, 2026-10-31): a test build that has no release record yet — the signed APK artifact of that CI run.
+          if [ -n "${{ steps.env.outputs.run_id }}" ]; then
+            gh run download "${{ steps.env.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" -n MovieHouse-release-apk -D apk
+          else
+            gh release download "${{ steps.env.outputs.tag }}" --repo "$GITHUB_REPOSITORY" -p '*.apk' -D apk
+          fi
           ls -la apk
 
       - name: Run the on-device check
