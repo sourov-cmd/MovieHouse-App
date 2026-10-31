@@ -14,10 +14,11 @@ gateway/lib.js + gateway/lib-worker/lib-worker.js = exact LIVE production code d
 Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 
 ### Server (no app update needed)
-- [ ] mh-account: ADC_BUDGET 1.5M→ paid-plan level; Brevo reserve 15→3; fix corrupted © in mail footer
-- [ ] mh-account: Brevo slots 1–5 → 1–10 (owner can add free accounts as secrets without a deploy)
-- [ ] mh-account: resend waste — 1,071 of 2,235 emails got ≥2 codes on 30 Oct
-- [ ] cf2 D1 moviehouse-store: index auth_codes(ip, created); devices query → index (user_id, revoked, last_seen)
+- [x] mh-account: ADC_BUDGET 1.5M→20M, SLOW_AT 750k→10M (paid plan); Brevo reserve 15→5 with 8 s credit recount when <40 left; © fixed (was U+FFFD)
+- [x] mh-account: Brevo slots 1–10; POST /v1/admin/mail/account {slot 2–10, key, from | remove} stores key encrypted in app_secrets (checked against Brevo first)
+- [x] mh-account: progressive resend wait 60 s → 3 min → 10 min (29–30 Oct: 1,303 of 1,645 resends came <10 min with the first code unused)
+- [x] cf2 D1 moviehouse-store: ix_auth_codes_ip(ip, created), ix_devices_user_seen(user_id, revoked, last_seen) — EXPLAIN verified
+- [ ] Brevo reset times: NOT 00:00 UTC for all accounts (slot 3 reset ~00:18 UTC, others not yet) — measure, then fix countdown
 - [ ] Library move: D1 moviehouse-lib + worker mh-lib from cf3 (free) → cf2 (paid)
 - [ ] Mark "18+"/Erotic titles adult; cache PLATFORM ott list
 - [ ] Crawlers: cinefreak resolver (`wall:nobuttons`), mlbd backfill (~2,055) + mlbd /adult18plus, dedupe, HTML entities, Bengali Dubbed category, platform enrichment
@@ -32,5 +33,19 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 - [ ] Admin panel pages: live, source health, mail/Brevo, CF usage, versions, user search
 - [ ] Emulator lab test of everything; test APK to owner; release only after OK; moviehouse.bond screenshots
 
+## Owner's full request list (users asked for these — none may be dropped)
+1 real download size (not 0.8MB) · 2 series downloads as folders · 3 platforms complete from cf+mlbd, no dupes ·
+4 own subtitle file + delay · 5 faster start / quality by bandwidth · 6 no 18+ anywhere (search too) unless enabled; Family Mode ·
+7 screen-off in small window + Clips · 8 Music search + type-ahead suggestions · 9 Clips gesture coach repeating ·
+10 movielinkbd text/sound branding · 11 Skip Intro · 12 Cloudflare/code cost optimisation · 13 admin panel full test + live monitoring pages ·
+14 all cf+mlbd titles incl. 18+, dedupe, right categories, NEW categories (Bengali Dubbed + more with enough titles) ·
+15 Library → snrgngbd · 16 cf/mlbd in search + downloadable · 17 MovieBox unaffected · 18 Brevo mail, English countdown ·
+19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
+
 ## Done log (newest first; every production change lists its rollback)
+- 2026-10-31 06:17 mh-account deployed version 3bb5a64b-5e88-4e36-b0e5-980c4b2b2dcf (code: gateway/account-live-2026-10-31/).
+  ROLLBACK: POST /accounts/<cf2>/workers/scripts/mh-account/deployments {"strategy":"percentage","versions":[{"version_id":"2aa0082d-88ca-4a76-848c-db0cf12c715f","percentage":100}]}
+  Verified: health 200, app/latest 200, admin mail/overview/active/stats 200, 24 bindings intact. Tests: admin 66/66; auth 106/108
+  (1 fails on baseline too; 1 is the intended progressive-wait change in "5 codes/hour" test).
+- 2026-10-31 06:12 D1 indexes (rollback: DROP INDEX ix_auth_codes_ip; DROP INDEX ix_devices_user_seen).
 - 2026-10-31 06:3x Branch viktor/1.2.53 created with the merge above.
