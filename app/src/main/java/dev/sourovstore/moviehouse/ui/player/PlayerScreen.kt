@@ -273,6 +273,10 @@ fun PlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
+    // Skip intro (IntroSkip): pressed or passed once per episode; a press arms the learner.
+    var introDone by remember(type, id, season, episode) { mutableStateOf(false) }
+    var introTapAt by remember(type, id, season, episode) { mutableLongStateOf(-1L) }
+    val introKey = remember(type, id, mbId) { IntroSkip.showKey(type, id, mbId) }
     var locked by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
@@ -1242,6 +1246,27 @@ fun PlayerScreen(
 
     LaunchedEffect(subNote) { if (subNote != null) { delay(2600); subNote = null } }
 
+    // After "Skip intro": a move within 20 s is the viewer saying how long this show's
+    // opening really is (IntroSkip.correction) - kept for its next episodes.
+    LaunchedEffect(introTapAt) {
+        val tap = introTapAt
+        if (tap < 0) return@LaunchedEffect
+        delay(600)
+        var prev = player.currentPosition
+        val until = System.currentTimeMillis() + IntroSkip.LEARN_FOR_MS
+        while (System.currentTimeMillis() < until) {
+            delay(1000)
+            val now = player.currentPosition
+            val len = IntroSkip.correction(tap, prev, now, player.playbackParameters.speed)
+            if (len != null) {
+                context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE).edit().putLong(introKey, len).apply()
+                Perf.mark("intro.learned $introKey=${len}ms")
+                break
+            }
+            prev = now
+        }
+    }
+
     // A timing shift: read the caption file's cues once and draw the one due at
     // (position − shift) ten times a second. Back to 0 hands drawing back to the player.
     LaunchedEffect(subIndex, subFiles, subDelayMs) {
@@ -1746,6 +1771,24 @@ fun PlayerScreen(
                         .background(Color.Black.copy(alpha = 0.55f))
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
+            }
+        }
+
+        if (IntroSkip.offer(type, position, duration, introDone) && sheet == Sheet.NONE) {
+            Box(Modifier.fillMaxSize().padding(end = 24.dp, bottom = if (controls) 110.dp else 40.dp), Alignment.BottomEnd) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                        .background(Color.White.copy(alpha = 0.92f))
+                        .clickable {
+                            val prefs = context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE)
+                            val to = IntroSkip.target(type, player.currentPosition, prefs.getLong(introKey, 0L), player.duration)
+                            introTapAt = player.currentPosition
+                            introDone = true
+                            player.seekTo(to)
+                            position = to
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) { Text("Skip intro", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
         }
 

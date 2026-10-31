@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -339,7 +340,8 @@ private fun FolderRow(folder: ShelfEntry.Folder<Download>, open: Boolean, onTogg
                     color = MhTextDim, fontSize = 11.sp
                 )
             }
-            Text(if (open) "▴" else "▾", color = MhTextSecondary, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp))
+            // Drawn, never a typed triangle: Android's emoji font claims those (NoEmojiInUiTest).
+            dev.sourovstore.moviehouse.ui.common.IconChevron(18.dp, MhTextSecondary, Modifier.padding(start = 8.dp).rotate(if (open) -90f else 90f))
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1C1C1C)))
