@@ -242,6 +242,13 @@ fun PlayerScreen(
     var subLoading by remember { mutableStateOf<String?>(null) }
     var subFindNote by remember { mutableStateOf<String?>(null) }
     var cueText by remember { mutableStateOf("") }
+    /*
+     * SUBTITLE TIMING AND A FILE FROM THE PHONE (users via owner, 2026-10-31) — see LocalSubs.
+     * subDelayMs > 0 shows captions later, < 0 earlier; kept for this film while it is open.
+     * With a shift, captions are drawn from the file's own cues at (position − shift), so the
+     * film never reloads for it.
+     */
+    var subDelayMs by remember(type, id, season, episode) { mutableLongStateOf(0L) }
 
     var seasonNow by remember(type, id) { mutableStateOf(season) }
     /**
@@ -443,6 +450,60 @@ fun PlayerScreen(
     }
     /** Whichever of the two is real: the borrowed one, or this screen's own. */
     val player = borrowed ?: ownPlayer!!
+    // The phone's own subtitle file (LocalSubs), picked from the subtitle sheet.
+    var resumeAfterPick by remember { mutableStateOf(false) }
+    val pickSub = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { picked ->
+        val again = resumeAfterPick
+        resumeAfterPick = false
+        if (picked == null) { if (again) player.play(); return@rememberLauncherForActivityResult }
+        scope.launch {
+            val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val cr = context.contentResolver
+                    val name = runCatching {
+                        cr.query(picked, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }
+                    }.getOrNull()
+                    if (!LocalSubs.isCaptionName(name)) return@runCatching null
+                    val bytes = cr.openInputStream(picked)?.use { inp ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = inp.read(chunk); if (n < 0) break
+                            buf.write(chunk, 0, n)
+                            if (buf.size() > LocalSubs.MAX_BYTES) return@runCatching null
+                        }
+                        buf.toByteArray()
+                    } ?: return@runCatching null
+                    val vtt = LocalSubs.toVtt(LocalSubs.decode(bytes)) ?: return@runCatching null
+                    val dir = java.io.File(context.cacheDir, "subs").apply { mkdirs() }
+                    val file = java.io.File(dir, "local_" + (picked.toString() + bytes.size).hashCode().toString().replace("-", "n") + ".vtt")
+                    file.writeText(vtt)
+                    val label = (name ?: "My subtitle").substringBeforeLast('.').take(40)
+                    SubtitleTrack(language = "und", label = "From phone · $label", url = android.net.Uri.fromFile(file).toString()) to android.net.Uri.fromFile(file)
+                }.getOrNull()
+            }
+            if (made == null) {
+                subNote = "That file is not a subtitle (.srt, .vtt, .ass)"
+                if (again) player.play()
+                return@launch
+            }
+            val (t, uri) = made
+            val merged = if (subs.any { it.url == t.url }) subs else subs + t
+            val at = merged.indexOfFirst { it.url == t.url }
+            subs = merged
+            subFiles = (subFiles + (at to uri)).distinctBy { it.first }
+            subIndex = at
+            subDelayMs = 0L
+            flash = "Subtitle on"
+            flashSide = 0
+            flashSeq += 1
+            if (again) player.play()
+        }
+    }
 
     val episodeIndex = episodeList.indexOfFirst { it.number == episode }
     val hasPrev = type == "tv" && episodeIndex > 0
@@ -1010,7 +1071,8 @@ fun PlayerScreen(
                 audioTrackGroups = audioGroups(tracks)
             }
             override fun onCues(cueGroup: CueGroup) {
-                cueText = CueClean.text(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
+                // With a timing shift the captions are drawn from the file instead (below).
+                if (subDelayMs == 0L) cueText = CueClean.text(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
             }
             override fun onPlayerError(error: PlaybackException) {
                 // The copy's last segment is broken: that is the end (UpNext.isTailError).
@@ -1180,6 +1242,23 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(subNote) { if (subNote != null) { delay(2600); subNote = null } }
+
+    // A timing shift: read the caption file's cues once and draw the one due at
+    // (position − shift) ten times a second. Back to 0 hands drawing back to the player.
+    LaunchedEffect(subIndex, subFiles, subDelayMs) {
+        if (subDelayMs == 0L || subIndex < 0) {
+            if (subDelayMs == 0L) cueText = ""
+            return@LaunchedEffect
+        }
+        val uri = subFiles.firstOrNull { it.first == subIndex }?.second ?: return@LaunchedEffect
+        val cues = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { LocalSubs.parseVtt(java.io.File(uri.path ?: "").readText()) }.getOrDefault(emptyList())
+        }
+        while (true) {
+            cueText = CueClean.text(LocalSubs.textAt(cues, player.currentPosition - subDelayMs))
+            delay(100)
+        }
+    }
 
     /**
      * Reading what the other servers of this title carry.
@@ -2206,6 +2285,41 @@ fun PlayerScreen(
                         // Their app keeps a whole caption search behind this list and saves the
                         // file onto the phone; the owner asked for the same on 2026-09-18.
                         SheetRow("Download subtitle", false) { sheet = Sheet.SUBTITLE_GET }
+                        SheetRow("Add from phone (.srt, .vtt, .ass)", false) {
+                            sheet = Sheet.NONE
+                            // Paused first: leaving for the file picker must not float the film
+                            // into a PiP window (onUserLeaveHint floats only a playing film).
+                            resumeAfterPick = player.playWhenReady
+                            player.pause()
+                            runCatching { pickSub.launch(arrayOf("*/*")) }.onFailure {
+                                resumeAfterPick = false
+                                subNote = "No file picker on this phone"
+                            }
+                        }
+                        if (subIndex >= 0) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Subtitle timing  " + LocalSubs.delayLabel(subDelayMs), color = Color.White, fontSize = 14.sp)
+                                    Text("+ shows them later, − earlier", color = MhTextSecondary, fontSize = 11.sp)
+                                }
+                                for ((label, step) in listOf("−0.5s" to -500L, "+0.5s" to 500L)) {
+                                    Box(
+                                        Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF2A2A2A))
+                                            .clickable { subDelayMs = (subDelayMs + step).coerceIn(-30_000L, 30_000L) }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    ) { Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                }
+                                if (subDelayMs != 0L) {
+                                    Box(
+                                        Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp))
+                                            .clickable { subDelayMs = 0L }
+                                            .padding(horizontal = 8.dp, vertical = 7.dp)
+                                    ) { Text("Reset", color = MhTextSecondary, fontSize = 13.sp) }
+                                }
+                            }
+                        }
                     }
                     Sheet.SUBTITLE_GET -> {
                         // Their app searches the moment the page opens and again on every chip.
