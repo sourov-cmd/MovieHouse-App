@@ -20,20 +20,20 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 - [x] cf2 D1 moviehouse-store: ix_auth_codes_ip(ip, created), ix_devices_user_seen(user_id, revoked, last_seen) — EXPLAIN verified
 - [x] PR #64 server part ported (retryInMs/retryAtMs on mail_unavailable, signups_closed, rate limits; per-email limits count status='sent' only; send from any account with >0 before declaring an outage)
 - [x] Brevo refill times are LEARNED per account (D1 table brevo_state; jump <60 → ≥250 records time of day). mail_unavailable countdown = next refill of any account. Measured: slot 3 refilled ~00:16 UTC 31 Oct, others not by 00:25 UTC
-- [ ] App side of PR #64 (English countdown UI) → goes into 1.2.53
+- [x] App side of PR #64 (English countdown UI) → in 1.2.53 (e34cb93)
 - [x] Library move cf3 → cf2 complete (no delta needed: in-flight runs cancelled, cf3 unchanged since export). cf3 mh-lib is now a forwarder to lib.sourovstore.dev (old /img/ and /logo/ URLs keep working). Crawlers re-enabled + dispatched with paid-plan write caps (sync 400k/day, mlbd 400k/day, relink 200k).
 - [x] 18+ rule in ingest (source adult/18+ category, "18+" in name, Erotic genre) + 7 existing titles flipped to adult=1 on cf2 (list: /work… adult_flip: 2000049951 2100006689 2100012239 2100013461 2100015019 2100015136 2100015366)
 - [x] PLATFORM (ott) list cached 30 min at the edge (was ~21.7k D1 rows per call)
 - [ ] Crawlers: cinefreak resolver (`wall:nobuttons`), mlbd backfill (~2,055) + mlbd /adult18plus, dedupe, HTML entities, Bengali Dubbed category, platform enrichment
 
 ### App 1.2.53 (75)
-- [ ] Decoy reject in download size path (MovieBox 824,720-byte advert since 2026-10-10)
-- [ ] Series downloads grouped in folders
-- [ ] Local subtitle file picker + subtitle delay
-- [ ] Bandwidth-based start quality; faster start
-- [ ] Skip Intro (file chapters)
-- [ ] mail_unavailable countdown message: ENGLISH (owner: no Bangla mixed in UI)
-- [ ] Admin panel pages: live, source health, mail/Brevo, CF usage, versions, user search
+- [x] Decoy reject in download size path (MovieBox 824,720-byte advert since 2026-10-10) — catalogueRungsFrom drops <3 MB / reject-list links (e34cb93)
+- [x] Series downloads grouped in folders — download/ShelfGroups.kt + FolderRow (e34cb93, chevron fix 4b40005)
+- [x] Local subtitle file picker (.srt/.vtt/.ass, SAF, player paused first so it never floats to PiP) + timing shift ±0.5 s drawn from the file's own cues, no reload — data/LocalSubs.kt (29861b1)
+- [x] Bandwidth-based start quality — one app-wide DefaultBandwidthMeter (LineSpeed) whose initial estimate is this line's last measurement per Wi-Fi/mobile (StartRate, 3-day trust, 0.6–12 Mbit/s); buffers unchanged (measured history in PlaybackHost) (be5af23)
+- [x] Skip Intro — no source has intro marks and Media3 reads no chapters, so: button in opening minutes, typical jump, learns each show's length from the viewer's correction (data/IntroSkip.kt, 4b40005)
+- [x] mail_unavailable countdown message: ENGLISH; app resend ladder raised to match server (60/180/600/600/900 s)
+- [~] Admin panel: new Mail tab (slots, credits, learned refill time on phone clock, add/replace/remove, on/off) + Sources tab (lib /health?detail=1) (7edef37); every existing admin endpoint re-checked live 200; user search total fixed server-side. CF usage page: not yet
 - [ ] Emulator lab test of everything; test APK to owner; release only after OK; moviehouse.bond screenshots
 
 ## Owner's full request list (users asked for these — none may be dropped)
@@ -46,6 +46,9 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
 
 ## Done log (newest first; every production change lists its rollback)
+- 2026-10-31 07:55 mh-account version a8758b7d-a978-4366-a7e1-2168d745d537: admin users search reports matching total. ROLLBACK 093ecd99-cd99-4c73-a0d0-7c6b784f0156. Tests: auth 118/118; admin 69/70 (the 1 failure 'via:web' fails identically on the previous admin.js — pre-existing, abuse.js). All 11 admin GET endpoints re-checked live: 200.
+- 2026-10-31 07:50 mh-lib cf2 version 80681132-65ff-4094-9a7e-9d7732efead1: GET /health?detail=1 (per-source titles/playable/hidden/dead/adult/new24h/newest, files by host; edge-cached 5 min). ROLLBACK 6fe9bb05-ab5d-4f9b-baf7-b5a8a1d6c850. Live: cinefreak newest title 6 days old (cinecloud blocker), mlbd 22 new in 24 h.
+- 2026-10-31 07:45 App draft PR #65 (viktor/1.2.53 → main) opened for CI builds. Do NOT merge before owner OK.
 - 2026-10-31 07:40 LIBRARY HONESTY PASS. Live play sample through the gateway BEFORE: cf 7/12 ok, Drive-only 0/8, mlbd 6/12. AFTER: cf 12/12, mlbd 12/12.
   * cf2 D1: 5,489 files on the 4 dead cinefreak buckets → host='dead'; 20,518 mlbd links answering 410 (full sweep of 56,562; 403s were the sweep's own rate limit, re-verified 23/25 = 206) → host='dead'; playable recomputed for affected titles. Crawler relink/re-resolve restores them (push rewrites file rows).
   * mh-lib cf2 version 6fe9bb05-ab5d-4f9b-baf7-b5a8a1d6c850: PL() always 1 (Drive-only titles hidden: cinecloud.top answers 404 on /w/ and /x/). ROLLBACK 76cf8e71-2e7b-47ff-8a27-19b41ed51d49.
