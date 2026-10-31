@@ -46,6 +46,7 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
 
 ## Done log (newest first; every production change lists its rollback)
+- 2026-10-31 08:05 moviehouse-api version 515eea52-c637-4b95-923a-79ee3ae3b6d0: Library search now receives adult=1 when the phone sends it (all 3 locks open); before, Library 18+ titles were unsearchable even with 18+ on. ROLLBACK 4ac7c681-ccf1-479a-ba6c-d33d726c2004. Verified via gateway (app UA + app session): "lust stories" → none 0 adult / adult=1 → 1 adult / adult=1&family=1 → 0 adult; "18+" → 0 / 11 / 0. Code: gateway/lib.js = gateway/api-live-2026-10-31/lib.js.
 - 2026-10-31 07:55 mh-account version a8758b7d-a978-4366-a7e1-2168d745d537: admin users search reports matching total. ROLLBACK 093ecd99-cd99-4c73-a0d0-7c6b784f0156. Tests: auth 118/118; admin 69/70 (the 1 failure 'via:web' fails identically on the previous admin.js — pre-existing, abuse.js). All 11 admin GET endpoints re-checked live: 200.
 - 2026-10-31 07:50 mh-lib cf2 version 80681132-65ff-4094-9a7e-9d7732efead1: GET /health?detail=1 (per-source titles/playable/hidden/dead/adult/new24h/newest, files by host; edge-cached 5 min). ROLLBACK 6fe9bb05-ab5d-4f9b-baf7-b5a8a1d6c850. Live: cinefreak newest title 6 days old (cinecloud blocker), mlbd 22 new in 24 h.
 - 2026-10-31 07:45 App draft PR #65 (viktor/1.2.53 → main) opened for CI builds. Do NOT merge before owner OK.
