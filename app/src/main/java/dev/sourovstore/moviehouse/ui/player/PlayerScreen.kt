@@ -441,9 +441,8 @@ fun PlayerScreen(
                 // instead; a genuinely slow network still adapts down within the first
                 // measured seconds, which costs one short rebuffer at worst — the trade
                 // every major player makes. Non-adaptive mp4 sources never consult this.
-                androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
-                    .setInitialBitrateEstimate(2_500_000L)
-                    .build()
+                // 2026-10-31: the same app-wide meter as the small player (LineSpeed).
+                LineSpeed.meter(context)
             )
             .build()
             .apply { playWhenReady = true }

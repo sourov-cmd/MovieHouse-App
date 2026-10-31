@@ -346,9 +346,9 @@ object PlaybackHost {
             // it is the lower end of what six lanes measured against the origin's own DASH
             // host on 2026-09-27 (2.38 Mbit/s at six, 4.22 at twelve), from Bangladesh as
             // well as from here. A genuinely slow line still adapts down within seconds.
-            androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context.applicationContext)
-                .setInitialBitrateEstimate(2_500_000L)
-                .build()
+            // 2026-10-31: one app-wide meter whose first guess is this line's own last
+            // measurement (LineSpeed / StartRate); 2.5 Mbit/s only when nothing is known yet.
+            LineSpeed.meter(context)
         )
         .build()
         .apply {
@@ -1151,6 +1151,8 @@ object PlaybackHost {
 
     // ------------------------------------------------------------------ internals
 
+    private var lineTicks = 0
+
     private fun startTicker() {
         ticker?.cancel()
         ticker = scope.launch {
@@ -1160,6 +1162,9 @@ object PlaybackHost {
                     position = p.currentPosition
                     if (p.duration > 0) duration = p.duration
                 }
+                // Keep the line's measured speed for the next film's first seconds (StartRate).
+                lineTicks += 1
+                if (lineTicks % 30 == 0) LineSpeed.save()
                 delay(500)
             }
         }
