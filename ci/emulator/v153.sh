@@ -2,6 +2,8 @@
 # 1.2.53 on a device (Viktor, 2026-10-31): version, download sizes, player (start time, Skip intro, subtitle
 # sheet with "Add from phone" + timing), Downloads page, 18+ hidden in search by default.
 . ci/emulator/common.sh
+# ADMIN=1: sign in with the owner's admin account (admins are exempt from the device limit) so the panel can be walked.
+if [ "${ADMIN:-0}" = 1 ] && [ -n "${MH_ADMIN_EMAIL:-}" ]; then MH_EMAIL="$MH_ADMIN_EMAIL"; MH_PASS="$MH_ADMIN_PASS"; fi
 boot_and_install
 V=$(adb shell dumpsys package "$PKG" | grep -m1 versionName | tr -d '\r ')
 [ "$V" = "versionName=1.2.53" ] && claim "installed build is 1.2.53" PASS "$V" || claim "installed build is 1.2.53" FAIL "$V"
@@ -71,5 +73,40 @@ adb shell input keyevent KEYCODE_BACK; sleep 2
 tap_text "Downloads" || tap_in_dump "Downloads" content-desc
 sleep 5; uidump 40-downloads; shot 40-downloads
 grep -q "Downloads" "$OUT/text-40-downloads.txt" && claim "Downloads page opens" PASS "$(head -c 200 "$OUT/text-40-downloads.txt" | tr '\n' '|')" || claim "Downloads page opens" FAIL
+
+# ---- 5. the admin panel, every tab
+if [ "${ADMIN:-0}" = 1 ]; then
+  tap_text "Profile" || tap_in_dump "Profile" content-desc || tap_text "Account" || tap_in_dump "Account" content-desc
+  sleep 4; fetch_ui
+  for k in 1 2 3; do grep -q 'text="Admin"' /tmp/ui.xml && break; adb shell input swipe $(( SHORT / 2 )) $(( LONG * 3 / 4 )) $(( SHORT / 2 )) $(( LONG / 4 )) 400; sleep 2; fetch_ui; done
+  uidump 50-profile; shot 50-profile
+  if tap_in_dump "Admin"; then
+    sleep 4; fetch_ui
+    if grep -q "Panel password" /tmp/ui.xml; then
+      tap_in_dump "Panel password"; sleep 1
+      adb shell input text "$(printf '%s' "$MH_ADMIN_PANEL_PASS" | sed 's/[@&()<>|;$`\\"'"'"' ]/\\&/g')"; sleep 1
+      adb shell input keyevent KEYCODE_BACK; sleep 1
+      tap_text "Open panel"; sleep 10
+    fi
+    uidump 51-admin; shot 51-admin
+    if grep -q "Dashboard" "$OUT/text-51-admin.txt"; then
+      claim "admin panel opens" PASS
+      n=52
+      for tab in Dashboard Live Active Users Mail Sources Requests Downloads Controls Security Audit; do
+        fetch_ui
+        if ! tap_in_dump "$tab"; then adb shell input swipe $(( SHORT * 4 / 5 )) $(( LONG / 6 )) $(( SHORT / 5 )) $(( LONG / 6 )) 300; sleep 1; fetch_ui; tap_in_dump "$tab" || { claim "admin tab $tab" FAIL "tab not found"; continue; }; fi
+        sleep 9; uidump "$n-admin-$tab"; shot "$n-admin-$tab"
+        if grep -qE "Could not load|Could not reach" "$OUT/text-$n-admin-$tab.txt"; then claim "admin tab $tab" FAIL "error text on screen"
+        else claim "admin tab $tab" PASS "$(head -c 160 "$OUT/text-$n-admin-$tab.txt" | tr '\n' '|')"; fi
+        adb shell input swipe $(( SHORT / 2 )) $(( LONG * 3 / 4 )) $(( SHORT / 2 )) $(( LONG / 4 )) 400; sleep 2; shot "$n-admin-$tab-b"
+        n=$((n+1))
+      done
+    else
+      claim "admin panel opens" FAIL "see shot 51-admin"
+    fi
+  else
+    claim "admin panel opens" FAIL "no Admin row on Profile (see shot 50-profile)"
+  fi
+fi
 grep -q "FATAL EXCEPTION" <(adb logcat -d) && claim "no crash" FAIL || claim "no crash" PASS
 finish
