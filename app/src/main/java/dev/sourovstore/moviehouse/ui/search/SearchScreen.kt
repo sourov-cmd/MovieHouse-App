@@ -235,7 +235,11 @@ fun SearchScreen(
             // an exact title is first whichever source holds it, never 17 swipes down.
             val merged = origin + tmdb.filter { c -> MovieBoxCards.norm(c.title) !in have } +
                 dev.sourovstore.moviehouse.search.LibMerge.keep(lib, origin)
-            results = merged.sortedWith(
+            // FAMILY MODE HIDES IN SEARCH TOO (2026-10-15, found on the test phone: with Family Mode on, "Young Girl"
+            // listed Young Mother, Young Aunt 3 and A Real Young Girl). Every shelf drops a card Settings.hidden()
+            // names (an 18+, an adult certificate, or a MovieBox title nobody has rated); this list never asked, so
+            // the MovieBox half showed its unrated titles. The Library half was already filtered (fromLibrary).
+            results = merged.filterNot { c -> Settings.hidden(c.adult, c.mature, c.unrated) }.sortedWith(
                 // Playable first (owner, 2026-10-08): "Pressure Cooker" without a file sat
                 // above "Pressure Cooker [Bengali]" with one, and viewers who tapped the first
                 // row read "Not released yet" and asked for a film the library already held.
@@ -287,12 +291,14 @@ fun SearchScreen(
         paging = true
         val next = page + 1
         val have = results.map { c -> MovieBoxCards.norm(c.title) + "|" + (c.mbId ?: c.id) }.toSet()
-        val got = originPage(q, tab, next, emptySet())
+        val fresh = originPage(q, tab, next, emptySet())
             .filter { c -> (MovieBoxCards.norm(c.title) + "|" + (c.mbId ?: c.id)) !in have }
+        // a page Family Mode empties is still a page: paging stops only when the source brings nothing new
+        val got = fresh.filterNot { c -> Settings.hidden(c.adult, c.mature, c.unrated) }
         if (query.trim() == q) {
             results = results + got
             page = next
-            more = got.isNotEmpty()
+            more = fresh.isNotEmpty()
             SearchMemory.put(q, tab, results, page, more)
         }
         paging = false

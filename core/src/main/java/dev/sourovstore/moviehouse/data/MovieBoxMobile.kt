@@ -263,7 +263,21 @@ object MovieBoxMobile {
 
     /** True for the notice clip MovieBox hands to callers it does not trust. */
     fun isDecoy(url: String, cfg: Cfg): Boolean =
-        cfg.rejectUrlParts.any { it.isNotBlank() && url.contains(it) }
+        cfg.rejectUrlParts.any { it.isNotBlank() && url.contains(it) }.also { if (it) lastDecoyAt = System.currentTimeMillis() }
+
+    /**
+     * When MovieBox last handed this phone its "Update now" advert instead of a video (1.2.49).
+     * Measured 2026-10-12: 5 of 50 sampled episodes got ONLY that clip (Blue Box [Hindi] every
+     * episode, Overgeared ep 3 …). The clip is refused, so nothing plays — and the player used to
+     * say "Could not reach MovieHouse", which sent people checking their internet. Now it can say what
+     * really happened.
+     */
+    @Volatile var lastDecoyAt = 0L
+        private set
+
+    /** The advert was seen in the last [withinMs] — i.e. during the resolve that just failed. */
+    fun decoySeenRecently(withinMs: Long = 90_000L, now: Long = System.currentTimeMillis()): Boolean =
+        lastDecoyAt > 0 && now - lastDecoyAt in 0..withinMs
 
     /** "1080,720,480" -> 1080. The first entry is always the best one on offer. */
     fun bestHeight(resolutions: String?): Int? =

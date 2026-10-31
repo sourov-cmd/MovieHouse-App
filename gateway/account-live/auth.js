@@ -174,6 +174,50 @@ const ahIsAdminEmail = (env, email) =>
 
 const ahDomainBlocked = (email) => AH_BLOCKED_DOMAINS.has(String(email).split("@")[1] || "");
 
+/* A typo of a big provider's domain. 2026-10-12: 45 of 616 accounts never confirmed their e-mail (the week's 12 hard
+ * bounces are these), among them gamil.com and gmail.co — a transposition and a dropped letter of gmail.com. The code
+ * on its way to such an address is lost and the half-made account lingers. We refuse it with a suggestion instead of
+ * burning a Brevo credit on an address that can never receive it. Only a Damerau-Levenshtein distance of 1 from one of
+ * these exact domains counts, so a real address (gmail.com itself, or an unrelated domain) is never touched. */
+const AH_PROVIDERS = ["gmail.com","googlemail.com","yahoo.com","hotmail.com","outlook.com","icloud.com","proton.me","protonmail.com","live.com","aol.com"];
+function ahDamerau(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) d[i][0] = i;
+  for (let j = 0; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[m][n];
+}
+/* Real mail domains that sit one letter away from a provider above (mail.com/email.com ↔ gmail.com, ymail.com ↔
+ * gmail.com, live.ca …): never "corrected". */
+const AH_REAL_NEAR = new Set(["mail.com","email.com","ymail.com","gmx.com","me.com","mac.com","aim.com","live.ca","live.in","live.nl","live.de","live.fr","live.it","outlook.de","outlook.fr","outlook.in","yahoo.in","yahoo.de","yahoo.fr","yahoo.ca","hotmail.de","hotmail.fr","hotmail.it","hotmail.es","pm.me","proton.ch"]);
+function ahTypoSuggest(email) {
+  const dom = String(email).split("@")[1] || "";
+  if (!dom || AH_PROVIDERS.includes(dom) || AH_REAL_NEAR.has(dom)) return null;
+  for (const p of AH_PROVIDERS) if (ahDamerau(dom, p) === 1) return email.slice(0, email.lastIndexOf("@") + 1) + p;
+  return null;
+}
+/** A typo of a big provider → refuse with a suggestion, unless a confirmed account already lives on that
+ *  exact address (3 did on 2026-10-13: two on gamil.com, one on gmail.co — they must keep signing in). */
+async function ahTypoFail(env, email) {
+  const sug = ahTypoSuggest(email);
+  if (!sug) return null;
+  try {
+    const u = await env.STORE.prepare("SELECT email_verified FROM users WHERE email = ?").bind(email).first();
+    if (u && u.email_verified) return null;
+  } catch { /* unreadable: refuse as a typo — a new code would go nowhere anyway */ }
+  return ahFail("bad_email", 400, { reason: "email_typo", suggestion: sug });
+}
+
+/** For the admin Abuse page: what kind of address this is. */
+export function mhEmailFlags(email) {
+  const domain = String(email || "").toLowerCase().split("@")[1] || "";
+  return { domain, disposable: AH_BLOCKED_DOMAINS.has(domain), typo: ahTypoSuggest(String(email || "").toLowerCase()) };
+}
+
 /** ৬ অঙ্কের কোড, Math.random নয় — crypto */
 function ahMakeCode() {
   const a = new Uint32Array(1);
@@ -185,6 +229,67 @@ function ahMakeToken() {
   const a = new Uint8Array(32);
   crypto.getRandomValues(a);
   return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* ===================== প্রতি-রিকোয়েস্ট সাইনিং (round 1, 2026-10-13) =========
+ * সার্ভার সাইন-ইনে একটা র‍্যান্ডম 32-বাইট চাবি দেয় (base64)। ফোন এটা Keystore-এ
+ * রাখে আর প্রতিটা কলে X-MH-Sig হেডার বানায়:
+ *   X-MH-Sig: <ts_ms>|<keyVersion>|<base64 HMAC-SHA256(canonical)>
+ *   canonical = METHOD "\n" path+query "\n" ts_ms "\n" sha256hex(body||"") "\n" deviceKey
+ * এখানে সেই চাবি রাখা, জেনারেট করা আর মিলিয়ে দেখা হয় — সার্ভারই একমাত্র জায়গা যে
+ * চাবি জানে, তাই api ওয়ার্কারকে কোনো সিক্রেট ধরতে হয় না। */
+const AH_SIGN_SKEW_MS = 300000; // ৫ মিনিট — ঘড়ির পার্থক্য + স্বাভাবিক দেরির জন্য
+
+function ahMakeSignKey() {
+  const a = new Uint8Array(32);
+  crypto.getRandomValues(a);
+  let bin = "";
+  for (const b of a) bin += String.fromCharCode(b);
+  return btoa(bin); // base64
+}
+
+async function ahHmacSha256B64(keyB64, msg) {
+  const raw = Uint8Array.from(atob(keyB64), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(msg));
+  let bin = "";
+  for (const b of new Uint8Array(mac)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/**
+ * সেশন [s]-এর চাবি দিয়ে সাইন মিলিয়ে দেখা। [meta] api ওয়ার্কার থেকে আসে:
+ *   { method, path, ts, bodyHash, deviceKey, sig }  (sig = "ts|ver|mac")
+ * ফেরত: { ok, reason }.  deviceKey দেওয়া থাকলে সেশনের ডিভাইসের সাথে মিলতে হবে।
+ */
+async function ahVerifySig(s, meta) {
+  if (!s || !s.sign_key) return { ok: false, reason: "no_key" };
+  const sig = String(meta.sig || "");
+  const parts = sig.split("|");
+  if (parts.length !== 3) return { ok: false, reason: "malformed" };
+  const [tsStr, verStr, mac] = parts;
+  const ts = Number(tsStr);
+  if (!Number.isFinite(ts)) return { ok: false, reason: "bad_ts" };
+  if (Math.abs(ahNow() - ts) > AH_SIGN_SKEW_MS) return { ok: false, reason: "stale" };
+  if (Number(verStr) !== Number(s.sign_key_version || 1)) return { ok: false, reason: "bad_version" };
+  // device binding: এই সেশনের চাবি যে ফোনে দেওয়া হয়েছিল, কল সেই ফোন থেকেই আসছে কি না।
+  // সৎ সীমা: deviceKey ক্লায়েন্ট পাঠায় (ANDROID_ID), তাই রুট করা ফোনে চাবি+key দুটোই
+  // বের করে নকল করা সম্ভব; কিন্তু শুধু টোকেন চুরি করে পিসি/অন্য ফোনে বসালে চলবে না।
+  const dk = String(meta.deviceKey || "");
+  if (meta.expectedDeviceKey && dk && meta.expectedDeviceKey !== dk)
+    return { ok: false, reason: "wrong_device" };
+  const canonical = [
+    String(meta.method || "").toUpperCase(),
+    String(meta.path || ""),
+    tsStr,
+    String(meta.bodyHash || ""),
+    dk,
+  ].join("\n");
+  const want = await ahHmacSha256B64(s.sign_key, canonical);
+  if (!ahEq(want, mac)) return { ok: false, reason: "mismatch" };
+  return { ok: true };
 }
 
 async function ahBody(request) {
@@ -289,34 +394,72 @@ function ahMailHtml(code, brand, logoUrl, supportEmail, kind = "login") {
 </body></html>`;
 }
 
+/* Brevo, more than one account (2026-10-13). The free plan sends 300 mails a day per account and on
+ * 2026-10-12 the one account had 114 left by 01:00 Dhaka time; when it runs dry nobody can sign in.
+ * Slots: BREVO_API_KEY + MAIL_FROM (the original), then BREVO_API_KEY_2 + MAIL_FROM_2, BREVO_API_KEY_3 +
+ * MAIL_FROM_3 — as Worker secrets or encrypted in app_secrets, so a new account is added without a deploy.
+ * The first slot is always tried first (its domain has the sending reputation); a slot that answers
+ * "out of credits" (402/429) or "key refused" (401/403) is skipped for 15 minutes in this isolate and the
+ * mail goes out from the next one. With a single slot this behaves exactly as before. */
+let ahBrevoKeyCache = { at: 0, keys: null };
+const ahBrevoSkip = new Map();          // slot -> skip until (ms)
+export async function mhBrevoKeys(env, now = Date.now()) {
+  if (ahBrevoKeyCache.keys && now - ahBrevoKeyCache.at < 5 * 60_000) return ahBrevoKeyCache.keys;
+  const keys = [];
+  for (const slot of [1, 2, 3]) {
+    const sfx = slot === 1 ? "" : "_" + slot;
+    const key = await mhSecret(env, "BREVO_API_KEY" + sfx);
+    const from = slot === 1 ? env.MAIL_FROM : (env["MAIL_FROM" + sfx] || (await mhSecret(env, "MAIL_FROM" + sfx)));
+    if (key && from) keys.push({ slot, key, from });
+  }
+  ahBrevoKeyCache = { at: now, keys };
+  return keys;
+}
+export function mhBrevoReset() { ahBrevoKeyCache = { at: 0, keys: null }; ahBrevoSkip.clear(); }
+
 export async function ahSendCode(env, email, code, kind = "login") {
-  const apiKey = await mhSecret(env, "BREVO_API_KEY");
-  if (!apiKey || !env.MAIL_FROM) return { ok: false, why: "mail_not_configured" };
+  const keys = await mhBrevoKeys(env);
+  if (!keys.length) return { ok: false, why: "mail_not_configured" };
   const brand = env.MAIL_FROM_NAME || MH_BRAND.name;
   const base = (env.PUBLIC_BASE || "https://account.sourovstore.dev").replace(/\/$/, "");
   const logoUrl = `${base}/assets/logo.png`;      // worker নিজেই সার্ভ করে
   const support = env.SUPPORT_EMAIL || env.MAIL_FROM;
-  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: { "api-key": apiKey, "content-type": "application/json" },
-    body: JSON.stringify({
-      sender: { name: brand, email: env.MAIL_FROM },
-      to: [{ email }],
-      subject:
-        kind === "admin" ? `${code} is your ${brand} admin sign-in code`
-        : kind === "reset" ? `${code} is your ${brand} password reset code`
-        : kind === "set" ? `${code} is your ${brand} password setup code`
-        : `${code} is your ${brand} sign-in code`,
-      htmlContent: ahMailHtml(code, brand, logoUrl, support, kind),
-      textContent:
-        `${brand}\n\nYour sign-in code: ${code}\n` +
-        `The code expires in 10 minutes. Never share it with anyone.\n\n` +
-        `If you did not request it, ignore this email.\nHelp: ${support}`,
-      tags: [kind === "admin" ? "admin-otp" : kind === "reset" ? "reset-otp" : kind === "set" ? "set-otp" : "login-otp"],
-    }),
-  });
-  if (!r.ok) return { ok: false, why: `brevo_${r.status}`, detail: (await r.text()).slice(0, 200) };
-  return { ok: true };
+  const now = Date.now();
+  const live = keys.filter((k) => !(ahBrevoSkip.get(k.slot) > now));
+  const order = live.length ? live : keys;        // all skipped: try them all anyway, never give up silently
+  let last = null;
+  for (const { slot, key: apiKey, from } of order) {
+    let r;
+    try {
+      r = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": apiKey, "content-type": "application/json" },
+        body: JSON.stringify({
+          sender: { name: brand, email: from },
+          to: [{ email }],
+          subject:
+            kind === "admin" ? `${code} is your ${brand} admin sign-in code`
+            : kind === "reset" ? `${code} is your ${brand} password reset code`
+            : kind === "set" ? `${code} is your ${brand} password setup code`
+            : `${code} is your ${brand} sign-in code`,
+          htmlContent: ahMailHtml(code, brand, logoUrl, support, kind),
+          textContent:
+            `${brand}\n\nYour sign-in code: ${code}\n` +
+            `The code expires in 10 minutes. Never share it with anyone.\n\n` +
+            `If you did not request it, ignore this email.\nHelp: ${support}`,
+          tags: [kind === "admin" ? "admin-otp" : kind === "reset" ? "reset-otp" : kind === "set" ? "set-otp" : "login-otp"],
+        }),
+      });
+    } catch {
+      last = { ok: false, why: "brevo_unreachable", slot };
+      continue;
+    }
+    if (r.ok) return { ok: true, slot };
+    last = { ok: false, why: `brevo_${r.status}`, detail: (await r.text()).slice(0, 200), slot };
+    if ([401, 402, 403, 429].includes(r.status)) ahBrevoSkip.set(slot, now + 15 * 60_000);
+    else if (r.status < 500) return last;         // a bad address etc.: another account will not help
+  }
+  return last || { ok: false, why: "mail_failed" };
 }
 
 /* ------------------------------------------------------------------- data */
@@ -364,6 +507,7 @@ async function ahRequestCode(request, env) {
   const email = ahNormEmail(b.email);
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
+  { const tf = await ahTypoFail(env, email); if (tf) return tf; }
 
   const ip = request.headers.get("cf-connecting-ip") || null;
   const cfg = await mhConfig(env);
@@ -643,15 +787,27 @@ async function ahIssueSession(request, env, user, dev = {}, extra = {}) {
     .run();
 
   const token = ahMakeToken();
+  const signKey = ahMakeSignKey();
   await env.STORE.prepare(
-    "INSERT INTO sessions (token_hash,user_id,device_id,created,last_seen,expires,revoked) VALUES (?,?,?,?,?,?,0)"
+    "INSERT INTO sessions (token_hash,user_id,device_id,created,last_seen,expires,revoked,sign_key,sign_key_version) VALUES (?,?,?,?,?,?,0,?,1)"
   )
-    .bind(await ahSha256(token + (env.AUTH_SALT || "")), user.id, deviceId, now, now, now + AH_SESSION_TTL_MS)
+    .bind(await ahSha256(token + (env.AUTH_SALT || "")), user.id, deviceId, now, now, now + AH_SESSION_TTL_MS, signKey)
     .run();
+  // A sign-in is an app open. Old apps (< 66) send no beat and often no /me after it, so it is marked here
+  // (2026-10-13: 86 of today's sign-ins were missing from "active today").
+  try {
+    const v = mhAppVersion(request) || Number(dev.appVersion) || null;
+    if (!v || v < AC_FIRST_BEAT_VERSION)
+      await acTouchOpen(env, { user_id: user.id, device_id: deviceId },
+        { platform: devPlat === "tv" || devPlat === "web" ? devPlat : (mhIsTv(request, null) ? "tv" : "android"), appVersion: v });
+  } catch { /* হিসাব না হলেও সাইন-ইন যাবে */ }
 
   return ahJson({
     ok: true,
     token,
+    // প্রতি-রিকোয়েস্ট সাইনিং-এর চাবি — শুধু এইবারই যায় (HTTPS), ফোন Keystore-এ রাখে।
+    signKey,
+    signKeyVersion: 1,
     expiresAt: now + AH_SESSION_TTL_MS,
     user: ahUserOut(env, user),
     entitlement: ahEntOut(ent),
@@ -890,6 +1046,12 @@ async function ahEnsure(env) {
   for (const sql of [
     "ALTER TABLE devices ADD COLUMN device_key TEXT",
     "ALTER TABLE users ADD COLUMN otp_exempt INTEGER NOT NULL DEFAULT 0",
+    // Protection round 1 (2026-10-13): প্রতি সেশনের নিজস্ব HMAC চাবি, যা সার্ভার
+    // সাইন-ইনে একবার দেয় আর ফোনে Keystore-এ থাকে। প্রতিটা রিকোয়েস্ট এই চাবি দিয়ে
+    // সাইন করা হয় (X-MH-Sig), তাই শুধু টোকেন চুরি করে স্ক্রিপ্ট দিয়ে রিপ্লে করা যায় না।
+    // version রাখা হলো যাতে ভবিষ্যতে চাবির স্কিম ঘুরানো যায়।
+    "ALTER TABLE sessions ADD COLUMN sign_key TEXT",
+    "ALTER TABLE sessions ADD COLUMN sign_key_version INTEGER NOT NULL DEFAULT 1",
   ]) {
     try {
       await env.STORE.prepare(sql).run();
@@ -933,6 +1095,7 @@ async function ahStart(request, env) {
   const email = ahNormEmail(b.email);
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
+  { const tf = await ahTypoFail(env, email); if (tf) return tf; }
 
   const ip = request.headers.get("cf-connecting-ip") || "noip";
   const g = await ahGuard(env, "start:" + ip, 120, 60 * 60 * 1000, 10 * 60 * 1000);
@@ -969,6 +1132,7 @@ async function ahPwSignup(request, env) {
   const pw = String(b.password || "");
   if (!ahEmailOk(email)) return ahFail("bad_email", 400);
   if (ahDomainBlocked(email)) return ahFail("disposable_email", 400);
+  { const tf = await ahTypoFail(env, email); if (tf) return tf; }
   const bad = ahPwFails(pw);
   if (bad.length) return ahFail("weak_password", 400, { rules: bad });
 
@@ -1238,7 +1402,26 @@ export async function mhSessionCheck(request, env) {
   if (!u) return ahJson({ ok: false, error: "unauthorized" }, 401);
   if (u.status === "banned") return ahJson({ ok: false, error: "banned" }, 403);
   if (u.status === "deleted") return ahJson({ ok: false, error: "unauthorized" }, 401);
-  return ahJson({ ok: true, userId: u.id, deviceId: s.device_id || null });
+
+  // প্রতি-রিকোয়েস্ট সাইন যাচাই — api ওয়ার্কার তার ইনকামিং রিকোয়েস্টের তথ্য এখানে
+  // ফরোয়ার্ড করে (method/path/ts/bodyHash/sig/deviceKey)। সেশনের চাবি একমাত্র
+  // এখানেই আছে, তাই যাচাইও এখানেই। সাইন না এলে sigPresent=false — soft মোডে কিছু
+  // হয় না, api ওয়ার্কারই মোড বুঝে সিদ্ধান্ত নেয়।
+  const meta = await ahBody(request);
+  let sigPresent = false, sigOk = false, sigReason = "none";
+  if (meta && meta.sig) {
+    sigPresent = true;
+    let expectedDeviceKey = null;
+    if (s.device_id) {
+      const d = await env.STORE.prepare("SELECT device_key FROM devices WHERE id = ?")
+        .bind(s.device_id).first();
+      expectedDeviceKey = (d && d.device_key) || null;
+    }
+    const v = await ahVerifySig(s, { ...meta, expectedDeviceKey });
+    sigOk = v.ok;
+    sigReason = v.reason || (v.ok ? "ok" : "fail");
+  }
+  return ahJson({ ok: true, userId: u.id, deviceId: s.device_id || null, sigPresent, sigOk, sigReason });
 }
 
 export async function authRoute(request, env, ctx, p) {

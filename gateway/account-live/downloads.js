@@ -236,7 +236,7 @@ async function dlList(request, env) {
   const r = await env.STORE.prepare(
     `SELECT d.id, d.type, d.tmdb_id, d.season, d.episode, d.quality, d.container, d.title,
             d.poster, d.size_bytes, d.status, d.created, d.completed, d.expires,
-            d.device_id, v.name AS device_name
+            d.device_id, v.name AS device_name, d.mb_ref
        FROM downloads d LEFT JOIN devices v ON v.id = d.device_id
       WHERE d.user_id = ? AND d.status = 'active'
       ORDER BY COALESCE(d.completed, d.created) DESC`
@@ -324,7 +324,11 @@ async function dlRefresh(request, env) {
 function dlCleanItem(x) {
   const type = String(x?.type || "").toLowerCase();
   const tmdb = Number(x?.id ?? x?.tmdbId ?? 0);
-  if (!["movie", "tv"].includes(type) || !Number.isFinite(tmdb) || tmdb <= 0) return null;
+  // MovieBox titles carry a NEGATIVE id (the app's catalogue since 1.2.1, 2026-09-15) and Library titles 2000xxxxxx.
+  // `tmdb <= 0` dropped every MovieBox download: no row was written from 2026-09-16 on, so the admin Downloads tab,
+  // "downloaded today" and the shelf on the account's other phones stayed empty (measured 2026-10-12: 80 rows, all
+  // positive, while watch_progress held 2,961 negative ids). Same rule as progress.js: any whole non-zero id.
+  if (!["movie", "tv"].includes(type) || !Number.isSafeInteger(tmdb) || tmdb === 0) return null;
   const num = (v) => {
     const n = Number(v);
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
@@ -342,6 +346,8 @@ function dlCleanItem(x) {
     sizeBytes: num(x.sizeBytes),
     completedAt: num(x.completedAt),
     localId: str(x.localId, 120),
+    // "<subjectId>|<detailPath>" for a MovieBox title (negative id) — lets another phone open it (1.2.49)
+    mbRef: tmdb < 0 && typeof x.mbRef === "string" && /^[A-Za-z0-9_-]{1,40}\|[A-Za-z0-9_.~%\/-]{0,200}$/.test(x.mbRef) ? x.mbRef : null,
   };
 }
 
@@ -387,21 +393,21 @@ async function dlRegister(request, env) {
         `UPDATE downloads SET status = 'active', quality = COALESCE(?, quality),
            container = COALESCE(?, container), title = COALESCE(?, title),
            poster = COALESCE(?, poster), size_bytes = COALESCE(?, size_bytes),
-           completed = COALESCE(?, completed), expires = ? WHERE id = ?`
+           completed = COALESCE(?, completed), mb_ref = COALESCE(?, mb_ref), expires = ? WHERE id = ?`
       )
-        .bind(it.quality, it.container, it.title, it.poster, it.sizeBytes, it.completedAt, expires, dup.id)
+        .bind(it.quality, it.container, it.title, it.poster, it.sizeBytes, it.completedAt, it.mbRef, expires, dup.id)
         .run();
     } else {
       await env.STORE.prepare(
         `INSERT INTO downloads
            (id,user_id,device_id,type,tmdb_id,season,episode,quality,container,title,poster,
-            size_bytes,status,created,completed,expires)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?,?,?)`
+            size_bytes,status,created,completed,expires,mb_ref)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'active', ?,?,?,?)`
       )
         .bind(
           dlUuid(), s.user_id, s.device_id, it.type, it.tmdb, it.season, it.episode,
           it.quality, it.container, it.title, it.poster, it.sizeBytes,
-          it.completedAt || now, it.completedAt, expires
+          it.completedAt || now, it.completedAt, expires, it.mbRef
         )
         .run();
       added++;

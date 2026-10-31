@@ -53,6 +53,8 @@ data class ShelfRow(
     val device_name: String? = null,
     val mine: Boolean = false,
     val daysLeft: Int? = null,
+    /** 1.2.49: "<subjectId>|<detailPath>" of a MovieBox title (negative id), so this phone can open it. */
+    val mb_ref: String? = null,
 )
 
 @Serializable
@@ -88,7 +90,9 @@ object SyncRules {
      */
     fun elsewhere(rows: List<ShelfRow>, localKeys: Set<String>): List<ShelfRow> =
         rows.asSequence()
-            .filter { !it.mine && it.tmdb_id > 0 && key(it) !in localKeys }
+            // A MovieBox title (negative id) is offered only when it carries its reference: without it
+            // this phone could not open the title (1.2.49; before, MovieBox downloads were never synced).
+            .filter { !it.mine && (it.tmdb_id > 0 || (it.tmdb_id < 0 && mbRefParts(it.mb_ref) != null)) && key(it) !in localKeys }
             .sortedByDescending { it.completed ?: 0L }
             .distinctBy { key(it) }
             .toList()
@@ -128,6 +132,8 @@ object SyncRules {
         val container: String?,
         val sizeBytes: Long,
         val completedAt: Long,
+        /** "<subjectId>|<detailPath>" for a MovieBox title, else null. */
+        val mbRef: String? = null,
     ) {
         fun localKey(): String = key(type, tmdbId, season, episode)
     }
@@ -144,10 +150,38 @@ object SyncRules {
                 (if (s.episode != null) "\"episode\":${s.episode}," else "") +
                 "\"title\":${q(s.title.take(200))},\"poster\":${q(s.poster)}," +
                 "\"quality\":${q(s.quality)},\"container\":${q(s.container)}," +
-                "\"sizeBytes\":${s.sizeBytes},\"completedAt\":${s.completedAt}}"
+                "\"sizeBytes\":${s.sizeBytes},\"completedAt\":${s.completedAt}" +
+                (if (s.mbRef != null) ",\"mbRef\":${q(s.mbRef)}" else "") + "}"
         }
         return "{\"items\":[$body]}"
     }
+
+    /** "<subjectId>|<detailPath>" → (subjectId, detailPath), or null when it is not one. */
+    fun mbRefParts(ref: String?): Pair<String, String>? {
+        if (ref.isNullOrBlank()) return null
+        val sid = ref.substringBefore('|')
+        if (sid.isBlank() || !sid.all { it.isLetterOrDigit() || it == '-' || it == '_' }) return null
+        return sid to ref.substringAfter('|', "")
+    }
+
+    /**
+     * The card a MovieBox row from another phone opens with. A MovieBox title has no TMDB page,
+     * so its own page needs the subject and path on a card (the same way a shared link opens);
+     * the bare number alone made the title page answer "HTTP 404" (lab, 2026-10-13).
+     */
+    fun mbCardOf(row: ShelfRow): dev.sourovstore.moviehouse.data.Card? {
+        if (row.tmdb_id >= 0) return null
+        val (sid, path) = mbRefParts(row.mb_ref) ?: return null
+        return dev.sourovstore.moviehouse.data.Card(
+            id = row.tmdb_id, type = if (row.type == "tv") "tv" else "movie", title = row.title.orEmpty(),
+            poster = row.poster, posterHi = row.poster, backdrop = row.poster,
+            source = "moviebox", mbId = sid, mbPath = path,
+        )
+    }
+
+    fun mbRefOf(subjectId: String, detailPath: String?): String? =
+        subjectId.takeIf { s -> s.isNotBlank() && s.length <= 40 && s.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
+            ?.let { it + "|" + detailPath.orEmpty().filter { c -> c.isLetterOrDigit() || c in "-_.~%/" }.take(200) }
 
     fun forgetBody(type: String, tmdbId: Int, season: Int?, episode: Int?, allDevices: Boolean): String =
         "{\"type\":${q(type)},\"id\":$tmdbId," +
@@ -177,10 +211,15 @@ object DownloadSync {
             .filter { it.state == Download.STATE_COMPLETED }
             .mapNotNull { d ->
                 val meta = DownloadMeta.fromBytes(d.request.data) ?: return@mapNotNull null
-                if (meta.tmdbId <= 0) return@mapNotNull null
+                // MovieBox titles (1.2.49): the id every phone gives this subject, and its reference.
+                val mb = meta.tmdbId < 0 && meta.mbId.isNotBlank()
+                val id = if (mb) dev.sourovstore.moviehouse.data.MovieBoxCards.idFor(meta.mbId) else meta.tmdbId
+                if (id == 0 || (meta.tmdbId < 0 && !mb)) return@mapNotNull null
                 SyncRules.Sent(
                     type = meta.type,
-                    tmdbId = meta.tmdbId,
+                    tmdbId = id,
+                    mbRef = if (mb) SyncRules.mbRefOf(meta.mbId, dev.sourovstore.moviehouse.data.MbRegistry.get(meta.tmdbId)?.detailPath
+                        ?: dev.sourovstore.moviehouse.data.MbRegistry.get(id)?.detailPath) else null,
                     season = meta.season,
                     episode = meta.episode,
                     title = meta.title,
@@ -229,11 +268,13 @@ object DownloadSync {
     }
 
     /** A download was deleted here — take it off this phone's row on the shelf. */
-    suspend fun forget(type: String, tmdbId: Int, season: Int?, episode: Int?, allDevices: Boolean = false) {
-        if (!Account.signedIn || Account.token == null || tmdbId <= 0) return
+    suspend fun forget(type: String, tmdbId: Int, season: Int?, episode: Int?, allDevices: Boolean = false, mbId: String = "") {
+        // A MovieBox title is known to the server under the id every phone gives its subject (see localItems).
+        val id = if (tmdbId < 0 && mbId.isNotBlank()) dev.sourovstore.moviehouse.data.MovieBoxCards.idFor(mbId) else tmdbId
+        if (!Account.signedIn || Account.token == null || id == 0) return
         withContext(Dispatchers.IO) {
             runCatching {
-                Account.call("/v1/downloads/forget", SyncRules.forgetBody(type, tmdbId, season, episode, allDevices))
+                Account.call("/v1/downloads/forget", SyncRules.forgetBody(type, id, season, episode, allDevices))
             }
         }
     }

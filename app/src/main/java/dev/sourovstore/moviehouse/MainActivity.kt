@@ -934,6 +934,7 @@ class MainActivity : ComponentActivity() {
                                 // cannot travel, so the tap goes to the title's own page where
                                 // Download works exactly as it always has.
                                 onOpenTitle = { type, id -> push(Screen.Detail(type, id)) },
+                                onOpenCard = { c -> push(Screen.Detail(c.type, c.id, c)) },
                             )
                             Tab.PROFILE -> ProfileScreen(
                                 topInset = topInset,

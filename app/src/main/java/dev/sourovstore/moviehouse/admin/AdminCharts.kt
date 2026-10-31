@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.Animatable
@@ -66,6 +67,7 @@ private const val MOTION_MS = 700
  */
 @Composable
 fun animatedValues(target: List<Float>): List<Float> {
+    if (motionOff()) return target
     var from by remember { mutableStateOf(List(target.size) { 0f }) }
     var to by remember { mutableStateOf(List(target.size) { 0f }) }
     val t = remember { Animatable(0f) }
@@ -86,7 +88,22 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 /** A single number eased the same way (bars in ranked lists, the hour strip). */
 @Composable
 fun animatedFraction(target: Float): Float =
-    animateFloatAsState(target, tween(MOTION_MS, easing = FastOutSlowInEasing), label = "mh-chart").value
+    if (motionOff()) target else animateFloatAsState(target, tween(MOTION_MS, easing = FastOutSlowInEasing), label = "mh-chart").value
+
+/**
+ * True when the phone's animations are switched off (Developer options → Animator duration scale "off", or the
+ * accessibility "Remove animations"). Audit 2026-10-12: with animations off every chart drew empty, because each one
+ * starts at zero and waits for an animation that never runs. Then the charts draw their final values at once.
+ */
+@Composable
+fun motionOff(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(ctx) {
+        runCatching {
+            android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+}
 
 
 val MhBlue = Color(0xFF4C8DFF)
@@ -115,7 +132,8 @@ fun ChartCard(title: String, note: String? = null, content: @Composable () -> Un
 fun StatTile(value: String, label: String, accent: Color = Color.White, sub: String? = null, modifier: Modifier = Modifier) {
     // A whole number counts up to its value (and on to the next one at refresh); text stays text.
     val n = value.toIntOrNull()
-    val shown = if (n == null) value else animateIntAsState(n, tween(MOTION_MS, easing = FastOutSlowInEasing), label = "mh-tile").value.toString()
+    val off = motionOff()
+    val shown = if (n == null || off) value else animateIntAsState(n, tween(MOTION_MS, easing = FastOutSlowInEasing), label = "mh-tile").value.toString()
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(MhCard).padding(14.dp)) {
         Text(shown, color = accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(label, color = MhTextSecondary, fontSize = 11.sp)
@@ -169,7 +187,12 @@ fun BarChart(
             Row(Modifier.fillMaxWidth()) {
                 labels.forEachIndexed { i, l ->
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (i % labelEvery == 0 || i == labels.lastIndex) Text(l, color = MhTextDim, fontSize = 9.sp, maxLines = 1)
+                        // counted back from the newest bar, so the last label never lands beside another; the text
+                        // may be wider than its bar and is centred on it (it used to be clipped to "11" "12" = "1112")
+                        if (showLabel(i, labels.size, labelEvery)) Text(
+                            l, color = MhTextDim, fontSize = 9.sp, maxLines = 1, softWrap = false,
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                        )
                     }
                 }
             }
@@ -209,7 +232,12 @@ fun LineChart(values: List<Float>, color: Color = MhTeal, height: Int = 110, lab
             Row(Modifier.fillMaxWidth()) {
                 labels.forEachIndexed { i, l ->
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (i % labelEvery == 0 || i == labels.lastIndex) Text(l, color = MhTextDim, fontSize = 9.sp, maxLines = 1)
+                        // counted back from the newest bar, so the last label never lands beside another; the text
+                        // may be wider than its bar and is centred on it (it used to be clipped to "11" "12" = "1112")
+                        if (showLabel(i, labels.size, labelEvery)) Text(
+                            l, color = MhTextDim, fontSize = 9.sp, maxLines = 1, softWrap = false,
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                        )
                     }
                 }
             }
@@ -310,6 +338,9 @@ fun minutesOf(seconds: Long): String {
     val h = m / 60
     return if (h > 0) "${h}h ${m % 60}m" else "${m}m"
 }
+
+/** Whether bar [i] of [n] carries a date: every [every]-th, counted back from the newest. */
+fun showLabel(i: Int, n: Int, every: Int): Boolean = (n - 1 - i) % maxOf(1, every) == 0
 
 /** "2026-10-08" → "8 Oct" (chart labels). */
 fun shortDay(day: String): String {

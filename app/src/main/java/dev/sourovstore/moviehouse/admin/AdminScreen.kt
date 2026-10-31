@@ -227,9 +227,10 @@ private fun DashboardTab(bottomInset: Dp) {
         return
     }
     val o = overview?.stats
-    val labels = s.daily.map { shortDay(it.day) }
-    val phoneSec = s.platforms["android"]?.seconds ?: 0L
-    val tvSec = s.platforms["tv"]?.seconds ?: 0L
+    // The charts start on the first day usage was recorded (audit 2026-10-12: the 30-day chart drew 27 empty days
+    // and the "average" divided 3 days of users by 30, showing 9.6 where the true daily average was ~100).
+    val days = daysWithData(s.daily, s.dataSince)
+    val labels = days.map { shortDay(it.day) }
     val todaySec = s.daily.lastOrNull()?.seconds ?: 0L
     val todayUsers = s.daily.lastOrNull()?.users ?: 0
 
@@ -256,31 +257,47 @@ private fun DashboardTab(bottomInset: Dp) {
 
             ChartCard("Active users — last 30 days", note = "phone red, TV blue") {
                 BarChart(
-                    values = s.daily.map { (it.users - it.tv).coerceAtLeast(0).toFloat() },
-                    stack = s.daily.map { it.tv.toFloat() },
+                    values = days.map { (it.users - it.tv).coerceAtLeast(0).toFloat() },
+                    stack = days.map { it.tv.toFloat() },
                     labels = labels,
+                    labelEvery = labelStep(days.size),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Today $todayUsers · best day ${s.daily.maxOfOrNull { it.users } ?: 0} · average ${"%.1f".format(s.daily.map { it.users }.average())}",
+                    "Today $todayUsers · best day ${days.maxOfOrNull { it.users } ?: 0} · average ${"%.1f".format(days.map { it.users }.average().takeIf { !it.isNaN() } ?: 0.0)}" +
+                        if (days.size < s.daily.size) " (${days.size} days of data)" else "",
                     color = MhTextDim, fontSize = 10.5.sp,
                 )
             }
 
             ChartCard("Time in app per day", note = "hours, all users") {
-                LineChart(values = s.daily.map { it.seconds / 3600f }, labels = labels)
+                LineChart(values = days.map { it.seconds / 3600f }, labels = labels, labelEvery = labelStep(days.size))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Today ${minutesOf(todaySec)} · 30 days ${minutesOf(s.daily.sumOf { it.seconds })} · ${s.daily.sumOf { it.opens }} app opens",
+                    "Today ${minutesOf(todaySec)} · ${if (days.size < s.daily.size) "${days.size} days" else "30 days"} ${minutesOf(days.sumOf { it.seconds })} · ${days.sumOf { it.opens }} app opens",
                     color = MhTextDim, fontSize = 10.5.sp,
                 )
+                // Time is reported only by app 1.2.44 (66) and newer; say how much of the audience that is,
+                // so a small number is read as "not reported yet", not as "nobody watches".
+                val phones = s.versions.filter { it.platform == "android" }
+                val total = phones.sumOf { it.n }
+                if (total > 0) {
+                    val reporting = phones.filter { it.version >= 66 }.sumOf { it.n }
+                    Text(
+                        "Counted only from app 1.2.44 and newer: ${reporting * 100 / total}% of phones (${reporting} of ${total})",
+                        color = MhTextDim, fontSize = 10.5.sp,
+                    )
+                }
             }
 
-            ChartCard("Phone vs TV", note = "time in app, 30 days") {
+            // 2026-10-13: the slices were seconds while the centre counted people. Apps before 1.2.44 send no
+            // time, so 485 phone users and 22 TV users read "Phone 100% · TV 0%". The ring now splits the
+            // same people the centre counts.
+            ChartCard("Phone vs TV", note = "people, 30 days") {
                 DonutChart(
                     parts = listOf(
-                        Triple("Phone", phoneSec.toFloat(), MhRed),
-                        Triple("TV", tvSec.toFloat(), MhBlue),
+                        Triple("Phone", (s.platforms["android"]?.users ?: 0).toFloat(), MhRed),
+                        Triple("TV", (s.platforms["tv"]?.users ?: 0).toFloat(), MhBlue),
                     ),
                     centre = "${(s.platforms["android"]?.users ?: 0) + (s.platforms["tv"]?.users ?: 0)}",
                 )
@@ -740,15 +757,43 @@ private fun partialSince(dataSince: String?, days: Int): String? {
     return "since " + java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).apply { timeZone = bd }.format(start)
 }
 
-private fun versionLabel(platform: String, code: Int): String {
+internal fun versionLabel(platform: String, code: Int): String {
     val who = when (platform) { "tv" -> "TV"; "web" -> "Web"; else -> "Phone" }
-    val name = if (platform == "tv") TV_VERSION_NAMES[code] else PHONE_VERSION_NAMES[code]
+    val name = if (platform == "tv") tvVersionName(code) else phoneVersionName(code)
     return if (name != null) "$who $name ($code)" else "$who build $code"
 }
 
-/* Release names by versionCode — the newest few; older builds show their code. (release/whatsnew.json) */
-private val PHONE_VERSION_NAMES = mapOf(66 to "1.2.44", 65 to "1.2.43", 64 to "1.2.42", 63 to "1.2.41", 62 to "1.2.40", 61 to "1.2.39")
-private val TV_VERSION_NAMES = mapOf(9 to "1.2.6", 8 to "1.2.5", 7 to "1.2.4", 6 to "1.2.3", 5 to "1.2.2")
+/*
+ * Release names by versionCode, for every build there has been (audit 2026-10-12: the panel listed "Phone build 26"
+ * because only the newest six had names). Read off version.properties' whole history: the phone went 1.0.x up to
+ * code 11, 1.1.x for 12-21 and 1.2.x from 22 (code 22 = 1.2.0, code 69 = 1.2.47); the TV line is 1.0.0, 1.1.0, 1.2.0
+ * and then 1.2.x (code 10 = 1.2.7). A code past the newest known keeps the same step, which is how each release
+ * has been numbered.
+ */
+internal fun phoneVersionName(code: Int): String? = when {
+    code >= 22 -> "1.2.${code - 22}"
+    code >= 12 -> "1.1.${code - 12}"
+    code >= 5 -> "1.0.${code - 2}"
+    else -> null
+}
+internal fun tvVersionName(code: Int): String? = when {
+    code >= 4 -> "1.2.${code - 3}"
+    code == 3 -> "1.2.0"
+    code == 2 -> "1.1.0"
+    code == 1 -> "1.0.0"
+    else -> null
+}
+
+/** The days from the first recorded one on ([dataSince]); all of them when it is unknown or older than the window. */
+internal fun <T> daysWithData(daily: List<T>, dataSince: String?, dayOf: (T) -> String): List<T> {
+    val d = dataSince ?: return daily
+    val from = daily.indexOfFirst { dayOf(it) >= d }
+    return if (from <= 0) daily else daily.drop(from)
+}
+private fun daysWithData(daily: List<DailyRow>, dataSince: String?): List<DailyRow> = daysWithData(daily, dataSince) { it.day }
+
+/** A date label every this many bars: about five labels whatever the span. */
+internal fun labelStep(n: Int): Int = maxOf(1, (n + 4) / 5)
 
 private const val REFRESH_MS = 60_000L
 private val TODAY_ISO: String get() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(Date())
@@ -1085,6 +1130,23 @@ private fun ControlsTab(bottomInset: Dp) {
             Toggle("Allow new sign-ups", "Turn off to stop new accounts.", cfg["signups_open"] != "0") { set("signups_open", if (it) "1" else "0") }
             Toggle("Downloads enabled", "Turn off to stop all new downloads.", cfg["downloads_enabled"] != "0") { set("downloads_enabled", if (it) "1" else "0") }
             Toggle("Require captcha on sign-in", "Invisible check, only shown as a note.", cfg["require_turnstile"] == "1") { set("require_turnstile", if (it) "1" else "0") }
+            Spacer(Modifier.height(14.dp))
+            Text("API PROTECTION", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Who may use the movie API. Measure = check every account but refuse nobody (see Security for the count). " +
+                    "On = no account, no play/search. Strict = the MovieBox recipe too (only after the TV app sends accounts as well).",
+                color = MhTextSecondary, fontSize = 11.sp, lineHeight = 16.sp,
+            )
+            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("off" to "Off", "soft" to "Measure", "on" to "On", "strict" to "Strict").forEach { (v, l) ->
+                    val on = (cfg["api_auth"] ?: "off") == v
+                    Box(
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) MhRed else MhCard)
+                            .clickable { set("api_auth", v) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) { Text(l, color = Color.White, fontSize = 11.5.sp) }
+                }
+            }
             Spacer(Modifier.height(18.dp))
             Text("ACTIVITY TRACKING", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
@@ -1148,14 +1210,148 @@ private fun Toggle(title: String, sub: String, checked: Boolean, onChange: (Bool
 
 /* --------------------------------------------------------- security/audit */
 
+/**
+ * Security = "Signups & Abuse" on top (server abuse.js, 2026-10-13), then the last sign-in attempts.
+ * The owner's question it answers: are these users real, or is someone abusing us — and what can I do
+ * about it from here (block an address, see how many sign-in mails are left today).
+ */
 @Composable
 private fun SecurityTab(bottomInset: Dp) {
     var data by remember { mutableStateOf<SecurityView?>(null) }
-    LaunchedEffect(Unit) { data = AdminApi.security() }
-    val d = data ?: run { Loading(); return }
+    var abuse by remember { mutableStateOf<AbuseView?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var blockField by remember { mutableStateOf("") }
+    var reload by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(reload) {
+        data = AdminApi.security()
+        abuse = AdminApi.abuse()
+        loaded = true
+    }
+    fun block(ip: String, on: Boolean) {
+        scope.launch {
+            val err = AdminApi.blockIp(ip, on)
+            msg = err ?: if (on) "Blocked $ip. It takes effect within 30 seconds." else "Unblocked $ip."
+            if (err == null) { blockField = ""; reload++ }
+        }
+    }
+    if (!loaded) { Loading(); return }
+    val d = data ?: SecurityView()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
+            Text("SIGNUPS & ABUSE", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            val a = abuse
+            if (a == null || !a.ok) {
+                Text("Could not load the abuse report.", color = MhRed, fontSize = 12.sp)
+            } else {
+                val share = a.realShare
+                val tone = when { share == null -> MhTextSecondary; share >= 50 -> MhGreen; share >= 25 -> Color(0xFFE0A030); else -> MhRed }
+                Text(a.verdict, color = tone, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Last 7 days: ${a.last7.signups} new · ${a.last7.verified} confirmed e-mail · ${a.last7.device} on a phone · " +
+                        "${a.last7.watched} watched · ${a.last7.returned} came back another day",
+                    color = MhTextSecondary, fontSize = 11.5.sp, lineHeight = 16.sp,
+                )
+                if (a.last7.disposable + a.last7.typo > 0)
+                    Text("${a.last7.disposable} temporary-mail · ${a.last7.typo} misspelled address", color = MhTextDim, fontSize = 11.sp)
+                Spacer(Modifier.height(10.dp))
+                // day by day: new → watched or came back
+                a.series.takeLast(7).forEach { r ->
+                    val pct = if (r.signups > 0) (100 * r.active / r.signups) else 0
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.day.takeLast(5), color = MhTextDim, fontSize = 11.sp, modifier = Modifier.width(46.dp))
+                        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(MhCard)) {
+                            val max = (a.series.maxOfOrNull { it.signups } ?: 1).coerceAtLeast(1)
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(r.signups.toFloat() / max).background(MhTextDim.copy(alpha = 0.5f)))
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(r.active.toFloat() / max).background(MhGreen))
+                        }
+                        Text("${r.signups} new · $pct% real", color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp).width(104.dp))
+                    }
+                }
+                Text("Green = watched something or came back on another day.", color = MhTextDim, fontSize = 10.5.sp)
+
+                Spacer(Modifier.height(16.dp))
+                Text("SIGN-IN MAILS (BREVO)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                val b = a.brevo
+                val low = b.dailyLimit > 0 && b.creditsLeft < b.dailyLimit / 5
+                Text("${b.creditsLeft} of ${b.dailyLimit} left today", color = if (low) MhRed else MhGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                b.accounts.forEach { acc ->
+                    Text(
+                        "Account ${acc.slot} · ${acc.from} · " + (if (acc.ok) "${acc.creditsLeft ?: "?"} left" else (acc.error ?: "not reachable")),
+                        color = if (acc.ok) MhTextSecondary else MhRed, fontSize = 11.sp,
+                    )
+                }
+                if (b.accounts.size < 2) Text("Only one Brevo account: when it runs out, nobody can get a sign-in code until tomorrow.", color = MhTextDim, fontSize = 10.5.sp, lineHeight = 15.sp)
+
+                Spacer(Modifier.height(16.dp))
+                Text("API CALLS WITHOUT AN ACCOUNT (24h)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                val g = a.gateway
+                Text(
+                    "Mode: " + when (g.mode) { "soft" -> "measuring"; "on" -> "account required"; "strict" -> "account required (recipe too)"; else -> "off" } +
+                        " · ${g.last24h.noAccount} without account · ${g.last24h.badToken} bad token · ${g.last24h.limited} slowed · ${g.last24h.blocked} blocked",
+                    color = MhTextSecondary, fontSize = 11.5.sp, lineHeight = 16.sp,
+                )
+                g.top.take(12).forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${r.ip}${if (r.via == "web") "  (our website)" else ""}", color = Color.White, fontSize = 12.sp)
+                            Text("${r.n}× ${r.kind} · ${r.ua.take(40)}", color = MhTextDim, fontSize = 10.5.sp)
+                        }
+                        if (r.via != "web") SmallChip(if (r.isBlocked) "Unblock" else "Block", !r.isBlocked) { block(r.ip, !r.isBlocked) }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("BLOCKED ADDRESSES", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (a.blockedIps.isEmpty()) Text("None.", color = MhTextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                a.blockedIps.forEach { ip ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(ip, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        SmallChip("Unblock", false) { block(ip, false) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                MhField(blockField, { blockField = it.trim() }, "Block an IP address")
+                Spacer(Modifier.height(6.dp))
+                MhButton("Block") { if (blockField.isNotBlank()) block(blockField, true) }
+                msg?.let { Text(it, color = MhGreen, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
+
+                if (a.signupIps.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("ONE ADDRESS, MANY E-MAILS (24h)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    a.signupIps.forEach {
+                        Text(
+                            "${it.ip} — ${it.emails} e-mails, ${it.codes} codes" + if (it.via == "web") " (our website: many people)" else "",
+                            color = if (it.via == "web") MhTextDim else MhRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                if (a.sharedDevices.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("ONE PHONE, MANY ACCOUNTS", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    a.sharedDevices.forEach { Text("${it.device} — ${it.accounts} accounts", color = MhRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+                }
+                if (a.manyDevices.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("ONE ACCOUNT, MANY PHONES", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    a.manyDevices.forEach { Text("${it.email} — ${it.devices} devices", color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+                }
+                if (a.domains.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("E-MAIL DOMAINS OTHER THAN GMAIL (14 days)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        a.domains.take(15).joinToString(" · ") { it.domain + " " + it.n + (if (it.disposable) " (temp)" else if (it.typo) " (typo)" else "") },
+                        color = MhTextSecondary, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
             Text("SUSPICIOUS ADDRESSES (24h)", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             if (d.suspicious.isEmpty()) Text("Nothing unusual.", color = MhGreen, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             d.suspicious.forEach {
@@ -1177,6 +1373,14 @@ private fun SecurityTab(bottomInset: Dp) {
         }
         item { Spacer(Modifier.height(bottomInset + 40.dp)) }
     }
+}
+
+@Composable
+private fun SmallChip(label: String, danger: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(if (danger) MhRed else MhCard)
+            .clickable { onClick() }.padding(horizontal = 12.dp, vertical = 6.dp),
+    ) { Text(label, color = Color.White, fontSize = 11.sp) }
 }
 
 @Composable

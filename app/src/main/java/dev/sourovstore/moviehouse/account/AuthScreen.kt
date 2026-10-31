@@ -124,6 +124,15 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
         return true
     }
 
+    /**
+     * The server saw a misspelt big provider (gamil.com, gmail.co …): the code would never arrive.
+     * The field is corrected for them and they are told so; one more tap on Continue goes on.
+     */
+    fun typoFix(suggestion: String) {
+        email = suggestion
+        error = "Did you mean $suggestion? We corrected it — tap Continue."
+    }
+
     /* ---------------------------------------------------------------- ধাপ ১ */
     fun continueWithEmail() {
         val mail = email.trim()
@@ -140,6 +149,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                 r.ok && r.next == "password" -> stage = AuthStage.LOGIN
                 r.ok && r.next == "set" -> stage = AuthStage.SET
                 r.ok && r.next == "create" -> stage = AuthStage.CREATE
+                !r.suggestion.isNullOrBlank() -> typoFix(r.suggestion.orEmpty())
                 else -> error = authError(r.errorCode ?: r.error, r.message)
             }
         }
@@ -159,6 +169,7 @@ fun AuthScreen(topInset: androidx.compose.ui.unit.Dp, onSignedIn: () -> Unit) {
                     info = "We emailed a 6-digit code to ${email.trim()}."
                     cooldown = CodeGuard.waitSeconds(email).coerceAtLeast(1)
                 }
+                !r.suggestion.isNullOrBlank() -> { stage = AuthStage.EMAIL; typoFix(r.suggestion.orEmpty()) }
                 r.errorCode == "email_taken" -> {
                     stage = AuthStage.LOGIN
                     pw = ""; pw2 = ""

@@ -105,6 +105,11 @@ object MovieBoxAdult {
                     // The gateway's first gate is this header, so it is not optional.
                     .header("User-Agent", AppIdentity.userAgent)
                     .header("X-App-Version", AppIdentity.apiVersionCode.toString())
+                    // 1.2.49: signed-in phones send their account (gateway "strict" mode wants it)
+                    .apply {
+                        runCatching { dev.sourovstore.moviehouse.account.Account.token }.getOrNull()
+                            ?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+                    }
                     .build()
             ).execute().use { res ->
                 if (!res.isSuccessful) return@use

@@ -1,5 +1,6 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
-import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibMore, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles } from "./lib.js";
+import MB_ADULT_SNAPSHOT from "./mb_adult_snapshot.js";
+import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibAdult, routeLibMore, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles, routeLibCopy } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
@@ -110,6 +111,7 @@ function isOurs(request, env, url) {
  *   "soft"  checked, never refused — for the window where the new APK is out
  *           but a phone may still be on the old one
  *   "on"    refused with 401 when there is no valid session
+ *   "strict" as "on", and /v1/mb-recipe + /v1/mb-adult want a session too (2026-10-13)
  * It is set to "on" in the same breath as publishing the release that teaches
  * the app to send its token, because `force_all_updates` makes that release
  * mandatory the moment it exists — no later flip by hand, ever.
@@ -139,7 +141,7 @@ async function apiAuthMode(env) {
   try {
     const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'api_auth'").first();
     const v = String((r && r.v) || "off").toLowerCase();
-    authModeVal = v === "on" || v === "soft" ? v : "off";
+    authModeVal = v === "on" || v === "soft" || v === "strict" ? v : "off";
   } catch {
     authModeVal = "off";
   }
@@ -147,30 +149,206 @@ async function apiAuthMode(env) {
 }
 
 /** Ask the account worker once, then remember. Returns true when signed in. */
-async function hasAccount(request, env) {
+/**
+ * Ask the account worker whether the token is real — and, when [wantSig] (the money
+ * path) or on a cache miss, also whether the request's X-MH-Sig is a valid signature
+ * for this session. The signing key lives only in the account worker, so this worker
+ * forwards the request's method/path/sig/deviceKey/bodyHash and reads the verdict.
+ * Token validity is cached 120 s per token exactly as before; the signature verdict is
+ * NOT cached (it is per request), so a cache hit on a cheap path costs no subrequest.
+ * Returns { ok, sigPresent, sigOk, sigChecked }.
+ */
+async function hasAccount(request, env, wantSig = false) {
   const h = request.headers.get("authorization") || "";
   const m = h.match(/^Bearer\s+([a-f0-9]{64})$/i);
-  if (!m) return false;
+  const sigPresent = !!request.headers.get("x-mh-sig");
+  if (!m) return { ok: false, sigPresent, sigOk: false, sigChecked: false };
   const tok = m[1].toLowerCase();
   const now = Date.now();
   const hit = sessCache.get(tok);
-  if (hit && now < hit.until) return hit.ok;
-  let ok = false;
+  const cached = hit && now < hit.until;
+  // Cheap path: token known-good and we do not need the signature verdict -> no subrequest.
+  if (cached && !wantSig) return { ok: hit.ok, sigPresent, sigOk: false, sigChecked: false };
+  let ok = cached ? hit.ok : false;
+  let sigOk = false, sigChecked = false;
   try {
+    const u = new URL(request.url);
+    const body = JSON.stringify({
+      method: request.method,
+      path: u.pathname.replace(/\/+$/, "") || "/",
+      sig: request.headers.get("x-mh-sig") || "",
+      deviceKey: request.headers.get("x-mh-dev") || "",
+      bodyHash: request.headers.get("x-mh-bh") || "",
+    });
     const r = await fetch(ACCOUNT_BASE + "/v1/internal/session-check", {
       method: "POST",
       headers: { authorization: "Bearer " + tok, "content-type": "application/json" },
-      body: "{}",
+      body,
     });
-    if (r.status >= 500) return true;          // verifier unwell -> never punish the viewer
+    if (r.status >= 500) return { ok: true, sigPresent, sigOk: true, sigChecked: false }; // verifier unwell -> never punish
     ok = r.status === 200;
+    if (ok) {
+      const j = await r.json().catch(() => ({}));
+      sigOk = !!j.sigOk;
+      sigChecked = !!j.sigPresent;
+    }
   } catch {
-    return true;                               // unreachable -> same
+    return { ok: true, sigPresent, sigOk: true, sigChecked: false }; // unreachable -> allow
   }
   if (sessCache.size > SESS_CACHE_MAX) sessCache.clear();
   sessCache.set(tok, { ok, until: now + (ok ? SESS_OK_TTL_MS : SESS_NO_TTL_MS) });
-  return ok;
+  return { ok, sigPresent, sigOk, sigChecked };
 }
+
+/**
+ * app_config.blocked_ips-এ একটা IP যোগ করা (canary trip বা admin block)। বিদ্যমান
+ * তালিকার সাথে জুড়ে দেয়, ডুপ্লিকেট ছাড়ে, ৬৪টার বেশি রাখে না (সবচেয়ে নতুনগুলো)।
+ */
+async function addBlockedIp(env, ip) {
+  if (!ip || !/^[0-9a-f.:]{3,45}$/i.test(ip)) return;
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'blocked_ips'").first();
+    const cur = String((r && r.v) || "").split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (cur.includes(ip.toLowerCase())) return;
+    const next = [ip.toLowerCase(), ...cur].slice(0, 64).join(" ");
+    await env.STORE.prepare(
+      "INSERT INTO app_config (k, v) VALUES ('blocked_ips', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v"
+    ).bind(next).run();
+    blockedAt = 0; // force the 30 s cache to re-read
+  } catch {
+    /* a write failure must never cost a viewer playback */
+  }
+}
+
+/* ==================== THE THIRD LAYER: WHO CALLS, HOW OFTEN (2026-10-13) ====
+ * Measured on 2026-10-12 before this existed: 10.9k gateway requests a day, every
+ * one of them from the app's own User-Agent or refused at the first gate; the
+ * busiest real phone made 17 play calls in its busiest minute and 10 searches.
+ * Nothing was abusing the resolver yet — but nothing would have shown it either,
+ * and nothing would have slowed it down. This layer adds both, and it costs no
+ * D1 read on the hot path:
+ *
+ *   1. Speed limits per signed-in account: play 40/min, search 90/min,
+ *      everything else 400/min; three times that per IP for anything without
+ *      a verified account (an IP can be a whole carrier's CGNAT exit).
+ *      Ten times the busiest real phone, so a person never meets them; a
+ *      scraper that copied the User-Agent does. Cloudflare's Rate Limiting
+ *      binding (RL_PLAY/RL_SEARCH/RL_API) counts across the whole colo; without
+ *      it (tests, a missing binding) a per-isolate counter does the same job.
+ *   2. A block list the admin panel writes (`app_config.blocked_ips`), read at
+ *      most once per 30 s per isolate.
+ *   3. In "soft" and "on" modes, every request that came WITHOUT a valid account
+ *      is counted per hour, per IP and User-Agent, and written in one batch at
+ *      most once a minute per isolate (`gw_seen`, kept 8 days). That is what the
+ *      admin panel's Abuse page reads, and it is the measurement that says when
+ *      "on" can be switched without locking out a single real phone.
+ * ========================================================================= */
+const RL_RULES = { play: { limit: 40, b: "RL_PLAY" }, search: { limit: 90, b: "RL_SEARCH" }, api: { limit: 400, b: "RL_API" } };
+const rlLocal = new Map();          // `${cls}|${key}` -> { n, until }
+function rlClass(p) {
+  if (p.startsWith("/v1/play/")) return "play";
+  if (p === "/v1/search" || p === "/v1/lib/search") return "search";
+  return "api";
+}
+/** true = over the limit. Never throws: a broken limiter must not cost anybody playback. */
+async function overLimit(env, cls, key) {
+  const rule = RL_RULES[cls];
+  const b = env[rule.b];
+  // An IP can be a whole carrier's CGNAT exit, so it gets three times an account's
+  // allowance and is counted per isolate only; the colo-wide binding is for accounts.
+  const byIp = String(key).startsWith("ip:");
+  const limit = byIp ? rule.limit * 3 : rule.limit;
+  // Per-isolate counter first: exact, free. Measured 2026-10-13: Cloudflare's binding is
+  // deliberately permissive (limit 5 let 14 of 15 quick calls through), so it is the
+  // colo-wide backstop for a sustained flood spread over many isolates, not the only check.
+  const now = Date.now(), k = cls + "|" + key;
+  let e = rlLocal.get(k);
+  if (!e || now >= e.until) {
+    if (rlLocal.size > 5000) rlLocal.clear();
+    e = { n: 0, until: now + 60000 };
+    rlLocal.set(k, e);
+  }
+  e.n += 1;
+  if (e.n > limit) return true;
+  if (!byIp && b && typeof b.limit === "function") {
+    try { const r = await b.limit({ key: cls + ":" + key }); return !(r && r.success); } catch { return false; }
+  }
+  return false;
+}
+
+let blockedAt = 0;
+let blockedSet = new Set();
+/** `app_config.blocked_ips`: comma/space separated IPs, written by the admin panel. */
+async function blockedIps(env) {
+  const now = Date.now();
+  if (now < blockedAt) return blockedSet;
+  blockedAt = now + 30000;
+  try {
+    const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'blocked_ips'").first();
+    const list = String((r && r.v) || "").split(/[\s,]+/).map((x) => x.trim().toLowerCase())
+      .filter((x) => /^[0-9a-f.:]{3,45}$/.test(x) && /[.:]/.test(x));
+    blockedSet = new Set(list);
+  } catch {
+    // keep the last good list
+  }
+  return blockedSet;
+}
+
+const GW_LOG_MAX = 400;
+const GW_FLUSH_MS = 60000;
+let gwLog = new Map();              // `${hour}|${kind}|${ip}|${ua}` -> n
+let gwFlushAt = Date.now() + GW_FLUSH_MS;
+function gwNote(kind, ip, ua) {
+  const hour = Math.floor(Date.now() / 3600000);
+  const k = hour + "|" + kind + "|" + (ip || "") + "|" + String(ua || "").slice(0, 60).replace(/\|/g, "/");
+  if (!gwLog.has(k) && gwLog.size >= GW_LOG_MAX) return;
+  gwLog.set(k, (gwLog.get(k) || 0) + 1);
+}
+const GW_TABLE_SQL = "CREATE TABLE IF NOT EXISTS gw_seen (hour INTEGER NOT NULL, kind TEXT NOT NULL, ip TEXT NOT NULL, ua TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, kind, ip, ua))";
+/** One batch per isolate per minute. Lost on an isolate's death at worst — it is a measurement, not money. */
+async function gwFlush(env, force = false) {
+  if (!env.STORE || !gwLog.size) return 0;
+  if (!force && Date.now() < gwFlushAt) return 0;
+  gwFlushAt = Date.now() + GW_FLUSH_MS;
+  const rows = [...gwLog.entries()];
+  gwLog = new Map();
+  const stmt = (h, kind, ip, ua, n) => env.STORE.prepare(
+    "INSERT INTO gw_seen (hour, kind, ip, ua, n) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(hour, kind, ip, ua) DO UPDATE SET n = n + excluded.n")
+    .bind(h, kind, ip, ua, n);
+  const batch = () => env.STORE.batch(rows.map(([k, n]) => {
+    const [h, kind, ip, ...ua] = k.split("|");
+    return stmt(Number(h), kind, ip, ua.join("|"), n);
+  }));
+  try { await batch(); }
+  catch {
+    try { await env.STORE.prepare(GW_TABLE_SQL).run(); await batch(); } catch { return 0; }
+  }
+  return rows.length;
+}
+export async function gwSweep(env, now = Date.now()) {
+  if (!env.STORE) return 0;
+  try {
+    const r = await env.STORE.prepare("DELETE FROM gw_seen WHERE hour < ?1").bind(Math.floor(now / 3600000) - 8 * 24).run();
+    return (r && r.meta && r.meta.changes) || 0;
+  } catch { return 0; }
+}
+/** mb-diag is written by phones before sign-in; one phone wrote 240 rows in one minute on 2026-10-12
+ *  (a whole season's download ladder). 30 a minute per IP is kept, the rest answered and dropped. */
+const diagSeen = new Map();
+function diagAllowed(ip) {
+  const now = Date.now();
+  let e = diagSeen.get(ip);
+  if (!e || now >= e.until) {
+    if (diagSeen.size > 3000) diagSeen.clear();
+    e = { n: 0, until: now + 60000 };
+    diagSeen.set(ip, e);
+  }
+  e.n += 1;
+  return e.n <= 30;
+}
+export const __guard = { RL_RULES, rlClass, overLimit, gwNote, gwFlush, gwSweep, diagAllowed, blockedIps, addBlockedIp, hasAccount,
+  _reset() { rlLocal.clear(); gwLog = new Map(); gwFlushAt = 0; blockedAt = 0; blockedSet = new Set(); diagSeen.clear(); },
+  _log() { return gwLog; } };
 
 // ---------- TMDB with key rotation + edge cache ----------
 async function tmdb(env, path, params = {}, ttl = 900) {
@@ -699,7 +877,13 @@ const MB_RECIPE = {
     },
     // Files this small are never a feature film or an episode.
     minBytes: 3000000,
-    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
+    // Decoys (2026-10-12): MovieBox rotated its notice clip on 2026-10-10 (now the 23 s "Update now.
+    // Keep watching." clip 80da5272…) and the old hash stopped matching, so the clip played as the
+    // episode on phones. Every decoy and promo they ever served sits under aoneroom.com/other/ (notice
+    // clips 09-04 and 10-10, partner-banner videos 08-21); real video is on hakunaymatata.com
+    // resource/ dash/ bt/. The folder rule catches the next rotation too. Captions (pacdn /other/*.srt)
+    // never pass through this check.
+    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9", "80da52722ee7de7a4303290af6783424", "aoneroom.com/other/"],
     maxVariants: 12,
   },
 
@@ -780,7 +964,13 @@ const MB_RECIPE = {
     // A short drama episode is a couple of minutes, so the film floor cannot apply here.
     // The smallest real episode measured was 17 MB; 300 KB only excludes an error page.
     minBytes: 300000,
-    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9"],
+    // Decoys (2026-10-12): MovieBox rotated its notice clip on 2026-10-10 (now the 23 s "Update now.
+    // Keep watching." clip 80da5272…) and the old hash stopped matching, so the clip played as the
+    // episode on phones. Every decoy and promo they ever served sits under aoneroom.com/other/ (notice
+    // clips 09-04 and 10-10, partner-banner videos 08-21); real video is on hakunaymatata.com
+    // resource/ dash/ bt/. The folder rule catches the next rotation too. Captions (pacdn /other/*.srt)
+    // never pass through this check.
+    rejectUrlParts: ["b164fbfb4347792950bdfbfb563d39d9", "80da52722ee7de7a4303290af6783424", "aoneroom.com/other/"],
   },
 
   /*
@@ -1363,6 +1553,11 @@ function appVersion(request) {
 /** env for the Library routes: LIB_PL 2 for the phone app from 1.2.45 (never the TV app), else as is. */
 function libCallerEnv(env, request) {
   const ua = request.headers.get("user-agent") || "";
+  // 2026-10-13: the Drive-only titles (3,748) stopped playing on 2026-10-11 — their files come from the source's
+  // file host on every play, and it now redirects every direct request (9 of 9 tested: no_file). Listing titles
+  // that cannot play only sends viewers away empty-handed, so they are hidden from everyone until the plain-text
+  // binding LIB_DRIVE = "1" is set again (no deploy of code needed, nothing else changes).
+  if (env.LIB_DRIVE !== "1") return env;
   if (/ TV\//.test(ua) || !atLeast(request, 1, 2, 45)) return env;
   return Object.assign(Object.create(env), { LIB_PL: 2 });
 }
@@ -1396,47 +1591,100 @@ function atLeast(request, major, minor, patch) {
  * carries no verified rating, so a failure here costs coverage and never safety.
  */
 let mbAdultCache = { at: 0, body: null };
-async function routeMbAdult(env) {
+/* 2026-10-14 — NEVER AN EMPTY LIST.
+ * Measured on 2026-10-13: once D1 hit its free daily limit (12:00 UTC) this route answered
+ * `{version:0, adult:[]}`, and app 1.2.43 treats an empty index as "not loaded yet" and asks
+ * again on every card it builds: /v1/mb-adult went from 30-90 calls an hour to 5,453, about
+ * 31k of the account's 74k requests that day. Now the answer is always the last good list:
+ * memory → this colo's edge cache (free, no KV/D1 quota) → the snapshot shipped with the code.
+ * A failed D1 read is retried after 60 s instead of being remembered for 10 minutes. */
+const MB_ADULT_EDGE_KEY = "https://mh-internal.sourovstore.dev/lastgood/mb-adult";
+function mbAdultValid(o) { return o && Array.isArray(o.adult) && o.adult.length > 0 && Number(o.version) > 0; }
+async function routeMbAdult(env, ctx) {
   const now = Date.now();
-  if (mbAdultCache.body && now - mbAdultCache.at < 600000) {
-    return json(mbAdultCache.body, 200, { "cache-control": "public, max-age=21600" });
-  }
-  let out = { version: 0, adult: [], safe: [] };
+  const hdr = { "cache-control": "public, max-age=21600" };
+  if (mbAdultCache.body && now - mbAdultCache.at < 600000) return json(mbAdultCache.body, 200, hdr);
+  let out = null;
   try {
     const r = await env.STORE.prepare("SELECT v FROM app_config WHERE k = 'mb_adult'").first();
     if (r && r.v) {
       const o = JSON.parse(r.v);
       if (o && Array.isArray(o.adult)) {
-        out = {
-          version: Number(o.version) || 1,
-          adult: o.adult.map(String),
-          safe: Array.isArray(o.safe) ? o.safe.map(String) : [],
-        };
+        out = { version: Number(o.version) || 1, adult: o.adult.map(String), safe: Array.isArray(o.safe) ? o.safe.map(String) : [] };
       }
     }
   } catch {}
-  mbAdultCache = { at: now, body: out };
-  return json(out, 200, { "cache-control": "public, max-age=21600" });
+  if (out) {
+    const changed = !mbAdultCache.body || mbAdultCache.body.version !== out.version;
+    mbAdultCache = { at: now, body: out };
+    if (changed && mbAdultValid(out)) {
+      const put = caches.default.put(MB_ADULT_EDGE_KEY, new Response(JSON.stringify(out), {
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=2592000" } })).catch(() => {});
+      if (ctx) ctx.waitUntil(put);
+    }
+    return json(out, 200, hdr);
+  }
+  // D1 unreadable: keep serving what we had, try D1 again in a minute.
+  let last = mbAdultValid(mbAdultCache.body) ? mbAdultCache.body : null;
+  if (!last) {
+    try {
+      const hit = await caches.default.match(MB_ADULT_EDGE_KEY);
+      if (hit) { const o = await hit.json(); if (mbAdultValid(o)) last = o; }
+    } catch {}
+  }
+  if (!last) last = MB_ADULT_SNAPSHOT;
+  mbAdultCache = { at: now - 600000 + 60000, body: last };
+  return json(last, 200, hdr);
 }
 
+/* 2026-10-14: the two recipe rows are read at most once a minute per isolate, and when D1 cannot be
+ * read the last values that were read are kept (before: an unreadable D1 switched the Library off). */
+let mbRecipeRows = { at: 0, ok: false, libraryOn: false, stored: null };
+const MB_RECIPE_EDGE_KEY = "https://mh-internal.sourovstore.dev/lastgood/mb-recipe-rows";
 async function routeMbRecipe(env, request) {
   let recipe = MB_RECIPE;
   // MovieHouse Library switch (2026-10-08): `app_config.sources_library` = '1' shows the Library
   // (search section, home row, "Watch from Library") on every phone within the recipe's six
   // hours; anything else hides it. A D1 row, so it is flipped without a deploy. Phones before
   // 1.2.44 do not know the key and are unaffected either way.
-  let libraryOn = false;
-  try {
-    const rows = await env.STORE.prepare("SELECT k, v FROM app_config WHERE k IN ('mb_recipe', 'sources_library')").all();
-    for (const r of (rows && rows.results) || []) {
-      if (r.k === "sources_library") { libraryOn = String(r.v) === "1"; continue; }
-      if (r.k === "mb_recipe" && r.v) {
-        const o = JSON.parse(r.v);
-        // A stored recipe the app would refuse (version > 3) is ignored, not served.
-        if (o && typeof o === "object" && Number(o.version) <= 3) recipe = o;
+  if (!mbRecipeRows.ok || Date.now() - mbRecipeRows.at > 60000) {
+    try {
+      const rows = await env.STORE.prepare("SELECT k, v FROM app_config WHERE k IN ('mb_recipe', 'sources_library')").all();
+      let lib = false, stored = null;
+      for (const r of (rows && rows.results) || []) {
+        if (r.k === "sources_library") { lib = String(r.v) === "1"; continue; }
+        if (r.k === "mb_recipe" && r.v) {
+          try {
+            const o = JSON.parse(r.v);
+            // A stored recipe the app would refuse (version > 3) is ignored, not served.
+            if (o && typeof o === "object" && Number(o.version) <= 3) stored = o;
+          } catch {}
+        }
       }
+      const changed = !mbRecipeRows.ok || mbRecipeRows.libraryOn !== lib || JSON.stringify(mbRecipeRows.stored) !== JSON.stringify(stored);
+      mbRecipeRows = { at: Date.now(), ok: true, libraryOn: lib, stored };
+      if (changed) {
+        try {
+          await caches.default.put(MB_RECIPE_EDGE_KEY, new Response(JSON.stringify({ libraryOn: lib, stored }), {
+            headers: { "content-type": "application/json", "cache-control": "public, max-age=2592000" } }));
+        } catch {}
+      }
+    } catch {
+      // keep the last good values (this isolate's, else this colo's edge copy); retry in a minute
+      if (!mbRecipeRows.ok) {
+        try {
+          const hit = await caches.default.match(MB_RECIPE_EDGE_KEY);
+          if (hit) {
+            const o = await hit.json();
+            mbRecipeRows = { at: Date.now(), ok: true, libraryOn: !!o.libraryOn, stored: o.stored || null };
+          }
+        } catch {}
+      }
+      mbRecipeRows = { ...mbRecipeRows, at: Date.now() };
     }
-  } catch {}
+  }
+  let libraryOn = mbRecipeRows.libraryOn;
+  if (mbRecipeRows.stored) recipe = mbRecipeRows.stored;
   let tailored = false;
   /* 1.2.1 and later: home is theirs, arranged their way.
    *
@@ -1625,6 +1873,7 @@ async function routeMbDiag(env, request, url, ctx) {
     }
   }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!diagAllowed(request.headers.get("cf-connecting-ip") || "?")) return json({ ok: true, kept: false });
   let b = null;
   try { b = await request.json(); } catch {}
   if (!b || typeof b !== "object") return json({ ok: false, error: "bad_request" }, 400);
@@ -1645,7 +1894,7 @@ async function routeMbDiag(env, request, url, ctx) {
     country: (request.cf && request.cf.country) || null,
   };
   const key = `mbdiag:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-  const write = storePut(env, key, JSON.stringify(row), 7 * 86400);
+  const write = storePut(env, key, JSON.stringify(row), 7 * 86400, { kv: false });
   if (ctx) ctx.waitUntil(write); else await write;
   return json({ ok: true });
 }
@@ -3977,6 +4226,23 @@ async function sampleSegment(url, H, timeoutMs, q) {
 
 const STORE_TABLE = "kv";
 
+/* Expired rows are never read (storeGet treats them as missing) but nothing ever deleted them: on 2026-10-12 45,901 of
+ * the table's 77,543 rows (~90 MB of a 106 MB database; the free plan stops writes at 500 MB) were past their expiry,
+ * mostly the phones' 7-day mb-diag reports. The hourly cron deletes the oldest-expired rows in one bounded statement,
+ * so a backlog drains over a few days without ever spending more than a slice of the account's 100k daily row writes. */
+const SWEEP_ROWS = 400;   // ~3 rows written per delete (table + 2 indexes): 400/h ≈ 29k of the 100k daily writes
+export async function sweepStore(env, now = Math.floor(Date.now() / 1000)) {
+  if (!env.STORE) return { deleted: 0 };
+  try {
+    const r = await env.STORE.prepare(
+      `DELETE FROM ${STORE_TABLE} WHERE rowid IN (SELECT rowid FROM ${STORE_TABLE} WHERE exp IS NOT NULL AND exp < ?1 LIMIT ?2)`)
+      .bind(now, SWEEP_ROWS).run();
+    return { deleted: (r && r.meta && r.meta.changes) || 0 };
+  } catch (e) {
+    return { deleted: 0, error: String(e && e.message).slice(0, 120) };
+  }
+}
+
 async function storeGet(env, key) {
   if (env.STORE) {
     try {
@@ -3992,8 +4258,12 @@ async function storeGet(env, key) {
   return null;
 }
 
-/** Returns true when the value was really persisted somewhere durable. */
-async function storePut(env, key, value, ttlSeconds) {
+/** Returns true when the value was really persisted somewhere durable.
+ * 2026-10-14: `kv: false` = D1 only. KV's free allowance is 1,000 writes a day for the whole account
+ * (APK + HEALTH); on 2026-10-13 the D1 outage pushed 537 fallback writes into it (50% alert).
+ * Diagnostics and play-result copies (the edge cache already holds those) no longer fall back to KV;
+ * nothing a viewer does depends on them being written. */
+async function storePut(env, key, value, ttlSeconds, opts) {
   const exp = ttlSeconds ? Math.floor(Date.now() / 1000) + ttlSeconds : null;
   if (env.STORE) {
     try {
@@ -4004,7 +4274,7 @@ async function storePut(env, key, value, ttlSeconds) {
       return true;
     } catch {}
   }
-  if (env.HEALTH) {
+  if (env.HEALTH && !(opts && opts.kv === false)) {
     try {
       await env.HEALTH.put(key, value, ttlSeconds ? { expirationTtl: ttlSeconds } : undefined);
       return true;
@@ -4101,6 +4371,7 @@ function hostSpeedBucket(health, host) {
  */
 let HEALTH_DIRTY = false;
 let HEALTH_SAVED_AT = 0;
+let HEALTH_KV_AT = 0;
 
 async function saveHealth(env, updates) {
   if (!updates.length) return;
@@ -4125,7 +4396,13 @@ async function saveHealth(env, updates) {
     // is carried by whichever request happens to be the one that flushes.
     if (Date.now() - HEALTH_SAVED_AT < 60000) return;
     HEALTH_SAVED_AT = Date.now();
-    const ok = await storePut(env, HEALTH_KEY, JSON.stringify(data), 60 * 60 * 24 * 14);
+    // D1 first; only when D1 cannot be written does the host table go to KV, and then at most
+    // once every 15 minutes per isolate (2026-10-14: was once a minute, the main KV write cost).
+    let ok = await storePut(env, HEALTH_KEY, JSON.stringify(data), 60 * 60 * 24 * 14, { kv: false });
+    if (!ok && env.HEALTH && Date.now() - HEALTH_KV_AT >= 900000) {
+      HEALTH_KV_AT = Date.now();
+      try { await env.HEALTH.put(HEALTH_KEY, JSON.stringify(data), { expirationTtl: 60 * 60 * 24 * 14 }); ok = true; } catch {}
+    }
     if (ok) HEALTH_DIRTY = false;
   } catch {}
 }
@@ -5697,7 +5974,7 @@ async function routePlay(env, url, type, id, ctx, country, opts = {}) {
     // The row outlives its own freshness on purpose: stale-while-revalidate above needs
     // something to serve while the refresh runs, and a 45-minute row is what makes the
     // difference between "one viewer waits" and "every viewer after ten minutes waits".
-    ctx.waitUntil(storePut(env, kvKey, body, Math.max(keepFor + 60, 2700)).catch(() => {}));
+    ctx.waitUntil(storePut(env, kvKey, body, Math.max(keepFor + 60, 2700), { kv: false }).catch(() => {}));
     if (full && payload.working > 0) {
       ctx.waitUntil(caches.default.put(playCacheKey(type, id, season, episode, family, false, noPvrplay), store()));
       // The quick key is not written separately any more. It doubled every play's write
@@ -5705,7 +5982,7 @@ async function routePlay(env, url, type, id, ctx, country, opts = {}) {
       // thing here: KV's free allowance is 1000 a day and this gateway was spending five
       // or six of them per tap.
       const quickKey = `play:${type}:${id}:${season || 0}:${episode || 0}:${family ? 1 : 0}:0:${noPvrplay ? "nopvr" : "all"}${febboxForce ? ":fb" : ""}`;
-      ctx.waitUntil(storePut(env, quickKey, body, Math.max(keepFor + 60, 2700)).catch(() => {}));
+      ctx.waitUntil(storePut(env, quickKey, body, Math.max(keepFor + 60, 2700), { kv: false }).catch(() => {}));
     }
     // Bingeing: while this episode plays, the next one is resolved, so the tap after the
     // credits is instant instead of a fresh 12-20 second cold pass. Only from a real
@@ -6171,6 +6448,9 @@ async function routeHealth() {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(Promise.all([sweepStore(env), gwSweep(env)]));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
@@ -6179,13 +6459,90 @@ export default {
     if (!PUBLIC_PATHS.has(p) && !isOurs(request, env, url)) {
       return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
     }
+    const ip = request.headers.get("cf-connecting-ip") || "";
+    const ua = request.headers.get("user-agent") || "";
+    const trusted = hasOpsKey(request, env, url) || hasWebKey(request, env);
+    // THE BLOCK LIST (admin panel → app_config.blocked_ips). Our own tools are never blocked.
+    if (ip && !trusted && !PUBLIC_PATHS.has(p) && (await blockedIps(env)).has(ip.toLowerCase())) {
+      gwNote("blocked", ip, ua);
+      if (ctx) ctx.waitUntil(gwFlush(env));
+      return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
+    }
+    /**
+     * CANARY / honeypot (round 1, 2026-10-13). The real app never sends X-MH-Preview and
+     * never calls /v1/_int/preview — both sit in dead, decoy-looking code in the APK. The
+     * only way to trip them is to have read the reverse-engineered code and tried the fake
+     * path, so a hit is a reverse-engineer at work: block the IP at once (the admin block
+     * list) and refuse. Trusted tools and public paths are exempt, so no real user is hit.
+     */
+    if (!trusted && (request.headers.get("x-mh-preview") || p === "/v1/_int/preview")) {
+      gwNote("canary", ip, ua);
+      if (ctx) {
+        if (ip) ctx.waitUntil(addBlockedIp(env, ip));
+        ctx.waitUntil(gwFlush(env));
+      }
+      return json({ error: "forbidden", detail: "MovieHouse app only" }, 403);
+    }
     // THE SECOND GATE: the paths that cost us money want a real account.
     // The web server is ours and asks for sign-in itself before anything that costs money,
     // so it passes this gate like the ops key does.
-    if (!AUTH_FREE_PATHS.has(p) && !hasOpsKey(request, env, url) && !hasWebKey(request, env)) {
+    let who = "ip:" + ip;
+    // "strict" (2026-10-13) = "on" + the MovieBox recipe wants an account too. 1.2.49 sends its token
+    // with the recipe; the TV app and 1.2.43 do not, so strict waits until both have updated.
+    const recipePath = p === "/v1/mb-recipe" || p === "/v1/mb-adult";
+    if ((!AUTH_FREE_PATHS.has(p) || recipePath) && !trusted) {
       const mode = await apiAuthMode(env);
-      if (mode !== "off" && !(await hasAccount(request, env)) && mode === "on") {
-        return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
+      if (recipePath && mode !== "strict") {
+        // as before: open to the app's User-Agent
+      } else if (mode !== "off") {
+        const h = request.headers.get("authorization") || "";
+        const tok = (h.match(/^Bearer\s+([a-f0-9]{64})$/i) || [])[1];
+        // The money path (play) always gets a full signature verdict; everything else
+        // relies on the 120 s token cache and a free local freshness check.
+        const wantSig = p.startsWith("/v1/play/");
+        const chk = await hasAccount(request, env, wantSig);
+        const okAcct = chk.ok;
+        if (okAcct && tok) who = "acct:" + tok.slice(-32).toLowerCase();
+        else gwNote(tok ? "bad" : "none", ip, ua);
+        /**
+         * PER-REQUEST SIGNATURE (round 1, 2026-10-13). Safe by construction:
+         *   - sig MISSING: old APKs (1.2.43/1.2.49) and the TV app send none, so a missing
+         *     signature is NEVER penalised and NEVER refused — not even in "strict". (Requiring
+         *     every client to sign is a later flag, once 1.2.50 is everywhere.)
+         *   - sig PRESENT but bad (stale clock = replay, forged MAC, wrong device): only a
+         *     tampered/replayed client does this, since a real 1.2.50 always signs correctly.
+         *     Refused in "on" and "strict"; only measured in "soft".
+         */
+        let sigBad = false, sigWhy = "";
+        if (okAcct && mode !== "off") {
+          const sigHdr = request.headers.get("x-mh-sig") || "";
+          if (sigHdr) {
+            const ts = Number((sigHdr.split("|")[0]) || 0);
+            const fresh = Number.isFinite(ts) && Math.abs(Date.now() - ts) <= 300000;
+            if (!fresh) sigWhy = "stale";
+            else if (chk.sigChecked && !chk.sigOk) sigWhy = "badmac";
+            if (sigWhy) {
+              gwNote("sig:" + sigWhy, ip, ua);
+              if (mode === "on" || mode === "strict") sigBad = true;
+            }
+          }
+        }
+        if (ctx) ctx.waitUntil(gwFlush(env));
+        if (!okAcct && (mode === "on" || mode === "strict")) {
+          return json({ error: "unauthorized", detail: "Sign in to MovieHouse" }, 401);
+        }
+        if (sigBad) {
+          return json({ error: "unauthorized", detail: "Update MovieHouse to continue" }, 401);
+        }
+      }
+    }
+    // THE SPEED LIMIT. See THE THIRD LAYER above. Public paths have their own rules.
+    if (!trusted && !PUBLIC_PATHS.has(p) && p !== "/" && p !== "/v1") {
+      const cls = rlClass(p);
+      if (await overLimit(env, cls, who)) {
+        gwNote("limited:" + cls, ip, ua);
+        if (ctx) ctx.waitUntil(gwFlush(env));
+        return json({ error: "slow_down", detail: "Too many requests, try again in a minute" }, 429, { "retry-after": "60" });
       }
     }
     try {
@@ -6207,7 +6564,7 @@ export default {
       }
       if (p === "/v1/config") return routeConfig(env);
       if (p === "/v1/mb-recipe") return routeMbRecipe(env, request);
-      if (p === "/v1/mb-adult") return routeMbAdult(env);
+      if (p === "/v1/mb-adult") return routeMbAdult(env, ctx);
       if (p === "/v1/mb-diag") return routeMbDiag(env, request, url, ctx);
       // Which storage backend is actually alive. A quota that runs out is invisible
       // otherwise: reads keep working, writes stop, and the ranking quietly stops learning.
@@ -6294,7 +6651,9 @@ export default {
       if (p === "/v1/lib/match") return routeLibMatch(libEnv, url);
       if (p === "/v1/lib/ott") return routeLibOtt(libEnv, url);
       if (p === "/v1/lib/browse") return routeLibBrowse(libEnv, url);
+      if (p === "/v1/lib/adult") return routeLibAdult(libEnv, url);
       if (p === "/v1/lib/more") return routeLibMore(libEnv, url);
+      { const cm = p.match(/^\/v1\/lib\/copy\/([A-Za-z0-9_-]{4,64})$/); if (cm) return routeLibCopy(libEnv, cm[1], ctx); }
       if (p === "/v1/health") return routeHealth();
       if (p === "/v1/hosts") return routeHosts(env);
       if (p === "/v1/report" && request.method === "POST") return routeReport(env, request, ctx);
@@ -6306,7 +6665,7 @@ export default {
       let m = p.match(/^\/v1\/row\/([a-z0-9_]+)$/);
       if (m) return routeRow(env, url, m[1], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/title\/(movie|tv)\/(\d+)$/);
-      if (m && isLibId(m[2])) return routeLibTitle(libEnv, m[1], m[2]);
+      if (m && isLibId(m[2])) return routeLibTitle(libEnv, m[1], m[2], ctx);
       if (m) return routeTitle(env, m[1], m[2], countryOf(request, url), ctx);
       m = p.match(/^\/v1\/season\/(\d+)\/(\d+)$/);
       if (m && isLibId(m[1])) return routeLibSeason(libEnv, m[1], m[2]);

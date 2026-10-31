@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "mh-lib-"));
 writeFileSync(join(dir, "lib.mjs"), readFileSync(join(here, "lib.js")));
+writeFileSync(join(dir, "mb_adult_snapshot.js"), readFileSync(join(here, "mb_adult_snapshot.js")));   // worker.js imports it since 2026-10-14
 writeFileSync(join(dir, "worker.mjs"), readFileSync(join(here, "worker.js"), "utf8").replace('"./lib.js"', '"./lib.mjs"'));
 const lib = await import(join(dir, "lib.mjs"));
 const worker = (await import(join(dir, "worker.mjs"))).default;
@@ -225,4 +226,37 @@ test("AV1 and HEVC copies of one size come after the H.264 copy; the 4K AV1 copy
   assert.deepEqual(s.map((x) => x.codec), ["h264", "av1", "h264", "av1", "av1"]);
   assert.ok(s.every((x) => x.label === "Bengali"));
   assert.equal(lib.editionLabel({ lang: "" }), "Original");
+});
+
+test("router: Midnight's /v1/lib/adult asks the Library worker's adult list; family mode gets nothing and asks nothing", async () => {
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    asked.push(u);
+    if (u.startsWith("https://lib.test/api/lib/adult")) {
+      assert.equal(init.headers["x-mh-lib-key"], "secret");
+      const q = new URL(u).searchParams;
+      assert.equal(q.get("page"), "2");
+      return Response.json({ items: [{ num: 2100015088, type: 1, title: "Night", year: 2024, poster: "p", adult: true, playable: true }], page: 2, hasMore: true });
+    }
+    throw new Error("unexpected " + u);
+  };
+  try {
+    const env = { BEE_KEY: "k", LIB_BASE: "https://lib.test", LIB_KEY: "secret" };
+    const ctx = { waitUntil() {} };
+    const ua = { headers: { "user-agent": "MovieHouse-Android/1.2.50" } };
+    const r = await worker.fetch(new Request("https://api.sourovstore.dev/v1/lib/adult?page=2", ua), env, ctx);
+    assert.equal(r.status, 200);
+    const b = await r.json();
+    assert.equal(b.id, "lib-adult");
+    assert.equal(b.items.length, 1);
+    assert.equal(b.items[0].id, 2100015088);
+    assert.equal(b.items[0].adult, true);
+    assert.equal(b.hasMore, true);
+    const n = asked.length;
+    const f = await worker.fetch(new Request("https://api.sourovstore.dev/v1/lib/adult?page=1&family=1", ua), env, ctx);
+    assert.deepEqual((await f.json()).items, []);
+    assert.equal(asked.length, n, "family mode never reaches the Library worker");
+  } finally { globalThis.fetch = realFetch; }
 });

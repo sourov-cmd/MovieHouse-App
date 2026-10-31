@@ -83,7 +83,10 @@ object LibMerge {
         return lib.filter { l ->
             // only a MovieBox copy that PLAYS covers a work: a "Coming Soon" row has no file, and hiding the
             // Library's playable copy behind it is exactly the dead end the backup exists for (Gopal Bhar, 2026-10-10)
-            val same = byKey[key(l.title)].orEmpty().filter { m -> !m.comingSoon && m.type == l.type && yearsClose(m.year, l.year) }
+            // the Library may know the work by another name than MovieBox does (its `aka`, 2026-10-12)
+            val names = listOfNotNull(key(l.title), l.aka?.let { key(it) }?.takeIf { it.isNotEmpty() }).distinct()
+            val same = names.flatMap { byKey[it].orEmpty() }.distinct()
+                .filter { m -> !m.comingSoon && m.type == l.type && yearsClose(m.year, l.year) }
             if (same.isEmpty()) return@filter true
             val covered = same.flatMap { movieBoxLangs(it) }.toSet()
             val mine = langs(l.mbLang ?: l.corner)

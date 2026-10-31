@@ -77,6 +77,13 @@ data class Card(
      * our own TMDB cards, which simply have no such field, and null draws nothing.
      */
     val blur: String? = null,
+    /**
+     * A MovieHouse Library title's other name, from the source's own headline (2026-10-12): the post
+     * "Nilar Baba - Deiva Thirumagal" is shown as Nilar Baba with aka Deiva Thirumagal, the name MovieBox
+     * lists it under. Search finds it by either name and [dev.sourovstore.moviehouse.search.LibMerge]
+     * matches either against MovieBox. Null for every other card.
+     */
+    val aka: String? = null,
 )
 
 /** True when this card exists only in MovieBox's library, so TMDB routes do not apply. */

@@ -96,6 +96,8 @@ object Api {
                     // all the Welcome screen needs.
                     sessionToken()?.let { header("Authorization", "Bearer $it") }
                 }
+                // প্রতি-রিকোয়েস্ট সাইন (round 1) — সাইন-ইন করা থাকলে X-MH-Sig/Dev/BH যোগ হয়।
+                .apply { ReqSigner.headers("GET", path, null).forEach { (k, v) -> header(k, v) } }
                 .build()
             try {
                 client.newCall(req).execute().use { res ->
@@ -167,6 +169,14 @@ object Api {
                 (if (ott.isNullOrBlank()) "" else "&ott=" + enc(ott)) +
                 (if (cat.isNullOrBlank()) "" else "&cat=" + enc(cat)) + fam())
         )
+
+    /**
+     * Midnight's "Library 18+" (owner, 2026-10-14): the Library's adult titles (cinefreak and movielinkbd 18+ posts),
+     * newest first, 30 a page. Drawn only on the Midnight tab, which family mode never shows; the gateway answers an
+     * empty page to family=1 as a second lock.
+     */
+    suspend fun libAdult(page: Int = 1, limit: Int = 30): Row =
+        json.decodeFromString(get("/v1/lib/adult?page=$page&limit=$limit" + fam()))
 
     /**
      * The one Library title that is the same work as a MovieBox title — same name, same kind,
@@ -289,6 +299,7 @@ object Api {
                     .url(BuildConfig.API_BASE + "/v1/clips/react")
                     .header("User-Agent", AppIdentity.userAgent)
                     .apply { sessionToken()?.let { header("Authorization", "Bearer $it") } }
+                    .apply { ReqSigner.headers("POST", "/v1/clips/react", body).forEach { (k, v) -> header(k, v) } }
                     .post(body.toRequestBody("application/json".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { res ->

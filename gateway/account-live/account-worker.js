@@ -25,8 +25,9 @@ import { progressRoute } from "./progress.js";
 import { listRoute } from "./list.js";
 import { tvlinkRoute } from "./tvlink.js";
 import { activityRoute } from "./activity.js";
+import { mhStoreEnv, mhStoreModeNow } from "./store-remote.js";
 
-const BUILD = "mh-account-2026-10-10-open";
+const BUILD = "mh-account-2026-10-13-failover1";
 
 /**
  * ২০২৬-১০-০৬: D1-এর দৈনিক লেখার সীমা পেরোলে প্রতিটা লেখা `D1_ERROR … daily row write limit`
@@ -80,7 +81,8 @@ const APP_LINKS = JSON.stringify([{
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await mhFetch(request, env, ctx);
+      // store_mode (APK KV): "remote" = the CF1 copy of the accounts DB (store-remote.js), else the normal D1
+      return await mhFetch(request, await mhStoreEnv(env), ctx);
     } catch (e) {
       console.error("mh-account unhandled:", String(e?.message || e));
       return mhErrorResponse(e);
@@ -138,6 +140,7 @@ async function mhFetch(request, env, ctx) {
           admin: env.USE_ADMIN === "1" ? adAdminList(env).length : false,
           apk,
           d1,
+          store: mhStoreModeNow(),
           time: new Date().toISOString(),
         }, null, 2),
         { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }

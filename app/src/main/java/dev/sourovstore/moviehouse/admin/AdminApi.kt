@@ -214,6 +214,20 @@ object AdminApi {
         }
     }.getOrElse { "Could not reach the server." }
 
+    /** Signups & Abuse (server abuse.js, 2026-10-13). null = could not load. */
+    suspend fun abuse(): AbuseView? = runCatching { json.decodeFromString<AbuseView>(call("/v1/admin/abuse")) }.getOrNull()
+
+    /** Block or unblock an IP on the gateway. null = done, else a sentence to show. */
+    suspend fun blockIp(ip: String, block: Boolean): String? = runCatching {
+        val r = json.decodeFromString<BlockRes>(call("/v1/admin/abuse/block", "{\"ip\":${q(ip.trim())},\"block\":$block}"))
+        if (r.ok) null else when (r.error) {
+            "bad_ip" -> "That is not an IP address."
+            "cloudflare_ip" -> "That is our own website server. Blocking it would break the website."
+            "list_full" -> "The block list is full. Unblock one first."
+            else -> adminError(r.error, null)
+        }
+    }.getOrElse { "Could not reach the server." }
+
     suspend fun revokeDownload(id: String): Boolean = runCatching {
         json.decodeFromString<Simple>(call("/v1/admin/downloads/$id/revoke", "{}")).ok
     }.getOrDefault(false)
@@ -400,4 +414,34 @@ object AdminApi {
     val ok: Boolean = false,
     val suspicious: List<SuspectIp> = emptyList(),
     val recent: List<AttemptRow> = emptyList(),
+)
+
+/* ---------------------------------------------------------- Signups & Abuse (2026-10-13) */
+@Serializable data class BlockRes(val ok: Boolean = false, val error: String? = null, val blockedIps: List<String> = emptyList())
+@Serializable data class AbuseDay(
+    val day: String = "", val signups: Int = 0, val verified: Int = 0, val device: Int = 0,
+    val watched: Int = 0, val returned: Int = 0, val active: Int = 0, val disposable: Int = 0, val typo: Int = 0,
+)
+@Serializable data class AbuseDomain(val domain: String = "", val n: Int = 0, val disposable: Boolean = false, val typo: Boolean = false)
+@Serializable data class AbuseSignupIp(val ip: String = "", val emails: Int = 0, val codes: Int = 0, val used: Int? = null, val via: String? = null)
+@Serializable data class AbuseShared(val device: String = "", val accounts: Int = 0, val users: List<String> = emptyList())
+@Serializable data class AbuseManyDevices(@SerialName("user_id") val userId: String = "", val email: String = "", val devices: Int = 0)
+@Serializable data class AbuseGwTotals(val noAccount: Int = 0, val badToken: Int = 0, val blocked: Int = 0, val limited: Int = 0)
+@Serializable data class AbuseGwRow(val ip: String = "", val ua: String = "", val kind: String = "", val n: Int = 0, val via: String? = null, val isBlocked: Boolean = false)
+@Serializable data class AbuseGateway(val mode: String = "off", val last24h: AbuseGwTotals = AbuseGwTotals(), val top: List<AbuseGwRow> = emptyList())
+@Serializable data class BrevoAccount(val slot: Int = 0, val from: String = "", val ok: Boolean = false, val plan: String? = null, val creditsLeft: Int? = null, val error: String? = null)
+@Serializable data class BrevoView(val accounts: List<BrevoAccount> = emptyList(), val creditsLeft: Int = 0, val dailyLimit: Int = 0)
+@Serializable data class AbuseView(
+    val ok: Boolean = false,
+    val verdict: String = "",
+    val realShare: Int? = null,
+    val last7: AbuseDay = AbuseDay(),
+    val series: List<AbuseDay> = emptyList(),
+    val domains: List<AbuseDomain> = emptyList(),
+    val signupIps: List<AbuseSignupIp> = emptyList(),
+    val sharedDevices: List<AbuseShared> = emptyList(),
+    val manyDevices: List<AbuseManyDevices> = emptyList(),
+    val gateway: AbuseGateway = AbuseGateway(),
+    val blockedIps: List<String> = emptyList(),
+    val brevo: BrevoView = BrevoView(),
 )

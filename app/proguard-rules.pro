@@ -23,5 +23,13 @@
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable
 
+# সব ক্লাস রুট প্যাকেজে সরিয়ে দেওয়া — ডিকম্পাইল করলে প্যাকেজ-কাঠামো থেকে কিছু বোঝা যায় না (round 1)।
+-repackageclasses ''
+-allowaccessmodification
+
+# Honeypot / canary (round 1): এই ডিকয় ক্লাসটা আসল কোড কখনো ডাকে না, কিন্তু R8 যেন
+# মুছে না ফেলে তাই রাখা — রিভার্স ইঞ্জিনিয়ার এটা "আসল" ভেবে ট্রাই করলেই সার্ভার তার IP ব্লক করে।
+-keep class dev.sourovstore.moviehouse.compat.MediaPreviewCompat { *; }
+
 # FFmpeg audio fallback (media3-decoder-ffmpeg AAR): DefaultRenderersFactory loads it by reflection.
 -keep class androidx.media3.decoder.ffmpeg.** { *; }

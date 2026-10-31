@@ -131,4 +131,61 @@ class DownloadSyncTest {
             SyncRules.forgetBody("movie", 155, null, null, true)
         )
     }
+
+    // ---- 1.2.49: MovieBox downloads (negative ids) travel with their reference ----
+
+    @Test
+    fun `a MovieBox download from another phone is offered only with its reference`() {
+        val withRef = row(id = -1059517874).copy(mb_ref = "5099123456789|blue-box-hindi-AbC9")
+        val without = row(id = -77)
+        val out = SyncRules.elsewhere(listOf(withRef, without), emptySet())
+        assertEquals(listOf(-1059517874), out.map { it.tmdb_id })
+    }
+
+    @Test
+    fun `the reference is checked and split`() {
+        assertEquals("5099123456789" to "blue-box-hindi-AbC9", SyncRules.mbRefParts("5099123456789|blue-box-hindi-AbC9"))
+        assertEquals("5099" to "", SyncRules.mbRefParts("5099|"))
+        assertEquals(null, SyncRules.mbRefParts(null))
+        assertEquals(null, SyncRules.mbRefParts("x'); drop|p"))
+        assertEquals("5099|blue-box", SyncRules.mbRefOf("5099", "blue-box"))
+        // characters outside a MovieBox path (space, angle brackets) are dropped; the path's slashes stay
+        assertEquals("5099|bluebox/", SyncRules.mbRefOf("5099", "blue box/<>"))
+        assertEquals("5099|/detail/blue-box-hindi-0enb9E1woE2", SyncRules.mbRefOf("5099", "/detail/blue-box-hindi-0enb9E1woE2"))
+        assertEquals("5099" to "/detail/blue-box-hindi-0enb9E1woE2", SyncRules.mbRefParts("5099|/detail/blue-box-hindi-0enb9E1woE2"))
+        assertEquals(null, SyncRules.mbRefOf("", "p"))
+    }
+
+    @Test
+    fun `a MovieBox row from another phone opens with a card, a TMDB row without one`() {
+        val mb = ShelfRow(type = "tv", tmdb_id = -1793041690, title = "Blue Box S1-S2 [Hindi]", poster = "https://p/x.jpg",
+            mb_ref = "2225435141369905464|/detail/blue-box-hindi-0enb9E1woE2")
+        val c = SyncRules.mbCardOf(mb)!!
+        assertEquals(-1793041690, c.id)
+        assertEquals("tv", c.type)
+        assertEquals("moviebox", c.source)
+        assertEquals("2225435141369905464", c.mbId)
+        assertEquals("/detail/blue-box-hindi-0enb9E1woE2", c.mbPath)
+        assertEquals(null, SyncRules.mbCardOf(mb.copy(mb_ref = null)))
+        assertEquals(null, SyncRules.mbCardOf(ShelfRow(type = "movie", tmdb_id = 155, mb_ref = "1|p")))
+    }
+
+    @Test
+    fun `the reference goes into the register body only for MovieBox titles`() {
+        val body = SyncRules.registerBody(listOf(
+            SyncRules.Sent("tv", -1059517874, 1, 3, "Blue Box [Hindi]", null, "480p", "dash", 66_000_000, 9, mbRef = "5099|blue-box"),
+            SyncRules.Sent("movie", 155, null, null, "The Dark Knight", null, null, null, 1, 1),
+        ))
+        assertTrue(body.contains("\"id\":-1059517874"))
+        assertTrue(body.contains("\"mbRef\":\"5099|blue-box\""))
+        assertEquals(1, body.split("mbRef").size - 1)
+    }
+
+    @Test
+    fun `the id every phone gives a MovieBox subject is the same on every phone`() {
+        val a = dev.sourovstore.moviehouse.data.MovieBoxCards.idFor("5099123456789")
+        val b = dev.sourovstore.moviehouse.data.MovieBoxCards.idFor("5099123456789")
+        assertEquals(a, b)
+        assertTrue(a < 0)
+    }
 }

@@ -16,6 +16,7 @@ import { mhConfig, mhConfigSet, MH_CONFIG_DEFAULTS } from "./config.js";
 import { mhSecret } from "./secrets.js";
 import { mhSendLoginCode, mhSha256, mhNormEmail, mhUserSession, mhPwOk, mhPwHash, mhPwFails, mhGuard, mhGuardClear, mhEnsurePwGuard } from "./auth.js";
 import { acEnsure, acDays, acLocal, acTzMin, acBeatSec, AC_LIVE_WINDOW_MS } from "./activity.js";
+import { abOverview, abBlock } from "./abuse.js";
 
 // অ্যাডমিন সেশন ৩০ দিন। আগে ১২ ঘণ্টা ছিল, তাই মালিককে দিনে দু-তিনবার
 // অ্যাডমিন OTP নিতে হতো — শুধু মেয়াদ শেষ হওয়ার কারণেই মেইল খরচ হতো।
@@ -254,7 +255,7 @@ async function adUsers(request, env, url) {
        (u.password_hash IS NOT NULL) AS has_password, u.otp_exempt,
        (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.revoked = 0) AS devices,
        (SELECT MAX(a.last_at) FROM activity_days a WHERE a.user_id = u.id) AS last_open,
-       (SELECT COALESCE(SUM(a.seconds), 0) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ?) AS seconds_30d,
+       (SELECT COALESCE(SUM(a.seconds), 0) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ? AND ${AD_LAB}) AS seconds_30d,
        (SELECT COUNT(DISTINCT a.day) FROM activity_days a WHERE a.user_id = u.id AND a.day >= ?) AS days_30d,
        (SELECT GROUP_CONCAT(DISTINCT d.platform) FROM devices d WHERE d.user_id = u.id AND d.revoked = 0) AS platforms`;
   const since30 = acDays(adNow(), acTzMin(await mhConfig(env)), 30)[0];
@@ -352,6 +353,16 @@ async function adUserDetail(env, id) {
  * `days` 7–90। ফল ৬০ সেকেন্ড isolate-এ ক্যাশ — মালিক প্যানেল বারবার খুললেও D1-এ চাপ নেই।
  */
 let adStatsCache = { key: "", at: 0, body: null };
+
+/*
+ * LAB DEVICES DO NOT COUNT (audit 2026-10-12). Of the 54 h "time in app" the panel showed for 30 days, 53 h 27 m came
+ * from the owner's Android emulators (phone "sdk_gphone64_x86_64", TV "sdk_google_atv64_x86_64") left playing during
+ * tests — every real phone's time was minutes. Usage sums (time, opens, active users, the hour strip, the top list)
+ * leave out devices whose name is an emulator's; the "Live now" list still shows them, since that is presence.
+ */
+// 2026-10-12 (2nd pass): also the audit tools' own device ids ("viktor-lab-2026", "viktor-audit-1012"), which have no
+// devices row and so slipped past the name test: the one "user" on 9 Oct was one of them, and it set dataSince a day early.
+const AD_LAB = "(a.device_id IS NULL OR (a.device_id NOT LIKE 'viktor-%' AND a.device_id NOT IN (SELECT d.id FROM devices d WHERE d.name LIKE '%sdk_g%' OR d.name LIKE '%Emulator%' OR d.name LIKE '%generic_x86%' OR d.name LIKE '%sdk_phone%')))";
 async function adStats(env, url) {
   const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
   const now = adNow();
@@ -372,7 +383,7 @@ async function adStats(env, url) {
     try { return (await env.STORE.prepare(sql).bind(...args).all()).results || []; } catch { return []; }
   };
   const [rows, live, newUsers, topTitles, totals, versions, since] = await Promise.all([
-    all("SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days WHERE day >= ?", dayList[0]),
+    all(`SELECT day, platform, user_id, device_id, seconds, opens, last_at, hours FROM activity_days a WHERE day >= ? AND ${AD_LAB}`, dayList[0]),
     all(
       `SELECT a.user_id, u.email, a.platform, a.device_id, a.app_version, a.last_at, a.seconds, d.name AS device
          FROM activity_days a JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id
@@ -387,15 +398,18 @@ async function adStats(env, url) {
      * open. A "most watched this month" list does not change by the minute, so it is computed at most once per
      * 15 minutes per period and every other refresh reads it from the edge cache (0 rows).
      */
+    // 2026-10-13: the panel's only list of this is the card "Most watched — 7 days", and it asks stats(30) —
+    // it showed 30 days under a 7-day title. The list is now always 7 days (same 15-minute cache), whatever
+    // period the charts use; no app update needed.
     (async () => {
-      const key = `https://mh-admin.cache/top?days=${days}`;
+      const key = `https://mh-admin.cache/top?days=7`;
       const hit = await adEdgeGet(key);
       if (Array.isArray(hit)) return hit;
       const rows = await all(
         `SELECT type, tmdb_id, mb_id, title, poster, COUNT(DISTINCT user_id) AS viewers, MAX(updated) AS last
            FROM watch_progress WHERE updated > ? AND title IS NOT NULL AND title != ''
           GROUP BY type, tmdb_id ORDER BY viewers DESC, last DESC LIMIT 12`,
-        now - days * DAY
+        now - 7 * DAY
       );
       await adEdgePut(key, rows, 900);
       return rows;
@@ -414,7 +428,7 @@ async function adStats(env, url) {
     ),
     // the first day usage was recorded at all: a week or month that starts before it is not a full week or
     // month (2026-10-10: today, this week and this month all said 67 because recording began that day)
-    all("SELECT MIN(day) AS d FROM activity_days"),
+    all(`SELECT MIN(day) AS d FROM activity_days a WHERE ${AD_LAB}`),  // the first day a real phone was recorded
   ]);
 
   const byDay = new Map(dayList.map((d) => [d, { day: d, users: new Set(), seconds: 0, opens: 0, android: new Set(), tv: new Set(), web: new Set() }]));
@@ -495,6 +509,7 @@ async function adStats(env, url) {
     multiDeviceUsers,
     topUsers,
     newUsers: dayList.map((d) => ({ day: d, n: newByDay.get(d) })),
+    topTitlesDays: 7,
     topTitles: topTitles.map((x) => ({ type: x.type, id: x.tmdb_id, mbId: x.mb_id, title: x.title, poster: x.poster, viewers: x.viewers, last: x.last })),
   };
   adStatsCache = { key: String(days), at: now, body };
@@ -526,7 +541,8 @@ async function adEdgePut(key, body, ttlSec) {
  */
 async function adActive(env, url) {
   const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 1));
-  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 200));
+  // 2026-10-13: the app asks without a limit; at 200 the week list stopped at 200 of 296 people.
+  const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit")) || 2000));
   const q = (url.searchParams.get("q") || "").trim().toLowerCase();
   const now = adNow();
   await acEnsure(env);
@@ -542,7 +558,7 @@ async function adActive(env, url) {
                 GROUP_CONCAT(DISTINCT a.platform) AS platforms,
                 COUNT(DISTINCT a.device_id) AS devices
            FROM activity_days a JOIN users u ON u.id = a.user_id
-          WHERE a.day >= ? ${q ? "AND u.email LIKE ?" : ""}
+          WHERE a.day >= ? AND ${AD_LAB} ${q ? "AND u.email LIKE ?" : ""}
           GROUP BY a.user_id ORDER BY seconds DESC LIMIT ?`
       )
         .bind(...(q ? [since, `%${q}%`, limit] : [since, limit]))
@@ -866,6 +882,93 @@ async function adLoginPassword(request, env) {
 }
 
 /* --------------------------------------------------------------- dispatch */
+/* ------------------------------------------------- shared panel cache (2026-10-13)
+ * Why: on 2026-10-13 the panel's auto-refresh (every 60 s, several tabs) read ~4.8M D1 rows, 93% of the
+ * account's free 5M/day, and once the limit was hit sign-in and sign-up stopped for every user.
+ * Now every heavy panel GET (overview, stats, active, security, abuse) is computed at most once per
+ * 5 minutes for ALL admins, isolates and colos together (row in D1 `admin_cache`, plus isolate memory),
+ * and every row it reads is counted per UTC day (D1's own `meta.rows_read`). Past 750k rows the numbers
+ * refresh every 20 minutes; past 1.5M the panel only shows its last numbers until 06:00 BD, so the
+ * panel can never again take the reads that sign-in needs.
+ */
+const ADC_TTL_MS = 5 * 60_000;
+const ADC_SLOW_TTL_MS = 20 * 60_000;
+const ADC_SLOW_AT = 750_000;
+const ADC_BUDGET = 1_500_000;
+const adcMem = new Map(); // key -> { at, body }
+const adcReady = new WeakSet();
+
+async function adcEnsure(env) {
+  if (adcReady.has(env.STORE)) return;
+  await env.STORE.prepare("CREATE TABLE IF NOT EXISTS admin_cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, at INTEGER NOT NULL)").run();
+  adcReady.add(env.STORE);
+}
+
+/** env whose STORE counts rows read (D1 meta.rows_read) — used only while a cached panel answer is computed. */
+function adcCounting(env) {
+  let used = 0;
+  const add = (r) => { used += Number(r?.meta?.rows_read) || 0; return r; };
+  const wrap = (st) => ({
+    _u: st,
+    bind: (...a) => wrap(st.bind(...a)),
+    all: async () => add(await st.all()),
+    run: async () => add(await st.run()),
+    first: async (col) => {
+      const r = add(await st.all());
+      const row = (r && r.results && r.results[0]) || null;
+      if (!row) return null;
+      return col === undefined ? row : row[col];
+    },
+    raw: (...a) => st.raw(...a),
+  });
+  const store = {
+    prepare: (sql) => wrap(env.STORE.prepare(sql)),
+    batch: async (stmts) => { const rs = await env.STORE.batch(stmts.map((x) => x._u || x)); for (const r of rs || []) add(r); return rs; },
+  };
+  return { env: new Proxy(env, { get: (t, k) => (k === "STORE" ? store : t[k]) }), used: () => used };
+}
+
+const adcDay = (now) => new Date(now).toISOString().slice(0, 10); // D1's day is UTC
+
+async function adCached(env, key, compute) {
+  const now = adNow();
+  const mem = adcMem.get(key);
+  if (mem && now - mem.at < ADC_TTL_MS) return adJson({ ...mem.body, cached: true, cacheAgeSec: Math.round((now - mem.at) / 1000) });
+  let row = null, used = 0;
+  try {
+    await adcEnsure(env);
+    const rs = (await env.STORE.prepare("SELECT k, v, at FROM admin_cache WHERE k IN (?, ?)").bind(key, "budget:" + adcDay(now)).all()).results || [];
+    for (const r of rs) { if (r.k === key) row = r; else used = Number(r.v) || 0; }
+  } catch { /* cache table unreadable: compute as before */ }
+  const ttl = used >= ADC_SLOW_AT ? ADC_SLOW_TTL_MS : ADC_TTL_MS;
+  let old = null;
+  if (row) { try { old = JSON.parse(row.v); } catch { old = null; } }
+  if (old && (now - Number(row.at) < ttl || used >= ADC_BUDGET)) {
+    adcMem.set(key, { at: used >= ADC_BUDGET ? now - ADC_TTL_MS + 60_000 : Number(row.at), body: old });
+    return adJson({ ...old, cached: true, cacheAgeSec: Math.round((now - Number(row.at)) / 1000), ...(used >= ADC_BUDGET ? { paused: true } : {}) });
+  }
+  if (used >= ADC_BUDGET) return adJson({ ok: false, error: "admin_paused", message: "Panel numbers are paused until 06:00 BD to keep sign-in working." }, 503);
+  const c = adcCounting(env);
+  const res = await compute(c.env);
+  if (res.status !== 200) return res;
+  const body = await res.json();
+  const spent = c.used();
+  try {
+    await env.STORE.batch([
+      env.STORE.prepare("INSERT INTO admin_cache (k, v, at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, at = excluded.at").bind(key, JSON.stringify(body), now),
+      env.STORE.prepare("INSERT INTO admin_cache (k, v, at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + CAST(excluded.v AS INTEGER) AS TEXT), at = excluded.at").bind("budget:" + adcDay(now), String(spent), now),
+      env.STORE.prepare("DELETE FROM admin_cache WHERE k LIKE 'budget:%' AND at < ?").bind(now - 3 * DAY),
+    ]);
+  } catch { /* not cached this time; the answer still goes out */ }
+  adcMem.set(key, { at: now, body });
+  return adJson(body);
+}
+
+async function adcInvalidate(env) {
+  adcMem.clear();
+  try { await env.STORE.prepare("DELETE FROM admin_cache WHERE k NOT LIKE 'budget:%'").run(); } catch { /* table may not exist yet */ }
+}
+
 export async function adminRoute(request, env, ctx, p) {
   if (env.USE_ADMIN !== "1") return adJson({ error: "not_found" }, 404);
   if (!env.STORE) return adJson({ ok: false, error: "store_unavailable" }, 503);
@@ -910,13 +1013,32 @@ export async function adminRoute(request, env, ctx, p) {
     await env.STORE.prepare("UPDATE admin_sessions SET revoked = 1 WHERE token_hash = ?").bind(sess.token_hash).run();
     return adJson({ ok: true });
   }
-  if (p === "/v1/admin/overview" && GET) return adOverview(env);
-  if (p === "/v1/admin/stats" && GET) return adStats(env, url);
-  if (p === "/v1/admin/active" && GET) return adActive(env, url);
+  // an admin action changes what the panel shows: drop the cached numbers first (2026-10-13)
+  if (POST) await adcInvalidate(env);
+  if (p === "/v1/admin/overview" && GET) return adCached(env, "overview", (e) => adOverview(e));
+  if (p === "/v1/admin/stats" && GET) {
+    const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30)); // same clamp as adStats
+    return adCached(env, "stats:" + days, (e) => adStats(e, url));
+  }
+  if (p === "/v1/admin/active" && GET) {
+    if ((url.searchParams.get("q") || "").trim()) return adActive(env, url); // a search: small, not cached
+    const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 1));
+    const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit")) || 2000));
+    return adCached(env, `active:${days}:${limit}`, (e) => adActive(e, url));
+  }
   if (p === "/v1/admin/users" && GET) return adUsers(request, env, url);
   if (p === "/v1/admin/downloads" && GET) return adDownloads(env, url);
   if (p === "/v1/admin/audit" && GET) return adAuditList(env, url);
-  if (p === "/v1/admin/security" && GET) return adSecurity(env);
+  if (p === "/v1/admin/security" && GET) return adCached(env, "security", (e) => adSecurity(e));
+  // Signups & Abuse (abuse.js, 2026-10-13): are the new users real, who calls the API without an account,
+  // Brevo mails left today, and the IP block list the gateway reads.
+  if (p === "/v1/admin/abuse" && GET) return adCached(env, "abuse", async (e) => adJson(await abOverview(e)));
+  if (p === "/v1/admin/abuse/block" && POST) {
+    const b = await adBody(request);
+    const r = await abBlock(env, b);
+    if (r.ok) await adAudit(env, sess, r.blocked ? "ip_block" : "ip_unblock", r.ip, null, ip);
+    return adJson(r, r.ok ? 200 : r.status || 400);
+  }
   if (p === "/v1/admin/config" && GET) return adJson({ ok: true, config: await mhConfig(env, true) });
   if (p === "/v1/admin/config" && POST) return adSetConfig(request, env, sess, ip);
 

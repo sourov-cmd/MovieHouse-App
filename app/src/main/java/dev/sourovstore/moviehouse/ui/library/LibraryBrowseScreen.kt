@@ -83,6 +83,12 @@ internal object LibraryPlatforms {
     }
 }
 
+/**
+ * The grid behind Midnight's "Library 18+" row opens this same screen under this slug (no platform is named so),
+ * and the screen then pages the Library's adult list instead of a platform's titles.
+ */
+internal const val LIB_ADULT_SLUG = "lib-18plus"
+
 /** The swipeable line of round logos on the Home. Drawn only when there is something to draw. */
 @Composable
 internal fun LibraryPlatformRow(onOpen: (LibPlatform) -> Unit) {
@@ -132,7 +138,11 @@ internal fun PlatformLogo(p: LibPlatform, size: Dp) {
         // A mark that fails to load (none uploaded yet, no network) shows the initial, never an empty disc
         // (owner, 2026-10-10: "কিছু কিছু প্লার্টফর্মের লোগো দেখায় না").
         var failed by remember(p.logo) { mutableStateOf(false) }
-        if (p.logo.isNullOrBlank() || failed) {
+        if (p.slug == LIB_ADULT_SLUG) {
+            Box(Modifier.matchParentSize().background(MhRed), contentAlignment = Alignment.Center) {
+                Text("18+", color = Color.White, fontSize = (size.value / 3.2f).sp, fontWeight = FontWeight.Bold)
+            }
+        } else if (p.logo.isNullOrBlank() || failed) {
             Text(p.name.take(1), color = Color.White, fontSize = (size.value / 2.6f).sp, fontWeight = FontWeight.Bold)
         } else {
             AsyncImage(
@@ -170,7 +180,7 @@ internal fun LibraryBrowseScreen(
         if (page > 0 && !nearEnd) return@LaunchedEffect
         loading = true
         val next = page + 1
-        val row = runCatching { Api.libBrowse(ott = ott, page = next) }.getOrNull()
+        val row = runCatching { if (ott == LIB_ADULT_SLUG) Api.libAdult(page = next) else Api.libBrowse(ott = ott, page = next) }.getOrNull()
         if (row == null) {
             failed = cards.isEmpty()
         } else {

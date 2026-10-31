@@ -159,7 +159,14 @@ async function acBeat(request, env) {
 export const AC_FIRST_BEAT_VERSION = 66;
 export const AC_OPEN_GAP_MS = 10 * 60 * 1000;
 
-export async function acTouchOpen(env, session, { platform = "android", appVersion = null } = {}) {
+/*
+ * 2026-10-13 (audit): old apps (< 66) call /me only on a cold start. A user who signs in today (the app goes
+ * straight on, no /me) or keeps the app alive and watches was never counted: panel said 160 active today while
+ * 249 distinct accounts had signed in or watched (86 sign-ins, 41 watchers missing — all on 65). So sign-in
+ * and a saved watch position also leave this mark. `opens: 0` = "was here" without counting an open.
+ * Same write budget: one PK read, and at most one write per device per AC_OPEN_GAP_MS.
+ */
+export async function acTouchOpen(env, session, { platform = "android", appVersion = null, opens = 1 } = {}) {
   try {
     if (!session || !session.user_id) return false;
     const cfg = await mhConfig(env);
@@ -175,15 +182,15 @@ export async function acTouchOpen(env, session, { platform = "android", appVersi
     if (prev && now - Number(prev.last_at || 0) < AC_OPEN_GAP_MS) return false;
     await env.STORE.prepare(
       `INSERT INTO activity_days (user_id, day, platform, device_id, seconds, opens, first_at, last_at, app_version, hours)
-       VALUES (?,?,?,?,0,1,?,?,?,?)
+       VALUES (?,?,?,?,0,?,?,?,?,?)
        ON CONFLICT(user_id, day, platform, device_id) DO UPDATE SET
-         opens = activity_days.opens + 1,
+         opens = activity_days.opens + excluded.opens,
          last_at = excluded.last_at,
          app_version = COALESCE(excluded.app_version, activity_days.app_version),
          hours = CASE WHEN substr(activity_days.hours, ?, 1) = '1' THEN activity_days.hours
                       ELSE substr(activity_days.hours, 1, ?) || '1' || substr(activity_days.hours, ?) END`
     )
-      .bind(session.user_id, day, platform, dev, now, now, appVersion, acHoursWith(null, hour), hour + 1, hour, hour + 2)
+      .bind(session.user_id, day, platform, dev, opens ? 1 : 0, now, now, appVersion, acHoursWith(null, hour), hour + 1, hour, hour + 2)
       .run();
     return true;
   } catch {

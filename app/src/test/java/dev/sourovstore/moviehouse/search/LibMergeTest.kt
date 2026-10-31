@@ -53,6 +53,15 @@ class LibMergeTest {
         assertEquals(listOf(l), LibMerge.keep(listOf(l), m))
     }
 
+    @Test fun theOtherNameMatchesToo() {
+        // "Nilar Baba" is MovieBox's "Deiva Thirumagal [Bengali]" (checked live 2026-10-12)
+        val l = lib("Nilar Baba", "2011", "Bengali Dubbed").copy(aka = "Deiva Thirumagal")
+        val m = listOf(mb("Deiva Thirumagal", "2011", "ta"), mb("Deiva Thirumagal [Bengali]", "2011", "ta"))
+        assertEquals(emptyList<Card>(), LibMerge.keep(listOf(l), m))
+        // typed as "nilar baba", MovieBox finds nothing of that name, so the Library copy is the answer
+        assertEquals(listOf(l), LibMerge.keep(listOf(l), listOf(mb("Nilambari", "2011", "ta"))))
+    }
+
     @Test fun aLibraryCopyThatNamesNoLanguageIsTreatedAsTheSame() {
         val l = lib("Dune", "2021", null)
         assertEquals(emptyList<Card>(), LibMerge.keep(listOf(l), listOf(mb("Dune", "2021", "en"))))

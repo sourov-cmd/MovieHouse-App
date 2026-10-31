@@ -52,6 +52,11 @@ import kotlinx.coroutines.launch
  * dismissing the floating window) or opening a different episode ends a playback.
  */
 @OptIn(UnstableApi::class)
+/** What the viewer reads when MovieBox answered with only its "Update now" advert (1.2.49). */
+internal const val DECOY_MESSAGE =
+    "Right now this one sends only an advert instead of the video, so it cannot play. " +
+        "Try another language version of this title, or try again later."
+
 object PlaybackHost {
 
     /** Exactly what is being watched, and everything needed to resolve it again. */
@@ -996,7 +1001,7 @@ object PlaybackHost {
             runCatching { dev.sourovstore.moviehouse.download.PosterStore.forget(context, id) }
             runCatching { dev.sourovstore.moviehouse.download.Downloads.remove(context, id) }
             if (m != null) runCatching {
-                dev.sourovstore.moviehouse.download.DownloadSync.forget(m.type, m.tmdbId, m.season, m.episode)
+                dev.sourovstore.moviehouse.download.DownloadSync.forget(m.type, m.tmdbId, m.season, m.episode, mbId = m.mbId)
             }
         }
     }
@@ -1403,7 +1408,8 @@ object PlaybackHost {
                 seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
                 else -> NoFile.episodeMessage(isSeries, subject, wantSeason, wantEpisode)
-                    ?: if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
+                    ?: if (dev.sourovstore.moviehouse.data.MovieBoxMobile.decoySeenRecently()) DECOY_MESSAGE
+                    else if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
             }
         }
     }

@@ -3,10 +3,14 @@
 const PKG = "dev.sourovstore.moviehouse";
 const CERT = "05:CA:9A:AC:9C:3F:AE:5D:44:04:30:14:DB:76:38:AD:81:22:D7:67:C2:4A:1A:68:C9:03:F3:27:6E:CF:F5:77";
 const DOWNLOAD = "https://account.sourovstore.dev/download";
+const WEB = "https://moviehouse.cyou"; // the web app (2026-10-06); only TMDB-keyed titles have a page there
+// 2026-10-15: the web app is parked behind a "Coming soon" page until the app is finished (owner), so no share page
+// offers "Watch on the web" (it opened Coming soon). Set back to true when moviehouse.cyou is the web app again.
+const WEB_LIVE = false;
 
 const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-function page({ title, year, poster, openUrl, intentUrl, canonical }) {
+function page({ title, year, poster, openUrl, intentUrl, canonical, webUrl }) {
   const name = title ? title + (year ? ` (${year})` : "") : "MovieHouse";
   const desc = title ? `Watch ${name} on MovieHouse — movies, series and anime.` : "Movies, series and anime — MovieHouse.";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -33,6 +37,7 @@ a.btn{display:block;width:100%;padding:15px;border-radius:12px;font-weight:700;f
 ${poster ? `<img class="poster" src="${esc(poster)}" alt="">` : ""}
 <h1>${esc(title || "MovieHouse")}</h1><div class="meta">${esc(year || "")}</div>
 <a class="btn primary" id="open" href="${esc(intentUrl)}">Open in MovieHouse</a>
+${webUrl ? `<a class="btn ghost" href="${esc(webUrl)}">Watch on the web</a>` : ""}
 <a class="btn ghost" href="${DOWNLOAD}">Download the MovieHouse app</a>
 <p class="note">Already have the app? “Open in MovieHouse” takes you straight to this title.<br>New here? Download the app, then tap the link again.</p>
 </div>
@@ -74,7 +79,8 @@ export default {
     const tail = `t/${type}/${key}?${qs.toString()}`;
     const openUrl = `moviehouse://${tail}`;
     const intentUrl = `intent://${tail}#Intent;scheme=moviehouse;package=${PKG};S.browser_fallback_url=${encodeURIComponent(DOWNLOAD)};end`;
-    return new Response(page({ title, year, poster, openUrl, intentUrl, canonical: url.toString() }), {
+    const webUrl = WEB_LIVE && /^\d{1,9}$/.test(key) ? `${WEB}/${type === "movie" ? "movie" : "series"}/${key}` : "";
+    return new Response(page({ title, year, poster, openUrl, intentUrl, canonical: url.toString(), webUrl }), {
       headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=600" },
     });
   },

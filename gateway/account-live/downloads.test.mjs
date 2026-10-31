@@ -9,6 +9,7 @@ import { downloadsRoute } from "./downloads.js";
 const db = new DatabaseSync(":memory:");
 db.exec(readFileSync(new URL("./migrations/0001_accounts_entitlement.sql", import.meta.url), "utf8"));
 db.exec(readFileSync(new URL("./migrations/0005_downloads_sync.sql", import.meta.url), "utf8"));
+db.exec(readFileSync(new URL("./migrations/0009_download_mb_ref.sql", import.meta.url), "utf8"));
 const STORE = {
   prepare(sql) {
     let a = [];

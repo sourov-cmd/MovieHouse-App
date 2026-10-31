@@ -725,7 +725,8 @@ fun PlayerScreen(
                 seasonMissing && have.isNotEmpty() ->
                     "This season is not in the library yet. The ones it has: Season " + have + "."
                 else -> NoFile.episodeMessage(type == "tv", subjectNow, season, episode)
-                    ?: if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
+                    ?: if (dev.sourovstore.moviehouse.data.MovieBoxMobile.decoySeenRecently()) DECOY_MESSAGE
+                    else if (mbOnly) "Could not reach MovieHouse" else "No server has this yet"
             }
         }
         // A MovieBox-only title has a negative placeholder id, which no subtitle route
