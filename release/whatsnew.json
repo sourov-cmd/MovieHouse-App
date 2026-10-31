@@ -20,12 +20,8 @@
           "body": "Download a few episodes of a show and they sit together in one folder on the Downloads page, in season and episode order. Tap the folder to open it."
         },
         {
-          "title": "Add your own subtitles",
-          "body": "Have a subtitle file on your phone? Open Subtitles in the player and pick \"Add from phone\" — .srt, .vtt and .ass files all work, even offline."
-        },
-        {
-          "title": "Subtitles exactly in time",
-          "body": "If a subtitle is a little early or late, move it by half a second at a time from the Subtitles menu. The video keeps playing while you adjust."
+          "title": "Your own subtitles, exactly in time",
+          "body": "Have a subtitle file on your phone? Open Subtitles in the player and pick \"Add from phone\" — .srt, .vtt and .ass files all work, even offline. If a subtitle is a little early or late, move it half a second at a time while the video keeps playing."
         },
         {
           "title": "Skip intro",
