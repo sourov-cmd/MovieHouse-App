@@ -1,0 +1,10 @@
+installed build is 1.2.53                          PASS  versionName=1.2.53
+app shell up                                       PASS  round 4
+download sheet shows real sizes                    FAIL  []
+film starts                                        FAIL  no moving picture in 60+ s
+Skip intro button shows in the opening minutes     FAIL  not in dump (see shot 21-no-skip)
+subtitle sheet offers Add from phone               FAIL  
+timing row shows with a caption on                 INFO  no caption listed for this film
+18+ titles hidden in search by default             PASS  results: 
+Downloads page opens                               FAIL  
+admin panel opens                                  FAIL  no Admin row on Profile (see shot 50-profile)

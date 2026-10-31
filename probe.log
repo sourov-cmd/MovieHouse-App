@@ -1,0 +1,41 @@
+[02:06:54] android 14 Physical size: 1080x2340
+[02:06:55] network validated after 5s
+[02:06:55] apk apk/MovieHouse-release.apk 29b8b96f320e05a1
+Performing Streamed Install
+Success
+    versionCode=75 minSdk=24 targetSdk=36
+    versionName=1.2.53
+[02:07:16] CLAIM installed build is 1.2.53 = PASS versionName=1.2.53
+[02:07:43] shot 00-launch
+[02:08:15] tap 'Get Started' at 540 2100
+[02:08:30] tap 'Email address' at 237 854
+[02:08:52] typed into 'Email address' after 2s
+[02:08:59] tap 'Continue' at 540 1041
+[02:09:17] tap 'Password' at 199 801
+[02:10:00] tap 'Sign in' at 540 988
+[02:10:16] tap 'Not now' at 499 1573
+[02:10:24] CLAIM app shell up = PASS round 4
+[02:10:24] ==== film movie:27205 ====
+[02:11:50] shot 10-film
+[02:11:50] NOT FOUND: Download
+[02:11:50] shot 11-download-sheet
+[02:11:50] CLAIM download sheet shows real sizes = FAIL []
+[02:11:53] NOT FOUND: Play
+[02:18:54] shot 20-playing
+[02:18:54] CLAIM film starts = FAIL no moving picture in 60+ s
+[02:19:00] shot 21-no-skip
+[02:19:00] CLAIM Skip intro button shows in the opening minutes = FAIL not in dump (see shot 21-no-skip)
+[02:19:01] NOT FOUND: Subtitles
+[02:19:01] shot 23-subtitles
+[02:19:01] CLAIM subtitle sheet offers Add from phone = FAIL 
+[02:19:01] CLAIM timing row shows with a caption on = INFO no caption listed for this film
+[02:19:13] NOT FOUND: Search
+[02:19:28] shot 30-search
+[02:19:28] CLAIM 18+ titles hidden in search by default = PASS results: 
+[02:19:30] NOT FOUND: Downloads
+[02:19:35] shot 40-downloads
+[02:19:35] CLAIM Downloads page opens = FAIL 
+[02:19:35] NOT FOUND: Profile
+[02:19:35] NOT FOUND: Account
+[02:19:45] shot 50-profile
+[02:19:45] CLAIM admin panel opens = FAIL no Admin row on Profile (see shot 50-profile)
