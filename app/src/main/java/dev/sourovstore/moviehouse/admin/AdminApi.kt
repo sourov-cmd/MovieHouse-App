@@ -233,6 +233,19 @@ object AdminApi {
     }.getOrDefault(false)
 
     /** অ্যাডমিন হিসেবে সাইন-ইন করার সময় ডিফল্ট ইমেইল — নিজের অ্যাকাউন্টেরটাই */
+    /* 2026-10-31: the Mail page (AdminSystem.kt) — Brevo accounts, refill times, add/remove. */
+    suspend fun mail(): MailStatus? = runCatching { json.decodeFromString<MailStatus>(call("/v1/admin/mail")) }.getOrNull()
+
+    suspend fun mailAccount(slot: Int, key: String?, from: String?, remove: Boolean): MailStatus? = runCatching {
+        val body = if (remove) "{\"slot\":$slot,\"remove\":true}"
+        else "{\"slot\":$slot,\"key\":${q(key.orEmpty().trim())},\"from\":${q(from.orEmpty().trim())}}"
+        json.decodeFromString<MailStatus>(call("/v1/admin/mail/account", body))
+    }.getOrNull()
+
+    suspend fun mailOff(off: List<Int>): MailStatus? = runCatching {
+        json.decodeFromString<MailStatus>(call("/v1/admin/mail", "{\"off\":[" + off.distinct().sorted().joinToString(",") + "]}"))
+    }.getOrNull()
+
     fun suggestedEmail(): String = Account.email ?: ""
 }
 

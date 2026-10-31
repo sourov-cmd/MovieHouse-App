@@ -62,7 +62,7 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         return
     }
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Dashboard", "Live", "Active", "Users", "Requests", "Downloads", "Controls", "Security", "Audit")
+    val tabs = listOf("Dashboard", "Live", "Active", "Users", "Mail", "Sources", "Requests", "Downloads", "Controls", "Security", "Audit")
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(MhBg)) {
@@ -99,10 +99,12 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
                 1 -> LiveTab(bottomInset)
                 2 -> ActiveTab(bottomInset)
                 3 -> UsersTab(bottomInset)
-                4 -> RequestsTab(bottomInset)
-                5 -> DownloadsTab(bottomInset)
-                6 -> ControlsTab(bottomInset)
-                7 -> SecurityTab(bottomInset)
+                4 -> MailTab(bottomInset)
+                5 -> SourcesTab(bottomInset)
+                6 -> RequestsTab(bottomInset)
+                7 -> DownloadsTab(bottomInset)
+                8 -> ControlsTab(bottomInset)
+                9 -> SecurityTab(bottomInset)
                 else -> AuditTab(bottomInset)
             }
         }
