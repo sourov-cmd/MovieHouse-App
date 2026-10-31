@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # RUN_ID: read a CI run's artifacts
 
 concurrency:
   group: emulator-lab
