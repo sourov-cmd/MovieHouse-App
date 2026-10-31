@@ -541,6 +541,9 @@ fun PlayerScreen(
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // The brightness the viewer last chose in a player comes back (PlayerBrightness); the phone's own
+        // brightness returns when this screen closes (screenBrightness = -1 in onDispose below).
+        PlayerBrightness.applyTo(window, context)
         // FLAG_KEEP_SCREEN_ON is NOT set here any more. It used to be added the moment this
         // screen opened and removed only when it closed, so a title that would not play left
         // the display burning behind an error message for as long as the viewer left it
@@ -1701,6 +1704,7 @@ fun PlayerScreen(
                                 val v = brightnessAfter(cur, upPx, heightPx)
                                 a.screenBrightness = v
                                 w.attributes = a
+                                PlayerBrightness.keep(context, v)
                                 gauge = "Brightness" to v
                                 gaugeSeq += 1
                             }

@@ -185,6 +185,7 @@ fun InlineStage(
                             val v = brightnessAfter(cur, upPx, heightPx)
                             a.screenBrightness = v
                             w.attributes = a
+                            PlayerBrightness.keep(context, v)
                             gauge = "Brightness" to v
                             gaugeSeq += 1
                         }
