@@ -271,7 +271,12 @@ async function adUsers(request, env, url) {
       : await env.STORE.prepare("SELECT id,email,status,created,last_seen,country,(password_hash IS NOT NULL) AS has_password FROM users ORDER BY created DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
   }
   let total = null;
-  try { total = await env.STORE.prepare("SELECT COUNT(*) AS n FROM users WHERE status != 'deleted'").first(); } catch { total = null; }
+  /* 2026-10-31 (Viktor): a search reports how many accounts MATCH, not the whole user count ("1 of 5708" read as broken). */
+  try {
+    total = q
+      ? await env.STORE.prepare("SELECT COUNT(*) AS n FROM users WHERE status != 'deleted' AND email LIKE ?").bind(like).first()
+      : await env.STORE.prepare("SELECT COUNT(*) AS n FROM users WHERE status != 'deleted'").first();
+  } catch { total = null; }
   const users = (rows.results || []).map((r) => ({
     ...r,
     hasPassword: !!r.has_password,

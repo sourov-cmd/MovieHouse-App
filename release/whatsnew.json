@@ -11,6 +11,41 @@
   },
   "releases": [
     {
+      "versionCode": 75,
+      "versionName": "1.2.53",
+      "date": "2026-10-31",
+      "highlights": [
+        {
+          "title": "Series downloads in folders",
+          "body": "Download a few episodes of a show and they sit together in one folder on the Downloads page, in season and episode order. Tap the folder to open it."
+        },
+        {
+          "title": "Add your own subtitles",
+          "body": "Have a subtitle file on your phone? Open Subtitles in the player and pick \"Add from phone\" — .srt, .vtt and .ass files all work, even offline."
+        },
+        {
+          "title": "Subtitles exactly in time",
+          "body": "If a subtitle is a little early or late, move it by half a second at a time from the Subtitles menu. The video keeps playing while you adjust."
+        },
+        {
+          "title": "Skip intro",
+          "body": "A Skip intro button appears in the first minutes of an episode or film. If it skips too far or not far enough, adjust once and the next episodes of that show skip exactly as far as you like."
+        },
+        {
+          "title": "Starts faster on slower internet",
+          "body": "Videos now start at the quality your connection can carry right away and step up as soon as it can, instead of waiting to load the highest quality first."
+        },
+        {
+          "title": "Real download sizes",
+          "body": "The download sheet shows the true size of every quality again, so you always know how much space a download needs."
+        },
+        {
+          "title": "A clear countdown when sign-up is paused",
+          "body": "If new sign-ups or password resets are paused for a while, the sign-in screen shows exactly when they open again with a live countdown."
+        }
+      ]
+    },
+    {
       "versionCode": 74,
       "versionName": "1.2.52",
       "date": "2026-10-15",
