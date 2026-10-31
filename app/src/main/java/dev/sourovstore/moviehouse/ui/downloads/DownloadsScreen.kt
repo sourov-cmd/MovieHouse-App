@@ -32,6 +32,8 @@ import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.PosterStore
+import dev.sourovstore.moviehouse.download.ShelfEntry
+import dev.sourovstore.moviehouse.download.ShelfGroups
 import dev.sourovstore.moviehouse.download.ShelfRow
 import dev.sourovstore.moviehouse.download.SyncRules
 import dev.sourovstore.moviehouse.download.TransferRate
@@ -139,7 +141,7 @@ fun DownloadsScreen(
                                     Downloads.remove(context, d.request.id)
                                     if (meta != null) scope.launch {
                                         runCatching {
-                                            DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode)
+                                            DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode, mbId = meta.mbId)
                                         }
                                     }
                                 }
@@ -190,32 +192,61 @@ fun DownloadsScreen(
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 90.dp)) {
-                items(items.size) { i ->
+            val entries = remember(items) { ShelfGroups.group(items) { DownloadMeta.fromBytes(it.request.data) } }
+            var openFolders by remember { mutableStateOf(setOf<String>()) }
+            val ShelfRowFor: @Composable (Download, String?) -> Unit = { d, heading ->
                     DownloadRow(
-                        download = items[i],
-                        expiry = DownloadShelf.expiryText(items[i].request.id),
-                        onPlay = { onPlay(items[i].request.id) },
-                        onPause = { Downloads.pause(context, items[i].request.id) },
-                        onResume = { Downloads.resumeWithFreshUrl(context, items[i].request.id) },
-                        onDelete = {
-                            val meta = DownloadMeta.fromBytes(items[i].request.data)
-                            PosterStore.forget(context, items[i].request.id)
-                            Downloads.remove(context, items[i].request.id)
-                            // The shelf on the account's other phones should not keep offering
-                            // something this phone no longer has.
-                            if (meta != null) scope.launch {
-                                runCatching { DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode, mbId = meta.mbId) }
+                            download = d,
+                            heading = heading,
+                            expiry = DownloadShelf.expiryText(d.request.id),
+                            onPlay = { onPlay(d.request.id) },
+                            onPause = { Downloads.pause(context, d.request.id) },
+                            onResume = { Downloads.resumeWithFreshUrl(context, d.request.id) },
+                            onDelete = {
+                                val meta = DownloadMeta.fromBytes(d.request.data)
+                                PosterStore.forget(context, d.request.id)
+                                Downloads.remove(context, d.request.id)
+                                // The shelf on the account's other phones should not keep offering
+                                // something this phone no longer has.
+                                if (meta != null) scope.launch {
+                                    runCatching { DownloadSync.forget(meta.type, meta.tmdbId, meta.season, meta.episode, mbId = meta.mbId) }
+                                }
+                            },
+                            onUseMobileData = {
+                                // One tap where the waiting happens, so nobody has to hunt
+                                // through Settings to spend their own data on purpose.
+                                Settings.updateWifiOnlyDownloads(false)
+                                runCatching { Downloads.applySettings() }
+                                Downloads.resume(context, d.request.id)
+                            },
+                        )
+            }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 90.dp)) {
+                // Episodes of one show sit in one folder (see ShelfGroups); films stay rows.
+                items(entries.size, key = { idx ->
+                    when (val e = entries[idx]) {
+                        is ShelfEntry.Single -> "d:" + e.item.request.id
+                        is ShelfEntry.Folder -> "f:" + e.key
+                    }
+                }) { idx ->
+                    when (val e = entries[idx]) {
+                        is ShelfEntry.Single -> ShelfRowFor(e.item, null)
+                        is ShelfEntry.Folder -> {
+                            val open = e.key in openFolders
+                            FolderRow(e, open) {
+                                openFolders = if (open) openFolders - e.key else openFolders + e.key
                             }
-                        },
-                        onUseMobileData = {
-                            // One tap where the waiting happens, so nobody has to hunt
-                            // through Settings to spend their own data on purpose.
-                            Settings.updateWifiOnlyDownloads(false)
-                            runCatching { Downloads.applySettings() }
-                            Downloads.resume(context, items[i].request.id)
-                        },
-                    )
+                            if (open) {
+                                Column(Modifier.fillMaxWidth().padding(start = 14.dp).background(Color(0xFF16171B))) {
+                                    for (d in e.episodes) {
+                                        androidx.compose.runtime.key(d.request.id) {
+                                            ShelfRowFor(d, ShelfGroups.episodeHeading(DownloadMeta.fromBytes(d.request.data)))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // ---- The same account on another phone. The file cannot travel; the row can.
@@ -251,6 +282,67 @@ fun DownloadsScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * One show's folder: its poster, its name, how many episodes are here and how far the ones
+ * still arriving have got. A tap opens or closes it; the episodes inside are ordinary rows.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun FolderRow(folder: ShelfEntry.Folder<Download>, open: Boolean, onToggle: () -> Unit) {
+    val metas = remember(folder) { folder.episodes.map { DownloadMeta.fromBytes(it.request.data) } }
+    val doneCount = folder.episodes.count { it.state == Download.STATE_COMPLETED }
+    val moving = folder.episodes.count { it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED }
+    val bytes = folder.episodes.sumOf { it.bytesDownloaded.coerceAtLeast(0L) }
+    Column(
+        Modifier.fillMaxWidth().clickable { onToggle() }.padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                if (!folder.poster.isNullOrBlank()) {
+                    AsyncImage(
+                        model = MbImg.thumb(folder.poster),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
+                    )
+                } else {
+                    Box(
+                        Modifier.size(width = 62.dp, height = 88.dp).clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF241416)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(folder.title.trim().take(1).uppercase(), color = MhRed, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text("${folder.episodes.size}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(folder.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(3.dp))
+                Text(ShelfGroups.folderSummary(metas), color = MhTextSecondary, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    listOfNotNull(
+                        "$doneCount of ${folder.episodes.size} ready",
+                        if (moving > 0) "$moving downloading" else null,
+                        sizeText(bytes),
+                    ).joinToString("  ·  "),
+                    color = MhTextDim, fontSize = 11.sp
+                )
+            }
+            Text(if (open) "▴" else "▾", color = MhTextSecondary, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1C1C1C)))
     }
 }
 
@@ -313,6 +405,7 @@ internal fun DownloadRow(
     onDelete: () -> Unit,
     expiry: String? = null,
     onUseMobileData: (() -> Unit)? = null,
+    heading: String? = null,
 ) {
     val meta = remember(download.request.id) { DownloadMeta.fromBytes(download.request.data) }
     val context = LocalContext.current
@@ -380,7 +473,7 @@ internal fun DownloadRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    meta?.display ?: download.request.id,
+                    heading ?: meta?.display ?: download.request.id,
                     color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(3.dp))

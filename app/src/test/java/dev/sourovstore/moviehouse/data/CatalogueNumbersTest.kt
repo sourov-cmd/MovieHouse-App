@@ -120,4 +120,22 @@ class CatalogueNumbersTest {
         // `perPage` above 20 is HTTP 400 `PARAMS_ERROR "exceed limit"` on this endpoint.
         assertTrue(MovieBoxMobile.cataloguePath(base, "S", 480, 1).contains("perPage=20"))
     }
+
+    @Test
+    fun `the advert's 824,720 bytes are never a row's size (owner 2026-10-31, the 0_8MB rows)`() {
+        // live shape since 2026-10-10: every entry links the 23-second advert and states its size
+        val decoy = "https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4"
+        val data = JSONObject(
+            """{"list":[
+              {"se":1,"ep":1,"resolution":480,"size":"824720","duration":23,"resourceLink":"$decoy"},
+              {"se":1,"ep":2,"resolution":1080,"size":"824720","duration":23,"resourceLink":"$decoy"},
+              {"se":1,"ep":3,"resolution":720,"size":"512000000","duration":2700,"resourceLink":"$decoy"},
+              {"se":1,"ep":4,"resolution":720,"size":"512000000","duration":2700,"resourceLink":"https://macdn.aoneroom.com/real/ep4.mp4"}
+            ]}"""
+        )
+        val rungs = MovieBoxMobile.catalogueRungsFrom(data, null, listOf("80da52722ee7de7a4303290af6783424"))
+        assertEquals(listOf(4), rungs.map { it.ep })
+        // even with no decoy list, a size no film or episode can have is not believed
+        assertTrue(MovieBoxMobile.catalogueRungsFrom(data, 480).isEmpty())
+    }
 }

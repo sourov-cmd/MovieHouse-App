@@ -80,10 +80,12 @@ object LadderRules {
     /** [sent] সংখ্যক কোড যাওয়ার পর পরের কোডের জন্য কত সেকেন্ড অপেক্ষা। */
     fun waitSecondsAfter(sent: Int): Int = when {
         sent <= 0 -> 0
+        // 2026-10-31: matched to the server's progressive wait (60 s → 3 min → 10 min), so the
+        // phone never offers "Resend" before the server will take it.
         sent == 1 -> 60
-        sent == 2 -> 120
-        sent == 3 -> 240
-        sent == 4 -> 480
+        sent == 2 -> 180
+        sent == 3 -> 600
+        sent == 4 -> 600
         sent == 5 -> 900
         else -> LOCK_SECONDS
     }

@@ -2238,7 +2238,12 @@ object MovieBoxMobile {
      * with another rung's list rather than with nothing, so an entry that does not state the rung
      * that was asked for is not that rung's.
      */
-    fun catalogueRungsFrom(data: JSONObject?, onlyHeight: Int? = null): List<CatalogueRung> {
+    fun catalogueRungsFrom(
+        data: JSONObject?,
+        onlyHeight: Int? = null,
+        reject: List<String> = emptyList(),
+        minBytes: Long = 3_000_000L,
+    ): List<CatalogueRung> {
         val list = data?.optJSONArray("list") ?: return emptyList()
         val out = mutableListOf<CatalogueRung>()
         for (i in 0 until list.length()) {
@@ -2248,6 +2253,20 @@ object MovieBoxMobile {
             if (onlyHeight != null && h != onlyHeight) continue
             val bytes = e.optString("size").toLongOrNull() ?: 0L
             if (bytes <= 0) continue
+            /*
+             * THE 0.8 MB ROWS (owner, 2026-10-31: *"সবসময় শুধু 0.8MB দেখায়"*)
+             * =====================================================================================
+             * Since 2026-10-10 every entry of this listing points at MovieBox's 23-second advert
+             * (`macdn.aoneroom.com/other/2026/10/10/80da5272….mp4`) and states THAT file's size,
+             * 824,720 bytes, for every rung of every title (measured live on 2026-10-31). The sheet
+             * believed the number, so every row read 0.8MB and nothing was measured. An entry whose
+             * link is on the gateway's decoy list, or whose size is below what any film or episode
+             * can be, is not a size at all: it is dropped here, and the sheet measures the real file
+             * instead (the same files that play).
+             */
+            if (bytes < minBytes) continue
+            val link = e.optString("resourceLink").ifBlank { e.optString("url") }
+            if (link.isNotBlank() && reject.any { it.isNotBlank() && link.contains(it) }) continue
             out.add(
                 CatalogueRung(
                     se = e.optInt("se"),
@@ -2273,7 +2292,7 @@ object MovieBoxMobile {
             page += 1
             val next = rotate(cfg, cataloguePath(base, subjectId, height, page), "GET", null)
                 ?.second?.optJSONObject("data") ?: break
-            out.addAll(catalogueRungsFrom(next, height))
+            out.addAll(catalogueRungsFrom(next, height, cfg.rejectUrlParts, cfg.minBytes))
             data = next
         }
         return out
@@ -2295,7 +2314,7 @@ object MovieBoxMobile {
             val first = rotate(cfg, cataloguePath(base, subjectId, null, 1), "GET", null)
                 ?.second?.optJSONObject("data") ?: return@withContext emptyList()
             val opening = mutableListOf<CatalogueRung>()
-            opening.addAll(catalogueRungsFrom(first))
+            opening.addAll(catalogueRungsFrom(first, null, cfg.rejectUrlParts, cfg.minBytes))
             opening.addAll(cataloguePages(cfg, base, subjectId, null, first, maxPages))
             val answered = opening.mapTo(mutableSetOf()) { it.height }
             // The rungs are asked for AT THE SAME TIME, not one after the other: a long series
@@ -2307,7 +2326,7 @@ object MovieBoxMobile {
                         val data = rotate(cfg, cataloguePath(base, subjectId, h, 1), "GET", null)
                             ?.second?.optJSONObject("data")
                         if (data == null) emptyList()
-                        else catalogueRungsFrom(data, h) +
+                        else catalogueRungsFrom(data, h, cfg.rejectUrlParts, cfg.minBytes) +
                             cataloguePages(cfg, base, subjectId, h, data, maxPages)
                     }
                 }.awaitAll()
