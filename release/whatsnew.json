@@ -32,12 +32,20 @@
           "body": "A Skip intro button appears in the first minutes of an episode or film. If it skips too far or not far enough, adjust once and the next episodes of that show skip exactly as far as you like."
         },
         {
+          "title": "Brightness stays where you set it",
+          "body": "Set the player's brightness once and it stays that way for your next video, even after you close the app. Outside the player your phone keeps its own brightness."
+        },
+        {
           "title": "Starts faster on slower internet",
           "body": "Videos now start at the quality your connection can carry right away and step up as soon as it can, instead of waiting to load the highest quality first."
         },
         {
           "title": "Real download sizes",
           "body": "The download sheet shows the true size of every quality again, so you always know how much space a download needs."
+        },
+        {
+          "title": "Library categories",
+          "body": "Bangla Dubbed, Bangla Movies, Bangla Web Series, Korean, Anime and more now sit under Platforms on the Home page. Each one shows titles you won't find anywhere else in the app."
         },
         {
           "title": "A clear countdown when sign-up is paused",

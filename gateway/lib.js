@@ -8,7 +8,8 @@
 //   /v1/lib/new              the newest Library titles (a home shelf)
 //   /v1/lib/match            the one Library title that is the same work as a MovieBox title, or nothing
 //   /v1/lib/ott              the platforms the source names (Chorki, Hoichoi, ...) with counts — the Home logo row
-//   /v1/lib/browse?ott=      one platform's / category's titles as a Row
+//   /v1/lib/cats             the Library categories (Bangla Dubbed, Korean, ...) with counts — the Home chip row
+//   /v1/lib/browse?ott=      one platform's / category's titles as a Row (lc= one Library category)
 //   /v1/lib/adult?page=      the 18+ titles as a Row, for the Midnight tab only (family=1 answers an empty Row)
 //   /v1/title/{type}/{id}    TitleDetail, when id >= LIB_BASE
 //   /v1/season/{id}/{se}     SeasonDetail, when id >= LIB_BASE (episode names and air dates from the index)
@@ -150,13 +151,29 @@ export async function routeLibOtt(env, url) {
   return json({ items }, 200, { "cache-control": "public, max-age=1800" });
 }
 
+/**
+ * The Library categories (owner, 2026-10-31: Bangla Dubbed and more, one category per kind, never one per spelling):
+ * the worker's LIB_CATS with their counts, a row of chips on the Home. Same titles as the Home shelf (playable, not 18+,
+ * not already on MovieBox). Family mode needs no second lock here: no category holds an 18+ title.
+ */
+export async function routeLibCats(env, url) {
+  const r = await memo(`cats:${plOf(env)}`, TITLE_TTL_S, () => siteSoft(env, "cats", {}));
+  const items = (r?.items || []).filter((x) => x.n >= 1).map((x) => ({ slug: x.slug, name: x.name, count: x.n, logo: null }));
+  return json({ items }, 200, { "cache-control": "public, max-age=1800" });
+}
+
 export async function routeLibBrowse(env, url) {
+  const lc = (url.searchParams.get("lc") || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
   const ott = (url.searchParams.get("ott") || "").trim().slice(0, 40);
   const cat = (url.searchParams.get("cat") || "").trim().slice(0, 40);
   const lang = (url.searchParams.get("lang") || "").trim().slice(0, 30);
   const type = (url.searchParams.get("type") || "").trim().slice(0, 5);
   const page = Math.max(1, Number(url.searchParams.get("page") || 1));
   const limit = Math.min(40, Math.max(1, Number(url.searchParams.get("limit") || 30)));
+  if (lc) {
+    const r = await memo(`browse-lc:${plOf(env)}:${lc}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => siteSoft(env, "browse", { lc, type, page, limit }));
+    return json({ id: `lib-lc-${lc}`, title: r?.name || "MovieHouse Library", items: (r?.items || []).map(card), page, hasMore: !!r?.hasMore }, 200, { "cache-control": "public, max-age=600" });
+  }
   const r = await memo(`browse:${plOf(env)}:${ott}:${cat}:${lang}:${type}:${page}:${limit}`, SEARCH_TTL_S, () => siteSoft(env, "browse", { ott, cat, lang, type, page, limit }));
   const name = ott ? ott.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : cat ? cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "MovieHouse Library";
   return json({ id: `lib-${ott || cat || lang || "all"}`, title: name, items: (r?.items || []).map(card), page, hasMore: !!r?.hasMore }, 200, { "cache-control": "public, max-age=600" });

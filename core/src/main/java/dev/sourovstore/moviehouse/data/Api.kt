@@ -162,12 +162,21 @@ object Api {
     suspend fun libPlatforms(): List<LibPlatform> =
         json.decodeFromString<LibPlatforms>(get("/v1/lib/ott")).items
 
-    /** One platform's (or category's) Library titles, a page at a time, newest first. */
-    suspend fun libBrowse(ott: String? = null, cat: String? = null, page: Int = 1, limit: Int = 30): Row =
+    /**
+     * The Library's categories (owner, 2026-10-31: "Bengali Dubbed" and more, one category per kind, never the same
+     * one twice): Bangla Dubbed, Bangla Movies, Korean, Anime ... with their counts, in the gateway's order. Only titles
+     * MovieBox does not already play, never 18+. Drawn as the chip row under Platforms; [libBrowse] `lc` opens one.
+     */
+    suspend fun libCats(): List<LibPlatform> =
+        json.decodeFromString<LibPlatforms>(get("/v1/lib/cats")).items
+
+    /** One platform's (or category's) Library titles, a page at a time, newest first. `lc` is a [libCats] slug. */
+    suspend fun libBrowse(ott: String? = null, cat: String? = null, page: Int = 1, limit: Int = 30, lc: String? = null): Row =
         json.decodeFromString(
             get("/v1/lib/browse?page=$page&limit=$limit" +
                 (if (ott.isNullOrBlank()) "" else "&ott=" + enc(ott)) +
-                (if (cat.isNullOrBlank()) "" else "&cat=" + enc(cat)) + fam())
+                (if (cat.isNullOrBlank()) "" else "&cat=" + enc(cat)) +
+                (if (lc.isNullOrBlank()) "" else "&lc=" + enc(lc)) + fam())
         )
 
     /**

@@ -13,6 +13,8 @@
 //   GET  /api/lib/match?title=&type=&year=&lang=   {item|null}            the one same work, or nothing
 //   GET  /api/lib/ott                         {items:[{slug,name,n,p}]}   the platforms the source names (n = indexed titles, p = playable)
 //   GET  /api/lib/browse?ott=&cat=&lang=&type=&page=&limit=   {items,page,hasMore}
+//   GET  /api/lib/cats                        {items:[{slug,name,n}]}     the Library categories (Bangla Dubbed, Korean, ...) with counts
+//   GET  /api/lib/browse?lc=&type=&page=      one category's titles (lc = a LIB_CATS slug)
 //   GET  /api/lib/adult?page=&limit=          {items,page,hasMore}        the 18+ titles, for the Midnight tab only
 //   GET  /logo/<slug>.png                     public; a platform logo from lib_assets (PUT /asset/<k> with x-lib-key stores one)
 //   GET  /flags/titles                        x-flags-key; every title with its flag (the matcher's input)
@@ -24,7 +26,7 @@
 // block changed; every read goes through an index or the FTS table, never a LIKE scan over the catalog.
 
 export const LIB_BASE = 2000000000;
-export const BUILD = "mh-lib-2026-10-31-cf2";
+export const BUILD = "mh-lib-2026-10-31b-cf2";
 /*
  * playable: 1 = a direct, ranged file (R2); 2 = only a Drive copy the gateway opens at play time
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
@@ -154,8 +156,13 @@ export function sameLang(a, b) {
   return alias(a) === alias(b);
 }
 /** FTS5 query from free text: every word as a prefix, joined by AND (then OR when AND finds nothing). */
+// "&" is indexed as nothing ("Ki & Ka" → ki, ka) while normTitle turns a typed "&" into "and", so "Ki & Ka" asked FTS
+// for an "and" the title does not have and answered 30 unrelated "... and ..." titles (measured 2026-10-31). "and"
+// is never required; a title that has it still matches on its other words.
+const STOPW = new Set(["and"]);
 export function ftsQuery(q, join = "AND") {
-  const words = normTitle(q).split(" ").filter((w) => w.length >= 1).slice(0, 8);
+  let words = normTitle(q).split(" ").filter((w) => w.length >= 1).slice(0, 8);
+  if (words.some((w) => !STOPW.has(w))) words = words.filter((w) => !STOPW.has(w));
   if (!words.length) return null;
   return words.map((w) => `"${w}"*`).join(` ${join} `);
 }
@@ -253,7 +260,7 @@ export async function libSearch(db, q, limit = 30, family = false, pl = 1, adult
   };
   let rows = await run(ftsQuery(needle, "AND"), limit);
   if (rows.length) return rows.map((x) => itemOf(x));
-  const sig = words.filter((w) => w.length >= 3 && !/^\d+$/.test(w));
+  const sig = words.filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !STOPW.has(w));
   if (sig.length && words.length > 1) {
     rows = await run(sig.map((w) => `"${w}"*`).join(" OR "), 200);
     const need = sig.length;   // every significant word: only the short and numeric ones may be missing
@@ -366,7 +373,7 @@ async function shelfPool(db, pl) {
   let cache = null;
   try { cache = caches.default; } catch { cache = null; }
   if (cache) { const hit = await cache.match(key).catch(() => null); if (hit) return hit.json(); }
-  const r = await db.prepare(`SELECT num, type, genres, language, first_seen FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ${SHELF} ORDER BY first_seen DESC`).all();
+  const r = await db.prepare(`SELECT num, type, genres, language, cats, first_seen FROM lib_titles WHERE ${PLAY_SQL(pl)} AND adult=0 AND ${SHELF} ORDER BY first_seen DESC`).all();
   const rows = r.results || [];
   if (cache) await cache.put(key, new Response(JSON.stringify(rows), { headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" } })).catch(() => {});
   return rows;
@@ -404,7 +411,71 @@ export async function libMore(db, num, pl = 1, limit = 20) {
   return rows.slice(0, limit).map((x) => itemOf(x));
 }
 
-export async function libBrowse(db, { ott, cat, lang, type, page = 1, limit = 30, pl = 1 }) {
+// LIBRARY CATEGORIES (owner, 2026-10-31: "নতুন ক্যাটাগরি … Bengali Dubbed এরকম একই ক্যাটাগরি বারবার না নিয়ে", "আরো কিছু
+// নেওয়া যায় কি না"). The sources write one language a dozen ways ("Bangla Dubbed", "Bengali Dubbed & Hindi (Dual Audio)",
+// "Bangla (HQ Dubbed)", "Dual [Hindi–Bangla] Dubbed" ...), so each category is ONE rule over a title's language and the
+// source's own category list, never one category per spelling. A title can sit in two (a Korean drama dubbed in Bangla
+// is in both Bangla Dubbed and Korean); a category with fewer than CAT_MIN titles is not listed.
+const BN = "(?:bangla|bengali)";
+const DUB = /dub/i;
+const has = (s, re) => re.test(s || "");
+export const CAT_MIN = 6;
+export const LIB_CATS = [
+  { slug: "bangla-dubbed", name: "Bangla Dubbed", test: (t) => has(t.L, new RegExp(`${BN}[^|,]*dub|dub[^|,]*${BN}|(?:dual|multi)\\s*\\[[^\\]]*${BN}`, "i")) || has(t.C, /(^|,)\s*bangla dubbed/i) },
+  { slug: "bangla-movies", name: "Bangla Movies", test: (t) => t.bnOrig && !t.series },
+  { slug: "bangla-series", name: "Bangla Web Series", test: (t) => t.bnOrig && t.series },
+  { slug: "natok", name: "Natok & Telefilm", test: (t) => has(t.C, /natok|tele\s*fi/i) },
+  { slug: "hindi-dubbed", name: "Hindi Dubbed", test: (t) => has(t.L, /hindi[^|,]*dub|dub[^|,]*hindi/i) || has(t.C, /(^|,)\s*hindi dubbed/i) },
+  { slug: "hindi", name: "Hindi", test: (t) => /^hindi(?:\s+org)?$/i.test(t.lang) && !has(t.C, /dub/i) },
+  { slug: "dual-audio", name: "Dual Audio", test: (t) => has(t.L, /\b(?:dual|multi)\b/i) },
+  { slug: "english", name: "English", test: (t) => /^english\b/i.test(t.lang) },
+  { slug: "south-indian", name: "South Indian", test: (t) => has(t.L, /\b(?:tamil|telugu|malayalam|kannada)\b/i) || has(t.G, /south indian/i) },
+  { slug: "korean", name: "Korean", test: (t) => has(t.L, /\bkorean\b|k-?drama/i) },
+  { slug: "anime", name: "Anime", test: (t) => has(t.C, /(^|,)\s*anime\b/i) || has(t.G, /(^|,)\s*anime\b/i) },
+  { slug: "chinese", name: "Chinese", test: (t) => has(t.L, /\bchinese\b|c-?drama/i) },
+  { slug: "japanese", name: "Japanese", test: (t) => has(t.L, /\bjapanese\b/i) && !(has(t.C, /(^|,)\s*anime\b/i) || has(t.G, /(^|,)\s*anime\b/i)) },
+  { slug: "indonesian", name: "Indonesian", test: (t) => has(t.L, /\bindonesian\b/i) },
+  { slug: "turkish", name: "Turkish", test: (t) => has(t.L, /\bturkish\b/i) },
+  { slug: "animation", name: "Animation", test: (t) => has(t.G, /(^|,)\s*animation\b/i) && !(has(t.C, /(^|,)\s*anime\b/i) || has(t.G, /(^|,)\s*anime\b/i)) },
+];
+const CAT_BY = new Map(LIB_CATS.map((c) => [c.slug, c]));
+/** One pool row (num, type, language, cats, genres) in the shape the rules read. */
+export function catRow(r) {
+  const lang = (r.language || "").trim();
+  const C = r.cats || "";
+  const L = lang + " | " + C.split(",").filter((c) => !/^(?:movie|series|drama|web-series|others)$/i.test(c.trim())).join(",");
+  // original Bangla audio: the language is just Bangla/Bengali (ORG, LiNE) and the source does not file it as dubbed
+  // ("Bengali ORG" under "Bangla Dubbed" is an official Bangla dub of a foreign title)
+  const bnOrig = new RegExp(`^${BN}(?:\\s+(?:org|line))?$`, "i").test(lang) && !DUB.test(C);
+  // a series by kind, or by the source's own label (movielinkbd files a whole season as one file under "Series")
+  const series = Number(r.type) === 2 || /(^|,)\s*(?:series|web-series)\s*(,|$)/i.test(C);
+  return { type: Number(r.type), lang, L, C, G: r.genres || "", bnOrig, series };
+}
+export const catOf = (slug) => CAT_BY.get(String(slug || "").toLowerCase()) || null;
+export function catCounts(pool) {
+  const n = new Map();
+  for (const r of pool) { const t = catRow(r); for (const c of LIB_CATS) if (c.test(t)) n.set(c.slug, (n.get(c.slug) || 0) + 1); }
+  return LIB_CATS.filter((c) => (n.get(c.slug) || 0) >= CAT_MIN).map((c) => ({ slug: c.slug, name: c.name, n: n.get(c.slug) }));
+}
+
+/** The categories with their counts (same titles as the Home shelf: playable, not 18+, not on MovieBox), fixed order. */
+export async function libCats(db, pl = 1) {
+  return catCounts(await shelfPool(db, pl));
+}
+/** One category's titles, newest first, from the cached shelf list: ~`limit` D1 rows a page instead of a LIKE scan. */
+async function libBrowseCat(db, c, { type, page, limit, pl }) {
+  const want = type ? (type === "tv" || type === "2" ? 2 : 1) : 0;
+  const all = (await shelfPool(db, pl)).filter((r) => (!want || Number(r.type) === want) && c.test(catRow(r)));
+  const off = Math.max(0, (page - 1) * limit);
+  const nums = all.slice(off, off + limit).map((r) => Number(r.num));
+  if (!nums.length) return { items: [], page, hasMore: false, name: c.name };
+  const got = new Map(((await db.prepare(`SELECT ${COLS} FROM lib_titles WHERE num IN (${nums.map(() => "?").join(",")})`).bind(...nums).all()).results || []).map((r) => [Number(r.num), r]));
+  return { items: nums.map((n) => got.get(n)).filter(Boolean).map((x) => itemOf(x)), page, hasMore: all.length > off + limit, name: c.name };
+}
+
+export async function libBrowse(db, { ott, cat, lc, lang, type, page = 1, limit = 30, pl = 1 }) {
+  // a Library category (see LIB_CATS) asked by its key
+  if (lc) { const c = catOf(lc); return c ? libBrowseCat(db, c, { type, page, limit, pl }) : { items: [], page, hasMore: false }; }
   // a platform page (ott, nothing else asked) is PLATFORM; a category or language grid stays SHELF
   const where = [PLAY_SQL(pl), "adult=0", ott && !cat ? PLATFORM : SHELF];
   const args = [];
@@ -558,7 +629,10 @@ export async function relink(db, body) {
     }
     return n;
   };
-  updated = await run(files.map((f) => db.prepare("UPDATE lib_files SET url=? WHERE fid=? AND num>? AND host='r2' AND url IS NOT ?").bind(f.url, f.fid, MLBD_BASE, f.url)));
+  // host='dead' too (Viktor, 2026-10-31): the 410 sweep parked 20,471 expired links as host='dead'; a renewed
+  // link has to bring its file back (host='r2'), or the title stays off the shelves forever (measured: the
+  // 01:00 run sent 2,813 renewed links and only 11 rows changed).
+  updated = await run(files.map((f) => db.prepare("UPDATE lib_files SET url=?, host='r2' WHERE fid=? AND num>? AND (host='dead' OR (host='r2' AND url IS NOT ?))").bind(f.url, f.fid, MLBD_BASE, f.url)));
   if (files.length) {
     const nums = new Set();
     for (let i = 0; i < files.length; i += 90) {
@@ -725,9 +799,10 @@ export default {
         return json({ items: await libMore(db, num, pl, Math.min(30, limit)) }, 200, SHORT);
       }
       if (fn === "ott") return json({ items: await libOtt(db, pl) }, 200, { "cache-control": "private, max-age=1800" });
+      if (fn === "cats") return json({ items: await libCats(db, pl) }, 200, { "cache-control": "private, max-age=1800" });
       if (fn === "browse") {
         return json(await libBrowse(db, {
-          ott: (url.searchParams.get("ott") || "").slice(0, 40), cat: (url.searchParams.get("cat") || "").slice(0, 40), lang: (url.searchParams.get("lang") || "").slice(0, 30),
+          ott: (url.searchParams.get("ott") || "").slice(0, 40), lc: (url.searchParams.get("lc") || "").slice(0, 40), cat: (url.searchParams.get("cat") || "").slice(0, 40), lang: (url.searchParams.get("lang") || "").slice(0, 30),
           type: url.searchParams.get("type") || "", page: Math.max(1, Number(url.searchParams.get("page") || 1)), limit, pl,
         }), 200, SHORT);
       }

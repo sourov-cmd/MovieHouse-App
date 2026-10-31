@@ -89,6 +89,57 @@ internal object LibraryPlatforms {
  */
 internal const val LIB_ADULT_SLUG = "lib-18plus"
 
+/**
+ * LIBRARY CATEGORIES (owner, 2026-10-31: *"নতুন কোনো ক্যাটাগরি নেওয়া যাবে কি যেমন Bengali Dubbed এরকম একই ক্যাটাগরি
+ * বারবার না নিয়ে"*, *"আরো কিছু নেওয়া যায় কি না"*). The gateway names each category once (Bangla Dubbed, Bangla Movies,
+ * Bangla Web Series, Hindi Dubbed, Dual Audio, Korean, Anime ...) however many ways the sources spell it, and lists only
+ * titles MovieBox does not already play. A category opens this same grid under "lc:<slug>".
+ */
+internal const val LIB_CAT_PREFIX = "lc:"
+
+internal object LibraryCategories {
+    @Volatile var cached: List<LibPlatform>? = null
+
+    suspend fun load(): List<LibPlatform> {
+        cached?.let { return it }
+        val got = runCatching { Api.libCats() }.getOrNull().orEmpty().filter { it.count > 0 }
+        if (got.isNotEmpty()) cached = got
+        return got
+    }
+}
+
+/** The swipeable line of category chips under Platforms. Drawn only when there is something to draw. */
+@Composable
+internal fun LibraryCategoryRow(onOpen: (LibPlatform) -> Unit) {
+    var list by remember { mutableStateOf(LibraryCategories.cached.orEmpty()) }
+    LaunchedEffect(Unit) { if (list.isEmpty()) list = LibraryCategories.load() }
+    if (list.isEmpty()) return
+    Column(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
+            Column {
+                Text("Categories", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(5.dp))
+                Box(Modifier.width(30.dp).height(2.dp).background(MhRed))
+            }
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+            items(list, key = { "lc-" + it.slug }) { c ->
+                Row(
+                    Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF2A2A2A))
+                        .clickable { onOpen(LibPlatform(LIB_CAT_PREFIX + c.slug, c.name, c.count, null)) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(c.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                    Text(c.count.toString(), color = MhTextSecondary, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 /** The swipeable line of round logos on the Home. Drawn only when there is something to draw. */
 @Composable
 internal fun LibraryPlatformRow(onOpen: (LibPlatform) -> Unit) {
@@ -180,7 +231,13 @@ internal fun LibraryBrowseScreen(
         if (page > 0 && !nearEnd) return@LaunchedEffect
         loading = true
         val next = page + 1
-        val row = runCatching { if (ott == LIB_ADULT_SLUG) Api.libAdult(page = next) else Api.libBrowse(ott = ott, page = next) }.getOrNull()
+        val row = runCatching {
+            when {
+                ott == LIB_ADULT_SLUG -> Api.libAdult(page = next)
+                ott.startsWith(LIB_CAT_PREFIX) -> Api.libBrowse(lc = ott.removePrefix(LIB_CAT_PREFIX), page = next)
+                else -> Api.libBrowse(ott = ott, page = next)
+            }
+        }.getOrNull()
         if (row == null) {
             failed = cards.isEmpty()
         } else {
@@ -198,8 +255,11 @@ internal fun LibraryBrowseScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.clickable { onBack() }.padding(8.dp)) { IconBack(22.dp) }
-            PlatformLogo(LibPlatform(ott, name, 0, logo), 30.dp)
-            Spacer(Modifier.width(10.dp))
+            // a category has no logo: its name alone, where a platform shows its round mark
+            if (!ott.startsWith(LIB_CAT_PREFIX)) {
+                PlatformLogo(LibPlatform(ott, name, 0, logo), 30.dp)
+                Spacer(Modifier.width(10.dp))
+            } else Spacer(Modifier.width(4.dp))
             Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         }
         when {

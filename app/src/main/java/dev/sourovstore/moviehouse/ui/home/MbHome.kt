@@ -349,6 +349,11 @@ private fun MbHomePage(
                     item(key = "lib-ott:$tabId") {
                         dev.sourovstore.moviehouse.ui.library.LibraryPlatformRow(onOpenPlatform)
                     }
+                    // The Library's categories (Bangla Dubbed, Korean, Anime ...) as chips under the logos (owner,
+                    // 2026-10-31); each opens its own grid the way a platform does.
+                    item(key = "lib-cats:$tabId") {
+                        dev.sourovstore.moviehouse.ui.library.LibraryCategoryRow(onOpenPlatform)
+                    }
                 }
                 // "New in MovieHouse Library" sits under the "Netflix WWE Live & Replay" shelf
                 // (owner, 2026-10-09: "New In MovieHouse Library এরগুলো আমাদের Netflix WWE Live

@@ -1,6 +1,6 @@
 // MovieHouse API Gateway  ·  api.sourovstore.dev
 import MB_ADULT_SNAPSHOT from "./mb_adult_snapshot.js";
-import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibBrowse, routeLibAdult, routeLibMore, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles, routeLibCopy } from "./lib.js";
+import { isLibId, routeLibSearch, routeLibNew, routeLibMatch, routeLibOtt, routeLibCats, routeLibBrowse, routeLibAdult, routeLibMore, routeLibTitle, routeLibSeason, routeLibPlay, routeLibSubtitles, routeLibCopy } from "./lib.js";
 // Everything served here is real TMDB data. Nothing is invented, estimated or filled in.
 const TMDB = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
@@ -6650,6 +6650,7 @@ export default {
       if (p === "/v1/lib/new") return routeLibNew(libEnv, url);
       if (p === "/v1/lib/match") return routeLibMatch(libEnv, url);
       if (p === "/v1/lib/ott") return routeLibOtt(libEnv, url);
+      if (p === "/v1/lib/cats") return routeLibCats(libEnv, url);
       if (p === "/v1/lib/browse") return routeLibBrowse(libEnv, url);
       if (p === "/v1/lib/adult") return routeLibAdult(libEnv, url);
       if (p === "/v1/lib/more") return routeLibMore(libEnv, url);
