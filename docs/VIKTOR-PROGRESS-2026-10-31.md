@@ -21,8 +21,9 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 - [x] PR #64 server part ported (retryInMs/retryAtMs on mail_unavailable, signups_closed, rate limits; per-email limits count status='sent' only; send from any account with >0 before declaring an outage)
 - [x] Brevo refill times are LEARNED per account (D1 table brevo_state; jump <60 → ≥250 records time of day). mail_unavailable countdown = next refill of any account. Measured: slot 3 refilled ~00:16 UTC 31 Oct, others not by 00:25 UTC
 - [ ] App side of PR #64 (English countdown UI) → goes into 1.2.53
-- [ ] Library move: D1 moviehouse-lib + worker mh-lib from cf3 (free) → cf2 (paid)
-- [ ] Mark "18+"/Erotic titles adult; cache PLATFORM ott list
+- [~] Library move cf3 → cf2: DONE for reads (app traffic now on cf2). Remaining: delta-copy titles pushed to cf3 by the two crawler runs that were in flight (updated_at > T0=1793406481), then cf3 mh-lib → thin proxy to lib.sourovstore.dev, re-enable + dispatch crawlers
+- [x] 18+ rule in ingest (source adult/18+ category, "18+" in name, Erotic genre) + 7 existing titles flipped to adult=1 on cf2 (list: /work… adult_flip: 2000049951 2100006689 2100012239 2100013461 2100015019 2100015136 2100015366)
+- [x] PLATFORM (ott) list cached 30 min at the edge (was ~21.7k D1 rows per call)
 - [ ] Crawlers: cinefreak resolver (`wall:nobuttons`), mlbd backfill (~2,055) + mlbd /adult18plus, dedupe, HTML entities, Bengali Dubbed category, platform enrichment
 
 ### App 1.2.53 (75)
@@ -45,6 +46,11 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
 
 ## Done log (newest first; every production change lists its rollback)
+- 2026-10-31 06:33 LIBRARY ON CF2. New: worker mh-lib (cf2, BUILD mh-lib-2026-10-31-cf2, code gateway/lib-worker-cf2-2026-10-31/), custom domain lib.sourovstore.dev, D1 moviehouse-lib ec7e4602-d4de-4500-95c5-f03f69cd35c2 (APAC).
+  Copy verified: identical row counts (titles 24,433 / episodes 58,768 / files 93,731 / flags 24,012 / assets 39) and identical checksums (SUM bytes, start_ms, flags, playable, adult). FTS rebuilt from lib_titles + triggers + indexes recreated.
+  Keys rotated (new values only in Cloudflare secrets + GitHub secrets): mh-lib LIB_KEY/INGEST_KEY/FLAGS_KEY; moviehouse-api LIB_KEY; GitHub LIB_INGEST_BASE=https://lib.sourovstore.dev, LIB_INGEST_KEY, LIB_FLAGS_KEY. cf3 mh-lib LIB_KEY set to the same new value.
+  moviehouse-api LIB_BASE → https://lib.sourovstore.dev (version 4ac7c681-ccf1-479a-ba6c-d33d726c2004). ROLLBACK: redeploy moviehouse-api version e9037f38-1bfc-4972-9f36-9fb3ca3d1f41 (old LIB_BASE + old LIB_KEY are in that version) — cf3 LIB_KEY would then need the old value, which is unknown → instead roll forward: set LIB_BASE back to https://lib.moviehouse.bond (cf3 accepts the new LIB_KEY).
+  Verified through the app gateway with an app session: lib search / new / ott / title / play all 200, logos from lib.sourovstore.dev.
 - 2026-10-31 06:24 mh-account version 093ecd99-cd99-4c73-a0d0-7c6b784f0156 (PR #64 server port + learned refill). ROLLBACK to 3bb5a64b-5e88-4e36-b0e5-980c4b2b2dcf (or original 2aa0082d-88ca-4a76-848c-db0cf12c715f). auth tests 118/118 (gateway/account-live-2026-10-31/auth.test.mjs), admin 66/66. Live: sign-ins succeed after deploy (5 used codes, 5 new sessions in 15 min).
 - 2026-10-31 06:21 Library migration started: crawler workflows sync/mlbd/chain/flags/one DISABLED (re-enable + dispatch after move!). New D1 on cf2: moviehouse-lib ec7e4602-d4de-4500-95c5-f03f69cd35c2 (APAC). Old cf3 D1 bef15648-3b2a-4a88-b679-2beed65010ce kept untouched as backup.
 - 2026-10-31 06:17 mh-account deployed version 3bb5a64b-5e88-4e36-b0e5-980c4b2b2dcf (code: gateway/account-live-2026-10-31/).
