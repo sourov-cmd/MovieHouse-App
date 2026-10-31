@@ -21,7 +21,7 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 - [x] PR #64 server part ported (retryInMs/retryAtMs on mail_unavailable, signups_closed, rate limits; per-email limits count status='sent' only; send from any account with >0 before declaring an outage)
 - [x] Brevo refill times are LEARNED per account (D1 table brevo_state; jump <60 → ≥250 records time of day). mail_unavailable countdown = next refill of any account. Measured: slot 3 refilled ~00:16 UTC 31 Oct, others not by 00:25 UTC
 - [ ] App side of PR #64 (English countdown UI) → goes into 1.2.53
-- [~] Library move cf3 → cf2: DONE for reads (app traffic now on cf2). Remaining: delta-copy titles pushed to cf3 by the two crawler runs that were in flight (updated_at > T0=1793406481), then cf3 mh-lib → thin proxy to lib.sourovstore.dev, re-enable + dispatch crawlers
+- [x] Library move cf3 → cf2 complete (no delta needed: in-flight runs cancelled, cf3 unchanged since export). cf3 mh-lib is now a forwarder to lib.sourovstore.dev (old /img/ and /logo/ URLs keep working). Crawlers re-enabled + dispatched with paid-plan write caps (sync 400k/day, mlbd 400k/day, relink 200k).
 - [x] 18+ rule in ingest (source adult/18+ category, "18+" in name, Erotic genre) + 7 existing titles flipped to adult=1 on cf2 (list: /work… adult_flip: 2000049951 2100006689 2100012239 2100013461 2100015019 2100015136 2100015366)
 - [x] PLATFORM (ott) list cached 30 min at the edge (was ~21.7k D1 rows per call)
 - [ ] Crawlers: cinefreak resolver (`wall:nobuttons`), mlbd backfill (~2,055) + mlbd /adult18plus, dedupe, HTML entities, Bengali Dubbed category, platform enrichment
@@ -46,6 +46,8 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
 
 ## Done log (newest first; every production change lists its rollback)
+- 2026-10-31 06:55 cf3 mh-lib → forwarder (proxy.js, version 6ac0ad5e-738b-4b69-a25f-da2f65271fad; ROLLBACK 4a02b9d1-4bea-4bab-aa7b-3b671e9a206c = old full worker with the new LIB_KEY). lib-index main: sync.yml 91ed76ac, mlbd.yml 5975d4ba (budgets). NOTE: the Viktor GitHub App cannot push workflow files; workflow edits go through the classic token contents API (data/moviehouse/tools/ghput.py).
+- FOUND (to fix in crawler phase): 4 cinefreak R2 buckets answer 403 (pub-eb0dd3d4…, pub-10da0f41…, pub-8b46bbc5…, pub-40da3f36… ≈ 5,489 stored files); ~26% of random mlbd fsldownload links answer 410 (expired) while the newest 40 are all 206 → relink must keep up (write cap lifted).
 - 2026-10-31 06:33 LIBRARY ON CF2. New: worker mh-lib (cf2, BUILD mh-lib-2026-10-31-cf2, code gateway/lib-worker-cf2-2026-10-31/), custom domain lib.sourovstore.dev, D1 moviehouse-lib ec7e4602-d4de-4500-95c5-f03f69cd35c2 (APAC).
   Copy verified: identical row counts (titles 24,433 / episodes 58,768 / files 93,731 / flags 24,012 / assets 39) and identical checksums (SUM bytes, start_ms, flags, playable, adult). FTS rebuilt from lib_titles + triggers + indexes recreated.
   Keys rotated (new values only in Cloudflare secrets + GitHub secrets): mh-lib LIB_KEY/INGEST_KEY/FLAGS_KEY; moviehouse-api LIB_KEY; GitHub LIB_INGEST_BASE=https://lib.sourovstore.dev, LIB_INGEST_KEY, LIB_FLAGS_KEY. cf3 mh-lib LIB_KEY set to the same new value.
