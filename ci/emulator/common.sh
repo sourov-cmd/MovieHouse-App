@@ -49,6 +49,21 @@ stop_recording() {
   local i; for i in $(seq 1 16); do adb pull /sdcard/seg$i.mp4 "$OUT/rec-$i.mp4" >/dev/null 2>&1 || break; done
 }
 
+# type_into <field label> <text> [secret]: clear the field, type, and wait until the emulator has typed it all —
+# swiftshader types ~2 letters a second, so a fixed sleep cut "thesourovbd@gmail.com" to "thesourovbd@gm" and each
+# retry appended to what was left (lab run 41157201077). A secret field shows dots, so it waits by length instead.
+type_into() {
+  local label="$1" txt="$2" secret="${3:-}" i esc
+  fetch_ui; tap_in_dump "$label" || return 1; sleep 2
+  adb shell input keyevent KEYCODE_MOVE_END
+  adb shell input keyevent $(for i in $(seq 1 60); do printf 'KEYCODE_DEL '; done); sleep 2
+  esc=$(printf '%s' "$txt" | sed 's/[@&()<>|;$`\\"'"'"' ]/\\&/g')
+  adb shell input text "$esc"
+  if [ -n "$secret" ]; then sleep $(( ${#txt} + 6 ))
+  else for i in $(seq 1 60); do sleep 2; fetch_ui; grep -qF "text=\"$txt\"" /tmp/ui.xml && { log "typed into '$label' after $((i*2))s"; break; }; done; fi
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+}
+
 sign_in() {  # onboarding -> sign in with MH_EMAIL / MH_PASS; claims when the bottom bar is up
   adb shell am start -W -n "$ACT" >/dev/null 2>&1; sleep 15
   shot 00-launch; uidump 00-launch
@@ -62,15 +77,11 @@ sign_in() {  # onboarding -> sign in with MH_EMAIL / MH_PASS; claims when the bo
     fi
     if tap_in_dump "Get Started"; then sleep 6; continue; fi
     if grep -qi 'Email address' /tmp/ui.xml && ! grep -qi 'text="Password"' /tmp/ui.xml; then
-      tap_in_dump "Email address" && sleep 2
-      adb shell input text "$MH_EMAIL"; sleep 2
-      adb shell input keyevent KEYCODE_BACK; sleep 1
-      tap_text "Continue"; sleep 8; continue
+      type_into "Email address" "$MH_EMAIL"
+      tap_text "Continue"; sleep 10; continue
     fi
     if grep -q 'text="Password"' /tmp/ui.xml; then
-      tap_in_dump "Password" && sleep 2
-      adb shell input text "$(printf '%s' "$MH_PASS" | sed 's/[@&()<>|;$`\\"'"'"' ]/\\&/g')"; sleep 2
-      adb shell input keyevent KEYCODE_BACK; sleep 1
+      type_into "Password" "$MH_PASS" secret
       tap_text "Sign in"; sleep 12; continue
     fi
     tap_in_dump "Sign in" || tap_in_dump "Account" content-desc || true
