@@ -30,7 +30,10 @@ export const BUILD = "mh-lib-2026-10-31-cf2";
  * (unseekable stream, then a permanent copy is requested); 0 = nothing that plays. Readers pass
  * `pl`: 1 (apps up to 1.2.44, which cannot play the Drive copies) or 2 (1.2.45 and later).
  */
-const PL = (v) => (Number(v) === 2 ? 2 : 1);
+/* 2026-10-31 (Viktor): pl=2 also listed Drive-only titles (playable=2). The host retired the Drive door (/w/ and /x/
+ * answer 404 on cinecloud.top, and the old host is behind a full Cloudflare challenge): a live sample of 8 Drive-only
+ * titles played 0/8 ("no_file"). Until a Drive title can play again, every caller gets only titles with a direct file. */
+const PL = (v) => 1;
 // pl=1 keeps the equality the (playable, adult, first_seen) index walks in order; pl=2 walks
 // lib_titles_seen (first_seen DESC) and filters, so a "newest first" page stops after `limit` rows
 // instead of sorting the whole catalogue (D1 bills every row read).
@@ -615,6 +618,29 @@ export default {
     if (env.PUBLIC_BASE) PUBLIC_BASE = env.PUBLIC_BASE;
     if (request.method === "OPTIONS") return new Response(null, { status: 204 });
     if (p.startsWith("/img/") && request.method === "GET") return servePoster(p.slice(5), ctx);
+    if (p === "/health" && url.searchParams.get("detail") === "1") {
+      // 2026-10-31 (Viktor): per-source health for the admin panel's Sources page. Public numbers only;
+      // edge-cached 5 minutes so the panel never costs more than ~300 D1 reads/hour however often it is opened.
+      const cache = caches.default;
+      const ck = new Request("https://lib-health.internal/detail");
+      const hit = await cache.match(ck);
+      if (hit) return hit;
+      const day = Math.floor(Date.now() / 1000) - 86400;
+      const rows = (await env.LIB.prepare(
+        `SELECT CASE WHEN slug LIKE 'mlbd-%' THEN 'movielinkbd' ELSE 'cinefreak' END src,
+                COUNT(*) n, SUM(playable=1) p, SUM(playable=2) d, SUM(playable=0) dead, SUM(adult=1) adult,
+                MAX(first_seen) newest, MAX(updated_at) touched, SUM(first_seen > ?) new24h, SUM(updated_at > ?) upd24h
+           FROM lib_titles GROUP BY src`).bind(day, day).all()).results || [];
+      const hosts = (await env.LIB.prepare("SELECT COALESCE(host,'none') host, COUNT(*) n FROM lib_files GROUP BY host ORDER BY n DESC LIMIT 12").all()).results || [];
+      const u = await env.LIB.prepare("SELECT v FROM lib_meta WHERE k='updated_at'").first();
+      const sources = rows.map((r) => ({ name: r.src, titles: Number(r.n || 0), playable: Number(r.p || 0), hidden: Number(r.d || 0),
+        dead: Number(r.dead || 0), adult: Number(r.adult || 0), newestAt: Number(r.newest || 0), touchedAt: Number(r.touched || 0),
+        new24h: Number(r.new24h || 0), updated24h: Number(r.upd24h || 0) }));
+      const res = json({ ok: true, build: BUILD, updatedAt: Number(u?.v || 0), sources, hosts: hosts.map((h) => ({ host: h.host, files: Number(h.n || 0) })), at: Math.floor(Date.now() / 1000) },
+        200, { "cache-control": "public, max-age=300" });
+      ctx.waitUntil(cache.put(ck, res.clone()));
+      return res;
+    }
     if (p === "/health") {
       const t = await env.LIB.prepare("SELECT COUNT(*) n, SUM(playable=1) p, SUM(playable=2) d FROM lib_titles").first();
       const f = await env.LIB.prepare("SELECT COUNT(*) n FROM lib_files").first();

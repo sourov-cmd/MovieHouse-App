@@ -112,7 +112,9 @@ export async function routeLibSearch(env, url) {
   // gateway, so the rule holds even before the index worker learns the flag. The consent flag is
   // part of the cache key: a consenting and a non-consenting phone never share an answer.
   const adultOk = url.searchParams.get("adult") === "1" && !family;
-  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:${adultOk ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => siteSoft(env, "search", { q, limit: 30, family: family ? 1 : 0 }));
+  const r = await memo(`search:${plOf(env)}:${family ? 1 : 0}:${adultOk ? 1 : 0}:` + q.toLowerCase(), SEARCH_TTL_S, () => siteSoft(env, "search", { q, limit: 30, family: family ? 1 : 0, ...(adultOk ? { adult: 1 } : {}) }));
+  // 2026-10-31 (Viktor): adult=1 is now passed on when the phone has all three locks open — before, the Library
+  // dropped its 18+ titles from every search, so even a viewer who turned 18+ on could not find them.
   let results = (r?.items || []).map(card);
   if (family) results = results.filter((c) => !c.adult && !c.mature && !c.unrated);
   else if (!adultOk) results = results.filter((c) => !c.adult);
