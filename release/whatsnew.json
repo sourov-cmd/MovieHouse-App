@@ -42,6 +42,22 @@
         {
           "title": "A clear countdown when sign-up is paused",
           "body": "If new sign-ups or password resets are paused for a while, the sign-in screen shows exactly when they open again with a live countdown."
+        },
+        {
+          "title": "Clear words when a video can't play",
+          "body": "When a title sends only an advert instead of the episode, the player now says so plainly — no more \"Could not reach MovieHouse\" when your internet is fine."
+        },
+        {
+          "title": "Your downloads on every phone",
+          "body": "Movies and episodes you download now show up in your account on your other phones too, and nothing you download is forgotten."
+        },
+        {
+          "title": "Every quality in one tap",
+          "body": "Library titles now list every picture size they have — 720p, 1080p and 4K — in the Quality menu, just like everything else. Pick one and it plays from the same second."
+        },
+        {
+          "title": "Far more to watch in the Library",
+          "body": "The MovieHouse Library now brings in its whole collection, from two sources, with new movies and series added every hour, newest first."
         }
       ]
     },
