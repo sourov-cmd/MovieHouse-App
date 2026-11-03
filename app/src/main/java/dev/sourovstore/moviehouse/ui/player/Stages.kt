@@ -57,6 +57,19 @@ fun PlayerSurface(modifier: Modifier = Modifier) {
         PlaybackHost.attach(view)
         onDispose { PlaybackHost.detach(view) }
     }
+    /*
+     * THE PICTURE ITSELF KEEPS THE DISPLAY AWAKE WHILE IT PLAYS (owner, 2026-11-03: "ছোটো পর্দায় এখনো কি ভিডিও চলার
+     * সময় স্ক্রিন বন্ধ হওয়ার সমস্যা আছে"). Measured on the emulator with a 15 s timeout: the watch page's small player
+     * and the floating window both played on while the display went to sleep - the small player never asked to stay
+     * awake and the floating window's window flag never landed. View.keepScreenOn on the very surface that shows the
+     * film works for every stage (small player, floating window, offline page) and ends with it: paused, closed or
+     * gone, the phone sleeps as usual.
+     */
+    val playing = PlaybackHost.playing
+    DisposableEffect(view, playing) {
+        view.keepScreenOn = playing
+        onDispose { view.keepScreenOn = false }
+    }
     AndroidView(factory = { view }, modifier = modifier)
 }
 
@@ -541,7 +554,9 @@ fun MiniWindow(onOpen: () -> Unit) {
      * went to sleep over the running sound after the system timeout. Awake while the
      * film really plays ([PlaybackHost.playing]), asleep with it; no extra tapping.
      */
-    val activityWindow = (LocalContext.current as? android.app.Activity)?.window
+    // 2026-11-03: LocalContext here is a ContextWrapper, not the Activity, so the plain cast gave null and the flag was
+    // never set (measured on the emulator: the floating window played, the display slept after the timeout).
+    val activityWindow = LocalContext.current.findActivity()?.window
     DisposableEffect(PlaybackHost.playing) {
         if (PlaybackHost.playing) activityWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -884,4 +899,14 @@ private fun HostCue(sizeSp: Int, modifier: Modifier) {
             modifier = Modifier.padding(horizontal = 12.dp),
         )
     }
+}
+
+/** The Activity behind a Compose context, unwrapping ContextWrappers (themes, locale wrappers ...). */
+internal fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

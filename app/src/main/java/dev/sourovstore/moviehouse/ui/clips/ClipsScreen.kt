@@ -306,7 +306,7 @@ fun ClipsScreen(
      * still filling its buffer, asleep the moment the viewer pauses. No touching needed.
      */
     DisposableEffect(paused, buffering) {
-        val window = (ctx as? android.app.Activity)?.window
+        val window = ctx.findActivityClips()?.window
         val keep = !paused || buffering
         if (keep) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1467,4 +1467,14 @@ private fun clipsTaste(cards: List<Card>): List<Card> {
     if (mine.isBlank()) return ClipTaste.order(cards)
     val (ours, rest) = cards.partition { MbRegion.language(it.mbLang) == mine }
     return ClipTaste.order(ours) + ClipTaste.order(rest)
+}
+
+/** The Activity behind a Compose context (2026-11-03: the plain cast missed ContextWrappers, so Clips never kept the screen on). */
+private fun android.content.Context.findActivityClips(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
