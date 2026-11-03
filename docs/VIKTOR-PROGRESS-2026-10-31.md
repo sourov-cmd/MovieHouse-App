@@ -46,6 +46,12 @@ Legend: [ ] todo · [~] in progress · [x] done (with proof + rollback id)
 19 moviehouse.bond screenshots after release · 20 one update, test APK to owner first
 
 ## Done log (newest first; every production change lists its rollback)
+- 2026-11-03 09:45Z EMULATOR (server, AVD moviehouse_api35, debug build of viktor/1.2.53 + WIP):
+  * #14 categories: WIP merged into viktor/1.2.53 (25e3809c). Home has no "Categories" chip row; after "New in MovieHouse Library" come poster shelves Bangla Dubbed, Bangla Web Series, Dual Audio, Chinese, Japanese, Indonesian, Animation; matching categories poured into existing shelves. TODO: WWE Raw episodes land in "Dual Audio"; Bengali tab should list the Bangla shelves higher.
+  * #8 Music search: typing "kesariya" gives type-ahead suggestions instantly and results on Enter — WORKS in 1.2.53.
+  * #9 gesture tour: Clips coach already plays twice then closes for good (2026-10-24). The PLAYER tour (small player + full screen) restarted on every film when the viewer left mid-tour → fixed 679d5477 (leaving counts as seen). Verified: tour on film 1, back out, film 2 none, coach_inline_done=true.
+  * #1 download size: Inception 360P sheet shows 741.3MB (decoy dropped).
+  * Tools: data/moviehouse/tools/commit_from_server.py (Viktor sandbox) pushes server files to a branch; emulator must be started with `setsid nohup … & disown` or it dies with the SSH session.
 - 2026-11-03 09:10Z NEW SESSION (new Viktor workspace; owner rule: NO subagents, all by hand). Handoff state found:
   * Previous AI worked until ~07:50Z today on the owner's Japan test server (/root/mhlab: src = viktor/1.2.53 + uncommitted category work; emulator + Android SDK in /opt/android-sdk; patchright venv /root/pw). Server trial ends ~5 Nov.
   * RESCUED its uncommitted work to branch `viktor/1.2.53-libmerge-wip` (commit 4d897099): LibMerge.kt + MbHome.kt + MovieBoxRail.kt — Library categories poured into the matching MovieBox shelf / own poster shelves instead of the "Categories" chip row (owner correction 2026-11-03). Built OK on the server; NOT yet emulator-tested; not merged into viktor/1.2.53.
