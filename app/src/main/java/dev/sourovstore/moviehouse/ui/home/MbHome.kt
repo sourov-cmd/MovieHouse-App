@@ -44,6 +44,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.Sources
+import dev.sourovstore.moviehouse.ui.library.LibMerge
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Perf
 import androidx.compose.foundation.layout.aspectRatio
@@ -349,11 +350,9 @@ private fun MbHomePage(
                     item(key = "lib-ott:$tabId") {
                         dev.sourovstore.moviehouse.ui.library.LibraryPlatformRow(onOpenPlatform)
                     }
-                    // The Library's categories (Bangla Dubbed, Korean, Anime ...) as chips under the logos (owner,
-                    // 2026-10-31); each opens its own grid the way a platform does.
-                    item(key = "lib-cats:$tabId") {
-                        dev.sourovstore.moviehouse.ui.library.LibraryCategoryRow(onOpenPlatform)
-                    }
+                    // 2026-11-03 (owner): the Library's categories are no longer a separate "Categories" chip line.
+                    // A category the page already has a shelf for is poured into that shelf (LibMerge, in MbRail);
+                    // the rest get poster shelves of their own, drawn after "New in MovieHouse Library" below.
                 }
                 // "New in MovieHouse Library" sits under the "Netflix WWE Live & Replay" shelf
                 // (owner, 2026-10-09: "New In MovieHouse Library এরগুলো আমাদের Netflix WWE Live
@@ -380,11 +379,17 @@ private fun MbHomePage(
                         // first one.
                         MbRail(r, onOpen) { opened -> openRail = opened }
                     }
-                    if (i == libAfter) LibraryNewRow(tabId, onOpen)
+                    if (i == libAfter) {
+                        LibraryNewRow(tabId, onOpen)
+                        LibCategoryShelves(tabId, onOpen, onOpenPlatform)
+                    }
                     if (i == 0 && libAdultHere) LibraryAdultRow(onOpen, onOpenPlatform)
                 }
                 if (libAdultHere && shelves.isEmpty()) item(key = "lib-adult") { LibraryAdultRow(onOpen, onOpenPlatform) }
-                if (libHere && shelves.isEmpty()) item(key = "lib-new:$tabId") { LibraryNewRow(tabId, onOpen) }
+                if (libHere && shelves.isEmpty()) item(key = "lib-new:$tabId") {
+                    LibraryNewRow(tabId, onOpen)
+                    LibCategoryShelves(tabId, onOpen, onOpenPlatform)
+                }
                 item { Spacer(Modifier.height(bottomInset + 96.dp)) }
             }
         }
@@ -1143,9 +1148,24 @@ private fun MbRail(
             .collect { (index, offset) -> MbMemory.rememberRailPosition(rail.id, index, offset) }
     }
 
+    // The Library category poured into this shelf, if its name is one the Library also carries (see LibMerge).
+    val libSlug = if (Sources.library && !rail.adult) LibMerge.slugFor(groups.getOrNull(group)?.title ?: rail.title) else null
+
     suspend fun loadNext() {
         if (loading || !more) return
         loading = true
+        // MovieBox has run out and only the Library still pages: no MovieBox request at all.
+        if (libSlug != null && cards.isNotEmpty() && LibMerge.mbDone(rail.id)) {
+            val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
+            val lib = allowed(LibMerge.next(rail.id, libSlug, 6))
+                .filter { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) !in have }
+            cards = cards + lib
+            more = LibMerge.hasMore(rail.id)
+            MbMemory.remember(rail.id, cards, page, more)
+            tries += 1
+            loading = false
+            return
+        }
         val next = (if (cards.isEmpty()) 0 else page) + 1
         // The first page of a shelf is the one the page cannot do without, so it is asked
         // for patiently; later pages are the viewer's own scrolling and one try is enough.
@@ -1153,10 +1173,17 @@ private fun MbRail(
         else runCatching { MovieBoxClient.cataloguePage(rail, next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            val add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
+            var add = allowed(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
+            if (libSlug != null) {
+                if (next == 1) LibMerge.reset(rail.id)
+                if (!got.hasMore) LibMerge.markMbDone(rail.id)
+                val seen = have + add.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }
+                add = add + allowed(LibMerge.next(rail.id, libSlug, 6))
+                    .filter { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) !in seen }
+            }
             cards = cards + add
             page = next
-            more = got.hasMore
+            more = got.hasMore || (libSlug != null && LibMerge.hasMore(rail.id))
             MbMemory.remember(rail.id, cards, page, more)
             if (next == 1) MbMemory.rememberHome(rail.id, cards)
         } else {
@@ -1188,7 +1215,7 @@ private fun MbRail(
     if (cards.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { onSeeAll(rail) }
+            Modifier.fillMaxWidth().clickable { onSeeAll(groups.getOrNull(group)?.let { g -> rail.copy(title = g.title) } ?: rail) }
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1294,5 +1321,96 @@ private fun LibraryNewRow(tabId: String, onOpen: (Card) -> Unit) {
     Column {
         Spacer(Modifier.height(18.dp))
         dev.sourovstore.moviehouse.ui.detail.ForYouRow(list, if (lang != null) "New Bangla \u2022 MovieHouse Library" else "New in MovieHouse Library", onOpen)
+    }
+}
+
+
+/**
+ * The Library categories no MovieBox shelf carries (Bangla Dubbed, Bangla Web Series, Dual Audio, Chinese ...), each as
+ * a poster shelf of its own that looks and pages like theirs (owner, 2026-11-03: "পোস্টার সহই দেখাবে"). The Bengali tab
+ * shows the Bangla ones first. A category some shelf already carries (LibMerge.MERGED) is not repeated here.
+ */
+@Composable
+private fun LibCategoryShelves(
+    tabId: String,
+    onOpen: (Card) -> Unit,
+    onOpenAll: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit,
+) {
+    val cats = dev.sourovstore.moviehouse.ui.library.LibraryCategories
+    var list by remember { mutableStateOf(cats.cached.orEmpty()) }
+    LaunchedEffect(Unit) { if (list.isEmpty()) list = cats.load() }
+    val own = list.filter { it.slug !in LibMerge.MERGED && it.count > 0 }
+        .let { l -> if (tabId == "bengali") l.filter { it.slug.startsWith("bangla") } else l }
+    Column {
+        own.forEach { c -> LibCategoryShelf(c, onOpen, onOpenAll) }
+    }
+}
+
+@Composable
+private fun LibCategoryShelf(
+    cat: dev.sourovstore.moviehouse.data.LibPlatform,
+    onOpen: (Card) -> Unit,
+    onOpenAll: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit,
+) {
+    val key = "libcat:" + cat.slug
+    var cards by remember(key) { mutableStateOf(MbMemory.cardsOf(key)) }
+    var page by remember(key) { mutableIntStateOf(MbMemory.pageOf(key)) }
+    var more by remember(key) { mutableStateOf(MbMemory.moreOf(key)) }
+    var loading by remember(key) { mutableStateOf(false) }
+    val state = rememberLazyListState()
+    suspend fun loadNext() {
+        if (loading || !more) return
+        loading = true
+        val next = page + 1
+        val got = runCatching { Api.libBrowse(lc = cat.slug, page = next) }.getOrNull()
+        if (got != null) {
+            val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
+            cards = cards + allowed(got.items.filter { !it.adult })
+                .filter { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) !in have }
+            page = next
+            more = got.hasMore && got.items.isNotEmpty()
+            MbMemory.remember(key, cards, page, more)
+        } else {
+            more = cards.isNotEmpty()
+        }
+        loading = false
+    }
+    LaunchedEffect(key, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(key) {
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { last -> if (more && !loading && last >= cards.size - 5) loadNext() }
+    }
+    if (cards.isEmpty()) return
+    val all = dev.sourovstore.moviehouse.data.LibPlatform(
+        dev.sourovstore.moviehouse.ui.library.LIB_CAT_PREFIX + cat.slug, cat.name, cat.count, null,
+    )
+    Column(Modifier.padding(top = 14.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { onOpenAll(all) }
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                cat.name,
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("›", color = Color(0xFFB4B4B4), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        LazyRow(state = state, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            items(cards) { c ->
+                Box(Modifier.padding(horizontal = 4.dp).width(108.dp)) {
+                    PosterCardTitled(c, onOpen)
+                }
+            }
+            if (more) {
+                item {
+                    Box(Modifier.width(64.dp).height(162.dp), Alignment.Center) {
+                        CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
     }
 }
