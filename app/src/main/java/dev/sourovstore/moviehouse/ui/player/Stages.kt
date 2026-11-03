@@ -354,6 +354,11 @@ fun InlineStage(
             delay(1500)
             if (PlaybackHost.playing && !Pip.active) coachStep = 0
         }
+        // 2026-11-03 (owner: "Preview বারবার দেখাতেই থাকে"): a tour the viewer has seen counts as seen even when they
+        // leave the page, open a sheet or go to PiP before the last step - it is never started again on the next film.
+        if (coachStep >= 0) {
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Settings.markInlineCoachDone() } }
+        }
         if (coachStep >= 0 && !Pip.active) {
             InlineCoach(
                 coachStep,

@@ -2504,6 +2504,8 @@ fun PlayerScreen(
         }
 
         if (coachStep >= 0) {
+            // 2026-11-03: leaving the full screen mid-tour counts as seen (it used to start again on every film).
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Settings.markCoachDone() } }
             CoachOverlay(step = coachStep, first = coachFirst) {
                 if (coachStep >= 4) { Settings.markCoachDone(); coachStep = -1 } else coachStep += 1
             }
