@@ -232,16 +232,41 @@ fun MovieBoxGrid(
      */
     var tries by remember(key) { mutableIntStateOf(0) }
 
+    // The Library category poured into this shelf (see LibMerge); only on the unfiltered page, because the
+    // Library cannot honour MovieBox's genre/year/country picks.
+    val libSlug = if (dev.sourovstore.moviehouse.data.Sources.library && !rail.adult && picks.isEmpty())
+        dev.sourovstore.moviehouse.ui.library.LibMerge.slugFor(rail.title) else null
+    val libKey = "grid:" + key
+
     suspend fun loadNext() {
         if (loading || !more) return
         loading = true
+        val merge = dev.sourovstore.moviehouse.ui.library.LibMerge
+        if (libSlug != null && cards.isNotEmpty() && merge.mbDone(libKey)) {
+            val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
+            cards = cards + visible(merge.next(libKey, libSlug, 9))
+                .filter { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) !in have }
+            more = merge.hasMore(libKey)
+            MbMemory.remember(key, cards, page, more)
+            tries += 1
+            loading = false
+            return
+        }
         val next = page + 1
         val got = runCatching { MovieBoxClient.cataloguePage(query(), next) }.getOrNull()
         if (got != null) {
             val have = cards.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }.toSet()
-            cards = cards + visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
+            var add = visible(MovieBoxCards.cards(got.hits, have, rail.adult, kindsFor(rail), collapseEditions = true))
+            if (libSlug != null) {
+                if (next == 1) merge.reset(libKey)
+                if (!got.hasMore) merge.markMbDone(libKey)
+                val seen = have + add.map { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) }
+                add = add + visible(merge.next(libKey, libSlug, 9))
+                    .filter { MovieBoxCards.norm(MovieBoxCards.plainTitle(it.title)) !in seen }
+            }
+            cards = cards + add
             page = next
-            more = got.hasMore
+            more = got.hasMore || (libSlug != null && merge.hasMore(libKey))
             MbMemory.remember(key, cards, page, more)
         } else {
             /*
