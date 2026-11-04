@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * So a Library category whose kind the page already has a shelf for is poured INTO that shelf: Bengali Movies carries
  * the Library's Bangla films, Bengali Natok its natok, Hindi Dubbed its Hindi dubs, and so on. The gateway's category
- * list is already "only what MovieBox does not play, one copy per title, never 18+" (mh-lib LIB_CATS / SHELF), so
+ * list is already "only what the app's own catalogue does not play, one copy per title, never 18+" (mh-lib LIB_CATS / SHELF), so
  * nothing here can repeat a MovieBox title or leak an adult one; the shelf still drops a card whose name it already
  * shows. The Library cards go in a few at a time after each MovieBox page (MovieBox stays first), and once MovieBox
  * has no more pages the shelf keeps paging the Library until it, too, runs out.
