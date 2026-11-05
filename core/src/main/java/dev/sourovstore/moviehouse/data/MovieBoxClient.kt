@@ -2016,7 +2016,7 @@ object MovieBoxClient {
             }
             a.await() to b.await()
         }
-        val app = MovieBoxMobile.mergeRungs(phone, tv)
+        val app = MovieBoxMobile.mergeDoors(phone, tv)
         // Every rung the season publishes is accounted for: nothing more to ask.
         if (wantRungs.isNotEmpty() && wantRungs.all { want -> app.any { it.height == want } }) {
             diag(
@@ -2038,7 +2038,7 @@ object MovieBoxClient {
          * source: same signature key, same client-info, same User-Agent their APK sends.
          */
         val web = emptyList<MovieBoxMobile.DownloadFile>()
-        val all = MovieBoxMobile.mergeRungs(app, web)
+        val all = MovieBoxMobile.mergeDoors(app, web)
         diag(
             if (all.isEmpty()) "dl-none" else "dl", "app", subjectId, "", se, ep, all.size, started,
             "rungs=" + rungLine(all) + " phone=" + phone.size + " tv=" + tv.size + " web=" + web.size,

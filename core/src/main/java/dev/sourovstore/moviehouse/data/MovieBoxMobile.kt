@@ -2594,6 +2594,41 @@ object MovieBoxMobile {
         return best.values.sortedBy { it.height ?: 0 }
     }
 
+    /**
+     * TWO DOORS, ONE IN CHARGE — THE PHONE DOOR (owner's parity rule, applied 2026-11-06)
+     * ---------------------------------------------------------------------------------------------
+     * [episodeDownloadRungs] is asked of both of MovieBox's app doors, because a rung either
+     * door names must be offered (the TV door carries whole files for episodes the phone
+     * door answers with streams only). But the two doors publish DIFFERENT encodes of the
+     * same episode: the phone door's is the copy MovieBox's own app lists and downloads
+     * (Dead-End Job S1E1 [Hindi] 480P: 126.0MB), the TV door's is a heavier h264 encode of
+     * the same pictures (202.1MB). Folding the two with [mergeRungs]' largest-wins rule
+     * therefore put the TV door's file — and its number — on every shared rung, which is
+     * exactly the owner's complaint: our rows read ~1.6x MovieBox's own numbers and the
+     * download took the heavier file.
+     *
+     * So across doors the rule is priority, not size: a rung the phone door answers is the
+     * phone door's entry, untouched; the other door only fills rungs the phone door does
+     * not have at all. Within one door [mergeRungs] still applies — its largest-wins rule
+     * guards against partial copies among that door's own families.
+     */
+    fun mergeDoors(
+        phone: List<DownloadFile>, other: List<DownloadFile>,
+    ): List<DownloadFile> {
+        val byHeight = LinkedHashMap<Int, DownloadFile>()
+        for (f in phone) {
+            val h = f.height ?: continue
+            if (f.url.isBlank()) continue
+            if (h !in byHeight) byHeight[h] = f
+        }
+        for (f in other) {
+            val h = f.height ?: continue
+            if (f.url.isBlank()) continue
+            if (h !in byHeight) byHeight[h] = f
+        }
+        return byHeight.values.sortedBy { it.height ?: 0 }
+    }
+
     suspend fun episodeDownloadFiles(
         cfg: Cfg, subjectId: String, se: Int, ep: Int, expectMin: Int? = null,
     ): List<DownloadFile> = withContext(Dispatchers.IO) {
