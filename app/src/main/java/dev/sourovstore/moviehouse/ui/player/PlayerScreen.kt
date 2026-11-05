@@ -701,16 +701,31 @@ fun PlayerScreen(
                     // phone settles the top of that order for itself, because these CDNs
                     // treat a datacentre and a handset on a mobile network very
                     // differently, and because a signed URL can expire between the two.
-                    val ordered = runCatching { SourceRace.order(it.sources, want = SourceRace.wantedEdition(titleHint)) }.getOrDefault(it.sources)
-                    sources = ordered
-                    // The race has just told us which of these this phone can really open,
-                    // so the first survivor is started even when the gateway proved none of
-                    // them: from Cloudflare's datacentre most of these answer 429 or refuse
-                    // the connection outright, and from a handset they play.
-                    val pick = bestOfEdition(ordered, titleEdition)
-                        ?: ordered.firstOrNull { s -> s.ok != false }
-                        ?: ordered.firstOrNull { s -> s.usable }
+                    //
+                    // PLAY FIRST, SURVEY BEHIND THE PICTURE (2026-11-06): the pick used
+                    // to wait for the whole survey ([SourceRace.order] probes every
+                    // copy), which is the \u201cFinding the best server\u201d pause the owner
+                    // measured. The first survivor of the gateway's own order starts
+                    // now \u2014 from a handset these play even when a datacentre probe
+                    // refused them \u2014 and the survey runs behind the picture, settling
+                    // the fallback order in `sources` for failover and the menus. It
+                    // never touches `chosen`: a film that has started is not yanked.
+                    val quick = it.sources
+                    sources = quick
+                    val pick = bestOfEdition(quick, titleEdition)
+                        ?: quick.firstOrNull { s -> s.ok != false }
+                        ?: quick.firstOrNull { s -> s.usable }
                     if (pick != null) { chosen = pick; status = "" }
+                    scope.launch {
+                        val raced = runCatching {
+                            SourceRace.order(quick, want = SourceRace.wantedEdition(titleHint))
+                        }.getOrNull()
+                        // Only while the list on screen is still this list: the full
+                        // gateway answer replaces `sources` wholesale when it lands.
+                        if (raced != null && raced.isNotEmpty() && sources == quick) {
+                            sources = raced
+                        }
+                    }
                 }
             }
         }
@@ -756,12 +771,28 @@ fun PlayerScreen(
             // string and used to survive as a second row (owner, 2026-09-27 — see
             // PlaySource.copyKey).
             val merged = (mbFound + sources).distinctBy { it.copyKey }
-            val ordered = runCatching { SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint)) }.getOrNull() ?: merged
-            PlayCache.put(type, id, season, episode, PlayResponse(sources = ordered))
-            sources = ordered
-            val pick = bestOfEdition(ordered, titleEdition)
-                ?: ordered.firstOrNull { s -> s.ok != false }
-                ?: ordered.firstOrNull { s -> s.usable }
+            // PLAY FIRST, SURVEY BEHIND THE PICTURE (2026-11-06): this merge used to
+            // run the full [SourceRace.order] survey before `chosen` could be set, so
+            // even a catalogue title whose resolver answered in under a second waited
+            // out a probe of every copy before its first frame \u2014 the \u201cFinding the
+            // best server\u201d pause. The resolver's own order already puts the origin
+            // first (its DASH first among its copies), so the pick is made from it at
+            // once; the survey runs behind the picture and settles the fallback order
+            // in `sources` and the cache, never the running film.
+            PlayCache.put(type, id, season, episode, PlayResponse(sources = merged))
+            sources = merged
+            scope.launch {
+                val raced = runCatching {
+                    SourceRace.order(merged, want = SourceRace.wantedEdition(titleHint))
+                }.getOrNull()
+                if (raced != null && raced.isNotEmpty() && sources == merged) {
+                    PlayCache.put(type, id, season, episode, PlayResponse(sources = raced))
+                    sources = raced
+                }
+            }
+            val pick = bestOfEdition(merged, titleEdition)
+                ?: merged.firstOrNull { s -> s.ok != false }
+                ?: merged.firstOrNull { s -> s.usable }
             // A film already running is never yanked out from under the viewer; the
             // upgrade only applies while nothing has started.
             if (pick != null && (chosen == null || (!startedOnce && pick.url != chosen?.url))) {
