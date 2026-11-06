@@ -250,7 +250,22 @@ fun buildQualityMenu(
             // A file stands for its own rung. `rungs` is a ladder, and only an adaptive
             // copy has one; a file that declares one is declaring the catalogue's list,
             // not its own contents.
-            for (h in rungsOf(s)) {
+            //
+            // THE PLAYING COPY STANDS FOR THE RUNG IT REALLY IS (2026-11-06)
+            // ---------------------------------------------------------------------------------
+            // Measured live on the debug build: a copy the catalogue declares `1080p`
+            // decoding at 850x480 (`host.track video 850x480`), offered by the origin
+            // under two labels for one file. The menu believed the label, so beside
+            // the true 480P row sat a phantom `1080P` row whose only candidate was
+            // the copy already playing - and tapping it died inside
+            // copyFromCandidates, which excludes the running url and found nothing
+            // else: the owner's "quality change does nothing", with the pill left
+            // telling the truth (480P) under a row that promised 1080P. A copy that
+            // is playing has a measured rung, and that is the rung it stands for
+            // here; its declared label is not allowed to invent a second row.
+            val hs = if (s.url == current?.url && playingRung > 0) listOf(playingRung)
+            else rungsOf(s)
+            for (h in hs) {
                 if (h <= 0 || h < floor) continue
                 perRung.getOrPut(h) { ArrayList() }.add(s)
             }
