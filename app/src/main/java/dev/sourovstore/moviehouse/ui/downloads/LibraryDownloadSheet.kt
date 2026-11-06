@@ -29,6 +29,7 @@ import androidx.media3.common.util.UnstableApi
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.PlaySource
 import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.runtimeText
 import dev.sourovstore.moviehouse.download.DownloadShelf
 import dev.sourovstore.moviehouse.download.DownloadStarter
 import dev.sourovstore.moviehouse.download.Downloads
@@ -134,7 +135,16 @@ fun LibraryDownloadSheet(
                                 Column(Modifier.weight(1f)) {
                                     Text(f.quality.ifBlank { "File" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        listOfNotNull(sizeText(f.bytes.takeIf { it > 0 }), f.label.substringAfter(" · ", "").takeIf { it.isNotBlank() }).joinToString(" · "),
+                                        // The length too, as the catalogue sheet prints it: the file's own
+                                        // seconds when the gateway sent them, else the title's runtime -
+                                        // a library file IS the whole film or episode, so the title's
+                                        // length is the file's (2026-11-06; the sheet used to show only
+                                        // quality and size, which read as a lesser download).
+                                        listOfNotNull(
+                                            sizeText(f.bytes.takeIf { it > 0 }),
+                                            runtimeText(if (f.seconds > 0) f.seconds else (runtimeMin ?: 0) * 60),
+                                            f.label.substringAfter(" · ", "").takeIf { it.isNotBlank() },
+                                        ).joinToString(" · "),
                                         color = Color(0xFF9A9AA0), fontSize = 11.sp, maxLines = 1,
                                     )
                                 }
