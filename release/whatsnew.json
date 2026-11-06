@@ -11,6 +11,33 @@
   },
   "releases": [
     {
+      "versionCode": 76,
+      "versionName": "1.2.54",
+      "date": "2026-11-06",
+      "highlights": [
+        {
+          "title": "Every quality a title has",
+          "body": "The quality menu offers every picture quality a title actually has, and series downloads show the true size of every episode. Pick a quality and that is exactly what plays and what downloads."
+        },
+        {
+          "title": "Starts faster on a slow connection",
+          "body": "A video now opens at a quality your connection can play straight away, then steps up as the line proves itself. The picture starts sooner, with no long wait at the beginning."
+        },
+        {
+          "title": "Subtitles and sound that follow you",
+          "body": "Turn subtitles on in the big player and they stay on in the small player and in picture-in-picture. The name at the top always shows the edition that is really playing."
+        },
+        {
+          "title": "Downloads that open ready",
+          "body": "A download opens with the subtitle you chose for it already on. Downloads from the library now show how long each file is, just like the rest."
+        },
+        {
+          "title": "A fresher TV app",
+          "body": "The TV app shares this round of improvements, so the big screen plays, sounds and reads the same way your phone does."
+        }
+      ]
+    },
+    {
       "versionCode": 75,
       "versionName": "1.2.53",
       "date": "2026-10-31",
