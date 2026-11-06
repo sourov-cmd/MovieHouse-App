@@ -211,8 +211,14 @@ fun PlayerScreen(
     }
     var subIndex by remember(type, id, season, episode) {
         mutableIntStateOf(
-            if (offlineSubs.isEmpty() || Settings.subtitleLanguage == "Off") -1
-            else offlineSubs.indexOfFirst { langBase(it.first.language) == langBase(Settings.subtitleLanguage) }
+            // A download opens with the caption its viewer ticked for it, ahead of the
+            // app-wide default; anything else (no download, no tick, an older build's
+            // download) resolves exactly as it did before. See OfflineSubs.openingIndex.
+            dev.sourovstore.moviehouse.download.OfflineSubs.openingIndex(
+                chosenSubLangs = offlineMeta?.chosenSubLangs.orEmpty(),
+                savedLanguages = offlineSubs.map { it.first.language },
+                settingsLanguage = Settings.subtitleLanguage,
+            )
         )
     }
     // Captions already on disk, as file:// URIs paired with the language they carry. Only

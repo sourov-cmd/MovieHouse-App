@@ -41,6 +41,17 @@ data class DownloadMeta(
     /** Audio language the viewer chose, as a code. Blank when the file has one track. */
     val chosenLang: String = "",
     val chosenLangLabel: String = "",
+    /**
+     * Caption languages the viewer ticked in the sheet, in the order they were ticked.
+     *
+     * Kept in the download itself because the offline player's opening choice has to be
+     * the choice made HERE, not the app-wide subtitle default: until this was recorded
+     * (2026-11-06) the tick was fetched and saved beside the video but never selected,
+     * so a downloaded episode started with subtitles OFF even for a viewer who had
+     * explicitly ticked a language - and with app subtitles set to "Off", always.
+     * Downloads written by older builds carry none and fall back to the app default.
+     */
+    val chosenSubLangs: List<String> = emptyList(),
     /** From the manifest's own numbers, so the shelf can say roughly how big it will be. */
     val estimatedBytes: Long = 0,
     val durationSec: Int = 0,

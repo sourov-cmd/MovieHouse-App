@@ -1144,6 +1144,10 @@ private suspend fun startDownloads(
             chosenHeight = height,
             chosenLang = editionCode,
             chosenLangLabel = editionLabel,
+            // The captions ticked on this sheet, so the downloaded copy opens with the
+            // first of them on - the fetch below saves the files; this is what makes
+            // the player choose one (see OfflineSubs.openingIndex).
+            chosenSubLangs = subLangs.toList(),
             estimatedBytes = shelfBytes,
             durationSec = runtimeSec,
             headers = row.headers,

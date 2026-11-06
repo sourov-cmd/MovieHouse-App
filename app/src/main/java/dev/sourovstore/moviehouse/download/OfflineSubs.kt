@@ -46,6 +46,28 @@ object OfflineSubs {
     fun dir(context: Context, id: String): File =
         File(File(context.filesDir, "offline_subs"), id.replace(Regex("[^A-Za-z0-9._-]"), "_"))
 
+    /**
+     * Which saved caption an offline playback opens with, as an index into the saved
+     * list (or -1 for none). The download's own ticked languages win, in tick order -
+     * an explicit choice made for THIS title outranks the app-wide subtitle default,
+     * including that default being "Off". With no ticked language (a download from an
+     * older build, or a sheet with no caption picker) the app default decides, exactly
+     * as it did before the choice was recorded.
+     */
+    fun openingIndex(
+        chosenSubLangs: List<String>,
+        savedLanguages: List<String>,
+        settingsLanguage: String,
+    ): Int {
+        if (savedLanguages.isEmpty()) return -1
+        for (lang in chosenSubLangs) {
+            val i = savedLanguages.indexOfFirst { langBase(it) == langBase(lang) }
+            if (i >= 0) return i
+        }
+        if (settingsLanguage == "Off") return -1
+        return savedLanguages.indexOfFirst { langBase(it) == langBase(settingsLanguage) }
+    }
+
     /** The captions saved for this download, in the order they were ticked. */
     fun saved(context: Context, id: String): List<Saved> = runCatching {
         val d = dir(context, id)
