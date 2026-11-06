@@ -183,7 +183,7 @@ fun BrowseScreen(
     val listState = rememberLazyListState()
     val topShelf = if (resume.isNotEmpty()) "resume" else shelves?.firstOrNull()?.id
     if (home) {
-        val atTop = heroMode || (slides.isEmpty() && (focusedShelf == null || focusedShelf == topShelf))
+        val atTop = heroMode || (slides.isEmpty() && (focusedShelf == null || focusedShelf == topShelf || focusedShelf == "platforms"))
         androidx.compose.runtime.SideEffect { BrowseBack.atTop = atTop }
         val seen = remember { mutableIntStateOf(BrowseBack.toTop) }
         LaunchedEffect(BrowseBack.toTop) {
@@ -240,7 +240,7 @@ fun BrowseScreen(
                             // v1.1) — the key is therefore taken here, before the search runs.
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp &&
-                                    slides.isNotEmpty() && focusedShelf == topShelf
+                                    slides.isNotEmpty() && (focusedShelf == topShelf || focusedShelf == "platforms")
                                 ) { heroMode = true; heroWanted++; true } else false
                             }
                             .focusRestorer().focusGroup(),
@@ -251,6 +251,17 @@ fun BrowseScreen(
                         contentPadding = PaddingValues(bottom = gap + ShelfHeader),
                     ) {
                         val noHero = HomeStore.heroKnown(tab) && slides.isEmpty()
+                        // The Library's platforms in one scrollable line directly under the
+                        // hero, exactly like the phone's Home (the phone's rule since
+                        // 2026-10-09: "উপরে শুধু Platform টা থাকুক"). The rail draws nothing
+                        // until its list arrives, so while it loads — or if it fails — the
+                        // shelves below simply keep the top.
+                        if (home) item(key = "platforms", contentType = "shelf") {
+                            PlatformsRail(
+                                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedShelf = "platforms" },
+                                onOpen = onOpenPlatform,
+                            )
+                        }
                         if (resume.isNotEmpty()) item(key = "resume", contentType = "shelf") {
                             val byKey = resume.associateBy { cardKey(it.card) }
                             Shelf(
@@ -299,13 +310,6 @@ fun BrowseScreen(
                                 }
                             }
                         }
-                        if (home) item(key = "platforms", contentType = "shelf") {
-                            PlatformsRail(
-                                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedShelf = "platforms" },
-                                onOpen = onOpenPlatform,
-                            )
-                        }
-
                     }
                 }
             }
