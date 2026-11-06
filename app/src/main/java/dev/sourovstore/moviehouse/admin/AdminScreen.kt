@@ -421,8 +421,8 @@ private fun LiveTab(bottomInset: Dp) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile("${s.liveCount}", "people live", accent = MhGreen, modifier = Modifier.weight(1f))
-                StatTile("${s.live.count { it.platform == "android" }}", "phones", modifier = Modifier.weight(1f))
-                StatTile("${s.live.count { it.platform == "tv" }}", "TVs", accent = MhBlue, modifier = Modifier.weight(1f))
+                StatTile("${s.livePhones}", "phones", modifier = Modifier.weight(1f))
+                StatTile("${s.liveTvs}", "TVs", accent = MhBlue, modifier = Modifier.weight(1f))
             }
             Text(
                 "Anyone whose app was open in the last ${s.liveWindowMs / 60000} minutes. Refreshes every minute.",

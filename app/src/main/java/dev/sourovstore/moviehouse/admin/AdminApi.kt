@@ -388,6 +388,11 @@ object AdminApi {
     /** The first day usage was recorded ("2026-10-10"); a week or month starting earlier is not a full one. */
     val dataSince: String? = null,
     val liveCount: Int = 0,
+    // Counted by the worker over the whole live set (2026-11-06): the tiles used to
+    // count platform rows inside the 60-row list slice while the headline counted
+    // every live user, so the numbers could never agree.
+    val livePhones: Int = 0,
+    val liveTvs: Int = 0,
     val live: List<LiveRow> = emptyList(),
     val daily: List<DailyRow> = emptyList(),
     val hours: List<Int> = emptyList(),
