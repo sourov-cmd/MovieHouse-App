@@ -523,7 +523,28 @@ object MovieBoxClient {
         // where it was, as the fallback: if MovieBox ever restores it, or if the app
         // API changes shape, the viewer still gets whatever the other one can find.
         val mob = r.mobile
-        Perf.mark("mb.resolve.begin recipe=v${r.version} mobile=${mob != null} tv=${r.tv != null} referer=“${r.refererTemplate}”")
+        Perf.mark("mb.resolve.begin recipe=v${r.version} mobile=${mob != null} tv=${r.tv != null} referer=\u201c${r.refererTemplate}\u201d")
+        // The TV front door's ask, started beside the phone door's. It used to be a
+        // waterfall: asked only when the phone door came back COMPLETELY empty.
+        // That is the shape of the owner's missing-quality report (2026-11-06):
+        // for a series episode the phone door answers with whole files but no
+        // stream (measured on his own phone: streams 0 where the TV door reports
+        // 2 to 3), so the waterfall stopped at the files and the adaptive copy
+        // the TV door holds - the one that carries the middle rungs, 720P above
+        // all - never reached the player. The download sheet learned this in
+        // 1.2.24 ("both doors, always"); the player now asks the same way. The
+        // TV ask is only awaited when the phone door has no adaptive copy of
+        // the opened subject, so a title the phone door serves fully costs
+        // nothing extra.
+        val tv = r.tv
+        val tvSid = knownSubjectId?.takeIf { it.isNotBlank() } ?: MbRegistry.subjectOf(title)
+        val tvJob = if (tv != null && !tvSid.isNullOrBlank()) {
+            resolveScope.async {
+                runCatching {
+                    resolveViaTvApi(tv, type, title, season, episode, startIndex, tvSid, expectMin)
+                }.getOrElse { emptyList() }
+            }
+        } else null
         if (mob != null) {
             val viaApp = runCatching {
                 resolveViaAppApi(
@@ -532,21 +553,32 @@ object MovieBoxClient {
                 )
             }.getOrElse { emptyList() }
             Perf.mark("mb.app n=${viaApp.size}")
-            if (viaApp.isNotEmpty()) return@withContext viaApp
-        }
-        // The TV front door, asked only because the phone door came back with nothing.
-        // Same library, same ids, a different service — and for a long list of titles
-        // the owner reported as dead it is the one that has the file (see Recipe.tv).
-        val tv = r.tv
-        if (tv != null) {
-            val sid = knownSubjectId?.takeIf { it.isNotBlank() } ?: MbRegistry.subjectOf(title)
-            if (!sid.isNullOrBlank()) {
-                val viaTv = runCatching {
-                    resolveViaTvApi(tv, type, title, season, episode, startIndex, sid, expectMin)
-                }.getOrElse { emptyList() }
-                Perf.mark("mb.tv n=${viaTv.size}")
-                if (viaTv.isNotEmpty()) return@withContext viaTv
+            if (viaApp.isNotEmpty()) {
+                val primary = tvSid ?: viaApp.firstOrNull()?.let { originKey(it.id)?.subjectId }
+                val hasAdaptive = viaApp.any { src ->
+                    src.type.lowercase() in setOf("dash", "hls", "m3u8", "mpd") &&
+                        (primary == null || originKey(src.id)?.subjectId == primary)
+                }
+                if (hasAdaptive || tvJob == null) {
+                    tvJob?.cancel()
+                    return@withContext viaApp
+                }
+                val viaTv = runCatching { tvJob.await() }.getOrElse { emptyList() }
+                Perf.mark("mb.tv n=${viaTv.size} (merged with the app door's answer)")
+                if (viaTv.isEmpty()) return@withContext viaApp
+                var n = startIndex
+                return@withContext (viaApp + viaTv).distinctBy { it.copyKey }
+                    .map { src -> src.copy(provider = "Server ${n++}") }
             }
+        }
+        // The TV front door on its own, because the phone door came back with
+        // nothing. Same library, same ids, a different service - and for a long
+        // list of titles the owner reported as dead it is the one that has the
+        // file (see Recipe.tv).
+        if (tvJob != null) {
+            val viaTv = runCatching { tvJob.await() }.getOrElse { emptyList() }
+            Perf.mark("mb.tv n=${viaTv.size}")
+            if (viaTv.isNotEmpty()) return@withContext viaTv
         }
         val viaWeb = resolveViaWeb(r, type, title, year, season, episode, startIndex, knownSubjectId, knownDetailPath)
         Perf.mark("mb.web n=${viaWeb.size}")
