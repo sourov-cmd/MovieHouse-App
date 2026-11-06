@@ -217,7 +217,7 @@ fun PlayerScreen(
             dev.sourovstore.moviehouse.download.OfflineSubs.openingIndex(
                 chosenSubLangs = offlineMeta?.chosenSubLangs.orEmpty(),
                 savedLanguages = offlineSubs.map { it.first.language },
-                settingsLanguage = Settings.subtitleLanguage,
+                settingsLanguage = Settings.subtitlePick.ifBlank { Settings.subtitleLanguage },
             )
         )
     }
@@ -872,12 +872,17 @@ fun PlayerScreen(
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded
             // a few seconds after it started, every single time, for everybody.
-            if (Settings.subtitleLanguage == "Off" || subIndex >= 0) return@onSuccess
+            // The viewer's own last pick in the subtitle menu outranks the Settings
+            // default: a pick was an act, not a default, and it is what makes the
+            // caption follow the viewer between screens (2026-11-06). With no pick
+            // recorded, the default decides, exactly as before.
+            val wantSub = Settings.subtitlePick.ifBlank { Settings.subtitleLanguage }
+            if (wantSub == "Off" || subIndex >= 0) return@onSuccess
             // A default language is a request to have it ready, not a request to interrupt.
             // It is downloaded quietly and only shown once it is a real file on disk, so
             // the picture never waits for a caption host.
             val found = runCatching {
-                SubtitleCache.bestFor(context, subs, Settings.subtitleLanguage)
+                SubtitleCache.bestFor(context, subs, wantSub)
             }.getOrNull()
             if (found != null) {
                 subFiles = (subFiles + (found.first to found.second)).distinctBy { it.first }
@@ -1986,7 +1991,9 @@ fun PlayerScreen(
                     Box(Modifier.clickable { handOver(); onBack() }.padding(6.dp)) { IconBack(24.dp) }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(titleHint, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        // The playing copy's name, not the opened row's: switch the
+                        // edition and the name follows (see PlaybackRules.headerTitle).
+                        Text(headerTitle(titleHint, editionLanguage(chosen?.label) ?: titleEdition), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         if (type == "tv" && episode != null) {
                             val name = episodeList.firstOrNull { it.number == episode }?.name.orEmpty()
                             Text(
@@ -2354,11 +2361,11 @@ fun PlayerScreen(
                     }
                     Sheet.SUBTITLES -> {
                         SheetTitle("Subtitles")
-                        SheetRow("Off", subIndex < 0) { subIndex = -1; sheet = Sheet.NONE }
+                        SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); sheet = Sheet.NONE }
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(subs.size) { i ->
                                 SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
-                                    subIndex = i; sheet = Sheet.NONE
+                                    subIndex = i; Settings.updateSubtitlePick(langBase(subs[i].language)); sheet = Sheet.NONE
                                 }
                             }
                         }

@@ -63,6 +63,33 @@ fun editionOfTitle(title: String?): String? =
         .firstOrNull()
 
 /**
+ * THE NAME OVER THE PICTURE IS THE NAME OF WHAT IS PLAYING (2026-11-06)
+ * -----------------------------------------------------------------------------
+ * The full screen's header printed the title exactly as it was opened - for ever.
+ * Switch the audio from Hindi to Tamil and the pill told the truth while the name
+ * at the top still said whatever the row had said, or nothing about the edition at
+ * all; the owner's report was that the big screen could not be trusted to say which
+ * edition was on it. So the header is now built from the playing copy: the opened
+ * title with its own language bracket taken off (a [HD] or [CAM] marker is part of
+ * the name and stays), and the playing edition's bracket put on - unless what is
+ * playing is the original, which wears no bracket, as the catalogue itself writes it.
+ */
+fun headerTitle(openedTitle: String, playingEdition: String?): String {
+    var base = openedTitle.trim()
+    val openedEdition = editionOfTitle(base)
+    if (openedEdition != null) {
+        val bracket = Regex("\\[([^\\]]+)\\]").findAll(base).firstOrNull {
+            editionLanguage(it.groupValues[1].trim())?.equals(openedEdition, true) == true
+        }
+        if (bracket != null) {
+            base = base.removeRange(bracket.range).replace(Regex("\\s+"), " ").trim()
+        }
+    }
+    val ed = playingEdition?.trim().orEmpty()
+    return if (ed.isEmpty() || ed.equals("Original", true)) base else "$base [$ed]"
+}
+
+/**
  * WHAT ELSE A LANGUAGE CHANGE IS ALLOWED TO CHANGE: NOTHING (owner, 2026-09-28)
  * -----------------------------------------------------------------------------
  * *“কখনো অটোমেটিক হোক বা ইউজার মেনুয়ালিই পরিবর্তন করুক যেকোনোকিছু(Quality,Audio ইত্যাদি) সেই

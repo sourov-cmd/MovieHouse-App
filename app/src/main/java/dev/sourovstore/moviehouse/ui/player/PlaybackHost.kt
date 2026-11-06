@@ -988,6 +988,32 @@ object PlaybackHost {
         }
     }
 
+    /**
+     * THE SUBTITLE CHOICE NOW REACHES THE SMALL SCREEN AND PiP TOO (2026-11-06).
+     *
+     * The audio preference has been applied here since the settings audit; the subtitle
+     * choice never was, so captions a viewer switched on in the full screen were gone
+     * the moment the film played on this player - the owner's "can the subtitle stay in
+     * the small player and in PiP?" The same standing choice is now set before every
+     * prepare: the viewer's last pick in the subtitle menu, else their Settings
+     * default; "Off" disables the text type outright. It is a preference, not a
+     * promise: a film whose tracks carry no such caption simply plays without one,
+     * and the full screen's own per-film choice still overrides it while it runs.
+     */
+    private fun applySubtitlePreference(p: ExoPlayer) {
+        runCatching {
+            val want = Settings.subtitlePick.ifBlank { Settings.subtitleLanguage }
+            val b = p.trackSelectionParameters.buildUpon()
+            if (want == "Off") {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            } else {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                b.setPreferredTextLanguage(langBase(want))
+            }
+            p.trackSelectionParameters = b.build()
+        }
+    }
+
     /** "Wi-Fi only streaming" (Settings): no film starts over mobile data. Downloads still play. */
     private fun blockedByWifiOnly(): Boolean =
         Settings.wifiOnlyStreaming && dev.sourovstore.moviehouse.data.Connectivity.online &&
@@ -1211,6 +1237,7 @@ object PlaybackHost {
         } else p.setMediaSource(DefaultMediaSourceFactory(http, extractorsFor(s.reason)).createMediaSource(item))
         applyQualityCap(p)
         applyAudioPreference(p)
+        applySubtitlePreference(p)
         p.prepare()
         val t = target
         val resume = when {

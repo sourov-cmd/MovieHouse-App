@@ -50,6 +50,7 @@ object Settings {
         streamQuality = sp.getString(K_STQ, "Auto") ?: "Auto"
         preferredAudio = sp.getString(K_AUDIO, "Original") ?: "Original"
         audioLanguage = sp.getString(K_AUDIOLANG, "") ?: ""
+        subtitlePick = sp.getString(K_SUBPICK, "") ?: ""
         // Off by default from 1.2.9, under a new key so the old default cannot survive an
         // update: growing the picture until the file's own bars leave the screen IS a crop,
         // and a film is played at its own shape here unless the viewer asks otherwise.
@@ -90,6 +91,7 @@ object Settings {
     private const val K_STQ = "stream_quality"
     private const val K_AUDIO = "preferred_audio"
     private const val K_AUDIOLANG = "audio_language"
+    private const val K_SUBPICK = "subtitle_pick"
     private const val K_FILLSCREEN2 = "fill_screen_v2"
     private const val K_SUBS = "subtitle_language"
     private const val K_SUBSIZE = "subtitle_size"
@@ -160,6 +162,16 @@ object Settings {
      * to server and from film to film, while [preferredAudio] stays the setting they chose.
      */
     var audioLanguage by mutableStateOf(""); private set
+
+    /**
+     * The subtitle language the viewer last picked inside the player, as a base code -
+     * or "Off" when the pick was Off. The subtitle twin of [audioLanguage]: a pick is an
+     * act, so it follows the viewer from the full screen to the small player and PiP and
+     * on to the next film, where [subtitleLanguage] stays the default they set once
+     * (2026-11-06: until this was kept, the choice lived and died inside one screen, so
+     * captions enabled in the full screen were simply gone everywhere else).
+     */
+    var subtitlePick by mutableStateOf(""); private set
     /**
      * Remove black bars that are part of the file itself (R-P2).
      *
@@ -224,6 +236,7 @@ object Settings {
     fun updateStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
     fun updatePreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
     fun updateAudioLanguage(v: String) { audioLanguage = v; put(K_AUDIOLANG, v) }
+    fun updateSubtitlePick(v: String) { subtitlePick = v; put(K_SUBPICK, v) }
     fun updateFillScreen(v: Boolean) { fillScreen = v; put(K_FILLSCREEN2, v) }
     fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
     fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
