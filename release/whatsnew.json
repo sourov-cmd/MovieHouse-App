@@ -11,6 +11,37 @@
   },
   "releases": [
     {
+      "versionCode": 78,
+      "versionName": "1.2.56",
+      "date": "2026-11-07",
+      "highlights": [
+        {
+          "title": "A closer look at playback",
+          "body": "This build carries everything from the last one and adds a small report that shows exactly what kind of stream arrives when a title is asked for, so a missing quality can be traced to where it stops."
+        },
+        {
+          "title": "Every quality a title has",
+          "body": "The quality menu offers every picture quality a title actually has, and series downloads show the true size of every episode. Pick a quality and that is exactly what plays and what downloads."
+        },
+        {
+          "title": "Starts faster on a slow connection",
+          "body": "A video now opens at a quality your connection can play straight away, then steps up as the line proves itself. The picture starts sooner, with no long wait at the beginning."
+        },
+        {
+          "title": "Subtitles and sound that follow you",
+          "body": "Turn subtitles on in the big player and they stay on in the small player and in picture-in-picture. The name at the top always shows the edition that is really playing."
+        },
+        {
+          "title": "Downloads that open ready",
+          "body": "A download opens with the subtitle you chose for it already on, in the language you picked when you saved it."
+        },
+        {
+          "title": "Your place is kept for you",
+          "body": "Your history, your list and where you stopped are kept on your account, on phone and TV alike."
+        }
+      ]
+    },
+    {
       "versionCode": 77,
       "versionName": "1.2.55",
       "date": "2026-11-06",

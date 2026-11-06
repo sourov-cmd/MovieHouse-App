@@ -2722,9 +2722,15 @@ object MovieBoxMobile {
         val display = play?.optString("displayResolutions").orEmpty()
         val streams = play?.optJSONArray("streams")
         var ckN = 0; var folN = 0; var belN = 0
+        var s1 = ""
         for (i in 0 until (streams?.length() ?: 0)) {
             val st = streams!!.optJSONObject(i) ?: continue
             val cookie = st.optString("signCookie")
+            if (i == 0) {
+                val u = st.optString("url")
+                val host = runCatching { java.net.URI(u).host.orEmpty() }.getOrDefault("")
+                s1 = " f1=${st.optString("format")}/${host.take(24)}${if (u.contains("80da5272")) ":ADV" else ""}"
+            }
             if (cookie.isNotBlank()) ckN++
             // The caption endpoint needs the resource this episode is served from, not
             // just the subject, so it is noted here while we have it.
@@ -2784,7 +2790,7 @@ object MovieBoxMobile {
 
         var lstReal = 0
         lastRaw = "S ${subjectId.takeLast(5)} ${se}x${ep} st=${streams?.length() ?: -1} ck=$ckN fol=$folN bel=$belN " +
-            "thr=${play?.optInt("cdnThrottleLevel", -1)} disp=${display.take(20)} det=${detFiles.size} pf=${pfFiles.size} lst=-1 lr=-1"
+            "thr=${play?.optInt("cdnThrottleLevel", -1)} disp=${display.take(20)} det=${detFiles.size} pf=${pfFiles.size} lst=-1 lr=-1$s1"
 
         // The listing endpoint only exists on the phone door.
         val resourcePath = cfg.path("resource")
@@ -2834,7 +2840,7 @@ object MovieBoxMobile {
             )
         }
         lastRaw = "S ${subjectId.takeLast(5)} ${se}x${ep} st=${streams?.length() ?: -1} ck=$ckN fol=$folN bel=$belN " +
-            "thr=${play?.optInt("cdnThrottleLevel", -1)} disp=${display.take(20)} det=${detFiles.size} pf=${pfFiles.size} lst=${list?.length() ?: -1} lr=$lstReal"
+            "thr=${play?.optInt("cdnThrottleLevel", -1)} disp=${display.take(20)} det=${detFiles.size} pf=${pfFiles.size} lst=${list?.length() ?: -1} lr=$lstReal$s1"
         out
     }
 }
