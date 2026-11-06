@@ -2295,6 +2295,32 @@ object MovieBoxClient {
     }
 
     /**
+     * THE ORIGIN'S SUBJECT FOR A TITLE WE ONLY KNOW BY NAME (2026-11-06)
+     * -----------------------------------------------------------------------------
+     * The same search-and-match the player runs when it has no subject to ask for
+     * ([resolveViaAppApi]'s title path), exposed for the screens that need the
+     * identity without playing anything: the title page's editions and "For you"
+     * both gave up silently when the opened card carried no subject and the
+     * registry had never seen the title - which is exactly how a page opened from
+     * the home hero differs from one opened from search, where every card carries
+     * its subject. One door for every path in: the match is the player's own first
+     * variant, so what the page finds is the copy the player would have played.
+     */
+    suspend fun subjectByTitle(
+        type: String, title: String, year: String?, originalTitle: String? = null,
+    ): String? = withContext(Dispatchers.IO) {
+        val r = recipe() ?: return@withContext null
+        if (!r.enabled || title.isBlank()) return@withContext null
+        val mob = r.mobile ?: return@withContext null
+        runCatching {
+            val items = MovieBoxMobile.searchItems(mob, cleanTitle(title))
+            if (items.length() == 0) null
+            else variants(items, title, year, type, null, null, originalTitle)
+                .firstOrNull()?.subjectId
+        }.getOrNull()
+    }
+
+    /**
      * More like this, for a title that exists only in the origin library.
      * =========================================================================
      * The owner's report, 2026-09-15: *"এখানে এখনো কিন্তু More Like This এইখানে কাজ করে না

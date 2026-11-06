@@ -48,6 +48,27 @@ import dev.sourovstore.moviehouse.ui.theme.*
 private val ButtonGrey = Color(0xFF2A2A2A)
 private val Divider = Color(0xFF262626)
 
+/**
+ * THE PAGE'S SUBJECT, HOWEVER THE PAGE WAS OPENED (2026-11-06)
+ * -----------------------------------------------------------------------------
+ * The card's own subject first, then the registry's - and when neither has one,
+ * which is the normal case for a title opened from the home hero or any rail
+ * that never carried a MovieBox identity, the origin is asked by name, exactly
+ * as the player itself finds a subject to play. What is found is registered,
+ * so the next screen (and the next start of the app) has it the cheap way.
+ * Until this existed, editions and "For you" silently never loaded on those
+ * pages: the same title behaved differently depending on the door it came in
+ * through, which is the owner's entry-path report.
+ */
+private suspend fun subjectIdFor(mbCard: Card?, d: TitleDetail): String? {
+    mbCard?.mbId?.takeIf { it.isNotBlank() }?.let { return it }
+    MbRegistry.get(d.id)?.subjectId?.let { return it }
+    MbRegistry.subjectOf(d.title)?.let { return it }
+    val found = MovieBoxClient.subjectByTitle(d.type, d.title, d.year, d.originalTitle)
+    if (found != null) MbRegistry.put(d.id, found, "", d.title, d.year)
+    return found
+}
+
 @Composable
 fun DetailScreen(
     type: String,
@@ -395,7 +416,7 @@ fun DetailScreen(
      * only for a title we have a subject for — there is nothing to ask about otherwise.
      */
     LaunchedEffect(d.id, mbCard?.mbId) {
-        val sid = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId ?: return@LaunchedEffect
+        val sid = subjectIdFor(mbCard, d) ?: return@LaunchedEffect
         if (sid.isBlank() || editions.isNotEmpty()) return@LaunchedEffect
         editionsLoading = true
         val got = runCatching { MovieBoxClient.editionsOf(sid) }.getOrNull().orEmpty()
@@ -422,7 +443,7 @@ fun DetailScreen(
                 .filter { it.id != d.id && !Settings.hidden(it.adult, it.mature, it.unrated) }
             return@LaunchedEffect
         }
-        val sid = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId ?: return@LaunchedEffect
+        val sid = subjectIdFor(mbCard, d) ?: return@LaunchedEffect
         val hits = runCatching {
             MovieBoxClient.moreLikeThis(
                 subjectId = sid,
