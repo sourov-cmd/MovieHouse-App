@@ -76,7 +76,12 @@ fun editionOfTitle(title: String?): String? =
  * position, the subtitles and the speed are re-applied by the screen's own effects, so the
  * language is the only thing that changes.
  */
-fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?, wantRung: Int = 0): PlaySource? {
+fun bestOfEdition(
+    list: List<PlaySource>,
+    wantLanguage: String?,
+    wantRung: Int = 0,
+    openingEstimateBps: Long = 0,
+): PlaySource? {
     val want = editionLanguage(wantLanguage)
     val pool = if (want == null || want.equals("Original", true)) list
     else list.filter { editionLanguage(it.label)?.equals(want, true) == true }
@@ -85,7 +90,48 @@ fun bestOfEdition(list: List<PlaySource>, wantLanguage: String?, wantRung: Int =
         val sameRung = pool.filterNot { it.brokenUpstream }.filter { carriesRung(it, wantRung) }
         bestCopy(sameRung, wantRung)?.let { return it }
     }
+    // An opening pick (no rung being kept) on a title that only exists as whole files:
+    // the line decides which file, inside the same playability tier as ever. See below.
+    if (openingEstimateBps > 0) {
+        openingFile(pool, openingEstimateBps)?.let { return it }
+    }
     return bestOf(pool) ?: bestOf(list)
+}
+
+/**
+ * THE OPENING COPY OF A FILM THAT ONLY EXISTS AS FILES (2026-11-06)
+ * -----------------------------------------------------------------------------
+ * An adaptive copy reads the bandwidth meter's first guess and opens on a rung the
+ * line can carry - a file cannot: the copy chosen IS the opening quality, and the
+ * choice used to be rung-blind, so a 1 Mbit/s line could be handed the 1080 file and
+ * the film "loaded" while its head crawled in. The owner's slow-start report named
+ * exactly this shape.
+ *
+ * The steering is deliberately narrow. Playability still outranks size: only the
+ * first non-empty tier of [bestOf]'s own order (proven, answered, untried) is
+ * considered, and inside that tier the highest rung whose own bitrate - the file's
+ * bytes over its seconds, never a guess from its label - fits three quarters of the
+ * estimate (the same share the adaptive selector uses) opens the film. When nothing
+ * fits, the tier's lightest file does; when no file in the tier states its size,
+ * nothing is steered at all. An adaptive copy in the pool ends the question: it
+ * adjusts itself from the same estimate.
+ */
+fun openingFile(pool: List<PlaySource>, estimateBps: Long): PlaySource? {
+    if (estimateBps <= 0) return null
+    val usable = pool.filterNot { it.brokenUpstream }
+    if (usable.isEmpty() || usable.any { isAdaptive(it) }) return null
+    val tier = listOf(
+        usable.filter { it.proven },
+        usable.filter { it.ok == true },
+        usable.filter { it.ok == null },
+    ).firstOrNull { it.isNotEmpty() } ?: return null
+    fun bitrate(s: PlaySource): Long =
+        if (s.bytes > 0 && s.seconds > 0) s.bytes * 8L / s.seconds else -1L
+    val measured = tier.filter { bitrate(it) > 0 }
+    if (measured.isEmpty()) return null
+    val budget = estimateBps * 3 / 4
+    return measured.filter { bitrate(it) <= budget }.maxByOrNull { it.height ?: 0 }
+        ?: measured.minByOrNull { it.height ?: Int.MAX_VALUE }
 }
 
 /**

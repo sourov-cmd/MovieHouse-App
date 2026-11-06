@@ -220,6 +220,9 @@ object PlaybackHost {
      * it sits in the same sheet.
      */
     @Volatile private var wantRung = 0
+
+    /** The line's current best number, for an opening pick (see PlaybackRules.openingFile). */
+    private fun openingEstimate(): Long = appContext?.let { LineSpeed.estimateBps(it) } ?: 0L
     /** Rungs this playback has already been rescued at: one rescue per rung, never a loop. */
     private val rescuedRungs = HashSet<Int>()
     private var seekTarget = -1L
@@ -1286,7 +1289,7 @@ object PlaybackHost {
         Perf.mark("host.resolve.begin edition=$edition warm=${warm.size}")
         if (warm.isNotEmpty()) {
             sources = warm
-            bestOfEdition(warm, edition, wantRung)?.let { use(it) }
+            bestOfEdition(warm, edition, wantRung, openingEstimate())?.let { use(it) }
         }
         // A MovieHouse Library title (id >= 2,000,000,000, see Lib): the gateway's answer and the
         // device's own opening of its embeds, and nothing asked of MovieBox by name.
@@ -1328,7 +1331,7 @@ object PlaybackHost {
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
-                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition, wantRung))
+                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition, wantRung, openingEstimate()))
                     }
                 }
         }
@@ -1337,7 +1340,7 @@ object PlaybackHost {
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(want.type, want.id, want.season, want.episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, edition, wantRung)
+                    val best = bestOfEdition(full.sources, edition, wantRung, openingEstimate())
                     if (best != null && (chosen == null || !ready)) use(best)
                 }
             }
@@ -1369,7 +1372,7 @@ object PlaybackHost {
                 )
             )
             sources = shaped
-            val first = bestOfEdition(shaped, edition, wantRung)
+            val first = bestOfEdition(shaped, edition, wantRung, openingEstimate())
                 ?: shaped.firstOrNull { it.ok != false }
                 ?: shaped.firstOrNull { it.usable }
             if (first != null && (chosen == null || !ready)) use(first)
@@ -1439,14 +1442,14 @@ object PlaybackHost {
         val files = raw.filter { it.type != "embed" }.sortedByDescending { it.height ?: 0 }
         if (files.isNotEmpty()) {
             sources = files
-            if (chosen == null || !ready) use(bestOfEdition(files, edition, wantRung) ?: files.first())
+            if (chosen == null || !ready) use(bestOfEdition(files, edition, wantRung, openingEstimate()) ?: files.first())
         }
         val all = dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(raw)
         Perf.list("host.lib.resolved", all.map { "${it.id} | ${it.type} | ${it.height}p | ok=${it.ok}" })
         if (all.isNotEmpty()) {
             PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
             sources = all
-            if (chosen == null || !ready) use(bestOfEdition(all, edition, wantRung) ?: all.first())
+            if (chosen == null || !ready) use(bestOfEdition(all, edition, wantRung, openingEstimate()) ?: all.first())
         }
         if (chosen == null) { failed = true; status = "No server has this yet" }
     }

@@ -30,6 +30,22 @@ class StartRateTest {
         assertEquals(StartRate.DEFAULT_BPS, StartRate.initialEstimate(1_000_000, now + 99_000, now))
     }
 
+    @Test fun aLinkRateSeedsTheFirstGuessAtHalfItsFace() {
+        // Nothing measured yet: half the advertised rate, inside the usual clamps -
+        // a slow 3G profile seeds below the 1080 rung, a fast Wi-Fi link at the cap.
+        assertEquals(1_500_000L, StartRate.initialEstimate(0, 0, now, linkBps = 3_000_000))
+        assertTrue(StartRate.initialEstimate(0, 0, now, linkBps = 3_000_000) * 0.75 < 1_600_000)
+        assertEquals(StartRate.MAX_BPS, StartRate.initialEstimate(0, 0, now, linkBps = 866_000_000))
+        assertEquals(StartRate.MIN_BPS, StartRate.initialEstimate(0, 0, now, linkBps = 700_000))
+        assertEquals(StartRate.DEFAULT_BPS, StartRate.initialEstimate(0, 0, now, linkBps = 0))
+    }
+
+    @Test fun aRealMeasurementBeatsTheLinkRate() {
+        assertEquals(900_000L, StartRate.initialEstimate(900_000, now - 60_000, now, linkBps = 866_000_000))
+        // ...but a stale one does not: the link takes over again.
+        assertEquals(5_000_000L, StartRate.initialEstimate(900_000, now - 4L * 86_400_000, now, linkBps = 10_000_000))
+    }
+
     @Test fun theUntouchedGuessIsNotSaved() {
         assertFalse(StartRate.worthSaving(2_500_000, 2_500_000))
         assertTrue(StartRate.worthSaving(1_200_000, 2_500_000))

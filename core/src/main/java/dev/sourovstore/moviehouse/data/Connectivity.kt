@@ -26,6 +26,15 @@ object Connectivity {
     /** True once we have actually seen the connection drop, so the first launch is quiet. */
     var wasOffline by mutableStateOf(false); private set
 
+    /**
+     * What the current connection itself advertises as its downstream rate - the Wi-Fi
+     * link rate, or the carrier's profile figure for this subscription - in bits per
+     * second; 0 when the system will not say. It is not a measurement and nothing is
+     * blocked or chosen by it directly: [StartRate] uses it only to seed a first guess
+     * on a line this phone has never measured, and only at half its face value.
+     */
+    @Volatile var linkDownBps: Long = 0L; private set
+
     private var cm: ConnectivityManager? = null
 
     fun init(ctx: Context) {
@@ -33,6 +42,7 @@ object Connectivity {
         cm = manager
         online = check(manager)
         metered = meteredNow(manager)
+        linkDownBps = linkDownNow(manager)
         if (!online) wasOffline = true
         runCatching {
             manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -45,12 +55,18 @@ object Connectivity {
                     online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    linkDownBps = caps.linkDownstreamBandwidthKbps.toLong() * 1000L
                 }
             })
         }
     }
 
     fun acknowledgeReturn() { wasOffline = false }
+
+    private fun linkDownNow(manager: ConnectivityManager): Long {
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return 0L
+        return caps.linkDownstreamBandwidthKbps.toLong() * 1000L
+    }
 
     private fun meteredNow(manager: ConnectivityManager): Boolean {
         val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false

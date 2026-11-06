@@ -31,13 +31,23 @@ object LineSpeed {
         app = ctx
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val k = kind()
-        initial = StartRate.initialEstimate(p.getLong("bps_$k", 0L), p.getLong("at_$k", 0L), System.currentTimeMillis())
+        initial = StartRate.initialEstimate(
+            p.getLong("bps_$k", 0L), p.getLong("at_$k", 0L), System.currentTimeMillis(),
+            Connectivity.linkDownBps,
+        )
         dev.sourovstore.moviehouse.data.Perf.mark("linespeed.initial $k=${initial}bps")
         return DefaultBandwidthMeter.Builder(ctx)
             .setInitialBitrateEstimate(initial)
             .build()
             .also { meter = it }
     }
+
+    /**
+     * The line's current best number - a live measurement when this session has one, the
+     * seed the meter opened with before that. For choices that must be made before the
+     * first frame, like which file copy a film opens on (see PlaybackRules.openingFile).
+     */
+    fun estimateBps(context: Context): Long = meter(context).bitrateEstimate
 
     /** Keep the meter's current estimate for the next start. Cheap; safe to call often. */
     fun save() {
