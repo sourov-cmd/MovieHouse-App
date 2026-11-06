@@ -761,6 +761,7 @@ object MovieBoxClient {
                     "detail",
                     (if (where.isBlank()) detail else "$detail host=$where").trim().take(120),
                 )
+                .put("raw", (MovieBoxMobile.lastRaw + " | " + MovieBoxMobile.lastListedRaw).take(300))
                 .put("model", android.os.Build.MODEL ?: "")
                 .toString()
             client.newCall(

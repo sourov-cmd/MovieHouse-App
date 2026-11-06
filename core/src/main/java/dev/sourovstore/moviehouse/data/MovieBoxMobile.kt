@@ -715,6 +715,12 @@ object MovieBoxMobile {
     @Volatile var lastHost: String = ""
         private set
 
+    /** Capture build (1.2.55): the raw shape of the last phone-door answer, before any gate. */
+    @Volatile var lastRaw: String = ""
+
+    /** Capture build (1.2.55): the raw shape of the last resource listing, before any gate. */
+    @Volatile var lastListedRaw: String = ""
+
     private fun hostLabel(host: String): String =
         host.removePrefix("https://").removePrefix("http://").substringBefore('.')
 
@@ -2079,6 +2085,8 @@ object MovieBoxMobile {
             Triple(a.await(), b.await(), c.await())
         }
         val subject = if (se > 0 || ep > 0) subjectDetail(cfg, subjectId) else null
+        lastRaw = "D ${subjectId.takeLast(5)} ${se}x${ep} scoped=${scoped != null} playSt=${play?.optJSONArray("streams")?.length() ?: -1} " +
+            "playRes=${play?.optJSONArray("resources")?.length() ?: -1} listed=${listed.size}"
         mergeRungs(
             episodeFilesFrom(scoped, subject, cfg, se, ep),
             listed,
@@ -2129,9 +2137,10 @@ object MovieBoxMobile {
         if (base.isBlank()) return emptyList()
         val rp = resourcePath(base, subjectId, se, ep)
         val list = rotate(cfg, rp, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("list")
-            ?: return emptyList()
+        if (list == null) { lastListedRaw = "L ${se}x${ep} none"; return emptyList() }
         val out = mutableListOf<DownloadFile>()
         val seen = mutableSetOf<String>()
+        var realN = 0
         for (i in 0 until list.length()) {
             val f = list.optJSONObject(i) ?: continue
             val rse = f.optInt("se")
@@ -2141,6 +2150,7 @@ object MovieBoxMobile {
             if ((se > 0 || ep > 0) && (rse != 0 || rep != 0) && (rse != se || rep != ep)) continue
             if (se <= 0 && ep <= 0 && (rse != 0 || rep != 0)) continue
             val url = f.optString("resourceLink")
+            if (url.isNotBlank() && url.startsWith("http") && !isDecoy(url, cfg)) realN++
             if (url.isBlank() || !url.startsWith("http") || isDecoy(url, cfg)) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
             if (size in 1 until cfg.minBytes) continue
@@ -2159,6 +2169,7 @@ object MovieBoxMobile {
                 )
             )
         }
+        lastListedRaw = "L ${se}x${ep} raw=${list.length()} real=$realN kept=${out.size}"
         return out
     }
 
@@ -2710,18 +2721,22 @@ object MovieBoxMobile {
         val detail = pair.second
         val display = play?.optString("displayResolutions").orEmpty()
         val streams = play?.optJSONArray("streams")
+        var ckN = 0; var folN = 0; var belN = 0
         for (i in 0 until (streams?.length() ?: 0)) {
             val st = streams!!.optJSONObject(i) ?: continue
             val cookie = st.optString("signCookie")
+            if (cookie.isNotBlank()) ckN++
             // The caption endpoint needs the resource this episode is served from, not
             // just the subject, so it is noted here while we have it.
             st.optString("resourceId").takeIf { it.isNotBlank() }
                 ?.let { rememberResource(subjectId, se, ep, it) }
             val folder = policyFolder(cookie) ?: continue
+            folN++
             // MovieBox names the folder after the subject and the episode it holds, so the
             // answer says for itself what it is. If it is not what was asked for, it is
             // somebody else's video and it is dropped here rather than played.
             if (!MbIdentity.streamBelongs(folder, subjectId, se, ep)) continue
+            belN++
             // An /hls/ folder is signed but empty — a title they list and cannot play.
             // Offering it puts a dead entry into the race ahead of a working server.
             if (!MbIdentity.folderPlayable(folder)) continue
@@ -2752,18 +2767,24 @@ object MovieBoxMobile {
             )
         }
 
-        for (f in filesFrom(detail, cfg, subjectId, se, ep, label)) {
+        val detFiles = filesFrom(detail, cfg, subjectId, se, ep, label)
+        for (f in detFiles) {
             out.add(f.copy(provider = "Server ${n++}"))
         }
 
         // play-info's own progressive files. For 30 of the 84 titles that failed on real
         // devices this is the only family that has anything — see [playFiles].
-        for (f in playFiles(
+        val pfFiles = playFiles(
             play, cfg, subjectId, se, ep, label, expectMin,
             skipUrls = out.map { fileIdentity(it.url) }.toSet(),
-        )) {
+        )
+        for (f in pfFiles) {
             out.add(f.copy(provider = "Server ${n++}"))
         }
+
+        var lstReal = 0
+        lastRaw = "S ${subjectId.takeLast(5)} ${se}x${ep} st=${streams?.length() ?: -1} ck=$ckN fol=$folN bel=$belN " +
+            "thr=${play?.optInt("cdnThrottleLevel", -1)} disp=${display.take(20)} det=${detFiles.size} pf=${pfFiles.size} lst=-1 lr=-1"
 
         // The listing endpoint only exists on the phone door.
         val resourcePath = cfg.path("resource")
@@ -2788,6 +2809,7 @@ object MovieBoxMobile {
             // get-ext-captions returns 10 tracks incl. বাংলা on Money Heist, per episode).
             f.optString("resourceId").takeIf { it.isNotBlank() && resourceId(subjectId, se, ep) == null }
                 ?.let { rememberResource(subjectId, se, ep, it) }
+            if (url.isNotBlank() && !isDecoy(url, cfg)) lstReal++
             if (url.isBlank() || isDecoy(url, cfg)) continue
             if (out.any { fileIdentity(it.url) == fileIdentity(url) }) continue
             val size = f.optString("size").toLongOrNull() ?: 0L
@@ -2811,6 +2833,8 @@ object MovieBoxMobile {
                 )
             )
         }
+        lastRaw = "S ${subjectId.takeLast(5)} ${se}x${ep} st=${streams?.length() ?: -1} ck=$ckN fol=$folN bel=$belN " +
+            "thr=${play?.optInt("cdnThrottleLevel", -1)} disp=${display.take(20)} det=${detFiles.size} pf=${pfFiles.size} lst=${list?.length() ?: -1} lr=$lstReal"
         out
     }
 }
