@@ -223,7 +223,7 @@ fun BrowseScreen(
                 }
             }
             if (shelves == null) {
-                Box(Modifier.fillMaxWidth().height(listH)) { ShelfPlaceholder(fit, start) }
+                Box(Modifier.fillMaxWidth().height(listH).background(Mh.Bg)) { ShelfPlaceholder(fit, start) }
             } else {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val pivot = remember(density) { with(density) { TvScroll.shelfPivot((ShelfHeader + FocusRoom).toPx()) } }
@@ -232,7 +232,7 @@ fun BrowseScreen(
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pivot) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().height(listH).clipToBounds()
+                        modifier = Modifier.fillMaxWidth().height(listH).background(Mh.Bg).clipToBounds()
                             .onFocusChanged { if (it.hasFocus) heroMode = false }
                             // Up from the top shelf: the billboard comes back and Play takes focus.
                             // Its buttons are not drawn while browsing, so the platform's own
