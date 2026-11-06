@@ -203,8 +203,8 @@ class TvRulesTest {
 
     @Test fun versionIsTheTvLine() {
         val p = File("version.properties").readText()
-        assertTrue(p.contains("versionCode=11"))
-        assertTrue(p.contains("versionName=1.2.8"))
+        assertTrue(p.contains("versionCode=12"))
+        assertTrue(p.contains("versionName=1.2.9"))
     }
 
     /** v1.2: every kind of shelf is shown (v1.1 dropped all but films and series). */

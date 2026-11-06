@@ -47,13 +47,16 @@ sealed interface Route {
     /** The top-level pages behind the side menu, in menu order. */
     enum class Section(val label: String) {
         SEARCH("Search"), HOME("Home"), MOVIES("Movies"), SERIES("Series"), CATEGORIES("Categories"),
-        CLIPS("Clips"), MUSIC("Music"), MY_LIST("My List"), HISTORY("History"), NEW("New"),
+        CLIPS("Clips"), MUSIC("Music"), LIBRARY("Library"), MY_LIST("My List"), HISTORY("History"), NEW("New"),
         SETTINGS("Settings"),
     }
 
     data class Main(val section: Section) : Route
     /** One recipe tab opened from Categories (Anime, Bengali, Kids, Cricket, Midnight …). */
     data class Browse(val tabId: String, val title: String) : Route
+    /** One Library platform or category, opened from the Library page or the Home platform row.
+     *  The slug keeps the phone's meaning: a platform slug, or "lc:" + a category slug. */
+    data class LibBrowse(val slug: String, val title: String) : Route
     data class Detail(val card: Card, val startSeason: Int? = null, val startEpisode: Int? = null, val autoPlay: Boolean = false) : Route
     data class Player(val request: PlayRequest) : Route
     /** A shelf of shorts, played as shorts from the card picked (v1.2). */
@@ -84,6 +87,7 @@ private fun iconOf(s: Route.Section): ImageVector = when (s) {
     Route.Section.CATEGORIES -> TvIcons.NavCategories
     Route.Section.CLIPS -> TvIcons.NavClips
     Route.Section.MUSIC -> TvIcons.NavMusic
+    Route.Section.LIBRARY -> TvIcons.NavLibrary
     Route.Section.MY_LIST -> TvIcons.NavList
     Route.Section.HISTORY -> TvIcons.NavHistory
     Route.Section.NEW -> TvIcons.NavNew

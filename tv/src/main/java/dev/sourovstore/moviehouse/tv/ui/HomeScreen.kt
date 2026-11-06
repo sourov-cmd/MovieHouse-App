@@ -108,6 +108,7 @@ fun BrowseScreen(
     onPlay: (Card) -> Unit,
     onResume: (HomeStore.ResumeItem) -> Unit,
     onClips: (List<Card>, Int) -> Unit = { c, i -> c.getOrNull(i)?.let(onOpen) },
+    onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
 ) {
     val screen = "browse:$tabId"
     // Their music channel publishes 16:9 video covers (measured on the lab TV, v1.1): those
@@ -298,6 +299,13 @@ fun BrowseScreen(
                                 }
                             }
                         }
+                        if (home) item(key = "platforms", contentType = "shelf") {
+                            PlatformsRail(
+                                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedShelf = "platforms" },
+                                onOpen = onOpenPlatform,
+                            )
+                        }
+
                     }
                 }
             }

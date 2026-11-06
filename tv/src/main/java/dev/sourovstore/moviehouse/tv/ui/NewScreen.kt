@@ -112,12 +112,10 @@ data class WhatsNewItem(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** What changed in this TV version. Written for viewers, shipped in the APK (works offline). */
 val TV_WHATS_NEW = listOf(
-    // 1.2.6 (2026-10-08). Keep this list to THIS version: the overlay is shown once per update.
-    WhatsNewItem(TvIcons.Search, "Copies that play come first", "Search puts the editions that play at the top. A title with no file yet sits below them, marked Request, so you never open one by mistake."),
-    WhatsNewItem(TvIcons.Info, "Honest words on a title that is not here", "A title that is already out but not in the library no longer says it is unreleased. It says the library has no file yet."),
-    WhatsNewItem(TvIcons.Play, "A missing episode says so", "When one episode in a season has no file, the player says which episode is missing and points you to the next one."),
-    WhatsNewItem(TvIcons.Trash, "Remove one title from your history", "Hold OK on a title in Watch history to remove just that one — here and on your account — without clearing the rest."),
-    WhatsNewItem(TvIcons.Captions, "See-through player menus", "Quality, Audio, Subtitles and Picture no longer darken the whole screen; the film shows through, as on the phone."),
+    // 1.2.9 (2026-11-06). Keep this list to THIS version: the overlay is shown once per update.
+    WhatsNewItem(TvIcons.NavLibrary, "The Library is on TV", "The MovieHouse Library now has its own page in the menu: browse it by platform and by category, and play anything in it - the same Library as on your phone."),
+    WhatsNewItem(TvIcons.Screens, "Platforms on the Home page", "The round platform row is on Home too. Pick a platform and see everything the Library has from it, newest first."),
+    WhatsNewItem(TvIcons.Tick, "The same fixes as the phone", "This TV version runs the phone's newest core: the quality menu lists only qualities that really play, the copy you pick is the copy that plays, and downloads offer the same files as on the phone."),
 )
 
 /**

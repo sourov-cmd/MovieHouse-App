@@ -38,6 +38,8 @@ import dev.sourovstore.moviehouse.tv.ui.CategoriesScreen
 import dev.sourovstore.moviehouse.tv.ui.ClipsScreen
 import dev.sourovstore.moviehouse.tv.ui.HistoryScreen
 import dev.sourovstore.moviehouse.tv.ui.HomeStore
+import dev.sourovstore.moviehouse.tv.ui.LibBrowseScreen
+import dev.sourovstore.moviehouse.tv.ui.LibraryScreen
 import dev.sourovstore.moviehouse.tv.ui.NavRailWidth
 import dev.sourovstore.moviehouse.tv.ui.NewScreen
 import dev.sourovstore.moviehouse.tv.ui.PinPad
@@ -158,6 +160,7 @@ class TvActivity : ComponentActivity() {
                 else -> r.section.name.lowercase()
             }
             is Route.Browse -> "browse:" + r.tabId
+            is Route.LibBrowse -> "libbrowse:" + r.slug
             is Route.Detail -> "detail:" + r.card.mbId.orEmpty()
             else -> null
         }
@@ -204,8 +207,8 @@ class TvActivity : ComponentActivity() {
                     Route.Welcome -> WelcomeScreen(onStart = { push(Route.Login) })
                     Route.Login -> LoginScreen(onSignedIn = { stack.clear(); stack.add(Route.Main(Route.Section.HOME)) })
                     is Route.ClipFeed -> ClipsScreen(onOpen = onOpen, seed = top.cards, seedAt = top.at, onDead = { c -> stack[stack.lastIndex] = Route.Detail(c) })
-                    is Route.Main, is Route.Browse -> {
-                        val section = (top as? Route.Main)?.section ?: Route.Section.CATEGORIES
+                    is Route.Main, is Route.Browse, is Route.LibBrowse -> {
+                        val section = (top as? Route.Main)?.section ?: if (top is Route.LibBrowse) Route.Section.LIBRARY else Route.Section.CATEGORIES
                         // A page chosen from the menu (or reached with Back) gets the focus: most
                         // pages place it themselves; when one does not within ~3/4 s (a second
                         // visit, a page with no remembered card), focus is moved into the page
@@ -223,16 +226,21 @@ class TvActivity : ComponentActivity() {
                                     .onFocusChanged { pageFocused = it.hasFocus }
                                     .focusGroup(),
                             ) {
-                                if (top is Route.Browse) {
+                                if (top is Route.LibBrowse) {
+                                    LibBrowseScreen(top.slug, top.title, onOpen = onOpen)
+                                } else if (top is Route.Browse) {
                                     BrowseScreen(top.tabId, home = false, label = top.title, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                 } else when (section) {
-                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
+                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips, onOpenPlatform = { p -> push(Route.LibBrowse(p.slug, p.name)) })
                                     Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.MUSIC -> BrowseScreen(HomeStore.MUSIC_ID, home = false, label = "Music", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.CATEGORIES -> CategoriesScreen(
                                         onOpenTab = { openTab(it) },
                                         onMidnight = { t -> if (TvPrefs.midnightUnlocked) openTab(t) else askPinFor = t },
+                                    )
+                                    Route.Section.LIBRARY -> LibraryScreen(
+                                        onOpenBrowse = { slug, title -> push(Route.LibBrowse(slug, title)) },
                                     )
                                     Route.Section.CLIPS -> ClipsScreen(onOpen = onOpen)
                                     Route.Section.SEARCH -> SearchScreen(onOpen = onOpen)
@@ -247,7 +255,7 @@ class TvActivity : ComponentActivity() {
                             }
                             SideNav(section, modifier = Modifier.onFocusChanged { navFocused = it.hasFocus }, onSelect = { s ->
                                 navPicks++
-                                if (top is Route.Browse) { stack.clear(); stack.add(Route.Main(s)) }
+                                if (top is Route.Browse || top is Route.LibBrowse) { stack.clear(); stack.add(Route.Main(s)) }
                                 else if (top != Route.Main(s)) stack[stack.lastIndex] = Route.Main(s)
                             })
                         }
@@ -296,6 +304,7 @@ class TvActivity : ComponentActivity() {
         is Route.ClipFeed -> "clipfeed:" + r.railId + ":" + r.at
         is Route.Main -> "main:" + r.section
         is Route.Browse -> "browse:" + r.tabId
+        is Route.LibBrowse -> "libbrowse:" + r.slug
         is Route.Detail -> "detail:" + r.card.mbId + ":" + r.card.id
         is Route.Player -> "player:" + r.request.card.mbId + ":" + r.request.season + ":" + r.request.episode
     }
