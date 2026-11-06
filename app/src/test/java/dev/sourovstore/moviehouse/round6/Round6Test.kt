@@ -115,18 +115,18 @@ class Round6Test {
 
     @Test fun wholeFileAsNoteGivesItsNewestRelease() {
         val doc = repoFile("release/whatsnew.json").readText()
-        assertEquals(75, notesAsRelease(doc)?.versionCode)
+        assertEquals(76, notesAsRelease(doc)?.versionCode)
     }
 
     @Test fun release61IsDescribedForEveryOldPhone() {
         val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
         val doc = json.decodeFromString<WhatsNewDoc>(repoFile("release/whatsnew.json").readText())
         val v = repoFile("version.properties").readText()
-        assertTrue(v.contains("versionCode=75")); assertTrue(v.contains("versionName=1.2.53"))
-        // The update page of a 1.2.4 (26) or 1.2.43 (65) phone asks for the latest (75, 2026-10-31).
-        val r = pickRelease(doc, 75)
-        assertEquals(75, r?.versionCode)
-        assertEquals("1.2.53", r?.versionName)
+        assertTrue(v.contains("versionCode=76")); assertTrue(v.contains("versionName=1.2.54"))
+        // The update page of a 1.2.4 (26) or 1.2.43 (65) phone asks for the latest (76, 2026-11-06).
+        val r = pickRelease(doc, 76)
+        assertEquals(76, r?.versionCode)
+        assertEquals("1.2.54", r?.versionName)
         assertTrue(r!!.highlights.size in 6..12)
         val banned = listOf("admin", "endpoint", "fallback", " D1", " KV", "worker", "versionCode", "bug", "fixed")
         r.highlights.forEach { h ->
