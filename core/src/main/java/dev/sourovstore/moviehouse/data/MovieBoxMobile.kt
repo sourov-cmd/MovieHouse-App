@@ -684,6 +684,11 @@ object MovieBoxMobile {
         val j = JSONObject(cfg.clientInfo.toString())
         // Always ours, never the recipe's: see above.
         j.put("device_id", deviceId())
+        // The app asks in English, always. Their answers localise their own labels
+        // (genre names first of all) to this language, the app's UI is English-only,
+        // and a recipe served for one night's experiment once talked real phones
+        // into Bengali labels (2026-11-07). No recipe may do that again.
+        j.put("system_language", "en")
         return j.toString()
     }
 
