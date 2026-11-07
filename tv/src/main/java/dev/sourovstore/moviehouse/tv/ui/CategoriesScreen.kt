@@ -48,11 +48,11 @@ private data class TileLook(val icon: ImageVector? = null, val glyph: String? = 
 
 private fun lookOf(id: String): TileLook = when (id) {
     "anime" -> TileLook(TvIcons.Sparkle, tint = Color(0xFF8E7CFF))
-    "indian" -> TileLook(glyph = "\u092D\u093E", tint = Color(0xFFFF9F43))       // भा
-    "hindi" -> TileLook(glyph = "\u0939\u093F", tint = Color(0xFFFFB86B))        // हि
-    "bengali" -> TileLook(glyph = "\u09AC\u09BE\u0982", tint = Color(0xFF2ED47A)) // বাং
-    "tamil" -> TileLook(glyph = "\u0BA4", tint = Color(0xFFFF6B8B))              // த
-    "telugu" -> TileLook(glyph = "\u0C24\u0C46", tint = Color(0xFF4FC3F7))        // తె
+    "indian" -> TileLook(glyph = "IN", tint = Color(0xFFFF9F43))       // भा
+    "hindi" -> TileLook(glyph = "HI", tint = Color(0xFFFFB86B))        // हि
+    "bengali" -> TileLook(glyph = "BN", tint = Color(0xFF2ED47A)) // বাং
+    "tamil" -> TileLook(glyph = "TA", tint = Color(0xFFFF6B8B))              // த
+    "telugu" -> TileLook(glyph = "TE", tint = Color(0xFF4FC3F7))        // తె
     "lang" -> TileLook(TvIcons.Globe, tint = Color(0xFF64B5F6))
     "kids" -> TileLook(TvIcons.Balloon, tint = Color(0xFFFFD54F))
     "education" -> TileLook(TvIcons.Cap, tint = Color(0xFF81C784))
