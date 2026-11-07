@@ -11,21 +11,6 @@
   },
   "releases": [
     {
-      "versionCode": 79,
-      "versionName": "1.2.57",
-      "date": "2026-11-07",
-      "highlights": [
-        {
-          "title": "English everywhere",
-          "body": "Every label, tile and page in the app reads in clean English, the same on your phone and on TV."
-        },
-        {
-          "title": "Cleaner titles",
-          "body": "Titles across the library are tidied up, so what you see is always the title itself, neat and readable."
-        }
-      ]
-    },
-    {
       "versionCode": 76,
       "versionName": "1.2.54",
       "date": "2026-11-06",
