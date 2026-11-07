@@ -11,6 +11,37 @@
   },
   "releases": [
     {
+      "versionCode": 79,
+      "versionName": "1.2.57",
+      "date": "2026-11-07",
+      "highlights": [
+        {
+          "title": "English everywhere",
+          "body": "Every label in the app reads in English, from the home hero down to the smallest caption."
+        },
+        {
+          "title": "Genres in English",
+          "body": "Drama, Action, Comedy: the kind of title you are browsing is always named in English."
+        },
+        {
+          "title": "Cleaner library titles",
+          "body": "Library titles were tidied up, so a title shows as just the title, neat and easy to read."
+        },
+        {
+          "title": "English that stays",
+          "body": "The app itself now holds the English rule, so your labels stay in English for good."
+        },
+        {
+          "title": "TV tiles in plain letters",
+          "body": "In the companion TV update, the language tiles now read IN, HI, BN, TA and TE."
+        },
+        {
+          "title": "Everything where you left it",
+          "body": "Your list, your history and your downloads are exactly as they were. Only the words got cleaner."
+        }
+      ]
+    },
+    {
       "versionCode": 76,
       "versionName": "1.2.54",
       "date": "2026-11-06",
