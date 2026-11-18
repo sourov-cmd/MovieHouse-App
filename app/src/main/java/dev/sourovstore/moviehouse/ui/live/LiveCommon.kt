@@ -165,21 +165,23 @@ fun LiveDotText(fontSize: Float = 12f) {
 @Composable
 fun IconBroadcast(size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        drawCircle(color = tint, radius = size.width * 0.09f, center = Offset(cx, cy))
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        drawCircle(color = tint, radius = w * 0.09f, center = Offset(cx, cy))
         for (r in listOf(0.26f, 0.42f)) {
             drawArc(
                 color = tint, startAngle = -55f, sweepAngle = 110f, useCenter = false,
-                topLeft = Offset(cx - size.width * r, cy - size.width * r),
-                size = androidx.compose.ui.geometry.Size(size.width * r * 2, size.width * r * 2),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.07f, cap = StrokeCap.Round),
+                topLeft = Offset(cx - w * r, cy - w * r),
+                size = androidx.compose.ui.geometry.Size(w * r * 2, w * r * 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.07f, cap = StrokeCap.Round),
             )
             drawArc(
                 color = tint, startAngle = 125f, sweepAngle = 110f, useCenter = false,
-                topLeft = Offset(cx - size.width * r, cy - size.width * r),
-                size = androidx.compose.ui.geometry.Size(size.width * r * 2, size.width * r * 2),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.07f, cap = StrokeCap.Round),
+                topLeft = Offset(cx - w * r, cy - w * r),
+                size = androidx.compose.ui.geometry.Size(w * r * 2, w * r * 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.07f, cap = StrokeCap.Round),
             )
         }
     }
@@ -189,8 +191,8 @@ fun IconBroadcast(size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color = Color
 @Composable
 fun IconTvGlyph(size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
-        val w = size.width
-        val h = size.height
+        val w = this.size.width
+        val h = this.size.height
         val stroke = w * 0.08f
         drawLine(tint, Offset(w * 0.32f, h * 0.30f), Offset(w * 0.16f, h * 0.06f), strokeWidth = stroke, cap = StrokeCap.Round)
         drawLine(tint, Offset(w * 0.68f, h * 0.30f), Offset(w * 0.84f, h * 0.06f), strokeWidth = stroke, cap = StrokeCap.Round)
