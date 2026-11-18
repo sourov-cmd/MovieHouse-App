@@ -29,7 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.R
-import dev.sourovstore.moviehouse.data.LIVE_TV_AVAILABLE
 import dev.sourovstore.moviehouse.data.LiveEvent
 import dev.sourovstore.moviehouse.data.liveClock
 import dev.sourovstore.moviehouse.data.liveStartsInText
@@ -45,15 +44,15 @@ import kotlinx.coroutines.delay
  * =====================================================================
  * A round badge beside the search box — an image in a circle, the way the
  * platforms do it — turning over between LIVE SPORTS and LIVE TV so both are
- * known to live behind the one door. The turn-over starts only when Live TV
- * really exists inside; until then the badge rests on Sports, because a door
- * must never promise a room that is not there.
+ * known to live behind the one door. The owner decided (2026-11-18) that the
+ * turn-over runs from the very first build: Live TV is coming to this same
+ * door, the test builds are his alone, and nothing is released to users
+ * until Live TV is really inside.
  */
 @Composable
 fun LiveEntryBadge(onOpenLive: () -> Unit) {
     var tvSide by remember { mutableStateOf(false) }
-    LaunchedEffect(LIVE_TV_AVAILABLE) {
-        if (!LIVE_TV_AVAILABLE) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         while (true) {
             delay(3500)
             tvSide = !tvSide

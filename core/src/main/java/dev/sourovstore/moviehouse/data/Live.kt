@@ -22,7 +22,8 @@ import java.util.TimeZone
  * renders them in the viewer's own timezone.
  */
 
-/** Live TV joins this same hub when a source exists; the Home entry pill starts alternating then. */
+/** Live TV joins this same hub when a source exists; until then the hub's TV tab shows its placeholder.
+ *  (The Home badge alternates Sports/TV from the start — owner's call, 2026-11-18; release waits for TV.) */
 const val LIVE_TV_AVAILABLE = false
 
 @Serializable
