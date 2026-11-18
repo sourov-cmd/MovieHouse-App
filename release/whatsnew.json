@@ -22,6 +22,26 @@
         {
           "title": "One home for everything live",
           "body": "Live, upcoming and finished matches, countdowns and highlights, all under the Live pill on your home screen."
+        },
+        {
+          "title": "Every channel, exactly as listed",
+          "body": "Tap a match and pick from its own channel list, the same servers listed for that match and no other."
+        },
+        {
+          "title": "Switch channels while you watch",
+          "body": "Change channel mid-match from the chips under the player, without leaving the match."
+        },
+        {
+          "title": "Full screen and picture in picture",
+          "body": "Go full screen for the big-match feel, or shrink the match into a floating window and keep browsing."
+        },
+        {
+          "title": "Countdowns to kick-off",
+          "body": "Upcoming matches show their start time in your own time zone and a live countdown to the start."
+        },
+        {
+          "title": "Highlights after the match",
+          "body": "Catch up afterwards with the highlights section inside the Live hub."
         }
       ]
     },
