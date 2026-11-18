@@ -307,7 +307,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-36 build-tools;36.0.0 platform-tools emulator system-images;android-34;google_apis;x86_64"
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
 
       - name: Decode release keystore
         id: keystore
@@ -358,6 +358,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash ops/emu_drive.sh
+          pre-emulator-launch-script: |
+            grep -i 'partition' "$HOME/.android/avd/test.avd/config.ini" || true
+            sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=2048M/' "$HOME/.android/avd/test.avd/config.ini"
+            grep -q '^disk.dataPartition.size=' "$HOME/.android/avd/test.avd/config.ini" || echo 'disk.dataPartition.size=2048M' >> "$HOME/.android/avd/test.avd/config.ini"
+            grep -i 'partition' "$HOME/.android/avd/test.avd/config.ini" || true
+            df -h /home/runner
 
       - name: Publish screenshots to the ci-emu-shots branch
         if: always()
