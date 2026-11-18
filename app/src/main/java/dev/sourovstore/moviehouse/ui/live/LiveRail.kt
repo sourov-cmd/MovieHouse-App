@@ -80,30 +80,39 @@ fun LiveEntryBadge(onOpenLive: () -> Unit) {
 @Composable
 fun LiveNoticeBanner() {
     val state = rememberLiveFeed()
-    val notice = state.feed?.notice?.trim().orEmpty()
-    val ctx = LocalContext.current
-    var dismissed by rememberSaveable {
-        mutableStateOf(ctx.getSharedPreferences("live_notice", 0).getString("dismissed", "") ?: "")
+    val raw = state.feed?.notice?.trim().orEmpty()
+    // The notice is the app's status line while a problem lasts (owner, 2026-11-18):
+    // it tells users plainly what is not working so nobody blames their phone or
+    // gives up on the app. There is deliberately NO dismiss button — a user who
+    // swiped it away on day one would meet the same broken video on day three and
+    // think the app is simply broken. It lives exactly as long as the problem
+    // does: clear the text at the gateway and it vanishes for everyone at once.
+    // Several short lines can ride in the one field, separated by "||"; they
+    // take turns, the way the website's notice cycles.
+    val lines = remember(raw) { raw.split("||").map { it.trim() }.filter { it.isNotBlank() } }
+    if (lines.isEmpty()) return
+    var idx by remember(lines) { mutableStateOf(0) }
+    LaunchedEffect(lines) {
+        if (lines.size < 2) return@LaunchedEffect
+        while (true) {
+            delay(6000)
+            idx = (idx + 1) % lines.size
+        }
     }
-    if (notice.isBlank() || dismissed == notice) return
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp)
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp)
             .clip(RoundedCornerShape(9.dp)).background(Color(0xFF2A1416))
-            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(MhRed))
         Spacer(Modifier.width(9.dp))
-        Text(
-            notice, color = Color(0xFFF3D9DB), fontSize = 12.5.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-        )
-        Box(
-            Modifier.clickable {
-                dismissed = notice
-                ctx.getSharedPreferences("live_notice", 0).edit().putString("dismissed", notice).apply()
-            }.padding(8.dp),
-        ) { IconClose(14.dp, MhTextSecondary) }
+        Crossfade(targetState = lines[idx], animationSpec = tween(400), label = "live-notice") { line ->
+            Text(
+                line, color = Color(0xFFF3D9DB), fontSize = 12.5.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
