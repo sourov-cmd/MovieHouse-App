@@ -1,9 +1,11 @@
 package dev.sourovstore.moviehouse.ui.live
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.util.Base64
 import android.view.SurfaceView
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +36,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
@@ -47,15 +49,20 @@ import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.sourovstore.moviehouse.data.Api
-import dev.sourovstore.moviehouse.data.LiveEvent
-import dev.sourovstore.moviehouse.data.LiveFeed
 import dev.sourovstore.moviehouse.data.LiveServer
+import dev.sourovstore.moviehouse.data.LiveServerRef
 import dev.sourovstore.moviehouse.data.liveClock
-import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.data.liveDateText
+import dev.sourovstore.moviehouse.data.liveStartsInText
+import dev.sourovstore.moviehouse.data.liveTimeText
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconExpand
+import dev.sourovstore.moviehouse.ui.common.IconGear
+import dev.sourovstore.moviehouse.ui.common.IconPause
 import dev.sourovstore.moviehouse.ui.common.IconPipOut
 import dev.sourovstore.moviehouse.ui.common.IconPlay
+import dev.sourovstore.moviehouse.ui.common.IconShare
+import dev.sourovstore.moviehouse.ui.common.IconSkip
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
@@ -64,21 +71,46 @@ import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
- * THE LIVE PLAYER (owner, 2026-11-18) — deliberately NOT the film player.
+ * THE LIVE PLAYER (owner, 2026-11-18, second build — laid out after the source
+ * app's own player page, in MovieHouse branding)
  * =====================================================================
- * A live event has no episodes, no resume point and nothing to seek through:
- * it has channels. Opening one asks the gateway for that event's own servers
- * (its own links file, fetched at tap time), offers them in a picker when
- * there is more than one — the reference app's own flow — and keeps them as
- * chips under the picture so the viewer can change channel mid-play without
- * leaving the page. Full screen and the floating window work the same way
- * they do for films.
+ * The picture sits at the very top of the page, directly under the status bar —
+ * no header eats the space above it. A tap on a match NEVER starts a channel on
+ * its own: the channel picker opens first, exactly as the source app does, and
+ * playback begins with the channel the viewer picked (a match with a single
+ * channel has nothing to pick, so it starts at once). The picked channel's
+ * chips stay under the picture for mid-play switching; the gear reopens the
+ * picker.
  *
- * Streams are DASH with ClearKey, or plain HLS. ClearKey is answered locally
- * (LocalMediaDrmCallback with the key the gateway handed over for this event);
- * no licence server is involved.
+ * The controls live ON the picture and behave like the source app's: they
+ * appear on a tap and go away on their own after a few seconds, leaving the
+ * picture clean — the small red Live word among them, never a slab. The thin
+ * progress line is there to be seen, not dragged: a live stream has no place
+ * to seek to. Buffering always shows its spinner; a wait is never silent.
+ *
+ * If the playing channel fails — or stalls before its first frame — the next
+ * channel of the SAME match takes over on its own, and so on down the list.
+ * A channel that is playing is never touched.
+ *
+ * Back: from full screen it returns to the small picture; from the small
+ * picture it floats the match (PiP) and the page stays exactly as it was, so
+ * expanding the window lands back on this same screen; the phone's Home
+ * button floats it too, through the same Frontmost door the film player uses.
+ * The X in the controls is the way out for good.
+ *
+ * Streams are DASH with ClearKey, or plain HLS; some channels demand a
+ * User-Agent or a Referer, and a few hand over a resolver recipe instead of a
+ * link — all three are honoured, from that event's own links file.
  */
 @Composable
 fun LivePlayerScreen(
@@ -94,48 +126,112 @@ fun LivePlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val now = rememberLiveNow()
+    val feedState = rememberLiveFeed()
 
-    // The event on screen. Another live row below can replace it in place.
+    // The event on screen. Another row below can replace it in place.
     var curLinks by remember { mutableStateOf(links) }
     var curTitle by remember { mutableStateOf(title) }
-    var curSub by remember { mutableStateOf(sub) }
     var curStart by remember { mutableStateOf(startUtc) }
     var curEnd by remember { mutableStateOf(endUtc) }
+    val feedEvent = feedState.feed?.events?.firstOrNull { it.links == curLinks }
+        ?: feedState.feed?.highlights?.firstOrNull { it.links == curLinks }
+    val effStart = feedEvent?.startUtc?.takeIf { it > 0 } ?: curStart
+    val effEnd = feedEvent?.endUtc?.takeIf { it > 0 } ?: curEnd
+    val status = feedEvent?.statusAt(now) ?: when {
+        effStart > 0 && now < effStart -> "upcoming"
+        effEnd > 0 && now > effEnd -> "finished"
+        else -> "live"
+    }
 
     var servers by remember { mutableStateOf<List<LiveServer>?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<LiveServer?>(null) }
-    var showPicker by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableStateOf(0) }
+    val selectedIdxState = remember { mutableStateOf<Int?>(null) }
+    var selectedIdx by selectedIdxState
+    val triedState = remember { mutableStateOf<MutableSet<Int>>(mutableSetOf()) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(curLinks) {
+    LaunchedEffect(curLinks, status, reloadTick) {
+        if (status == "upcoming") {
+            servers = null
+            selectedIdx = null
+            return@LaunchedEffect
+        }
         servers = null
-        selected = null
+        selectedIdx = null
+        triedState.value = mutableSetOf()
         loadFailed = false
+        switching = false
         runCatching { Api.livePlay(curLinks) }
             .onSuccess { play ->
                 servers = play.servers
-                selected = play.servers.firstOrNull()
-                showPicker = play.servers.size > 1
-                if (play.servers.isEmpty()) loadFailed = true
+                when {
+                    play.servers.isEmpty() -> loadFailed = true
+                    play.servers.size == 1 -> selectedIdx = 0
+                    else -> pickerOpen = true
+                }
             }
             .onFailure { loadFailed = true }
     }
 
-    // ---- the player itself, rebuilt for each channel (a channel change is a new stream) ----
-    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    fun pickChannel(i: Int, manual: Boolean) {
+        if (manual) triedState.value.remove(i)
+        selectedIdx = i
+        pickerOpen = false
+        switching = false
+    }
+
+    // ---- resolve the chosen channel's real URL (a resolver recipe when it carries one) ----
+    var resolvedUrl by remember { mutableStateOf<String?>(null) }
+    var readyForSelection by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIdx, servers) {
+        resolvedUrl = null
+        readyForSelection = false
+        val s = servers?.getOrNull(selectedIdx ?: -1) ?: return@LaunchedEffect
+        resolvedUrl = resolveLiveUrl(s)
+    }
+
+    // ---- the player, rebuilt for each channel ----
+    val playerState = remember { mutableStateOf<ExoPlayer?>(null) }
+    var player by playerState
     var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
-    var buffering by remember { mutableStateOf(true) }
+    var buffering by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf(false) }
-    DisposableEffect(selected) {
-        val s = selected
-        if (s == null) {
-            player = null
+    var progress by remember { mutableStateOf(0f) }
+    val serversRef = rememberUpdatedState(servers)
+    val selectedRef = rememberUpdatedState(selectedIdx)
+
+    fun advanceAfterFailure() {
+        val list = serversRef.value.orEmpty()
+        val cur = selectedRef.value ?: return
+        triedState.value.add(cur)
+        val next = list.indices.firstOrNull { it !in triedState.value }
+        if (next != null) {
+            switching = true
+            selectedIdxState.value = next
+        } else {
+            playError = true
+            buffering = false
+            switching = false
+        }
+    }
+    val advanceRef = rememberUpdatedState { advanceAfterFailure() }
+
+    DisposableEffect(selectedIdx, resolvedUrl) {
+        val s = servers?.getOrNull(selectedIdx ?: -1)
+        val url = resolvedUrl
+        if (s == null || url == null) {
             return@DisposableEffect onDispose { }
         }
         playError = false
         buffering = true
-        val headers = if (s.ua.isNotBlank()) mapOf("User-Agent" to s.ua) else emptyMap()
+        val headers = buildMap {
+            if (s.ua.isNotBlank()) put("User-Agent", s.ua)
+            if (s.referer.isNotBlank()) put("Referer", s.referer)
+        }
         val dsFactory = DefaultDataSource.Factory(context, httpFactory(headers))
         val msFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dsFactory)
         var drm: DefaultDrmSessionManager? = null
@@ -151,18 +247,21 @@ fun LivePlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) playError = false
+                if (state == Player.STATE_READY) {
+                    playError = false
+                    readyForSelection = true
+                    switching = false
+                }
             }
             override fun onIsPlayingChanged(on: Boolean) { isPlaying = on }
             override fun onPlayerError(error: PlaybackException) {
-                playError = true
-                buffering = false
+                advanceRef.value()
             }
         }
         p.addListener(listener)
         p.setMediaItem(
             MediaItem.Builder()
-                .setUri(s.url)
+                .setUri(url)
                 .setMimeType(declaredMime(if (s.isDash) "dash" else "hls", null))
                 .build(),
         )
@@ -177,6 +276,51 @@ fun LivePlayerScreen(
             drmRef?.release()
             if (player === p) player = null
         }
+    }
+
+    // A channel that buffers before its first frame for too long is a failed channel.
+    LaunchedEffect(selectedIdx, buffering, readyForSelection) {
+        if (selectedIdx != null && buffering && !readyForSelection) {
+            delay(15_000)
+            if (buffering && !readyForSelection && selectedIdx != null) advanceAfterFailure()
+        }
+    }
+
+    // The progress line + the controls' clock, once a second while a channel is chosen.
+    LaunchedEffect(selectedIdx) {
+        while (true) {
+            val p = playerState.value
+            if (p != null && p.duration > 0) {
+                progress = (p.currentPosition.toFloat() / p.duration.toFloat()).coerceIn(0f, 1f)
+            } else {
+                progress = 1f
+            }
+            delay(1000)
+        }
+    }
+
+    // Keep the screen awake while a match is playing.
+    LaunchedEffect(isPlaying) {
+        val a = activity ?: return@LaunchedEffect
+        if (isPlaying) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // The floating window's controls are ours while this page is up (the film
+    // player's own door — Home floats the match too, not only the PiP button).
+    DisposableEffect(player) {
+        val p = player
+        if (p == null) return@DisposableEffect onDispose { }
+        val ctrl = object : Pip.Frontmost.Controls {
+            override val playing: Boolean get() = p.isPlaying
+            override val aspect: Float get() = 16f / 9f
+            override val started: Boolean get() = true
+            override val wantsToPlay: Boolean get() = p.playWhenReady
+            override fun playPause() { if (p.isPlaying) p.pause() else p.play() }
+            override fun nudge(ms: Long) { p.seekTo((p.currentPosition + ms).coerceAtLeast(0L)) }
+        }
+        Pip.Frontmost.fullscreen = ctrl
+        onDispose { if (Pip.Frontmost.fullscreen === ctrl) Pip.Frontmost.fullscreen = null }
     }
 
     // ---- full screen: landscape, bars away; leaving restores both ----
@@ -196,19 +340,36 @@ fun LivePlayerScreen(
     DisposableEffect(Unit) {
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView).show(WindowInsetsCompat.Type.systemBars()) }
+            activity?.let {
+                WindowInsetsControllerCompat(it.window, it.window.decorView).show(WindowInsetsCompat.Type.systemBars())
+                it.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(controlsVisible, isPlaying) {
+        if (controlsVisible && isPlaying) {
+            delay(3200)
+            controlsVisible = false
+        }
+    }
+
     BackHandler {
-        if (fullscreen) fullscreen = false else onBack()
+        when {
+            fullscreen -> fullscreen = false
+            selectedIdx != null && !playError -> {
+                if (!Pip.enter(context, 16f / 9f)) onBack()
+            }
+            else -> onBack()
+        }
     }
 
     val inPip = Pip.active
-    val now = rememberLiveNow()
-    val isLive = curStart > 0 && now >= curStart && (curEnd <= 0 || now <= curEnd)
+    val selectedServer = servers?.getOrNull(selectedIdx ?: -1)
 
     @Composable
-    fun Surface(modifier: Modifier) {
+    fun VideoArea(modifier: Modifier) {
         Box(modifier.background(Color.Black)) {
             AndroidView(
                 factory = { ctx ->
@@ -223,234 +384,278 @@ fun LivePlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            // Tap toggles play/pause; the middle button shows the state honestly.
-            Box(
-                Modifier.fillMaxSize().clickable {
-                    player?.let { if (it.isPlaying) it.pause() else it.play() }
-                },
-            )
-            if (!isPlaying && !playError && selected != null) {
-                Box(
-                    Modifier.align(Alignment.Center).size(62.dp).clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .clickable { player?.play() },
-                    contentAlignment = Alignment.Center,
+            // One tap layer: a tap shows or hides the controls, nothing else.
+            Box(Modifier.fillMaxSize().clickable { controlsVisible = !controlsVisible })
+
+            // Buffering is always honest, controls or no controls.
+            if ((buffering || (selectedIdx != null && resolvedUrl == null)) && !playError) {
+                Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (buffering) CircularProgressIndicator(color = MhRed, modifier = Modifier.size(30.dp))
-                    else IconPlay(28.dp, Color.White)
+                    CircularProgressIndicator(color = MhRed, modifier = Modifier.size(38.dp), strokeWidth = 3.dp)
+                    if (switching) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Switching channel…", color = Color.White, fontSize = 12.5.sp)
+                    }
                 }
             }
+
+            if (status == "upcoming") {
+                Column(
+                    Modifier.align(Alignment.Center).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("This match has not started yet", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    feedEvent?.let { e ->
+                        Text(
+                            liveStartsInText(e, now) + " · " + liveTimeText(e.startUtc) + " · " + liveDateText(e.startUtc),
+                            color = MhTextSecondary, fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        NotifyBell(e, 24.dp)
+                    }
+                }
+            } else if (selectedIdx == null && servers != null && !loadFailed && !pickerOpen) {
+                Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(9.dp)).background(MhRed)
+                            .clickable { pickerOpen = true }
+                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                    ) {
+                        Text("Pick a channel", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             if (playError) {
                 Column(
                     Modifier.align(Alignment.Center).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("This channel could not play", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(10.dp))
+                    Text("These channels could not play", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Your connection may be slow, or the channels are down right now.", color = MhTextSecondary, fontSize = 12.5.sp)
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "Retry",
-                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MhRed)
+                        Box(
+                            Modifier.clip(RoundedCornerShape(7.dp)).background(MhRed)
                                 .clickable {
                                     playError = false
-                                    player?.prepare()
-                                    player?.play()
+                                    triedState.value = mutableSetOf()
+                                    reloadTick++
                                 }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                        val list = servers.orEmpty()
-                        val idx = list.indexOf(selected)
-                        if (idx >= 0 && idx < list.lastIndex) {
-                            Text(
-                                "Next channel",
-                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MhCard)
-                                    .clickable { selected = list[idx + 1]; showPicker = false }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                            )
-                        }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        ) { Text("Retry", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                        Box(
+                            Modifier.clip(RoundedCornerShape(7.dp)).background(MhCard)
+                                .clickable { pickerOpen = true }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        ) { Text("Channels", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
-            // Corner controls: PiP and full screen, the same pair the film player offers.
-            if (!inPip) {
+
+            // The controls: on the picture, gone on their own (owner, 2026-11-18).
+            if (controlsVisible && !inPip && status != "upcoming") {
+                // top row
                 Row(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Modifier.align(Alignment.TopStart).fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (status == "live") {
+                        LiveDotText(12.5f)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        curTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.clickable { pickerOpen = true }.padding(7.dp)) { IconGear(19.dp, Color.White) }
+                    Box(Modifier.clickable { Pip.enter(context, 16f / 9f) }.padding(7.dp)) { IconPipOut(19.dp, Color.White) }
+                    Box(Modifier.clickable { fullscreen = !fullscreen }.padding(7.dp)) { IconExpand(19.dp, Color.White) }
+                    Box(
+                        Modifier.clickable {
+                            player?.stop()
+                            onBack()
+                        }.padding(7.dp),
+                    ) { IconClose(17.dp, Color.White) }
+                }
+                // centre transport
+                if (selectedIdx != null && !playError) {
+                    Row(
+                        Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    ) {
+                        Box(
+                            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                .clickable { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) } },
+                            contentAlignment = Alignment.Center,
+                        ) { IconSkip(26.dp, Color.White, back = true) }
+                        Box(
+                            Modifier.size(58.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                                .clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isPlaying) IconPause(26.dp, Color.White) else IconPlay(26.dp, Color.White)
+                        }
+                        Box(
+                            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                .clickable { player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) } },
+                            contentAlignment = Alignment.Center,
+                        ) { IconSkip(26.dp, Color.White, back = false) }
+                    }
+                }
+                // the line that is seen, not dragged
+                Box(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
+                        .background(Color.White.copy(alpha = 0.25f)),
                 ) {
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                            .clickable { Pip.enter(context, 16f / 9f) },
-                        contentAlignment = Alignment.Center,
-                    ) { IconPipOut(18.dp, Color.White) }
-                    Box(
-                        Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                            .clickable { fullscreen = !fullscreen },
-                        contentAlignment = Alignment.Center,
-                    ) { IconExpand(18.dp, Color.White) }
+                        Modifier.fillMaxWidth(progress).height(3.dp).background(MhRed),
+                    )
                 }
-            }
-            if (isLive && !inPip) {
-                Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { LiveBadge() }
+                if (fullscreen) {
+                    // In full screen the channel chips ride on the picture, at its top.
+                    val list = servers.orEmpty()
+                    if (list.size > 1) {
+                        LazyRow(
+                            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 52.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(list.withIndex().toList(), key = { it.index }) { (i, s) ->
+                                ChannelChip(s, i == selectedIdx) { pickChannel(i, manual = true) }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     if (fullscreen || inPip) {
-        Surface(Modifier.fillMaxSize())
+        VideoArea(Modifier.fillMaxSize())
     } else {
         Column(Modifier.fillMaxSize().background(MhBg).padding(top = topInset)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.clickable { onBack() }.padding(10.dp)) { IconBack(22.dp, Color.White) }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        curTitle,
-                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (curSub.isNotBlank()) {
-                        Text(curSub, color = MhTextDim, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The picture first — directly under the status bar, no header above it.
+            VideoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+
+            // Channel chips under the picture: switch mid-play without leaving the page.
+            val list = servers.orEmpty()
+            if (list.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(list.withIndex().toList(), key = { it.index }) { (i, s) ->
+                        ChannelChip(s, i == selectedIdx) { pickChannel(i, manual = true) }
                     }
                 }
-                if (isLive) {
-                    Text(
-                        liveClock(now - curStart),
-                        color = Color(0xFFFF5A63), fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(end = 12.dp),
-                    )
-                }
-            }
-
-            Surface(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-
-            when {
-                servers == null && !loadFailed -> {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(color = MhRed, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else if (status != "upcoming") {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (loadFailed) {
+                        Text("Channels could not be loaded.", color = MhTextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(7.dp)).background(MhRed).clickable { reloadTick++ }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) { Text("Retry", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold) }
+                    } else {
+                        CircularProgressIndicator(color = MhRed, modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
                         Text("Loading channels…", color = MhTextSecondary, fontSize = 13.sp)
                     }
                 }
-                loadFailed -> {
-                    Text(
-                        "Channels could not be loaded. Check your connection and try again.",
-                        color = MhTextSecondary, fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    )
-                }
-                else -> {
-                    val list = servers.orEmpty()
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Channels",
-                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(list, key = { it.name + it.url }) { s ->
-                            ChannelChip(s, s == selected) {
-                                selected = s
-                                showPicker = false
-                            }
-                        }
-                    }
-                    selected?.let { s ->
-                        Text(
-                            "Now playing: ${s.name}",
-                            color = MhTextDim, fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    }
-                }
             }
 
-            // More of the day's matches under the picture, as in the reference app:
-            // another live one swaps in place; the rest show their start.
-            var feed by remember { mutableStateOf<LiveFeed?>(null) }
-            LaunchedEffect(Unit) { runCatching { Api.liveEvents() }.onSuccess { feed = it } }
-            val more = feed?.events.orEmpty().filter { it.links.isNotBlank() && it.links != curLinks }
+            // The two sides, the state of the match, and Share — the source app's own row.
+            feedEvent?.let { e ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TeamFlag(e.teamAFlag, 36.dp, e.teamAName)
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        when (status) {
+                            "live" -> {
+                                LiveDotText(13f)
+                                Spacer(Modifier.height(2.dp))
+                                Text(liveClock(now - effStart), color = MhTextSecondary, fontSize = 12.sp)
+                            }
+                            "upcoming" -> {
+                                Text(liveTimeText(effStart), color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                Text(liveDateText(effStart), color = Color(0xFF35C4DC), fontSize = 11.5.sp)
+                                Text(liveStartsInText(e, now), color = MhTextSecondary, fontSize = 11.sp)
+                            }
+                            else -> Text("Event Finished", color = MhTextDim, fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TeamFlag(e.teamBFlag, 36.dp, e.teamBName)
+                    Spacer(Modifier.width(14.dp))
+                    Box(
+                        Modifier.clickable {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "$curTitle — watch it live on MovieHouse: https://moviehouse.bond")
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share"))
+                        }.padding(6.dp),
+                    ) { IconShare(21.dp, Color.White) }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+            }
+
+            // More of the day, under the picture: another live one swaps in place
+            // through its own picker; an upcoming one shows its start and its bell.
+            val more = feedState.feed?.events.orEmpty().filter { it.links.isNotBlank() && it.links != curLinks }
             if (more.isNotEmpty()) {
                 Text(
                     "More matches",
-                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 14.dp, top = 16.dp, bottom = 4.dp),
+                    color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 8.dp),
                 )
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     items(more, key = { it.links }) { e ->
-                        LiveEventRow(e, now) {
-                            if (e.statusAt(now) == "live") {
-                                curLinks = e.links
-                                curTitle = e.title
-                                curSub = e.category + if (e.eventName.isNotBlank() && e.eventName != e.title) " · " + e.eventName else ""
-                                curStart = e.startUtc
-                                curEnd = e.endUtc
-                            }
+                        LiveEventCard(e, now) {
+                            curLinks = e.links
+                            curTitle = e.title
+                            curStart = e.startUtc
+                            curEnd = e.endUtc
                         }
                     }
-                    item { Spacer(Modifier.height(bottomInset + 24.dp)) }
+                    item { Spacer(Modifier.height(bottomInset + 20.dp)) }
                 }
             } else {
-                Spacer(Modifier.height(bottomInset + 24.dp))
+                Spacer(Modifier.height(bottomInset + 20.dp))
             }
         }
     }
 
-    if (showPicker && servers != null && servers!!.size > 1) {
-        Dialog(onDismissRequest = { showPicker = false }) {
-            Column(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1D21))
-                    .padding(vertical = 10.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Multiple streams available",
-                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(Modifier.clickable { showPicker = false }.padding(4.dp)) {
-                        IconClose(18.dp, Color.White)
-                    }
-                }
-                servers.orEmpty().forEach { s ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable { selected = s; showPicker = false }
-                            .padding(horizontal = 18.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            s.name,
-                            color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (s.tag.isNotBlank()) {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(4.dp)).background(liveColor(s.color))
-                                    .padding(horizontal = 7.dp, vertical = 2.5.dp),
-                            ) {
-                                Text(s.tag, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-        }
+    if (pickerOpen && servers != null && servers!!.size > 1) {
+        ChannelPickerDialog(
+            title = curTitle,
+            servers = servers!!.map { LiveServerRef(it.name, it.tag, it.color) },
+            current = selectedIdx ?: -1,
+            onPick = { pickChannel(it, manual = true) },
+            onDismiss = { pickerOpen = false },
+        )
     }
 }
 
@@ -458,11 +663,15 @@ fun LivePlayerScreen(
 private fun ChannelChip(s: LiveServer, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(8.dp))
-            .background(if (on) MhRed else MhCard)
+            .background(if (on) MhRed else Color(0xFF131B2E))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (on) {
+            LiveEq(color = Color.White)
+            Spacer(Modifier.width(7.dp))
+        }
         Text(
             s.name,
             color = Color.White, fontSize = 12.5.sp,
@@ -473,13 +682,40 @@ private fun ChannelChip(s: LiveServer, on: Boolean, onClick: () -> Unit) {
             Spacer(Modifier.width(7.dp))
             Box(
                 Modifier.clip(RoundedCornerShape(3.dp))
-                    .background(if (on) Color.Black.copy(alpha = 0.35f) else liveColor(s.color))
+                    .background(if (on) Color.Black.copy(alpha = 0.35f) else liveColor(s.color).copy(alpha = 0.2f))
                     .padding(horizontal = 5.dp, vertical = 1.5.dp),
             ) {
-                Text(s.tag, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                Text(
+                    s.tag, color = if (on) Color.White else liveColor(s.color),
+                    fontSize = 9.5.sp, fontWeight = FontWeight.Black,
+                )
             }
         }
     }
+}
+
+/**
+ * A channel's real URL. Most are direct; a few carry a resolver recipe (a small
+ * JSON: ask this address, take the field it names) — ask, take the field, and
+ * fall back to the printed link when the recipe does not answer.
+ */
+private suspend fun resolveLiveUrl(s: LiveServer): String {
+    if (s.tokenApi.isBlank()) return s.url
+    return runCatching {
+        val cfg = Json.parseToJsonElement(s.tokenApi).jsonObject
+        val api = cfg["api"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return s.url
+        val field = cfg["link_key"]?.jsonPrimitive?.content ?: "playback_url"
+        val body = withContext(Dispatchers.IO) {
+            val c = URL(api).openConnection() as HttpURLConnection
+            c.connectTimeout = 8000
+            c.readTimeout = 8000
+            c.inputStream.bufferedReader().use { it.readText() }
+        }
+        val el = runCatching { Json.parseToJsonElement(body) }.getOrNull()
+        el?.jsonObject?.get(field)?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            ?: body.trim().takeIf { it.startsWith("http") }
+            ?: s.url
+    }.getOrDefault(s.url)
 }
 
 /** The ClearKey licence answer, built locally from the gateway's kid/key pair (hex -> base64url JWK). */

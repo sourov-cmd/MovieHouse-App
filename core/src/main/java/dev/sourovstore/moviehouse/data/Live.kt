@@ -28,6 +28,8 @@ const val LIVE_TV_AVAILABLE = false
 @Serializable
 data class LiveFeed(
     val generatedAt: Long = 0,
+    /** A one-line service notice from the gateway ("" when there is none) — the in-app twin of the website's ticker. */
+    val notice: String = "",
     /** Sport name -> icon image URL, the feed's own category icons. */
     val cats: Map<String, String> = emptyMap(),
     val events: List<LiveEvent> = emptyList(),
@@ -88,6 +90,13 @@ data class LiveServer(
     val url: String = "",
     /** The User-Agent the stream's CDN demands, or blank for the player's own. */
     val ua: String = "",
+    /** The Referer the stream's CDN demands (some channels refuse without it), or blank. */
+    val referer: String = "",
+    /**
+     * A resolver recipe some channels carry instead of a direct link: a small JSON that
+     * says where to ask for the real playback URL. Blank for an ordinary direct link.
+     */
+    val tokenApi: String = "",
     val scheme: Int = 0,
     /** ClearKey pair (hex), when the stream is encrypted with it. */
     val kid: String = "",
@@ -126,4 +135,38 @@ fun liveStartText(startUtc: Long): String {
     val f = SimpleDateFormat("h:mm a · EEE d MMM", Locale.US)
     f.timeZone = TimeZone.getDefault()
     return f.format(Date(startUtc))
+}
+
+/** "11:45 PM" in the viewer's own timezone — the centre line of an upcoming card. */
+fun liveTimeText(startUtc: Long): String {
+    if (startUtc <= 0L) return ""
+    val f = SimpleDateFormat("h:mm a", Locale.US)
+    f.timeZone = TimeZone.getDefault()
+    return f.format(Date(startUtc))
+}
+
+/** "18/11/2026" in the viewer's own timezone, the way the source app shows it under the time. */
+fun liveDateText(startUtc: Long): String {
+    if (startUtc <= 0L) return ""
+    val f = SimpleDateFormat("dd/MM/yyyy", Locale.US)
+    f.timeZone = TimeZone.getDefault()
+    return f.format(Date(startUtc))
+}
+
+/** "Starts in 5 hours" — coarse on purpose, matching the source app; minutes under the hour, days past two. */
+fun liveStartsInText(e: LiveEvent, now: Long): String {
+    val d = e.startUtc - now
+    return when {
+        d <= 0L -> "Starting now"
+        d >= 172_800_000L -> "Starts in ${d / 86_400_000L} days"
+        d >= 3_600_000L -> {
+            val h = d / 3_600_000L
+            if (h == 1L) "Starts in 1 hour" else "Starts in $h hours"
+        }
+        d >= 60_000L -> {
+            val m = d / 60_000L
+            if (m == 1L) "Starts in 1 min" else "Starts in $m mins"
+        }
+        else -> "Starts in under a minute"
+    }
 }

@@ -159,6 +159,16 @@
             android:name=".notify.PromoDismissed"
             android:exported="false" />
 
+        <!-- Live-match reminders (owner, 2026-11-18 — see ui.live.LiveNotify): the two
+             alarms a Notify bell sets, re-armed after a reboot. -->
+        <receiver
+            android:name=".ui.live.LiveNotifyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <!-- ডাউনলোড করা APK ইনস্টল করার জন্য নিজস্ব provider; বাইরের কেউ পড়তে পারে না -->
         <provider
             android:name="androidx.core.content.FileProvider"

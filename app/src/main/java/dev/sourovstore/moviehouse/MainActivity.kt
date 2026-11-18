@@ -323,6 +323,14 @@ class MainActivity : ComponentActivity() {
             dev.sourovstore.moviehouse.share.ShareLink.pending = it
             intent.data = null
         }
+        // A live-match reminder was tapped: that match's page, once the shell is up
+        // (see ui.live.LiveNotify).
+        intent.getStringExtra(dev.sourovstore.moviehouse.ui.live.LiveNotify.EXTRA_LINKS)?.let { links ->
+            val t = intent.getStringExtra(dev.sourovstore.moviehouse.ui.live.LiveNotify.EXTRA_TITLE) ?: ""
+            dev.sourovstore.moviehouse.ui.live.LiveNav.pending = links to t
+            intent.removeExtra(dev.sourovstore.moviehouse.ui.live.LiveNotify.EXTRA_LINKS)
+            intent.removeExtra(dev.sourovstore.moviehouse.ui.live.LiveNotify.EXTRA_TITLE)
+        }
         // The TV's QR was scanned with any camera (or the link page's "Open it in the app"):
         // the "Sign in on TV" page with that code, once the shell is up — after the usual
         // sign-in if the phone is not signed in yet (see TvLink).
@@ -389,6 +397,12 @@ class MainActivity : ComponentActivity() {
         // আর নতুন OTP মেইল লাগে না।
         AdminApi.init(applicationContext)
         Connectivity.init(applicationContext)
+        // Live-match reminders the viewer asked for are re-armed on every start, so an
+        // app update (which clears alarms) never silently drops one (see ui.live.LiveNotify).
+        runCatching {
+            dev.sourovstore.moviehouse.ui.live.LiveNotify.all(applicationContext)
+                .forEach { dev.sourovstore.moviehouse.ui.live.LiveNotify.schedule(applicationContext, it) }
+        }
         // ডাউনলোডের ইঞ্জিন অ্যাপ চালুর সময়েই দাঁড়ায়: অর্ধেক হয়ে থাকা ট্রান্সফার
         // নিজে থেকেই আবার চলতে শুরু করে, আর শেল্ফ সঙ্গে সঙ্গে সত্যিকারের তালিকা দেখায়।
         runCatching {
@@ -688,6 +702,13 @@ class MainActivity : ComponentActivity() {
                     if (stack.last() != Screen.Shell) return@LaunchedEffect
                     dev.sourovstore.moviehouse.tvlink.TvLink.pending = null
                     push(Screen.TvSignIn(c))
+                }
+                // A live-match reminder was tapped: that match's own page (see ui.live.LiveNotify).
+                LaunchedEffect(dev.sourovstore.moviehouse.ui.live.LiveNav.pending, stack.last()) {
+                    val c = dev.sourovstore.moviehouse.ui.live.LiveNav.pending ?: return@LaunchedEffect
+                    if (stack.last() != Screen.Shell) return@LaunchedEffect
+                    dev.sourovstore.moviehouse.ui.live.LiveNav.pending = null
+                    push(Screen.LiveWatch(c.first, c.second, "", null, 0, 0))
                 }
                 LaunchedEffect(WidgetNav.title, stack.last()) {
                     val want = WidgetNav.title ?: return@LaunchedEffect

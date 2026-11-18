@@ -35,9 +35,11 @@ object Api {
      * the gateway allows; `private` answers (home) stay on this device only.
      */
     @Volatile private var cache: okhttp3.Cache? = null
+    @Volatile private var liveFeedFile: java.io.File? = null
 
     /** Called from Settings.init, i.e. before the first request on phone and TV alike. */
     fun init(ctx: android.content.Context) {
+        liveFeedFile = runCatching { java.io.File(ctx.cacheDir, "live_feed_last.json") }.getOrNull()
         if (cache != null) return
         cache = runCatching { okhttp3.Cache(java.io.File(ctx.cacheDir, "api_http"), 16L * 1024 * 1024) }.getOrNull()
     }
@@ -217,7 +219,22 @@ object Api {
      * the sports feed carries, in one answer. Auth-free at the gateway like /v1/home — it is
      * only a list — so the Home rail can draw before anything else has loaded.
      */
-    suspend fun liveEvents(): LiveFeed = json.decodeFromString(get("/v1/live/events"))
+    suspend fun liveEvents(): LiveFeed {
+        val raw = runCatching { get("/v1/live/events") }.getOrElse { err ->
+            // Offline (owner, 2026-11-18): the last good answer stays on the phone, so Home
+            // and the hub still show the matches with their times and countdowns computed
+            // live from the stored epochs. Only a phone that never loaded the feed has
+            // nothing to show.
+            val f = liveFeedFile
+            if (f != null && f.exists()) {
+                runCatching { return json.decodeFromString<LiveFeed>(f.readText()) }
+            }
+            throw err
+        }
+        val feed = json.decodeFromString<LiveFeed>(raw)
+        liveFeedFile?.let { f -> runCatching { f.writeText(raw) } }
+        return feed
+    }
 
     /**
      * One event's own servers, from its own links file ([LiveEvent.links]) — the gateway

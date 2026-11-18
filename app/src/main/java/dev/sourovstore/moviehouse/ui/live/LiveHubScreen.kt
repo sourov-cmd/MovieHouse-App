@@ -5,17 +5,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,28 +23,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.LIVE_TV_AVAILABLE
 import dev.sourovstore.moviehouse.data.LiveEvent
-import dev.sourovstore.moviehouse.data.LiveFeed
 import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.common.IconShare
+import dev.sourovstore.moviehouse.ui.common.IconStar
 import dev.sourovstore.moviehouse.ui.theme.MhBg
-import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
-import kotlinx.coroutines.delay
+
+private val HubCard = Color(0xFF131B2E)
+private val HubAccent = Color(0xFF08C7D6)
 
 /**
- * THE LIVE HUB (owner, 2026-11-18) — one place for everything live.
+ * THE LIVE HUB (owner, 2026-11-18, second build — laid out after the source app's
+ * own Live Events screen, in MovieHouse branding)
  * =====================================================================
- * Sports today: every event the feed carries, under Live / Upcoming / Finished,
- * with the feed's own category icons (never emoji) and a Highlights shelf of its
- * own. Live TV joins this same page as its second tab when a source exists —
- * one door, so nobody has to learn a second place to look.
+ * Category icons across the top with their counts, then the four state chips —
+ * All / Live / Upcoming / Finished — each carrying its count, then the match
+ * cards. Live Sports, Highlights and Live TV live at the BOTTOM as icons, the
+ * way the source app keeps its sections, not as words across the top. Where a
+ * match has not started, its card carries the Notify bell; where it is running,
+ * its clock ticks. The chosen tab, filter, category and scroll all survive
+ * leaving and coming back — Back from a match returns to this exact place.
  */
 @Composable
 fun LiveHubScreen(
@@ -53,184 +60,257 @@ fun LiveHubScreen(
     onBack: () -> Unit,
     onOpenEvent: (LiveEvent) -> Unit,
 ) {
-    var feed by remember { mutableStateOf<LiveFeed?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var tab by remember { mutableStateOf("sports") }
-    var status by remember { mutableStateOf("live") }
-    var category by remember { mutableStateOf<String?>(null) }
-    var retry by remember { mutableStateOf(0) }
-
-    LaunchedEffect(retry) {
-        while (true) {
-            runCatching { Api.liveEvents() }
-                .onSuccess { feed = it; failed = false }
-                .onFailure { if (feed == null) failed = true }
-            delay(90_000)
-        }
-    }
-
+    val state = rememberLiveFeed()
+    val feed = state.feed
     val now = rememberLiveNow()
+    var tab by rememberSaveable { mutableIntStateOf(0) } // 0 Sports, 1 Highlights, 2 TV
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var category by rememberSaveable { mutableStateOf("") }
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+
     Column(Modifier.fillMaxSize().background(MhBg).padding(top = topInset)) {
+        // Header
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.clickable { onBack() }.padding(10.dp)) { IconBack(22.dp, Color.White) }
-            Text("Live", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.width(10.dp))
-            val f0 = feed
-            if (f0 != null) {
-                val liveCount = f0.events.count { it.statusAt(now) == "live" }
-                if (liveCount > 0) LiveBadge()
+            Text(
+                when (tab) {
+                    1 -> "Highlights"
+                    2 -> "Live TV"
+                    else -> "Live Events"
+                },
+                color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            if (tab == 0 && feed != null) {
+                val liveCount = feed.events.count { it.statusAt(now) == "live" }
+                if (liveCount > 0) {
+                    LiveEq()
+                    Spacer(Modifier.width(6.dp))
+                    Text("$liveCount live", color = MhRed, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HubTab("Live Sports", tab == "sports") { tab = "sports" }
-            HubTab("Live TV", tab == "tv") { tab = "tv" }
-        }
-        Spacer(Modifier.height(10.dp))
 
-        if (tab == "tv") {
-            Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.TopCenter) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            tab == 2 && !LIVE_TV_AVAILABLE -> {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    IconTvGlyph(54.dp, MhTextDim)
+                    Spacer(Modifier.height(14.dp))
                     Text("Live TV is coming soon", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "Channels will live right here, beside Live Sports — one place for everything live.",
-                        color = MhTextSecondary, fontSize = 13.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        "When it arrives it will live right here, beside Live Sports — one door for everything live.",
+                        color = MhTextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
             }
-            return@Column
-        }
-
-        // Status filter: what their own app leads with (Live first), Highlights its own shelf.
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item { FilterChip("Live", status == "live") { status = "live" } }
-            item { FilterChip("Upcoming", status == "upcoming") { status = "upcoming" } }
-            item { FilterChip("Finished", status == "finished") { status = "finished" } }
-            item { FilterChip("All", status == "all") { status = "all" } }
-            item { FilterChip("Highlights", status == "highlights") { status = "highlights" } }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        val f = feed
-        if (f == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (failed) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Could not load live events", color = MhTextSecondary, fontSize = 14.sp)
-                        Spacer(Modifier.height(10.dp))
+            state.loading && feed == null -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    LiveLoading("Loading live matches…")
+                }
+            }
+            feed == null -> {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("Could not load live matches", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Check your connection and try again.", color = MhTextSecondary, fontSize = 13.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { state.refresh() }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                    ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+            tab == 1 -> {
+                if (feed.highlights.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("No highlights right now", color = MhTextSecondary, fontSize = 13.5.sp)
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(feed.highlights, key = { "hl:" + it.links }) { e ->
+                            LiveEventCard(e, now) { onOpenEvent(e) }
+                        }
+                    }
+                }
+            }
+            else -> {
+                val events = feed.events
+                val counts = mapOf(
+                    "all" to events.size,
+                    "live" to events.count { it.statusAt(now) == "live" },
+                    "upcoming" to events.count { it.statusAt(now) == "upcoming" },
+                    "finished" to events.count { it.statusAt(now) == "finished" },
+                )
+                val catCounts = events.groupingBy { it.category }.eachCount()
+                val cats = listOf("") + catCounts.keys.sortedByDescending { catCounts[it] }
+                // Category icon row
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(cats, key = { it.ifBlank { "all" } }) { cat ->
+                        val selected = category == cat
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box {
+                                Box(
+                                    Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(HubCard)
+                                        .then(if (selected) Modifier.border(1.5.dp, HubAccent, RoundedCornerShape(13.dp)) else Modifier)
+                                        .clickable { category = cat },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val icon = if (cat.isBlank()) "" else feed.cats[cat].orEmpty()
+                                    if (icon.isNotBlank()) {
+                                        AsyncImage(
+                                            model = icon, contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    } else {
+                                        Text(
+                                            if (cat.isBlank()) "All" else cat.take(1).uppercase(),
+                                            color = if (selected) HubAccent else Color.White,
+                                            fontSize = if (cat.isBlank()) 13.sp else 17.sp,
+                                            fontWeight = FontWeight.Black,
+                                        )
+                                    }
+                                }
+                                val n = if (cat.isBlank()) events.size else (catCounts[cat] ?: 0)
+                                if (n > 0) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp)
+                                            .size(17.dp).clip(CircleShape).background(MhRed),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("$n", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (cat.isBlank()) "All" else cat,
+                                color = if (selected) Color.White else MhTextSecondary,
+                                fontSize = 10.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(58.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                // State chips with counts
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(listOf("all", "live", "upcoming", "finished"), key = { it }) { f ->
+                        val selected = filter == f
+                        Row(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(if (selected) Color(0xFF1D2A44) else HubCard)
+                                .then(if (selected) Modifier.border(1.dp, HubAccent, RoundedCornerShape(50)) else Modifier)
+                                .clickable { filter = f }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (selected) {
+                                Text("✓ ", color = HubAccent, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                            }
+                            Text(
+                                when (f) {
+                                    "all" -> "All"
+                                    "live" -> "Live"
+                                    "upcoming" -> "Upcoming"
+                                    else -> "Finished"
+                                },
+                                color = if (selected) Color.White else MhTextSecondary,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("(${counts[f] ?: 0})", color = if (selected) HubAccent else MhTextDim, fontSize = 12.sp)
+                        }
+                    }
+                }
+                val shown = events.filter {
+                    (category.isBlank() || it.category == category) &&
+                        (filter == "all" || it.statusAt(now) == filter)
+                }
+                if (shown.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
-                            "Try again",
-                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MhRed)
-                                .clickable { failed = false; retry++ }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            when (filter) {
+                                "live" -> "No matches are live right now"
+                                "upcoming" -> "No upcoming matches here"
+                                "finished" -> "No finished matches here"
+                                else -> "No matches here right now"
+                            },
+                            color = MhTextSecondary, fontSize = 13.5.sp,
                         )
                     }
                 } else {
-                    CircularProgressIndicator(color = MhRed)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(shown, key = { it.links }) { e ->
+                            LiveEventCard(e, now) { onOpenEvent(e) }
+                        }
+                    }
                 }
             }
-            return@Column
         }
 
-        // Category chips with the feed's own icons.
-        if (status != "highlights" && f.cats.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item { CategoryChip(null, "All", category == null) { category = null } }
-                items(f.cats.entries.toList(), key = { it.key }) { (name, icon) ->
-                    CategoryChip(icon, name, category == name) { category = name }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-
-        val shown = remember(f, status, category, now / 30_000L) {
-            val base = if (status == "highlights") f.highlights
-            else f.events.filter { status == "all" || it.statusAt(now) == status }
-            if (status == "highlights" || category == null) base
-            else base.filter { it.category.equals(category, ignoreCase = true) }
-        }
-        if (shown.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.TopCenter) {
-                Text(
-                    when (status) {
-                        "live" -> "Nothing is live right now — check Upcoming."
-                        "highlights" -> "No highlights yet."
-                        else -> "Nothing here right now."
-                    },
-                    color = MhTextSecondary, fontSize = 13.5.sp,
-                )
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(shown, key = { it.links.ifBlank { it.title + it.startUtc } }) { e ->
-                    LiveEventRow(e, now) { onOpenEvent(e) }
-                    Box(Modifier.fillMaxWidth().height(1.dp).padding(horizontal = 14.dp).background(Color(0x14FFFFFF)))
-                }
-                item { Spacer(Modifier.height(bottomInset + 24.dp)) }
-            }
+        // Bottom section nav — icons, like the source app (owner, 2026-11-18)
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF0C1322))
+                .padding(top = 8.dp, bottom = bottomInset + 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            HubNavItem(tab == 0, "Live Sports") { IconBroadcast(24.dp, if (tab == 0) HubAccent else MhTextDim) }
+            { tab = 0 }
+            HubNavItem(tab == 1, "Highlights") { IconStar(24.dp, if (tab == 1) HubAccent else MhTextDim) }
+            { tab = 1 }
+            HubNavItem(tab == 2, "Live TV") { IconTvGlyph(24.dp, if (tab == 2) HubAccent else MhTextDim) }
+            { tab = 2 }
         }
     }
 }
 
 @Composable
-private fun HubTab(label: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(8.dp))
-            .background(if (on) MhRed else MhCard)
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+private fun HubNavItem(
+    selected: Boolean,
+    label: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier.clip(RoundedCornerShape(10.dp)).clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(label, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(20.dp))
-            .background(if (on) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.35f))
-            .border(1.dp, if (on) Color.Transparent else Color(0x59FFFFFF), RoundedCornerShape(20.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 13.dp, vertical = 5.dp),
-    ) {
+        icon()
+        Spacer(Modifier.height(3.dp))
         Text(
             label,
-            color = if (on) Color.Black else Color.White,
-            fontSize = 12.sp,
-            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Color(0xFF08C7D6) else MhTextDim,
+            fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
-    }
-}
-
-@Composable
-private fun CategoryChip(icon: String?, label: String, on: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.clip(RoundedCornerShape(20.dp))
-            .background(if (on) MhRed else MhCard)
-            .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (!icon.isNullOrBlank()) {
-            AsyncImage(
-                model = icon,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(17.dp).clip(CircleShape),
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
     }
 }

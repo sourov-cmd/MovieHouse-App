@@ -1,14 +1,8 @@
 package dev.sourovstore.moviehouse.ui.live
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,177 +16,201 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.R
 import dev.sourovstore.moviehouse.data.LIVE_TV_AVAILABLE
 import dev.sourovstore.moviehouse.data.LiveEvent
-import dev.sourovstore.moviehouse.data.LiveFeed
-import dev.sourovstore.moviehouse.data.liveStatusLine
-import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.data.liveClock
+import dev.sourovstore.moviehouse.data.liveStartsInText
+import dev.sourovstore.moviehouse.data.liveTimeText
+import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
 
 /**
- * The Home entry to the Live hub, beside search and the bell (owner, 2026-11-18):
- * one pill, one place — its words turn over between LIVE SPORTS and LIVE TV so a
- * viewer learns both live behind the same door. Until Live TV exists the pill
- * honestly says SPORTS only ([LIVE_TV_AVAILABLE] is the one switch).
+ * THE HOME DOOR TO LIVE (owner, 2026-11-18)
+ * =====================================================================
+ * A round badge beside the search box — an image in a circle, the way the
+ * platforms do it — turning over between LIVE SPORTS and LIVE TV so both are
+ * known to live behind the one door. The turn-over starts only when Live TV
+ * really exists inside; until then the badge rests on Sports, because a door
+ * must never promise a room that is not there.
  */
 @Composable
-fun LiveEntryPill(onClick: () -> Unit) {
-    var alt by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+fun LiveEntryBadge(onOpenLive: () -> Unit) {
+    var tvSide by remember { mutableStateOf(false) }
+    LaunchedEffect(LIVE_TV_AVAILABLE) {
         if (!LIVE_TV_AVAILABLE) return@LaunchedEffect
         while (true) {
-            delay(2800)
-            alt = !alt
+            delay(3500)
+            tvSide = !tvSide
         }
     }
-    val pulse = rememberInfiniteTransition(label = "live-pill")
-    val a by pulse.animateFloat(
-        initialValue = 1f, targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-        label = "live-pill-dot",
-    )
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(MhRed)
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        Modifier.size(38.dp).clip(CircleShape).clickable { onOpenLive() },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(6.dp).alpha(a).clip(CircleShape).background(Color.White))
-        Spacer(Modifier.width(6.dp))
-        AnimatedContent(
-            targetState = alt,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
-            label = "live-pill-words",
-        ) { tv ->
-            Text(
-                if (tv) "LIVE TV" else "LIVE SPORTS",
-                color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Black,
+        Crossfade(targetState = tvSide, animationSpec = tween(450), label = "live-badge") { tv ->
+            Image(
+                painter = painterResource(if (tv) R.drawable.badge_live_tv else R.drawable.badge_live_sports),
+                contentDescription = if (tv) "Live TV" else "Live Sports",
+                modifier = Modifier.size(38.dp).clip(CircleShape),
             )
         }
     }
 }
 
 /**
- * The Home rail of live banners (owner, 2026-11-18): what is on now first, then what
- * starts next, wide cards like the reference app's own Live row. Draws nothing at all
- * until the feed has answered with something to show, so the page never waits on it.
+ * The service notice, in the app as on the website (owner, 2026-11-18): one slim
+ * line under the hero when the gateway carries a notice, gone when it does not,
+ * and dismissible — a notice must inform, never crowd the page.
  */
 @Composable
-fun LiveRail(onSeeAll: () -> Unit, onOpen: (LiveEvent) -> Unit) {
-    var feed by remember { mutableStateOf<LiveFeed?>(null) }
-    LaunchedEffect(Unit) { runCatching { Api.liveEvents() }.onSuccess { feed = it } }
-    val f = feed ?: return
-    val now = rememberLiveNow()
-    val shown = remember(f, now / 60_000L) {
-        f.events.filter { it.statusAt(now) != "finished" }.take(10)
+fun LiveNoticeBanner() {
+    val state = rememberLiveFeed()
+    val notice = state.feed?.notice?.trim().orEmpty()
+    val ctx = LocalContext.current
+    var dismissed by rememberSaveable {
+        mutableStateOf(ctx.getSharedPreferences("live_notice", 0).getString("dismissed", "") ?: "")
     }
-    if (shown.isEmpty()) return
-    Column(Modifier.padding(top = 18.dp)) {
+    if (notice.isBlank() || dismissed == notice) return
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp)
+            .clip(RoundedCornerShape(9.dp)).background(Color(0xFF2A1416))
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(MhRed))
+        Spacer(Modifier.width(9.dp))
+        Text(
+            notice, color = Color(0xFFF3D9DB), fontSize = 12.5.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.clickable {
+                dismissed = notice
+                ctx.getSharedPreferences("live_notice", 0).edit().putString("dismissed", notice).apply()
+            }.padding(8.dp),
+        ) { IconClose(14.dp, MhTextSecondary) }
+    }
+}
+
+/**
+ * The Home rail: ONE row of compact cards, side by side the way the reference
+ * app lays its live banners (owner, 2026-11-18 — the first build stacked them
+ * tall and pushed the whole page down). Live matches come first; when fewer
+ * than three are running, upcoming matches fill the row, each with its start
+ * and its Notify bell. The rail draws nothing until the feed answers, so the
+ * page never waits on it and is unchanged when the feed is silent.
+ */
+@Composable
+fun LiveRail(onOpenLiveHub: () -> Unit, onOpenLiveEvent: (LiveEvent) -> Unit) {
+    val state = rememberLiveFeed()
+    val feed = state.feed ?: return
+    val now = rememberLiveNow()
+    val live = feed.events.filter { it.statusAt(now) == "live" && it.links.isNotBlank() }
+    val upcoming = feed.events.filter { it.statusAt(now) == "upcoming" && it.links.isNotBlank() }
+    val cards = (live + upcoming).take(10)
+    if (cards.isEmpty()) return
+    Column(Modifier.padding(top = 14.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(MhRed))
-            Spacer(Modifier.width(8.dp))
-            Text("Live Sports", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Live Sports", color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+            if (live.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                LiveEq()
+                Spacer(Modifier.width(6.dp))
+                Text("${live.size} live", color = MhRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 "See All",
-                color = MhTextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { onSeeAll() }.padding(4.dp),
+                color = MhTextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { onOpenLiveHub() }.padding(6.dp),
             )
         }
+        Spacer(Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(shown, key = { it.links.ifBlank { it.title + it.startUtc } }) { e ->
-                LiveBannerCard(e, now) { onOpen(e) }
+            items(cards, key = { it.links }) { e ->
+                LiveRailCard(e, now, onOpenLiveEvent, onOpenLiveHub)
             }
         }
     }
 }
 
-/** One wide live banner: the two sides and their flags over the event's own art. */
 @Composable
-private fun LiveBannerCard(e: LiveEvent, now: Long, onClick: () -> Unit) {
+private fun LiveRailCard(
+    e: LiveEvent,
+    now: Long,
+    onOpenLiveEvent: (LiveEvent) -> Unit,
+    onOpenLiveHub: () -> Unit,
+) {
     val status = e.statusAt(now)
-    Box(
-        Modifier.width(272.dp).height(152.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MhCard)
-            .clickable(enabled = e.links.isNotBlank()) { onClick() },
+    Column(
+        Modifier.width(196.dp).height(96.dp).clip(RoundedCornerShape(11.dp))
+            .background(Color(0xFF131B2E))
+            .clickable { if (status == "live") onOpenLiveEvent(e) else onOpenLiveHub() }
+            .padding(horizontal = 11.dp, vertical = 9.dp),
     ) {
-        if (e.eventLogo.isNotBlank()) {
-            AsyncImage(
-                model = e.eventLogo,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().alpha(0.38f),
-            )
-        }
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.88f)),
-                ),
-            ),
-        )
-        Column(Modifier.fillMaxSize().padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                ) {
-                    Text(e.category, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.weight(1f))
-                if (status == "live") LiveBadge()
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TeamFlag(e.teamAFlag, 30.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    e.teamAName.ifBlank { e.title },
-                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, false),
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TeamFlag(e.teamBFlag, 30.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    e.teamBName,
-                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, false),
-                )
-            }
-            Spacer(Modifier.height(7.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (e.links.isBlank()) "No channels yet" else liveStatusLine(e, now),
-                color = if (status == "live") Color(0xFFFF5A63) else MhTextSecondary,
-                fontSize = 12.sp, fontWeight = if (status == "live") FontWeight.Bold else FontWeight.Normal,
+                e.category.uppercase(),
+                color = MhTextDim, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
+            if (status == "live") {
+                LiveEq()
+            } else {
+                NotifyBell(e, 15.dp)
+            }
         }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TeamFlag(e.teamAFlag, 19.dp, e.teamAName)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                e.teamAName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Text(
+                "vs", color = MhTextDim, fontSize = 10.sp,
+                modifier = Modifier.padding(horizontal = 5.dp),
+            )
+            Text(
+                e.teamBName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(6.dp))
+            TeamFlag(e.teamBFlag, 19.dp, e.teamBName)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            when (status) {
+                "live" -> "Live · " + liveClock(now - e.startUtc)
+                "upcoming" -> liveStartsInText(e, now) + " · " + liveTimeText(e.startUtc)
+                else -> "Finished"
+            },
+            color = if (status == "live") MhRed else MhTextSecondary,
+            fontSize = 11.sp, fontWeight = if (status == "live") FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

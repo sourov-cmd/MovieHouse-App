@@ -346,6 +346,11 @@ private fun MbHomePage(
                 // billboard, on the Home tab only. The rail draws nothing until the feed
                 // answers, so the page never waits on it.
                 if (tabId == "home") {
+                    // The service notice (owner, 2026-11-18): one slim line, only while
+                    // the gateway carries one, and dismissible.
+                    item(key = "livenotice:$tabId") {
+                        dev.sourovstore.moviehouse.ui.live.LiveNoticeBanner()
+                    }
                     item(key = "live:$tabId") {
                         dev.sourovstore.moviehouse.ui.live.LiveRail(onOpenLiveHub, onOpenLiveEvent)
                     }
@@ -526,9 +531,9 @@ private fun MbTopBar(
             }
             Spacer(Modifier.width(4.dp))
         }
-        // The Live door (owner, 2026-11-18): one animated pill beside the bell, its words
-        // turning over between Sports and TV so both are known to live behind it.
-        dev.sourovstore.moviehouse.ui.live.LiveEntryPill(onOpenLive)
+        // The Live door (owner, 2026-11-18): one round badge beside the bell — an image
+        // in a circle that turns over between Live Sports and Live TV once TV exists.
+        dev.sourovstore.moviehouse.ui.live.LiveEntryBadge(onOpenLive)
         Spacer(Modifier.width(2.dp))
         Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
     }

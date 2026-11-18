@@ -11,6 +11,41 @@
   },
   "releases": [
     {
+      "versionCode": 81,
+      "versionName": "1.2.59",
+      "date": "2026-11-18",
+      "highlights": [
+        {
+          "title": "Live Sports, dressed properly",
+          "body": "The whole Live section has a fresh, polished look, laid out like the big sports apps."
+        },
+        {
+          "title": "Pick your channel first",
+          "body": "Tap a match and choose its channel before anything plays — nothing starts on its own."
+        },
+        {
+          "title": "Smaller live cards on Home",
+          "body": "Live matches now sit in one neat row, leaving room for everything else on your home screen."
+        },
+        {
+          "title": "Counts at a glance",
+          "body": "See how many matches are live, upcoming and finished, right on the section's own chips."
+        },
+        {
+          "title": "Notify Me for any match",
+          "body": "Tap the bell on an upcoming match and get a reminder 15 minutes before it starts, and again when it goes live."
+        },
+        {
+          "title": "Channels that help each other",
+          "body": "If a channel stops, the next one for the same match takes over on its own, so the game keeps going."
+        },
+        {
+          "title": "Back means back",
+          "body": "Float a match into a small window and return to the very place you were — in the list, in the hub, everywhere."
+        }
+      ]
+    },
+    {
       "versionCode": 80,
       "versionName": "1.2.58",
       "date": "2026-11-18",
