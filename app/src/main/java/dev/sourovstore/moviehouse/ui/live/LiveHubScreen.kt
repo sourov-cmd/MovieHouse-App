@@ -283,12 +283,9 @@ fun LiveHubScreen(
                 .padding(top = 8.dp, bottom = bottomInset + 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            HubNavItem(tab == 0, "Live Sports") { IconBroadcast(24.dp, if (tab == 0) HubAccent else MhTextDim) }
-            { tab = 0 }
-            HubNavItem(tab == 1, "Highlights") { IconStar(24.dp, if (tab == 1) HubAccent else MhTextDim) }
-            { tab = 1 }
-            HubNavItem(tab == 2, "Live TV") { IconTvGlyph(24.dp, if (tab == 2) HubAccent else MhTextDim) }
-            { tab = 2 }
+            HubNavItem(tab == 0, "Live Sports", { IconBroadcast(24.dp, if (tab == 0) HubAccent else MhTextDim) }) { tab = 0 }
+            HubNavItem(tab == 1, "Highlights", { IconStar(24.dp, if (tab == 1) HubAccent else MhTextDim) }) { tab = 1 }
+            HubNavItem(tab == 2, "Live TV", { IconTvGlyph(24.dp, if (tab == 2) HubAccent else MhTextDim) }) { tab = 2 }
         }
     }
 }
