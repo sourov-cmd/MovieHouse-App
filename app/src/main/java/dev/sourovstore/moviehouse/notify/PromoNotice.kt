@@ -27,6 +27,7 @@ import androidx.core.app.NotificationManagerCompat
 import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.R
 import dev.sourovstore.moviehouse.account.Account
+import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.MbImg
@@ -34,6 +35,7 @@ import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.Perf
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.ui.live.LiveNotify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,10 +72,25 @@ import java.util.concurrent.TimeUnit
  *    by a system job and whenever the app opens. When their list changes, ours follows.
  *
  * Every poster opens its own title's page (moviehouse://t/… — the same door as a shared
- * link, see ShareLink), "More" opens the app. It is only ever shown to a signed-in viewer
- * with Settings → Notifications → Recommendations on (the switch existed and did nothing
- * until now) and with the phone's notification permission granted; it never alerts twice
- * (silent refreshes, `setOnlyAlertOnce`).
+ * link, see ShareLink), "More" opens the app. It is shown to any viewer — signed in or
+ * a guest (owner's upgrade, 2026-11-19) — with Settings → Notifications →
+ * Recommendations on (the switch existed and did nothing until now) and with the
+ * phone's notification permission granted; refreshes stay silent (`setOnlyAlertOnce`),
+ * except one real alert a day (see [refreshNow]).
+ *
+ * THE 1.2.60 UPGRADE (owner, 2026-11-19)
+ * =============================================================================
+ * Four changes on top of the shape above:
+ *  • guests are included — the sign-in gate is gone; the switch and the phone's
+ *    permission are the only gates left;
+ *  • one real ALERT a day: the evening refresh (17:00–21:59 local) posts once
+ *    with sound and a heads-up instead of silently, so the wall is noticed
+ *    afresh each day; every other refresh stays silent as before;
+ *  • the wall ROTATES daily — which ranking leads (everyone / films / series)
+ *    and the headline line change with the day, so it never looks frozen;
+ *  • a big live match gets its own alert ([checkLiveMatch]): a HOT match that
+ *    is live right now posts once on the live-matches channel, and tapping it
+ *    opens that match through the reminders' own door (LiveNotify extras).
  */
 object PromoNotice {
     const val CHANNEL_ID = "mh_recommendations"
@@ -84,6 +101,9 @@ object PromoNotice {
     private const val PREF = "mh_promo"
     private const val K_DISMISSED = "dismissed_at"
     private const val K_SHOWN = "shown_ids"
+    private const val K_ALERT_DAY = "alert_day"
+    private const val K_MATCH_ALERT = "match_alert_links"
+    private const val MATCH_NOTIFICATION_ID = 73_03
     const val ACTION_DISMISSED = "dev.sourovstore.moviehouse.PROMO_DISMISSED"
 
     private val http by lazy {
@@ -111,8 +131,9 @@ object PromoNotice {
             ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(ctx).areNotificationsEnabled()
 
+    /** Guests included (owner, 2026-11-19): the switch and the permission are the only gates. */
     private fun wanted(ctx: Context): Boolean =
-        Settings.notifyRecommendations && Account.signedIn && permitted(ctx)
+        Settings.notifyRecommendations && permitted(ctx)
 
     /** App start: make sure the job exists, and refresh now (in the background). */
     fun start(ctx: Context) {
@@ -120,6 +141,7 @@ object PromoNotice {
         schedule(app)
         scope.launch {
             runCatching { refresh(app, force = false) }
+            runCatching { checkLiveMatch(app) }
             runCatching { NewEpisodes.check(app) }
             runCatching { RequestedTitles.check(app) }
         }
@@ -188,8 +210,14 @@ object PromoNotice {
 
     private suspend fun refreshNow(ctx: Context, force: Boolean): Boolean = withContext(Dispatchers.IO) {
         ready(ctx)
+        // The day's one real alert (owner, 2026-11-19): the evening refresh posts
+        // audibly, once; the 10-minute courtesy guard must not swallow it.
+        val cal = java.util.Calendar.getInstance()
+        val dayKey = cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
+        val alertDue = cal.get(java.util.Calendar.HOUR_OF_DAY) in 17..21 &&
+            prefs(ctx).getInt(K_ALERT_DAY, -1) != dayKey
         // The app start and the system job often ask within the same second: one is enough.
-        if (!force && System.currentTimeMillis() - lastRefreshAt < 10 * 60_000L &&
+        if (!force && !alertDue && System.currentTimeMillis() - lastRefreshAt < 10 * 60_000L &&
             NotificationManagerCompat.from(ctx).activeNotifications.any { it.id == NOTIFICATION_ID }
         ) return@withContext true
         if (!wanted(ctx)) { cancel(ctx); return@withContext false }
@@ -202,7 +230,17 @@ object PromoNotice {
             parts[k].orEmpty(), have = emptySet(), collapseEditions = true,
             adultAllowed = Settings.adultOnHome(),
         )
-        val cards = pick(cardsOf("everyoneSearch"), cardsOf("movie"), cardsOf("tv"))
+        // The wall rotates with the day (owner, 2026-11-19): a different ranking
+        // leads and the headline changes, so it never looks like the same poster
+        // frozen in place. Day 0 is the original mix.
+        val everyone = cardsOf("everyoneSearch")
+        val films = cardsOf("movie")
+        val series = cardsOf("tv")
+        val cards = when (dayKey % 3) {
+            1 -> pick(films, series, everyone)
+            2 -> pick(series, everyone, films)
+            else -> pick(everyone, films, series)
+        }
         if (cards.size < 10) return@withContext false
         val arts = coroutineScope {
             cards.map { c -> async { poster(MbImg.thumb(c.poster) ?: c.poster!!) } }.awaitAll()
@@ -225,16 +263,21 @@ object PromoNotice {
             ctx, 91, Intent(ctx, PromoDismissed::class.java).setAction(ACTION_DISMISSED),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val headline = when (dayKey % 3) {
+            1 -> "Most-watched movies & series"
+            2 -> "Fresh picks, ready when you are"
+            else -> ctx.getString(R.string.promo_title)
+        }
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mh)
-            .setContentTitle(ctx.getString(R.string.promo_title))
+            .setContentTitle(headline)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(small)
             .setCustomBigContentView(big)
             .setContentIntent(openApp(ctx, 92))
             .setDeleteIntent(dismiss)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setOnlyAlertOnce(!alertDue)
+            .setSilent(!alertDue)
             .setShowWhen(false)
             .setOngoing(false)
             .setAutoCancel(false)
@@ -243,6 +286,7 @@ object PromoNotice {
             .build()
         val ok = runCatching { NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, n) }.isSuccess
         if (ok) lastRefreshAt = System.currentTimeMillis()
+        if (ok && alertDue) prefs(ctx).edit().putInt(K_ALERT_DAY, dayKey).apply()
         if (ok) prefs(ctx).edit().putString(K_SHOWN, cards.joinToString(",") { it.mbId.orEmpty() }).apply()
         Perf.mark("promo.posted ok=$ok titles=" + cards.joinToString("|") { it.title })
         ok
@@ -251,6 +295,51 @@ object PromoNotice {
     /** The ids on screen now — for the lab probe and for the test. */
     fun shownIds(ctx: Context): List<String> =
         prefs(ctx).getString(K_SHOWN, "").orEmpty().split(",").filter { it.isNotBlank() }
+
+    /**
+     * The big-match alert (owner, 2026-11-19): when a HOT match is live right
+     * now, post ONE alert for it on the live-matches channel — a match is
+     * alerted once, ever — and let the tap open that match through the
+     * reminders' own door (the LiveNotify extras MainActivity already reads).
+     * Runs from the same places the poster wall refreshes from.
+     */
+    suspend fun checkLiveMatch(ctx: Context) = withContext(Dispatchers.IO) {
+        ready(ctx)
+        if (!wanted(ctx)) return@withContext
+        val feed = runCatching { Api.liveEvents() }.getOrNull() ?: return@withContext
+        val now = System.currentTimeMillis()
+        val big = feed.events
+            .filter { it.statusAt(now) == "live" && (it.isHot || it.priority >= 10) && it.links.isNotBlank() }
+            .maxByOrNull { it.priority } ?: return@withContext
+        if (prefs(ctx).getString(K_MATCH_ALERT, "") == big.links) return@withContext
+        LiveNotify.ensureChannel(ctx)
+        val flag = if (big.teamAFlag.isNotBlank()) posterPlain(big.teamAFlag, 192) else null
+        val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(LiveNotify.EXTRA_LINKS, big.links)
+            putExtra(LiveNotify.EXTRA_TITLE, big.title)
+        }
+        val content = open?.let {
+            PendingIntent.getActivity(
+                ctx, big.links.hashCode() and 0x7fffffff, it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val n = NotificationCompat.Builder(ctx, LiveNotify.CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_mh)
+            .setContentTitle("Live now")
+            .setContentText(big.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(big.title))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .apply {
+                if (flag != null) setLargeIcon(flag)
+                if (content != null) setContentIntent(content)
+            }
+            .build()
+        val ok = runCatching { NotificationManagerCompat.from(ctx).notify(MATCH_NOTIFICATION_ID, n) }.isSuccess
+        if (ok) prefs(ctx).edit().putString(K_MATCH_ALERT, big.links).apply()
+    }
 
     internal fun linkFor(c: Card): Uri = Uri.Builder()
         .scheme("moviehouse").authority("t")
@@ -347,6 +436,7 @@ class PromoJob : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         scope.launch {
             runCatching { PromoNotice.refresh(applicationContext, force = false) }
+            runCatching { PromoNotice.checkLiveMatch(applicationContext) }
             runCatching { NewEpisodes.check(applicationContext) }
             runCatching { RequestedTitles.check(applicationContext) }
             jobFinished(params, false)
