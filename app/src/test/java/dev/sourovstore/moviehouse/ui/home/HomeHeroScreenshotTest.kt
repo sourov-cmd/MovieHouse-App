@@ -128,6 +128,12 @@ class HomeHeroScreenshotTest {
         poster = art,
         posterHi = art,
         backdrop = wideArt,
+        // Every real catalogue card carries its cover's BlurHash (their `cover.thumbnail`),
+        // and the band behind the bar is drawn from that hash's average — a card without
+        // one cannot exist on a real shelf, and without it this fixture's band can only
+        // ever be the plain ground. This hash is the synthetic artwork's own, computed
+        // from hero_art_wide.png itself (its average is RGB 127,128,117).
+        blur = "LIF={s;uz};uB7a|fQa|*5WrW-Wr",
         mbGenres = listOf("Drama"),
     )
 
