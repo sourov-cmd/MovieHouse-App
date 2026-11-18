@@ -347,7 +347,8 @@ private fun MbHomePage(
                 // answers, so the page never waits on it.
                 if (tabId == "home") {
                     // The service notice (owner, 2026-11-18): one slim line, only while
-                    // the gateway carries one, and dismissible.
+                    // the gateway carries one; it cannot be dismissed — it is the
+                    // problems notice, and it lives exactly as long as the problem does.
                     item(key = "livenotice:$tabId") {
                         dev.sourovstore.moviehouse.ui.live.LiveNoticeBanner()
                     }

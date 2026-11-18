@@ -228,9 +228,8 @@ fun LiveHubScreen(
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (selected) {
-                                Text("✓ ", color = HubAccent, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                            }
+                            // Selected reads by colour and weight alone — the app's
+                            // no-emoji rule (and its test) bars tick glyphs here.
                             Text(
                                 when (f) {
                                     "all" -> "All"
