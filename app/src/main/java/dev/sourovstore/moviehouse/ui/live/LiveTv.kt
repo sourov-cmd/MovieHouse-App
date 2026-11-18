@@ -1,0 +1,348 @@
+package dev.sourovstore.moviehouse.ui.live
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.LiveTvFeed
+import dev.sourovstore.moviehouse.data.TvChannel
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextDim
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val TvCard = Color(0xFF131B2E)
+private val TvAccent = Color(0xFF08C7D6)
+
+/** What the hub hands the player when a channel is tapped: the channel and its source's label. */
+data class TvPlayTarget(val channel: TvChannel, val sourceLabel: String)
+
+/**
+ * The TV lists, loaded once and refreshed on an interval; the last good answer
+ * stays on screen while a refresh is in flight or failing (Api keeps one on
+ * disk for offline, like the sports feed's).
+ */
+class LiveTvState {
+    var feed by mutableStateOf<LiveTvFeed?>(null)
+    var loading by mutableStateOf(true)
+    var failed by mutableStateOf(false)
+    internal var refresher: () -> Unit = {}
+    fun refresh() = refresher()
+}
+
+@Composable
+fun rememberLiveTv(refreshMs: Long = 300_000L): LiveTvState {
+    val state = remember { LiveTvState() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        while (true) {
+            val f = runCatching { Api.liveTv() }.getOrNull()
+            if (f != null) {
+                state.feed = f
+                state.failed = false
+            } else if (state.feed == null) {
+                state.failed = true
+            }
+            state.loading = false
+            delay(refreshMs)
+        }
+    }
+    state.refresher = {
+        scope.launch {
+            runCatching { Api.liveTv() }.getOrNull()?.let { state.feed = it; state.failed = false }
+        }
+    }
+    return state
+}
+
+/** A bolt for the Pro Server tab. Drawn, never an emoji. */
+@Composable
+fun IconBolt(size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val p = Path().apply {
+            moveTo(w * 0.56f, h * 0.06f)
+            lineTo(w * 0.22f, h * 0.56f)
+            lineTo(w * 0.44f, h * 0.56f)
+            lineTo(w * 0.38f, h * 0.94f)
+            lineTo(w * 0.80f, h * 0.40f)
+            lineTo(w * 0.57f, h * 0.40f)
+            close()
+        }
+        drawPath(p, tint)
+    }
+}
+
+/** A crown for the VIP Server tab. Drawn, never an emoji. */
+@Composable
+fun IconCrown(size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = w * 0.075f
+        val p = Path().apply {
+            moveTo(w * 0.10f, h * 0.72f)
+            lineTo(w * 0.16f, h * 0.34f)
+            lineTo(w * 0.36f, h * 0.52f)
+            lineTo(w * 0.50f, h * 0.26f)
+            lineTo(w * 0.64f, h * 0.52f)
+            lineTo(w * 0.84f, h * 0.34f)
+            lineTo(w * 0.90f, h * 0.72f)
+            close()
+        }
+        drawPath(p, tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        drawLine(tint, Offset(w * 0.14f, h * 0.84f), Offset(w * 0.86f, h * 0.84f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+/**
+ * THE LIVE TV SECTION (owner, 2026-11-19)
+ * =====================================================================
+ * Two sources behind two tabs with icons — Pro Server and VIP Server, the
+ * only names the app ever shows (the sources' own brands and plan systems
+ * never appear; every channel here plays open for everyone). Under the tabs,
+ * the source's categories as letter squares with counts — the sports hub's
+ * own pattern — then the channels as a grid of logo cards. A channel the
+ * source flags down stays in the grid, dimmed: it leaves only when the
+ * owner names its replacement. A tap opens the channel in the live player;
+ * its server picker appears there first whenever there is a choice to make.
+ */
+@Composable
+fun LiveTvSection(
+    modifier: Modifier = Modifier,
+    onOpenChannel: (TvPlayTarget) -> Unit,
+) {
+    val state = rememberLiveTv()
+    val feed = state.feed
+    var source by rememberSaveable { mutableIntStateOf(0) } // 0 Pro Server, 1 VIP Server
+    var category by rememberSaveable { mutableStateOf("") }
+
+    when {
+        state.loading && feed == null -> {
+            Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                LiveLoading("Loading channels…")
+            }
+        }
+        feed == null -> {
+            Column(
+                modifier.fillMaxWidth().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Could not load channels", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text("Check your connection and try again.", color = MhTextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { state.refresh() }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+        else -> {
+            val src = if (source == 0) feed.pro else feed.vip
+            val sourceLabel = if (source == 0) "Pro Server" else "VIP Server"
+            val catCounts = src.channels.groupingBy { it.cat.orEmpty() }.eachCount()
+            val shown = src.channels.filter { category.isBlank() || it.cat.orEmpty() == category }
+            Column(modifier.fillMaxWidth()) {
+                // The two sources, as tabs with icons
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SourceTab(
+                        selected = source == 0,
+                        label = "Pro Server",
+                        count = feed.pro.channels.size,
+                        icon = { tint -> IconBolt(21.dp, tint) },
+                        modifier = Modifier.weight(1f),
+                    ) { source = 0; category = "" }
+                    SourceTab(
+                        selected = source == 1,
+                        label = "VIP Server",
+                        count = feed.vip.channels.size,
+                        icon = { tint -> IconCrown(21.dp, tint) },
+                        modifier = Modifier.weight(1f),
+                    ) { source = 1; category = "" }
+                }
+                // Category squares with counts — the sports hub's own pattern
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(listOf("") + src.cats.map { it.id }, key = { it.ifBlank { "all" } }) { catId ->
+                        val selected = category == catId
+                        val name = if (catId.isBlank()) "All" else (src.cats.firstOrNull { it.id == catId }?.name ?: catId)
+                        val n = if (catId.isBlank()) src.channels.size else (catCounts[catId] ?: 0)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box {
+                                Box(
+                                    Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(TvCard)
+                                        .then(if (selected) Modifier.border(1.5.dp, TvAccent, RoundedCornerShape(13.dp)) else Modifier)
+                                        .clickable { category = catId },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        if (catId.isBlank()) "All" else name.take(1).uppercase(),
+                                        color = if (selected) TvAccent else Color.White,
+                                        fontSize = if (catId.isBlank()) 13.sp else 17.sp,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                                if (n > 0) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp)
+                                            .size(17.dp).clip(CircleShape).background(MhRed),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("$n", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                name,
+                                color = if (selected) Color.White else MhTextSecondary,
+                                fontSize = 10.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(58.dp), textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                if (shown.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("No channels here right now", color = MhTextSecondary, fontSize = 13.5.sp)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(shown, key = { sourceLabel + ":" + it.sid }) { ch ->
+                            TvChannelCard(ch) { onOpenChannel(TvPlayTarget(ch, sourceLabel)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceTab(
+    selected: Boolean,
+    label: String,
+    count: Int,
+    icon: @Composable (Color) -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFF1D2A44) else TvCard)
+            .then(if (selected) Modifier.border(1.dp, TvAccent, RoundedCornerShape(12.dp)) else Modifier)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon(if (selected) TvAccent else MhTextDim)
+        Spacer(Modifier.width(9.dp))
+        Column {
+            Text(
+                label, color = if (selected) Color.White else MhTextSecondary,
+                fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+            Text(
+                "$count channels", color = if (selected) TvAccent else MhTextDim,
+                fontSize = 10.5.sp, maxLines = 1,
+            )
+        }
+    }
+}
+
+/** One channel: its own logo over its name. A down channel stays, dimmed — never silently dropped. */
+@Composable
+private fun TvChannelCard(ch: TvChannel, onClick: () -> Unit) {
+    var logoFailed by remember(ch.sid) { mutableStateOf(false) }
+    val dim = if (ch.down) 0.45f else 1f
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TvCard)
+            .clickable(enabled = ch.servers.isNotEmpty()) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 11.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.height(42.dp).alpha(dim), contentAlignment = Alignment.Center) {
+            val logo = ch.logo
+            if (!logo.isNullOrBlank() && !logoFailed) {
+                AsyncImage(
+                    model = logo, contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    onError = { logoFailed = true },
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                )
+            } else {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF1D2A44)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        ch.name.take(1).uppercase(), color = MhTextSecondary,
+                        fontSize = 16.sp, fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            ch.name, color = Color.White.copy(alpha = dim), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.height(30.dp),
+        )
+        if (ch.down) {
+            Text("Down", color = MhTextDim, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+        } else if (ch.servers.size > 1) {
+            Text("${ch.servers.size} servers", color = MhTextDim, fontSize = 9.5.sp)
+        }
+    }
+}

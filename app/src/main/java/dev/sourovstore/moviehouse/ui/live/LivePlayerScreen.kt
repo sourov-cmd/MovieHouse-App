@@ -123,6 +123,12 @@ fun LivePlayerScreen(
     topInset: Dp,
     bottomInset: Dp,
     onBack: () -> Unit,
+    /**
+     * Live TV (2026-11-19): a channel's servers are already in hand — no links
+     * file exists to fetch — so they arrive with the page instead. Null keeps
+     * the sports flow exactly as it was: fetch this event's own links file.
+     */
+    presetServers: List<LiveServer>? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -164,6 +170,18 @@ fun LivePlayerScreen(
         triedState.value = mutableSetOf()
         loadFailed = false
         switching = false
+        if (presetServers != null) {
+            // Live TV: the channel's servers came with the page. The picker's
+            // rule is unchanged — a choice is never made for the viewer when
+            // there is more than one channel to choose from.
+            servers = presetServers
+            when {
+                presetServers.isEmpty() -> loadFailed = true
+                presetServers.size == 1 -> selectedIdx = 0
+                else -> pickerOpen = true
+            }
+            return@LaunchedEffect
+        }
         runCatching { Api.livePlay(curLinks) }
             .onSuccess { play ->
                 servers = play.servers
@@ -620,7 +638,12 @@ fun LivePlayerScreen(
 
             // More of the day, under the picture: another live one swaps in place
             // through its own picker; an upcoming one shows its start and its bell.
-            val more = feedState.feed?.events.orEmpty().filter { it.links.isNotBlank() && it.links != curLinks }
+            // (Sports only — a TV channel's page has no other matches to offer.)
+            val more = if (presetServers == null) {
+                feedState.feed?.events.orEmpty().filter { it.links.isNotBlank() && it.links != curLinks }
+            } else {
+                emptyList()
+            }
             if (more.isNotEmpty()) {
                 Text(
                     "More matches",
@@ -698,11 +721,38 @@ private fun ChannelChip(s: LiveServer, on: Boolean, onClick: () -> Unit) {
  * A channel's real URL. Most are direct; a few carry a resolver recipe (a small
  * JSON: ask this address, take the field it names) — ask, take the field, and
  * fall back to the printed link when the recipe does not answer.
+ *
+ * A Live TV token channel carries a mint recipe instead ({"mint":{base,key}}):
+ * ask that source's token door with the exact shape its own page uses — the
+ * door refuses any other shape — and take the short-lived URL it hands back.
  */
 private suspend fun resolveLiveUrl(s: LiveServer): String {
     if (s.tokenApi.isBlank()) return s.url
     return runCatching {
         val cfg = Json.parseToJsonElement(s.tokenApi).jsonObject
+        val mint = cfg["mint"]?.jsonObject
+        if (mint != null) {
+            val base = mint["base"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return s.url
+            val key = mint["key"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return s.url
+            val body = withContext(Dispatchers.IO) {
+                val c = URL(base.trimEnd('/') + "/api/token/" + key).openConnection() as HttpURLConnection
+                c.connectTimeout = 8000
+                c.readTimeout = 8000
+                c.setRequestProperty("Referer", "https://www.rangdhonu.live/")
+                c.setRequestProperty("Origin", "https://www.rangdhonu.live")
+                c.setRequestProperty("Accept", "*/*")
+                c.setRequestProperty("Sec-Fetch-Dest", "empty")
+                c.setRequestProperty("Sec-Fetch-Mode", "cors")
+                c.setRequestProperty("Sec-Fetch-Site", "same-site")
+                c.setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13; SM-A207F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+                )
+                c.inputStream.bufferedReader().use { it.readText() }
+            }
+            val el = runCatching { Json.parseToJsonElement(body) }.getOrNull()
+            return el?.jsonObject?.get("url")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: s.url
+        }
         val api = cfg["api"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return s.url
         val field = cfg["link_key"]?.jsonPrimitive?.content ?: "playback_url"
         val body = withContext(Dispatchers.IO) {

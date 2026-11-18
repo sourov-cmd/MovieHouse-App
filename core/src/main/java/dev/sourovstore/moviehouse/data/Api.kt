@@ -36,10 +36,12 @@ object Api {
      */
     @Volatile private var cache: okhttp3.Cache? = null
     @Volatile private var liveFeedFile: java.io.File? = null
+    @Volatile private var liveTvFile: java.io.File? = null
 
     /** Called from Settings.init, i.e. before the first request on phone and TV alike. */
     fun init(ctx: android.content.Context) {
         liveFeedFile = runCatching { java.io.File(ctx.cacheDir, "live_feed_last.json") }.getOrNull()
+        liveTvFile = runCatching { java.io.File(ctx.cacheDir, "live_tv_last.json") }.getOrNull()
         if (cache != null) return
         cache = runCatching { okhttp3.Cache(java.io.File(ctx.cacheDir, "api_http"), 16L * 1024 * 1024) }.getOrNull()
     }
@@ -243,6 +245,24 @@ object Api {
      */
     suspend fun livePlay(links: String): LivePlay =
         json.decodeFromString(get("/v1/live/play?links=" + enc(links)))
+
+    /**
+     * Live TV (owner, 2026-11-19; see [LiveTvFeed]): both channel sources in one answer.
+     * Auth-free at the gateway like /v1/live/events — it is only a list. The last good
+     * answer stays on the phone for offline, the same way the sports feed's does.
+     */
+    suspend fun liveTv(): LiveTvFeed {
+        val raw = runCatching { get("/v1/live/tv") }.getOrElse { err ->
+            val f = liveTvFile
+            if (f != null && f.exists()) {
+                runCatching { return json.decodeFromString<LiveTvFeed>(f.readText()) }
+            }
+            throw err
+        }
+        val feed = json.decodeFromString<LiveTvFeed>(raw)
+        liveTvFile?.let { f -> runCatching { f.writeText(raw) } }
+        return feed
+    }
 
     suspend fun title(type: String, id: Int): TitleDetail =
         json.decodeFromString(get("/v1/title/$type/$id"))

@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.sourovstore.moviehouse.data.LIVE_TV_AVAILABLE
 import dev.sourovstore.moviehouse.data.LiveEvent
+import dev.sourovstore.moviehouse.data.liveServers
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.common.IconStar
@@ -68,6 +68,26 @@ fun LiveHubScreen(
     var category by rememberSaveable { mutableStateOf("") }
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
+    // A tapped TV channel plays right here, in the live player, over the hub —
+    // Back from the player lands on the grid exactly as it was left.
+    var tvTarget by remember { mutableStateOf<TvPlayTarget?>(null) }
+    val target = tvTarget
+    if (target != null) {
+        LivePlayerScreen(
+            links = "tv:" + target.sourceLabel + ":" + target.channel.sid,
+            title = target.channel.name,
+            sub = target.sourceLabel,
+            logo = target.channel.logo,
+            startUtc = 0,
+            endUtc = 0,
+            topInset = topInset,
+            bottomInset = bottomInset,
+            onBack = { tvTarget = null },
+            presetServers = target.channel.liveServers(),
+        )
+        return
+    }
+
     Column(Modifier.fillMaxSize().background(MhBg).padding(top = topInset)) {
         // Header
         Row(
@@ -95,21 +115,8 @@ fun LiveHubScreen(
         }
 
         when {
-            tab == 2 && !LIVE_TV_AVAILABLE -> {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    IconTvGlyph(54.dp, MhTextDim)
-                    Spacer(Modifier.height(14.dp))
-                    Text("Live TV is coming soon", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "When it arrives it will live right here, beside Live Sports — one door for everything live.",
-                        color = MhTextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
+            tab == 2 -> {
+                LiveTvSection(Modifier.weight(1f)) { tvTarget = it }
             }
             state.loading && feed == null -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

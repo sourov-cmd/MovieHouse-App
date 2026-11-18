@@ -9,7 +9,7 @@
     "email": "support@moviehouse.bond",
     "website": "https://moviehouse.bond"
   },
-  "releases": [
+  "releases": [{"versionCode": 82, "versionName": "1.2.60", "date": "2026-11-19", "highlights": [{"title": "Live TV has arrived", "body": "More than 300 channels are now live inside the Live section, right beside your matches."}, {"title": "Pro and VIP servers", "body": "Two channel servers sit in their own tabs at the top of Live TV — switch between them in one tap."}, {"title": "Channels by category", "body": "News, sports, movies, music, cartoons and more, sorted into categories with their counts at a glance."}, {"title": "Pick your server first", "body": "A channel with more than one server lets you choose before anything plays — nothing starts on its own."}, {"title": "Nothing locked away", "body": "Every channel plays open for everyone. No plans, no locked lists, no waiting."}, {"title": "Fast, direct playback", "body": "Channels start quickly and play straight to your phone, the same way live matches do."}, {"title": "One home for everything live", "body": "Matches, highlights and TV channels now live behind a single Live door."}]}, 
     {
       "versionCode": 81,
       "versionName": "1.2.59",

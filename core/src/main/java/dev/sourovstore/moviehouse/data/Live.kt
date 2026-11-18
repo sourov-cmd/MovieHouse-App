@@ -1,6 +1,10 @@
 package dev.sourovstore.moviehouse.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,9 +26,8 @@ import java.util.TimeZone
  * renders them in the viewer's own timezone.
  */
 
-/** Live TV joins this same hub when a source exists; until then the hub's TV tab shows its placeholder.
- *  (The Home badge alternates Sports/TV from the start — owner's call, 2026-11-18; release waits for TV.) */
-const val LIVE_TV_AVAILABLE = false
+/** Live TV lives in this same hub (owner, 2026-11-19): the gateway's /v1/live/tv carries both sources. */
+const val LIVE_TV_AVAILABLE = true
 
 @Serializable
 data class LiveFeed(
@@ -169,5 +172,97 @@ fun liveStartsInText(e: LiveEvent, now: Long): String {
             if (m == 1L) "Starts in 1 min" else "Starts in $m mins"
         }
         else -> "Starts in under a minute"
+    }
+}
+
+/* ============================ LIVE TV (2026-11-19) ============================
+ * The gateway's /v1/live/tv answer: two channel sources behind one list. The
+ * UI names them only Pro Server and VIP Server (owner's no-branding rule —
+ * the sources' own names, logos and plan systems never appear in the app;
+ * every channel plays open for everyone).
+ *
+ * PRO is refreshed live by the gateway from its source's own list; its stream
+ * URLs are the channels' open origins, so a tap plays directly, CDN to phone.
+ * VIP is a stored catalogue at the gateway (its host refuses server fetches).
+ * Its direct channels carry their origin URL; its token channels carry a
+ * {base, key} pair instead, and the phone mints the short-lived playback URL
+ * at tap time, exactly the way that source's own page does (see the mint
+ * branch of the live player's resolver).
+ */
+
+@Serializable
+data class LiveTvFeed(
+    val generatedAt: String = "",
+    val pro: TvSource = TvSource(),
+    val vip: TvSource = TvSource(),
+)
+
+@Serializable
+data class TvSource(
+    val cats: List<TvCat> = emptyList(),
+    val channels: List<TvChannel> = emptyList(),
+)
+
+@Serializable
+data class TvCat(
+    val id: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class TvChannel(
+    /** A number on one source, a string on the other — kept as an element, read through [sid]. */
+    val id: JsonElement = JsonPrimitive(""),
+    val num: Int? = null,
+    val name: String = "",
+    /** The owning category's id within its own source ("" when uncategorised). */
+    val cat: String? = null,
+    /** The channel's own logo (the broadcaster's, never the source's brand), when the list carries one. */
+    val logo: String? = null,
+    /** The source flags the channel down; it stays listed (owner: replacements come by his word). */
+    val down: Boolean = false,
+    val servers: List<TvServer> = emptyList(),
+) {
+    val sid: String get() = (id as? JsonPrimitive)?.contentOrNull ?: ""
+}
+
+@Serializable
+data class TvServer(
+    val label: String = "Server",
+    val url: String = "",
+    val down: Boolean = false,
+    /** Set instead of [url] on token channels: where the phone asks for the real link at tap time. */
+    val token: TvToken? = null,
+)
+
+@Serializable
+data class TvToken(
+    val base: String = "",
+    val key: String = "",
+)
+
+/** The resolver recipe the live player understands for a token channel's tap-time mint. */
+@Serializable
+private data class TvMintRecipe(val mint: TvToken)
+
+/**
+ * This channel as the live player's own server list: direct servers keep their
+ * URL; a token server hands the player a mint recipe, resolved at tap time.
+ */
+fun TvChannel.liveServers(): List<LiveServer> = servers.map { s ->
+    val tok = s.token
+    if (tok != null && tok.base.isNotBlank() && tok.key.isNotBlank()) {
+        LiveServer(
+            name = s.label,
+            tag = if (s.down) "Down" else "",
+            url = "",
+            tokenApi = Json.encodeToString(TvMintRecipe.serializer(), TvMintRecipe(tok)),
+        )
+    } else {
+        LiveServer(
+            name = s.label,
+            tag = if (s.down) "Down" else "",
+            url = s.url,
+        )
     }
 }
