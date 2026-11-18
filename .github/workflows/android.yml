@@ -10,6 +10,11 @@ on:
       - 'docs/**'
   pull_request:
   workflow_dispatch:
+    inputs:
+      emu_check:
+        description: "Also run the emulator screenshot walk (ops/emu_drive.sh)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -276,3 +281,108 @@ jobs:
             out/MovieHouse-TV-${{ steps.tvver.outputs.name }}-${{ steps.tvver.outputs.code }}.apk
             out/TV-SHA256SUMS.txt
           fail_on_unmatched_files: true
+
+  # Emulator screenshot walk (owner's pre-delivery rule, 2026-11-19): only runs
+  # when a manual dispatch asks for it. Builds the same signed release APK,
+  # boots a pixel_6 emulator, walks Home -> Live hub -> Live TV -> players via
+  # ops/emu_drive.sh and publishes the screenshots to the ci-emu-shots branch.
+  emu:
+    if: inputs.emu_check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.1.0"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools emulator system-images;android-34;google_apis;x86_64"
+
+      - name: Decode release keystore
+        id: keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            echo "have_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "have_keystore=false" >> "$GITHUB_OUTPUT"
+            echo "No signing keystore secret found; the emulator will get the debug APK."
+          fi
+
+      - name: Build signed release APK
+        if: steps.keystore.outputs.have_keystore == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Build debug APK (no keystore)
+        if: steps.keystore.outputs.have_keystore != 'true'
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Stage the APK
+        run: |
+          mkdir -p out
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then cp app/build/outputs/apk/release/app-release.apk out/MovieHouse-release.apk; fi
+          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then cp app/build/outputs/apk/debug/app-debug.apk out/MovieHouse-debug.apk; fi
+          ls -lh out
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Walk the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash ops/emu_drive.sh
+
+      - name: Publish screenshots to the ci-emu-shots branch
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -d shots ] || { echo "no screenshots"; exit 0; }
+          out=$(mktemp -d)
+          cp -r shots "$out/emu"
+          cd "$out"
+          git init -q
+          git checkout -qb ci-emu-shots
+          git config user.email "ci@moviehouse.local"
+          git config user.name "MovieHouse CI"
+          echo "emulator run ${GITHUB_RUN_ID} on ${GITHUB_SHA} (${GITHUB_REF_NAME})" > RUN.txt
+          git add -A
+          git commit -qm "emulator screenshots ${GITHUB_RUN_ID} on ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-emu-shots
+          echo "pushed to branch ci-emu-shots"
+
+      - name: Upload screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshots
+          path: shots
+          retention-days: 14
