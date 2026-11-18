@@ -212,6 +212,21 @@ object Api {
 
     suspend fun config(): AppConfig = json.decodeFromString(get("/v1/config"))
 
+    /**
+     * Live Sports (owner, 2026-11-18; see [LiveFeed]): every event, category and highlight
+     * the sports feed carries, in one answer. Auth-free at the gateway like /v1/home — it is
+     * only a list — so the Home rail can draw before anything else has loaded.
+     */
+    suspend fun liveEvents(): LiveFeed = json.decodeFromString(get("/v1/live/events"))
+
+    /**
+     * One event's own servers, from its own links file ([LiveEvent.links]) — the gateway
+     * fetches and decrypts that file at tap time, so the channels are the event's own and
+     * as fresh as the feed itself. Behind the account gate at the gateway, like /v1/play.
+     */
+    suspend fun livePlay(links: String): LivePlay =
+        json.decodeFromString(get("/v1/live/play?links=" + enc(links)))
+
     suspend fun title(type: String, id: Int): TitleDetail =
         json.decodeFromString(get("/v1/title/$type/$id"))
 

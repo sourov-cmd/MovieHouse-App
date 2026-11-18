@@ -11,6 +11,21 @@
   },
   "releases": [
     {
+      "versionCode": 80,
+      "versionName": "1.2.58",
+      "date": "2026-11-18",
+      "highlights": [
+        {
+          "title": "Live Sports, live in MovieHouse",
+          "body": "Live cricket, football, hockey and more as it happens, with every channel for every match."
+        },
+        {
+          "title": "One home for everything live",
+          "body": "Live, upcoming and finished matches, countdowns and highlights, all under the Live pill on your home screen."
+        }
+      ]
+    },
+    {
       "versionCode": 79,
       "versionName": "1.2.57",
       "date": "2026-11-07",

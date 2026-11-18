@@ -884,6 +884,21 @@ class MainActivity : ComponentActivity() {
                                 // A platform logo on the Library row opens that platform's
                                 // grid (owner, 2026-10-08); Back comes straight back to Home.
                                 onOpenPlatform = { p -> push(Screen.LibraryBrowse(p.slug, p.name, p.logo)) },
+                                // Live Sports (owner, 2026-11-18): the top bar's pill and the
+                                // rail's See All open the hub; a banner opens its match.
+                                onOpenLiveHub = { push(Screen.LiveHub) },
+                                onOpenLiveEvent = { e ->
+                                    push(
+                                        Screen.LiveWatch(
+                                            links = e.links,
+                                            title = e.title,
+                                            sub = e.category + if (e.eventName.isNotBlank() && e.eventName != e.title) " · " + e.eventName else "",
+                                            logo = e.eventLogo,
+                                            startUtc = e.startUtc,
+                                            endUtc = e.endUtc,
+                                        )
+                                    )
+                                },
                             )
                             /*
                              * Clips and Music: their own sections, side by side, exactly as
@@ -1038,6 +1053,36 @@ class MainActivity : ComponentActivity() {
                         bottomInset = bottomInset,
                         onBack = { pop() },
                         onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
+                    )
+
+                    Screen.LiveHub -> dev.sourovstore.moviehouse.ui.live.LiveHubScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
+                        onOpenEvent = { e ->
+                            push(
+                                Screen.LiveWatch(
+                                    links = e.links,
+                                    title = e.title,
+                                    sub = e.category + if (e.eventName.isNotBlank() && e.eventName != e.title) " · " + e.eventName else "",
+                                    logo = e.eventLogo,
+                                    startUtc = e.startUtc,
+                                    endUtc = e.endUtc,
+                                )
+                            )
+                        },
+                    )
+
+                    is Screen.LiveWatch -> dev.sourovstore.moviehouse.ui.live.LivePlayerScreen(
+                        links = cur.links,
+                        title = cur.title,
+                        sub = cur.sub,
+                        logo = cur.logo,
+                        startUtc = cur.startUtc,
+                        endUtc = cur.endUtc,
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
                     )
 
                     Screen.MyListPage -> dev.sourovstore.moviehouse.ui.history.MyListScreen(

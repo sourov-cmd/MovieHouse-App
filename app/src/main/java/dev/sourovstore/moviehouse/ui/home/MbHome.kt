@@ -202,6 +202,10 @@ fun MbHome(
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
     /** A round platform logo on the Library row was tapped: the shell opens that platform's grid. */
     onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
+    /** The Live hub, from the top bar's pill or the Live rail's See All (owner, 2026-11-18). */
+    onOpenLiveHub: () -> Unit = {},
+    /** One live event tapped on the Live rail: the shell opens its player page. */
+    onOpenLiveEvent: (dev.sourovstore.moviehouse.data.LiveEvent) -> Unit = {},
 ) {
     /*
      * The line came back after the page was drawn offline (or from disk): everything kept
@@ -210,7 +214,7 @@ fun MbHome(
     val gen = OfflineShelves.generation
     LaunchedEffect(gen) { if (gen > 0) MbMemory.clear() }
     key(gen) {
-        MbHomePage(layout, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling, onOpenClips, onOpenPlatform)
+        MbHomePage(layout, topInset, bottomInset, onOpen, onSearch, onNotifications, onProfile, onScrolling, onOpenClips, onOpenPlatform, onOpenLiveHub, onOpenLiveEvent)
     }
 }
 
@@ -231,6 +235,8 @@ private fun MbHomePage(
      */
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
     onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
+    onOpenLiveHub: () -> Unit = {},
+    onOpenLiveEvent: (dev.sourovstore.moviehouse.data.LiveEvent) -> Unit = {},
 ) {
     // The 18+ tab passes the same three locks as an 18+ shelf: Family Mode off, the
     // account's own switch on, and the age confirmed.
@@ -336,6 +342,14 @@ private fun MbHomePage(
                         else -> Spacer(Modifier.height(clear + 92.dp))
                     }
                 }
+                // Live Sports (owner, 2026-11-18): the day's live banners under the
+                // billboard, on the Home tab only. The rail draws nothing until the feed
+                // answers, so the page never waits on it.
+                if (tabId == "home") {
+                    item(key = "live:$tabId") {
+                        dev.sourovstore.moviehouse.ui.live.LiveRail(onOpenLiveHub, onOpenLiveEvent)
+                    }
+                }
                 // Offline: what was kept from last time stays on the page, with this card in
                 // the feed — the reference app's own layout (see OfflineShelves).
                 if (!Connectivity.online) item(key = "offline:$tabId") { OfflineCard() }
@@ -434,7 +448,7 @@ private fun MbHomePage(
                 )
             )
         ) {
-            MbTopBar(topInset, openRail?.title, onSearch, onNotifications)
+            MbTopBar(topInset, openRail?.title, onSearch, onNotifications, onOpenLiveHub)
             if (openRail == null) MbTabStrip(tabs, tabId) { tabId = it }
         }
     }
@@ -456,6 +470,7 @@ private fun MbTopBar(
     heading: String?,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
+    onOpenLive: () -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -511,6 +526,10 @@ private fun MbTopBar(
             }
             Spacer(Modifier.width(4.dp))
         }
+        // The Live door (owner, 2026-11-18): one animated pill beside the bell, its words
+        // turning over between Sports and TV so both are known to live behind it.
+        dev.sourovstore.moviehouse.ui.live.LiveEntryPill(onOpenLive)
+        Spacer(Modifier.width(2.dp))
         Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
     }
 }

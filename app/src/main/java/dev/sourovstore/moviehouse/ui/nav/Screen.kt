@@ -62,6 +62,19 @@ internal sealed interface Screen {
     /** One platform's titles from the MovieHouse Library — opened from the Home's logo row (owner, 2026-10-08). */
     data class LibraryBrowse(val ott: String, val name: String, val logo: String? = null) : Screen
 
+    /** The Live hub: sports today, TV in the same place when it comes (owner, 2026-11-18). */
+    data object LiveHub : Screen
+
+    /** One live event playing: its own links file, its display name, its sport and its badge art. */
+    data class LiveWatch(
+        val links: String,
+        val title: String,
+        val sub: String = "",
+        val logo: String? = null,
+        val startUtc: Long = 0,
+        val endUtc: Long = 0,
+    ) : Screen
+
     /** Privacy Policy / Terms of Use / Copyright, the site's own text read in the app (SiteDocs). */
     data class Legal(val page: dev.sourovstore.moviehouse.data.SiteDocs.Page) : Screen
 
@@ -114,6 +127,7 @@ internal sealed interface Screen {
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
                 SettingsPage, History, MyListPage, PlatformsPage, TvSignIn(), LibraryBrowse("chorki", "Chorki"),
                 Legal(dev.sourovstore.moviehouse.data.SiteDocs.Page.PRIVACY),
+                LiveHub, LiveWatch("pro/x.txt", "A vs B", "Cricket"),
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
             )
@@ -154,6 +168,7 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.OfflineWatch -> "offlinepage:${s.downloadId}"
     is Screen.Legal -> "legal:${s.page.name}"
     is Screen.LibraryBrowse -> "lib:${s.ott}"
+    is Screen.LiveWatch -> "livewatch:${s.links}"
     else -> s::class.simpleName ?: "screen"
 }
 

@@ -61,6 +61,10 @@ fun HomeScreen(
      */
     onOpenClips: (MovieBoxClient.Rail, List<Card>, Int) -> Unit = { _, _, _ -> },
     onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
+    /** The Live hub, from the top bar's pill or the rail's See All (owner, 2026-11-18). */
+    onOpenLiveHub: () -> Unit = {},
+    /** One live event tapped, on the rail: the shell opens its player page. */
+    onOpenLiveEvent: (dev.sourovstore.moviehouse.data.LiveEvent) -> Unit = {},
 ) {
     // Which page this tab is on, and whether the category list is open, both held outside
     // composition (see HomeMemory) so coming back from a title returns to the category
@@ -123,6 +127,7 @@ fun HomeScreen(
             layout = l, topInset = topInset, bottomInset = bottomInset, onOpen = onOpen,
             onSearch = onSearch, onNotifications = onNotifications, onProfile = onProfile,
             onScrolling = onScrolling, onOpenClips = onOpenClips, onOpenPlatform = onOpenPlatform,
+            onOpenLiveHub = onOpenLiveHub, onOpenLiveEvent = onOpenLiveEvent,
         )
         return
     }
