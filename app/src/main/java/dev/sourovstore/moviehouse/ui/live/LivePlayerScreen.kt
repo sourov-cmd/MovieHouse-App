@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.ui.live
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.util.Base64
+import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,7 +46,6 @@ import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.LiveEvent
 import dev.sourovstore.moviehouse.data.LiveFeed
@@ -123,6 +123,7 @@ fun LivePlayerScreen(
 
     // ---- the player itself, rebuilt for each channel (a channel change is a new stream) ----
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
     var playError by remember { mutableStateOf(false) }
@@ -136,8 +137,7 @@ fun LivePlayerScreen(
         buffering = true
         val headers = if (s.ua.isNotBlank()) mapOf("User-Agent" to s.ua) else emptyMap()
         val dsFactory = DefaultDataSource.Factory(context, httpFactory(headers))
-        val builder = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dsFactory))
+        val msFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dsFactory)
         var drm: DefaultDrmSessionManager? = null
         if (s.hasClearKey) {
             val d = DefaultDrmSessionManager.Builder()
@@ -145,9 +145,9 @@ fun LivePlayerScreen(
                 .setMultiSession(false)
                 .build(LocalMediaDrmCallback(clearKeyLicenseJson(s.kid, s.key)))
             drm = d
-            builder.setDrmSessionManagerProvider { d }
+            msFactory.setDrmSessionManagerProvider { d }
         }
-        val p = builder.build()
+        val p = ExoPlayer.Builder(context).setMediaSourceFactory(msFactory).build()
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
@@ -169,6 +169,7 @@ fun LivePlayerScreen(
         p.prepare()
         p.playWhenReady = true
         player = p
+        surfaceView?.let { p.setVideoSurfaceView(it) }
         val drmRef = drm
         onDispose {
             p.removeListener(listener)
@@ -211,12 +212,15 @@ fun LivePlayerScreen(
         Box(modifier.background(Color.Black)) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                    SurfaceView(ctx).also { sv ->
+                        surfaceView = sv
+                        player?.setVideoSurfaceView(sv)
                     }
                 },
-                update = { view -> if (view.player !== player) view.player = player },
+                update = { sv ->
+                    surfaceView = sv
+                    player?.setVideoSurfaceView(sv)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             // Tap toggles play/pause; the middle button shows the state honestly.
