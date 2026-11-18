@@ -78,6 +78,7 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_6
+          disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash ops/emu_drive.sh
