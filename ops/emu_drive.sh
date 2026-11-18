@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Emulator drive for the MovieHouse app (run by .github/workflows/emulator-check.yml
+# inside reactivecircus/android-emulator-runner, emulator already booted).
+# Installs the staged APK, walks Home -> Live hub (Sports) -> Live TV (Pro/VIP)
+# -> a TV channel player -> a sports match player, screenshotting every stop.
+# Hierarchy dumps land next to the screenshots so a missed tap can be diagnosed
+# and the coordinates/labels refined on the next run.
+set -u
+PKG=dev.sourovstore.moviehouse
+mkdir -p shots
+
+shot() { adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; echo "shot: $1"; }
+dump() { adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "shots/$1.xml" >/dev/null 2>&1; }
+
+# Tap the centre of the first node whose text or content-desc contains $1
+# (case-insensitive). Returns 1 when nothing matches.
+tap_text() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+want = sys.argv[1].lower()
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    t = re.search(r'text="([^"]*)"', tag)
+    d = re.search(r'content-desc="([^"]*)"', tag)
+    label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
+    if want and want in label.lower():
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+        if b:
+            print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+            sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_text '$1' -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
+tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
+
+# Tap the topmost sizeable clickable node that starts below y=$1
+# (first card of a list / first cell of a grid).
+tap_first_below() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PY'
+import re, sys
+ymin = int(sys.argv[1])
+xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+best = None
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    if 'clickable="true"' not in tag:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    x1, y1, x2, y2 = map(int, b.groups())
+    if y1 < ymin or x2 - x1 < 60 or y2 - y1 < 60:
+        continue
+    if best is None or y1 < best[2]:
+        best = ((x1 + x2) // 2, (y1 + y2) // 2, y1)
+if best is None:
+    sys.exit(1)
+print(best[0], best[1])
+PY
+) || return 1
+  echo "tap_first_below $1 -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
+APK=$(ls out/MovieHouse-release.apk 2>/dev/null || ls out/MovieHouse-debug.apk 2>/dev/null || ls app/build/outputs/apk/release/app-release.apk 2>/dev/null || ls app/build/outputs/apk/debug/app-debug.apk)
+echo "installing: $APK"
+adb install -r "$APK" || adb install -r -d "$APK"
+adb shell input keyevent 82
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+sleep 12
+tap_text "Don't allow" || tap_text "Not now" || tap_text "Skip" || true
+sleep 2
+shot 01-home; dump 01-home
+
+# Reveal the Live rail under the hero, then go back up.
+adb shell input swipe 540 1800 540 900 400; sleep 2
+shot 02-home-scrolled; dump 02-home-scrolled
+adb shell input swipe 540 900 540 1800 400; sleep 1
+
+# Into the Live hub: label first, else the top-bar flipping badge (top right).
+tap_text "LIVE SPORTS" || tap_text "Live Sports" || tap_text "LIVE" || tap_xy 950 140
+sleep 5
+shot 03-hub-sports; dump 03-hub-sports
+
+# Live TV section: label first, else the hub's bottom-nav third icon.
+tap_text "TV" || tap_xy 900 2290
+sleep 5
+shot 04-tv-pro; dump 04-tv-pro
+
+# VIP tab.
+tap_text "VIP Server" || tap_text "VIP" || true
+sleep 4
+shot 05-tv-vip; dump 05-tv-vip
+
+# Back to Pro, open the first channel, watch the player settle.
+tap_text "Pro Server" || tap_text "Pro" || true
+sleep 3
+tap_first_below 500 || tap_xy 180 800
+sleep 8
+shot 06-tv-player-early; dump 06-tv-player-early
+sleep 15
+shot 07-tv-player
+adb shell input keyevent 4
+sleep 2
+shot 08-tv-grid-back; dump 08-tv-grid-back
+
+# Sports section again (bottom-nav first icon), open the first match card.
+tap_xy 180 2290 || true
+sleep 4
+shot 09-hub-sports-again; dump 09-hub-sports-again
+tap_first_below 400 || true
+sleep 8
+shot 10-match-early; dump 10-match-early
+sleep 15
+shot 11-match-player
+adb shell input keyevent 4
+echo "drive done"
+ls -lh shots/
