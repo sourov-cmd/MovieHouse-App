@@ -103,6 +103,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -261,7 +266,7 @@ fun LivePlayerScreen(
         resolvedUrl = null
         readyForSelection = false
         val s = servers?.getOrNull(selectedIdx ?: -1) ?: return@LaunchedEffect
-        resolvedUrl = resolveLiveUrl(s)
+        resolvedUrl = resolveLiveUrl(s, context)
     }
 
     // ---- the player, rebuilt for each channel ----
@@ -1597,7 +1602,7 @@ private fun ChannelChip(s: LiveServer, on: Boolean, onClick: () -> Unit) {
  * ask that source's token door with the exact shape its own page uses — the
  * door refuses any other shape — and take the short-lived URL it hands back.
  */
-private suspend fun resolveLiveUrl(s: LiveServer): String {
+private suspend fun resolveLiveUrl(s: LiveServer, context: Context): String {
     if (s.tokenApi.isBlank()) return s.url
     return runCatching {
         val cfg = Json.parseToJsonElement(s.tokenApi).jsonObject
@@ -1622,7 +1627,15 @@ private suspend fun resolveLiveUrl(s: LiveServer): String {
                 c.inputStream.bufferedReader().use { it.readText() }
             }
             val el = runCatching { Json.parseToJsonElement(body) }.getOrNull()
-            return el?.jsonObject?.get("url")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: s.url
+            val direct = el?.jsonObject?.get("url")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            if (direct != null) return direct
+            // The token door refuses every non-browser client shape tried so
+            // far (the plain connection above included) — so ask again from
+            // inside a real browser engine, on the source's own page, which
+            // is the one shape the door has ever answered.
+            val woven = mintViaWebView(context, base, key)
+            val el2 = runCatching { Json.parseToJsonElement(woven) }.getOrNull()
+            return el2?.jsonObject?.get("url")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: s.url
         }
         val api = cfg["api"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return s.url
         val field = cfg["link_key"]?.jsonPrimitive?.content ?: "playback_url"
@@ -1637,6 +1650,45 @@ private suspend fun resolveLiveUrl(s: LiveServer): String {
             ?: body.trim().takeIf { it.startsWith("http") }
             ?: s.url
     }.getOrDefault(s.url)
+}
+
+/**
+ * Ask a token door from inside a real browser engine: load the source's own
+ * page in a WebView, then run the same fetch its page runs and hand the raw
+ * answer back. Returns "" when the door does not answer in time.
+ */
+private suspend fun mintViaWebView(context: Context, base: String, key: String): String {
+    val target = base.trimEnd('/') + "/api/token/" + key
+    val page = "https://www.rangdhonu.live/"
+    val text = withTimeoutOrNull(15_000) {
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { cont ->
+                val wv = WebView(context.applicationContext)
+                wv.settings.javaScriptEnabled = true
+                wv.settings.domStorageEnabled = true
+                val bridge = object {
+                    @JavascriptInterface
+                    fun cb(t: String) {
+                        wv.post { wv.destroy() }
+                        if (cont.isActive) cont.resume(t)
+                    }
+                }
+                wv.addJavascriptInterface(bridge, "__mhMint")
+                wv.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(v: WebView?, u: String?) {
+                        val js = "fetch('" + target + "',{credentials:'include'})" +
+                            ".then(function(r){return r.text()})" +
+                            ".then(function(t){__mhMint.cb(t)})" +
+                            ".catch(function(e){__mhMint.cb('')})"
+                        v?.evaluateJavascript(js, null)
+                    }
+                }
+                cont.invokeOnCancellation { wv.post { wv.destroy() } }
+                wv.loadUrl(page)
+            }
+        }
+    }
+    return text ?: ""
 }
 
 /** The ClearKey licence answer, built locally from the gateway's kid/key pair (hex -> base64url JWK). */

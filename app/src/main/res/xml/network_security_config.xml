@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   MovieHouse network rules.
-  * cleartextTrafficPermitted="false" — plain HTTP is refused everywhere, so nothing
-    the app says can be read or rewritten on an open Wi-Fi.
-  * On Android 7+ a user-installed CA is NOT trusted, which is what defeats the usual
-    "open the app in HTTP Toolkit / Charles and read the API" attack.
+  * Live TV / Live Sports origins are the broadcasters' own servers, and a large
+    share of them (the BDIX ecosystem especially) speak plain HTTP only — the
+    source apps play them, so cleartext is permitted for playback in general.
+  * Our own API surface stays HTTPS-only: the domain-configs below refuse
+    cleartext for sourovstore.dev and moviehouse.bond, so nothing the account
+    or gateway says can be read or rewritten on an open Wi-Fi.
+  * On Android 7+ a user-installed CA is NOT trusted, which is what defeats the
+    usual "open the app in HTTP Toolkit / Charles and read the API" attack.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
@@ -15,6 +19,7 @@
 
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">sourovstore.dev</domain>
+        <domain includeSubdomains="true">moviehouse.bond</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
