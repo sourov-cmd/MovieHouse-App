@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.security
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Debug
@@ -54,11 +55,19 @@ object Guard {
 
     fun check(ctx: Context, expectedSignature: String?): Verdict {
         cached?.let { return it }
+        val emu = isEmulator()
+        // CI emulator যাচাইয়ের ছাড় (2026-11-19): debug (.test) বিল্ড emulator-এ
+        // চললে তার test-keys/su দেখে "rooted" ধরা পড়ে, তাই emulator-এর UI
+        // যাচাই অসম্ভব হয়ে যায়। শুধু debuggable বিল্ড + emulator — এই দুই
+        // শর্ত একসঙ্গে মিললেই rooted রায়টা খাটে না। Release বিল্ড কখনোই
+        // debuggable হয় না, তাই এই ছাড় ব্যবহারকারীর অ্যাপে পৌঁছাতে পারে না;
+        // hooked ও repackaged যাচাই সব বিল্ডেই পুরোপুরি চালু থাকে।
+        val debuggable = ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val v = Verdict(
-            rooted = isRooted(),
+            rooted = isRooted() && !(debuggable && emu),
             hooked = isHooked(),
             debugged = Debug.isDebuggerConnected(),
-            emulator = isEmulator(),
+            emulator = emu,
             // সিগনেচার পড়া না গেলে কাউকে দোষী ধরা হয় না — শুধু পড়া গিয়ে না মিললে
             repackaged = run {
                 val sig = signatureSha256(ctx)
