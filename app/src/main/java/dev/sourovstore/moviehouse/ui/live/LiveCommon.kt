@@ -441,3 +441,67 @@ fun LiveLoading(label: String, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * The NO-INTERNET glitch screen (owner, 2026-11-19, after the reference app's own):
+ * a glitched TV — drawn, never an emoji — with the plain words and an automatic
+ * retry every few seconds, so a dropped connection heals itself on screen the
+ * moment it comes back instead of stranding the user on a dead page. The manual
+ * Retry button stays for anyone who does not want to wait for the next pass.
+ */
+@Composable
+fun NoInternetGlitch(modifier: Modifier = Modifier, onRetry: () -> Unit) {
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(4000)
+            onRetry()
+        }
+    }
+    Column(
+        modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Canvas(Modifier.size(132.dp, 92.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.035f
+            // The glitch: the same screen drawn three times, a few pixels apart,
+            // in the dim base colour and the two split colours of a broken signal.
+            for ((dx, dy, col) in listOf(
+                Triple(-w * 0.02f, 0f, Color(0xFF08C7D6)),
+                Triple(w * 0.02f, h * 0.015f, MhRed),
+                Triple(0f, 0f, Color(0xFF8A93A6)),
+            )) {
+                drawRoundRect(
+                    col, topLeft = Offset(dx, dy), size = androidx.compose.ui.geometry.Size(w * 0.94f, h * 0.82f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.06f, w * 0.06f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                )
+            }
+            // Static: uneven horizontal noise bars inside the screen.
+            val bars = listOf(0.16f to 0.55f, 0.30f to 0.85f, 0.44f to 0.38f, 0.58f to 0.70f, 0.70f to 0.48f)
+            for ((yy, len) in bars) {
+                drawLine(
+                    Color(0xFF5A6376), Offset(w * 0.10f, h * yy), Offset(w * (0.10f + 0.74f * len), h * yy),
+                    strokeWidth = stroke * 0.8f, cap = StrokeCap.Round,
+                )
+            }
+            // Antennae, crossed by the no-signal slash.
+            drawLine(Color(0xFF8A93A6), Offset(w * 0.50f, h * 0.02f), Offset(w * 0.30f, -h * 0.0f + stroke), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(MhRed, Offset(w * 0.14f, h * 0.68f), Offset(w * 0.82f, h * 0.14f), strokeWidth = stroke * 1.2f, cap = StrokeCap.Round)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("No Internet Connection", color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Please check your connection. The app will keep retrying on its own.",
+            color = MhTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { onRetry() }
+                .padding(horizontal = 22.dp, vertical = 10.dp),
+        ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+    }
+}

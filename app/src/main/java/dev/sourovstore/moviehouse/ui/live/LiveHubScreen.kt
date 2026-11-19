@@ -40,7 +40,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 
 private val HubCard = Color(0xFF131B2E)
-private val HubAccent = Color(0xFF08C7D6)
+// Selected means BRAND colour (owner, 2026-11-19): the hub's old cyan accent is
+// gone from every selected state — tabs, chips and the bottom nav read red.
+private val HubAccent = MhRed
 
 /**
  * THE LIVE HUB (owner, 2026-11-18, second build — laid out after the source app's
@@ -67,7 +69,11 @@ fun LiveHubScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 Sports, 1 Highlights, 2 TV
     var filter by rememberSaveable { mutableStateOf("all") }
     var category by rememberSaveable { mutableStateOf("") }
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    // One scroll state PER list (owner, 2026-11-19): Sports and Highlights used to
+    // share a single state, so each list inherited the other's scroll position and
+    // the hub looked like it had forgotten where you were.
+    val sportsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val highlightsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
     // A tapped TV channel plays right here, in the live player, over the hub —
     // Back from the player lands on the grid exactly as it was left.
@@ -125,20 +131,8 @@ fun LiveHubScreen(
                 }
             }
             feed == null -> {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text("Could not load live matches", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Check your connection and try again.", color = MhTextSecondary, fontSize = 13.sp)
-                    Spacer(Modifier.height(14.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { state.refresh() }
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                    ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
-                }
+                // The NO-INTERNET glitch screen with auto-retry (owner, 2026-11-19).
+                NoInternetGlitch(Modifier.weight(1f)) { state.refresh() }
             }
             tab == 1 -> {
                 if (feed.highlights.isEmpty()) {
@@ -147,7 +141,7 @@ fun LiveHubScreen(
                     }
                 } else {
                     LazyColumn(
-                        state = listState,
+                        state = highlightsListState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -201,12 +195,15 @@ fun LiveHubScreen(
                                 }
                                 val n = if (cat.isBlank()) events.size else (catCounts[cat] ?: 0)
                                 if (n > 0) {
+                                    // A pill, not a fixed circle (owner, 2026-11-19): two-
+                                    // and three-digit counts were clipped by the 17.dp disc.
                                     Box(
                                         Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp)
-                                            .size(17.dp).clip(CircleShape).background(MhRed),
+                                            .height(17.dp).widthIn(min = 17.dp).clip(RoundedCornerShape(50))
+                                            .background(MhRed).padding(horizontal = 4.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text("$n", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                        Text("$n", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black, softWrap = false)
                                     }
                                 }
                             }
@@ -230,8 +227,8 @@ fun LiveHubScreen(
                         val selected = filter == f
                         Row(
                             Modifier.clip(RoundedCornerShape(50))
-                                .background(if (selected) Color(0xFF1D2A44) else HubCard)
-                                .then(if (selected) Modifier.border(1.dp, HubAccent, RoundedCornerShape(50)) else Modifier)
+                                // Selected = solid brand red (owner, 2026-11-19).
+                                .background(if (selected) MhRed else HubCard)
                                 .clickable { filter = f }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -249,7 +246,11 @@ fun LiveHubScreen(
                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("(${counts[f] ?: 0})", color = if (selected) HubAccent else MhTextDim, fontSize = 12.sp)
+                            Text(
+                                "(${counts[f] ?: 0})",
+                                color = if (selected) Color.White else MhTextDim,
+                                fontSize = 12.sp, softWrap = false,
+                            )
                         }
                     }
                 }
@@ -271,7 +272,7 @@ fun LiveHubScreen(
                     }
                 } else {
                     LazyColumn(
-                        state = listState,
+                        state = sportsListState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -313,7 +314,7 @@ private fun HubNavItem(
         Spacer(Modifier.height(3.dp))
         Text(
             label,
-            color = if (selected) Color(0xFF08C7D6) else MhTextDim,
+            color = if (selected) HubAccent else MhTextDim,
             fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
     }

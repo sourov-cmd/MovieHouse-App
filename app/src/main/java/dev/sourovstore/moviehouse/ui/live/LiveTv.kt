@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -48,7 +49,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val TvCard = Color(0xFF131B2E)
-private val TvAccent = Color(0xFF08C7D6)
+// Selected means BRAND colour (owner, 2026-11-19), same rule as the sports hub.
+private val TvAccent = MhRed
 
 /** What the hub hands the player when a channel is tapped: the channel and its source's label. */
 data class TvPlayTarget(val channel: TvChannel, val sourceLabel: String)
@@ -153,6 +155,9 @@ fun LiveTvSection(
     val feed = state.feed
     var source by rememberSaveable { mutableIntStateOf(0) } // 0 Pro Server, 1 VIP Server
     var category by rememberSaveable { mutableStateOf("") }
+    // The grid's scroll survives leaving for a channel and coming back
+    // (owner, 2026-11-19: the hub forgot where you were).
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
     when {
         state.loading && feed == null -> {
@@ -161,20 +166,8 @@ fun LiveTvSection(
             }
         }
         feed == null -> {
-            Column(
-                modifier.fillMaxWidth().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text("Could not load channels", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text("Check your connection and try again.", color = MhTextSecondary, fontSize = 13.sp)
-                Spacer(Modifier.height(14.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { state.refresh() }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
-            }
+            // The NO-INTERNET glitch screen with auto-retry (owner, 2026-11-19).
+            NoInternetGlitch(modifier) { state.refresh() }
         }
         else -> {
             val src = if (source == 0) feed.pro else feed.vip
@@ -227,12 +220,15 @@ fun LiveTvSection(
                                     )
                                 }
                                 if (n > 0) {
+                                    // A pill, not a fixed circle: wider counts (171 on
+                                    // All) were clipped by the 17.dp disc.
                                     Box(
                                         Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp)
-                                            .size(17.dp).clip(CircleShape).background(MhRed),
+                                            .height(17.dp).widthIn(min = 17.dp).clip(RoundedCornerShape(50))
+                                            .background(MhRed).padding(horizontal = 4.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text("$n", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                        Text("$n", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black, softWrap = false)
                                     }
                                 }
                             }
@@ -254,6 +250,7 @@ fun LiveTvSection(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
+                        state = gridState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -280,7 +277,7 @@ private fun SourceTab(
 ) {
     Row(
         modifier.clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF1D2A44) else TvCard)
+            .background(if (selected) Color(0xFF2A1416) else TvCard)
             .then(if (selected) Modifier.border(1.dp, TvAccent, RoundedCornerShape(12.dp)) else Modifier)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -307,7 +304,10 @@ private fun TvChannelCard(ch: TvChannel, onClick: () -> Unit) {
     var logoFailed by remember(ch.sid) { mutableStateOf(false) }
     val dim = if (ch.down) 0.45f else 1f
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TvCard)
+        // Every card the SAME size (owner, 2026-11-19): fixed height, a fixed logo
+        // box and a fixed name block, so the grid reads as one set of equal tiles
+        // whatever shape a channel's logo arrives in.
+        Modifier.fillMaxWidth().height(124.dp).clip(RoundedCornerShape(12.dp)).background(TvCard)
             .clickable(enabled = ch.servers.isNotEmpty()) { onClick() }
             .padding(horizontal = 8.dp, vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -339,10 +339,15 @@ private fun TvChannelCard(ch: TvChannel, onClick: () -> Unit) {
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.height(30.dp),
         )
-        if (ch.down) {
-            Text("Down", color = MhTextDim, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-        } else if (ch.servers.size > 1) {
-            Text("${ch.servers.size} servers", color = MhTextDim, fontSize = 9.5.sp)
+        Spacer(Modifier.height(4.dp))
+        // A fixed-height status slot: "Down" shows here, and server counts are
+        // NEVER shown on a card (owner, 2026-11-19) — the picker inside the
+        // player is where servers are chosen. An empty slot keeps every card
+        // the same height.
+        Box(Modifier.height(14.dp), contentAlignment = Alignment.Center) {
+            if (ch.down) {
+                Text("Down", color = MhTextDim, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
