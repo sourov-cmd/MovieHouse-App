@@ -9,10 +9,14 @@ import android.util.Base64
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,6 +102,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -259,6 +265,33 @@ fun LivePlayerScreen(
     var buffering by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
+    // The ADVANCED set (owner, 2026-11-19, sports only): a stream earns seek,
+    // Preview mode and speed only when it carries a real DVR window — measured
+    // from the player itself, never assumed. No window, no seek: the controls
+    // fall back to plain live on their own, and playback is never touched.
+    var seekable by remember { mutableStateOf(false) }
+    var durationMs by remember { mutableStateOf(0L) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var behindMs by remember { mutableStateOf(0L) }
+    var speed by remember { mutableStateOf(1f) }
+    val speedRef = rememberUpdatedState(speed)
+    var zoomScale by remember { mutableStateOf(1f) }
+    var panX by remember { mutableStateOf(0f) }
+    var panY by remember { mutableStateOf(0f) }
+    var pinchActive by remember { mutableStateOf(false) }
+    var boxW by remember { mutableStateOf(0) }
+    var boxH by remember { mutableStateOf(0) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubFrac by remember { mutableStateOf(0f) }
+    val previewMode = seekable && behindMs > 10_000
+
+    /** Keep a pinch pan inside the zoomed picture — no empty edges, ever. */
+    fun clampPan() {
+        val mx = ((zoomScale - 1f) / 2f * boxW).coerceAtLeast(0f)
+        val my = ((zoomScale - 1f) / 2f * boxH).coerceAtLeast(0f)
+        panX = panX.coerceIn(-mx, mx)
+        panY = panY.coerceIn(-my, my)
+    }
     val serversRef = rememberUpdatedState(servers)
     val selectedRef = rememberUpdatedState(selectedIdx)
 
@@ -295,6 +328,10 @@ fun LivePlayerScreen(
         }
         playError = false
         buffering = true
+        zoomScale = 1f
+        panX = 0f
+        panY = 0f
+        seekable = false
         val headers = buildMap {
             if (s.ua.isNotBlank()) put("User-Agent", s.ua)
             if (s.referer.isNotBlank()) put("Referer", s.referer)
@@ -363,6 +400,7 @@ fun LivePlayerScreen(
         p.prepare()
         p.playWhenReady = true
         if (mutedRef.value) p.volume = 0f
+        if (speedRef.value != 1f) p.setPlaybackSpeed(speedRef.value)
         player = p
         surfaceView?.let { p.setVideoSurfaceView(it) }
         val drmRef = drm
@@ -382,16 +420,29 @@ fun LivePlayerScreen(
         }
     }
 
-    // The progress line + the controls' clock, once a second while a channel is chosen.
+    // The progress line, the controls' clock and the DVR measurement, twice a
+    // second while a channel is chosen. Seekability is MEASURED here: a live
+    // stream whose window is longer than a few seconds can be scrubbed; one
+    // with no window reports no duration and stays plain live.
     LaunchedEffect(selectedIdx) {
         while (true) {
             val p = playerState.value
-            if (p != null && p.duration > 0) {
-                progress = (p.currentPosition.toFloat() / p.duration.toFloat()).coerceIn(0f, 1f)
+            if (p != null) {
+                val d = p.duration
+                val pos = p.currentPosition.coerceAtLeast(0L)
+                seekable = presetServers == null && d != C.TIME_UNSET && d > 20_000
+                durationMs = if (d != C.TIME_UNSET && d > 0) d else 0L
+                positionMs = pos
+                behindMs = if (seekable && durationMs > 0) (durationMs - pos).coerceAtLeast(0L) else 0L
+                progress = when {
+                    scrubbing -> scrubFrac
+                    durationMs > 0 -> (pos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    else -> 1f
+                }
             } else {
-                progress = 1f
+                progress = if (scrubbing) scrubFrac else 1f
             }
-            delay(1000)
+            delay(500)
         }
     }
 
@@ -426,6 +477,12 @@ fun LivePlayerScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     var gestureLabel by remember { mutableStateOf<String?>(null) }
     var gestureValue by remember { mutableStateOf(0f) }
+    // A fit change starts the picture framing over — pinch zoom resets with it.
+    LaunchedEffect(fitMode) {
+        zoomScale = 1f
+        panX = 0f
+        panY = 0f
+    }
     var sessionStart by remember { mutableStateOf(0L) }
     var favTick by remember { mutableStateOf(0) }
     val coachPrefs = remember { context.getSharedPreferences("live_player", Context.MODE_PRIVATE) }
@@ -495,7 +552,10 @@ fun LivePlayerScreen(
 
     @Composable
     fun VideoArea(modifier: Modifier) {
-        BoxWithConstraints(modifier.background(Color.Black)) {
+        BoxWithConstraints(
+            modifier.background(Color.Black)
+                .onSizeChanged { boxW = it.width; boxH = it.height },
+        ) {
             // Fit / Zoom / Stretch (owner, 2026-11-19): the surface scales from
             // the video's own aspect into this box — Fit keeps it whole, Zoom
             // fills and crops, Stretch fills both axes exactly.
@@ -519,7 +579,12 @@ fun LivePlayerScreen(
                     surfaceView = sv
                     player?.setVideoSurfaceView(sv)
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scaleX, scaleY = scaleY),
+                modifier = Modifier.fillMaxSize().graphicsLayer(
+                    scaleX = scaleX * zoomScale,
+                    scaleY = scaleY * zoomScale,
+                    translationX = panX,
+                    translationY = panY,
+                ),
             )
             // One tap layer: a tap shows or hides the controls, nothing else.
             // Locked, a tap does nothing at all.
@@ -528,7 +593,8 @@ fun LivePlayerScreen(
             // Volume + brightness gestures (owner, 2026-11-19, like the film
             // player): a vertical drag on the LEFT half drives brightness, on
             // the RIGHT half the volume — small picture and full screen alike.
-            if (!locked && !inPip) {
+            // While the picture is pinch-zoomed, drags pan it instead (below).
+            if (!locked && !inPip && zoomScale <= 1.01f) {
                 Box(
                     Modifier.fillMaxSize().pointerInput(Unit) {
                         var totalDy = 0f
@@ -585,6 +651,181 @@ fun LivePlayerScreen(
                     Box(Modifier.width(90.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
                         Box(Modifier.fillMaxWidth(gestureValue).height(3.dp).background(MhRed))
                     }
+                }
+            }
+
+            // ADVANCED GESTURES (owner, 2026-11-19 — SPORTS ONLY; Live TV gets
+            // none of this): pinch to zoom with pan, a one-finger pan while
+            // zoomed, and hold-to-speed. None of them touches playback state
+            // beyond the speed the viewer asked for.
+            if (!locked && !inPip && presetServers == null) {
+                // One-finger pan while the picture is zoomed.
+                if (zoomScale > 1.01f) {
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(Unit) {
+                            detectDragGestures { _, dragAmount ->
+                                panX += dragAmount.x
+                                panY += dragAmount.y
+                                clampPan()
+                            }
+                        },
+                    )
+                }
+                // Pinch: two fingers zoom around their midpoint and drag it;
+                // after a pinch, the remaining finger keeps panning.
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var pinching = false
+                            var prevDist = 0f
+                            var prevMid = Offset.Zero
+                            var lastSingle: Offset? = null
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
+                                    if (pressed.size >= 2) {
+                                        val a = pressed[0]
+                                        val b = pressed[1]
+                                        val dist = (a.position - b.position).getDistance()
+                                        val mid = (a.position + b.position) / 2f
+                                        if (pinching && prevDist > 0f) {
+                                            zoomScale = (zoomScale * (dist / prevDist)).coerceIn(1f, 4f)
+                                            if (zoomScale <= 1.01f) {
+                                                panX = 0f
+                                                panY = 0f
+                                            } else {
+                                                panX += mid.x - prevMid.x
+                                                panY += mid.y - prevMid.y
+                                                clampPan()
+                                            }
+                                        }
+                                        pinching = true
+                                        pinchActive = true
+                                        prevDist = dist
+                                        prevMid = mid
+                                        lastSingle = null
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    } else if (pinching) {
+                                        val p = pressed[0]
+                                        lastSingle?.let { prev ->
+                                            if (zoomScale > 1.01f) {
+                                                panX += p.position.x - prev.x
+                                                panY += p.position.y - prev.y
+                                                clampPan()
+                                            }
+                                        }
+                                        lastSingle = p.position
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    }
+                                }
+                            } finally {
+                                pinchActive = false
+                            }
+                        }
+                    },
+                )
+                // Hold-to-speed: a still press held past the long-press
+                // timeout plays at 2x until the finger lifts; a tap or a drag
+                // never triggers it.
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startPos = down.position
+                            var engaged = false
+                            var done = false
+                            while (!done) {
+                                val event = withTimeoutOrNull(60L) { awaitPointerEvent() }
+                                if (event == null) {
+                                    if (!engaged &&
+                                        android.os.SystemClock.uptimeMillis() - down.uptimeMillis >=
+                                        viewConfiguration.longPressTimeoutMillis
+                                    ) {
+                                        engaged = true
+                                        playerState.value?.setPlaybackSpeed(2f)
+                                    }
+                                    continue
+                                }
+                                val ch = event.changes.firstOrNull { it.id == down.id }
+                                if (ch == null) {
+                                    done = true
+                                } else if ((ch.position - startPos).getDistance() > viewConfiguration.touchSlop) {
+                                    done = true // a drag, not a hold
+                                } else if (!ch.pressed) {
+                                    done = true // lifted
+                                } else if (!engaged &&
+                                    ch.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                                ) {
+                                    engaged = true
+                                    playerState.value?.setPlaybackSpeed(2f)
+                                }
+                            }
+                            if (engaged) playerState.value?.setPlaybackSpeed(speedRef.value)
+                        }
+                    },
+                )
+            }
+
+            // The viewport preview while zoomed: the whole frame as a faint
+            // box, the part on screen as the red window inside it.
+            if (zoomScale > 1.01f && (pinchActive || controlsVisible) && !inPip) {
+                val z = zoomScale
+                val fracW = 1f / z
+                val fracH = 1f / z
+                val leftFrac = ((z - 1f) / 2f - if (boxW > 0) panX / boxW else 0f) / z
+                val topFrac = ((z - 1f) / 2f - if (boxH > 0) panY / boxH else 0f) / z
+                Canvas(
+                    Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 76.dp)
+                        .size(86.dp, 50.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                ) {
+                    drawRect(
+                        Color.White.copy(alpha = 0.5f),
+                        topLeft = Offset(size.width * 0.06f, size.height * 0.06f),
+                        size = androidx.compose.ui.geometry.Size(size.width * 0.88f, size.height * 0.88f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f),
+                    )
+                    drawRect(
+                        MhRed,
+                        topLeft = Offset(
+                            size.width * (0.06f + 0.88f * leftFrac.coerceIn(0f, 1f - fracW)),
+                            size.height * (0.06f + 0.88f * topFrac.coerceIn(0f, 1f - fracH)),
+                        ),
+                        size = androidx.compose.ui.geometry.Size(size.width * 0.88f * fracW, size.height * 0.88f * fracH),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+                    )
+                }
+            }
+
+            // The scrub readout while the red line is being dragged.
+            if (scrubbing && durationMs > 0) {
+                val scrubPos = (scrubFrac * durationMs).toLong()
+                Column(
+                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(liveClock(scrubPos), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "-" + liveClock(durationMs - scrubPos) + " behind live",
+                        color = MhTextSecondary, fontSize = 11.sp,
+                    )
+                }
+            }
+
+            // Preview Mode's label (owner, 2026-11-19): at the top while the
+            // viewer is behind the live edge; the Live word hides meanwhile.
+            if (previewMode && !inPip) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).padding(top = 54.dp)
+                        .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text("Preview Mode", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -746,9 +987,15 @@ fun LivePlayerScreen(
                                 contentAlignment = Alignment.Center,
                             ) { IconStep(24.dp, Color.White, forward = true) }
                         } else {
+                            // Forward skip at the live edge: visible but DISABLED
+                            // (owner, 2026-11-19) — there is nothing ahead of live.
+                            val fwdEnabled = seekable && behindMs > 5_000
                             Box(
                                 Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                    .clickable { player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) } },
+                                    .alpha(if (fwdEnabled) 1f else 0.35f)
+                                    .clickable(enabled = fwdEnabled) {
+                                        player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) }
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) { IconSkip(26.dp, Color.White, back = false) }
                         }
@@ -759,6 +1006,19 @@ fun LivePlayerScreen(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .padding(horizontal = 12.dp).padding(bottom = 10.dp),
                 ) {
+                    // One tap back to Live from Preview (owner, 2026-11-19).
+                    if (previewMode) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(50)).background(MhRed)
+                                    .clickable { player?.seekToDefaultPosition() }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text("Go Live", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -780,26 +1040,66 @@ fun LivePlayerScreen(
                     Spacer(Modifier.height(9.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (status == "live") {
-                            Text("Live", color = MhRed, fontSize = 11.5.sp, fontWeight = FontWeight.Black, softWrap = false)
+                            if (previewMode) {
+                                // The Live word hides in Preview Mode; how far
+                                // behind the edge you are stands in its place.
+                                Text(
+                                    "-" + liveClock(behindMs), color = Color.White,
+                                    fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                )
+                            } else {
+                                Text("Live", color = MhRed, fontSize = 11.5.sp, fontWeight = FontWeight.Black, softWrap = false)
+                            }
                         } else {
                             Text("Replay", color = MhTextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false)
                         }
                         Spacer(Modifier.width(10.dp))
                         // The red progress line WITH its round knob (owner,
-                        // 2026-11-19). Red is the only colour on this row.
+                        // 2026-11-19). Red is the only colour on this row. On a
+                        // seekable sports stream the line can be dragged and
+                        // tapped; on anything else it is only there to be seen.
+                        val displayFrac = if (scrubbing) scrubFrac else progress
                         BoxWithConstraints(Modifier.weight(1f).height(14.dp)) {
                             Box(
                                 Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
                                     .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
                             ) {
-                                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(MhRed))
+                                Box(Modifier.fillMaxWidth(displayFrac).height(4.dp).background(MhRed))
                             }
                             Box(
                                 Modifier.align(Alignment.CenterStart)
-                                    .offset(x = (maxWidth * progress - 7.dp).coerceAtLeast(0.dp))
+                                    .offset(x = (maxWidth * displayFrac - 7.dp).coerceAtLeast(0.dp))
                                     .size(13.dp).clip(CircleShape).background(MhRed)
                                     .border(2.dp, Color.White, CircleShape),
                             )
+                            if (seekable) {
+                                Box(
+                                    Modifier.fillMaxSize().pointerInput(durationMs) {
+                                        detectTapGestures { off ->
+                                            val f = (off.x / size.width).coerceIn(0f, 1f)
+                                            playerState.value?.seekTo((f * durationMs).toLong())
+                                        }
+                                    },
+                                )
+                                Box(
+                                    Modifier.fillMaxSize().pointerInput(durationMs) {
+                                        detectDragGestures(
+                                            onDragStart = { off ->
+                                                scrubbing = true
+                                                scrubFrac = (off.x / size.width).coerceIn(0f, 1f)
+                                            },
+                                            onDrag = { change, _ ->
+                                                scrubFrac = (change.position.x / size.width).coerceIn(0f, 1f)
+                                            },
+                                            onDragEnd = {
+                                                playerState.value?.seekTo((scrubFrac * durationMs).toLong())
+                                                scrubbing = false
+                                            },
+                                            onDragCancel = { scrubbing = false },
+                                        )
+                                    },
+                                )
+                            }
                         }
                         Spacer(Modifier.width(10.dp))
                         Text(
@@ -1024,6 +1324,12 @@ fun LivePlayerScreen(
             },
             fitMode = fitMode,
             onFit = { fitMode = it },
+            speed = speed,
+            showSpeed = presetServers == null,
+            onSpeed = { s ->
+                speed = s
+                player?.setPlaybackSpeed(s)
+            },
             onDismiss = { settingsOpen = false },
         )
     }
@@ -1172,6 +1478,9 @@ private fun LiveSettingsDialog(
     onQuality: (String) -> Unit,
     fitMode: Int,
     onFit: (Int) -> Unit,
+    speed: Float,
+    showSpeed: Boolean,
+    onSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -1190,6 +1499,17 @@ private fun LiveSettingsDialog(
                 }
                 if (options.isEmpty()) {
                     Text("The channel's qualities appear here once it is playing.", color = MhTextDim, fontSize = 12.sp)
+                }
+                if (showSpeed) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Playback speed", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    for (s in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)) {
+                        SettingsRow(
+                            if (s == 1f) "Normal (1x)" else "${s}x",
+                            speed == s,
+                        ) { onSpeed(s) }
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("Picture fit", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
