@@ -216,6 +216,14 @@ fun LiveTvSection(
             } else {
                 src.channels.filter { category.isBlank() || it.cat.orEmpty() == category }
             }
+            // The other source's match count for the same query: search stays
+            // per-source (owner's pick, 2026-11-19), but a match hiding in the
+            // other tab is announced under the search box, one tap away.
+            val other = if (source == 0) feed.vip else feed.pro
+            val otherLabel = if (source == 0) "VIP Server" else "Pro Server"
+            val otherMatches = if (q.isNotBlank()) {
+                other.channels.count { it.name.contains(q, ignoreCase = true) }
+            } else 0
             Column(modifier.fillMaxWidth()) {
                 // The two sources, as tabs with icons
                 Row(
@@ -271,6 +279,25 @@ fun LiveTvSection(
                         ) {
                             IconClose(11.dp, Color.White)
                         }
+                    }
+                }
+                // Cross-source hint: the same name may also live in the other
+                // server — say so, and let one tap carry the query over.
+                if (q.isNotBlank() && otherMatches > 0) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A1416))
+                            .clickable { source = if (source == 0) 1 else 0 }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            if (shown.isEmpty()) {
+                                "No match in $sourceLabel — $otherMatches ${if (otherMatches == 1) "channel" else "channels"} in $otherLabel. Tap to view."
+                            } else {
+                                "$otherMatches ${if (otherMatches == 1) "channel" else "channels"} also match in $otherLabel. Tap to view."
+                            },
+                            color = TvAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
                 // Category squares with counts — the sports hub's own pattern
