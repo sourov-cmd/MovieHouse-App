@@ -327,6 +327,18 @@ fun LivePlayerScreen(
     var qualityKey by remember { mutableStateOf("auto") }
     val qualityKeyRef = rememberUpdatedState(qualityKey)
 
+    /** Pin one quality (or hand the choice back to Auto) on the playing player. */
+    fun applyQuality(p: ExoPlayer, key: String, options: List<QualityOption>) {
+        val b = p.trackSelectionParameters.buildUpon()
+        if (key == "auto") {
+            b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        } else {
+            val o = options.firstOrNull { it.key == key } ?: return
+            b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
+        }
+        p.trackSelectionParameters = b.build()
+    }
+
     DisposableEffect(selectedIdx, resolvedUrl) {
         val s = servers?.getOrNull(selectedIdx ?: -1)
         val url = resolvedUrl
@@ -495,18 +507,6 @@ fun LivePlayerScreen(
     val coachPrefs = remember { context.getSharedPreferences("live_player", Context.MODE_PRIVATE) }
     var coachSeen by remember { mutableStateOf(coachPrefs.getBoolean("coach_seen", false)) }
     LaunchedEffect(now) { if (sessionStart == 0L) sessionStart = now }
-
-    /** Pin one quality (or hand the choice back to Auto) on the playing player. */
-    fun applyQuality(p: ExoPlayer, key: String, options: List<QualityOption>) {
-        val b = p.trackSelectionParameters.buildUpon()
-        if (key == "auto") {
-            b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-        } else {
-            val o = options.firstOrNull { it.key == key } ?: return
-            b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
-        }
-        p.trackSelectionParameters = b.build()
-    }
 
     // ---- full screen: landscape, bars away; leaving restores both ----
     var fullscreen by remember { mutableStateOf(false) }

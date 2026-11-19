@@ -12,8 +12,8 @@ import android.net.Uri
  * without the app AND without Log In NOTHING is viewable. So the three
  * doors behave three ways:
  *  - No app: the link opens the download / landing page only (the bond
- *    worker answers /live/* in a browser with a redirect to the site's
- *    front page, which is the download page).
+ *    worker answers the /live/ path in a browser with a redirect to the
+ *    site's front page, which is the download page).
  *  - App installed, signed out: MainActivity parks the link in
  *    [LiveNav.pending], which the shell consumes ONLY once the signed-in
  *    Shell is on top — sign-in comes first, then the match.
