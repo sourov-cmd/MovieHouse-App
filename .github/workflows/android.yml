@@ -330,8 +330,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace
 
-      - name: Build debug APK (no keystore)
-        if: steps.keystore.outputs.have_keystore != 'true'
+      # The emulator is x86_64 and the release APK is ARM-only (abiFilters), so
+      # the walk installs the DEBUG APK: no ABI filter, every architecture the
+      # dependencies ship. It runs as the .test package beside a real install.
+      # The signed release APK above is still built for the delivery record.
+      - name: Build debug APK (the emulator's install)
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Stage the APK

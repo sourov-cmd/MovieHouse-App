@@ -156,9 +156,9 @@ fun LiveNoticeBanner() {
             Text(
                 lines[idx], color = Color(0xFFF3D9DB), fontSize = 12.5.sp,
                 maxLines = 1, softWrap = false,
+                onTextLayout = { textWPx = it.size.width },
                 modifier = Modifier
-                    .offset { IntOffset(-scrollAnim.value.roundToInt(), 0) }
-                    .onTextLayout { textWPx = it.size.width },
+                    .offset { IntOffset(-scrollAnim.value.roundToInt(), 0) },
             )
         }
     }

@@ -78,8 +78,14 @@ PY
   return 0
 }
 
-APK=$(ls out/MovieHouse-release.apk 2>/dev/null || ls out/MovieHouse-debug.apk 2>/dev/null || ls app/build/outputs/apk/release/app-release.apk 2>/dev/null || ls app/build/outputs/apk/debug/app-debug.apk)
-echo "installing: $APK"
+# The emulator is x86_64 and the release APK is ARM-only, so the DEBUG APK
+# goes in first (it carries every architecture). It runs as the .test package.
+APK=$(ls out/MovieHouse-debug.apk 2>/dev/null || ls app/build/outputs/apk/debug/app-debug.apk 2>/dev/null || ls out/MovieHouse-release.apk 2>/dev/null || ls app/build/outputs/apk/release/app-release.apk)
+case "$APK" in
+  *debug*) PKG=dev.sourovstore.moviehouse.test ;;
+  *) PKG=dev.sourovstore.moviehouse ;;
+esac
+echo "installing: $APK (package $PKG)"
 adb install -r "$APK" || adb install -r -d "$APK"
 adb shell input keyevent 82
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
