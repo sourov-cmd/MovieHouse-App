@@ -1,6 +1,8 @@
 package dev.sourovstore.moviehouse.ui.live
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,11 +23,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.R
@@ -37,6 +43,7 @@ import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -74,8 +81,15 @@ fun LiveEntryBadge(onOpenLive: () -> Unit) {
 
 /**
  * The service notice, in the app as on the website (owner, 2026-11-18): one slim
- * line under the hero when the gateway carries a notice, gone when it does not,
- * and dismissible — a notice must inform, never crowd the page.
+ * line under the hero when the gateway carries a notice, gone when it does not.
+ *
+ * The motion copies the moviehouse.bond ticker exactly (owner, 2026-11-19): the
+ * box animates IN, the line shows and — when it is longer than the box — scrolls
+ * SLOWLY sideways so every word can be read, then the box animates OUT and the
+ * next line takes its turn the same way (the gateway field carries EN/BN pairs,
+ * so each message is read in English, then in Bangla, then the loop restarts).
+ * The old build cross-faded two ellipsised lines every six seconds, which cut
+ * the long lines off mid-sentence.
  */
 @Composable
 fun LiveNoticeBanner() {
@@ -92,25 +106,59 @@ fun LiveNoticeBanner() {
     val lines = remember(raw) { raw.split("||").map { it.trim() }.filter { it.isNotBlank() } }
     if (lines.isEmpty()) return
     var idx by remember(lines) { mutableStateOf(0) }
-    LaunchedEffect(lines) {
-        if (lines.size < 2) return@LaunchedEffect
-        while (true) {
-            delay(6000)
-            idx = (idx + 1) % lines.size
+    var cycle by remember(lines) { mutableStateOf(0) }
+    val boxAnim = remember(lines) { Animatable(0f) }
+    val scrollAnim = remember(lines) { Animatable(0f) }
+    var textWPx by remember(lines, idx) { mutableStateOf(0) }
+    var boxWPx by remember(lines) { mutableStateOf(0) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(lines, idx, cycle, textWPx, boxWPx) {
+        if (textWPx == 0 || boxWPx == 0) return@LaunchedEffect
+        boxAnim.snapTo(0f)
+        scrollAnim.snapTo(0f)
+        // Box animates in.
+        boxAnim.animateTo(1f, tween(380))
+        // Hold so the start of the line can be read before it moves.
+        delay(1100)
+        val overflowPx = (textWPx - boxWPx).coerceAtLeast(0)
+        if (overflowPx > 0) {
+            // Slow scroll: about 24 dp per second, the website ticker's pace —
+            // fast enough to finish the line, slow enough to read as it passes.
+            val speedPxPerSec = with(density) { 24.dp.toPx() }.coerceAtLeast(1f)
+            val ms = (overflowPx / speedPxPerSec * 1000f).toInt().coerceAtLeast(1500)
+            scrollAnim.animateTo(overflowPx.toFloat(), tween(ms, easing = LinearEasing))
+        } else {
+            // Short line: nothing to scroll, just let it be read.
+            delay(3400)
         }
+        // Hold on the end of the line, then the box animates out.
+        delay(1100)
+        boxAnim.animateTo(0f, tween(320))
+        if (lines.size > 1) idx = (idx + 1) % lines.size
+        cycle += 1
     }
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp)
+            .graphicsLayer {
+                alpha = boxAnim.value
+                translationY = (1f - boxAnim.value) * 10.dp.toPx()
+            }
             .clip(RoundedCornerShape(9.dp)).background(Color(0xFF2A1416))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(MhRed))
         Spacer(Modifier.width(9.dp))
-        Crossfade(targetState = lines[idx], animationSpec = tween(400), label = "live-notice") { line ->
+        Box(
+            Modifier.weight(1f).clipToBounds()
+                .onSizeChanged { boxWPx = it.width },
+        ) {
             Text(
-                line, color = Color(0xFFF3D9DB), fontSize = 12.5.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                lines[idx], color = Color(0xFFF3D9DB), fontSize = 12.5.sp,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier
+                    .offset { IntOffset(-scrollAnim.value.roundToInt(), 0) }
+                    .onTextLayout { textWPx = it.size.width },
             )
         }
     }
@@ -173,7 +221,7 @@ private fun LiveRailCard(
 ) {
     val status = e.statusAt(now)
     Column(
-        Modifier.width(196.dp).height(96.dp).clip(RoundedCornerShape(11.dp))
+        Modifier.width(196.dp).height(104.dp).clip(RoundedCornerShape(11.dp))
             .background(Color(0xFF131B2E))
             .clickable { if (status == "live") onOpenLiveEvent(e) else onOpenLiveHub() }
             .padding(horizontal = 11.dp, vertical = 9.dp),
@@ -210,15 +258,32 @@ private fun LiveRailCard(
             TeamFlag(e.teamBFlag, 19.dp, e.teamBName)
         }
         Spacer(Modifier.height(5.dp))
-        Text(
-            when (status) {
-                "live" -> "Live · " + liveClock(now - e.startUtc)
-                "upcoming" -> liveStartsInText(e, now) + " · " + liveTimeText(e.startUtc)
-                else -> "Finished"
-            },
-            color = if (status == "live") MhRed else MhTextSecondary,
-            fontSize = 11.sp, fontWeight = if (status == "live") FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        // The countdown is its own text now (owner, 2026-11-19): as one ellipsised
+        // line it was the first thing the card cut off. The label may shrink; the
+        // clock itself never ellipsises, and the taller card gives the line its
+        // full line height so nothing is clipped top or bottom either.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (status) {
+                    "live" -> "Live"
+                    "upcoming" -> liveStartsInText(e, now)
+                    else -> "Finished"
+                },
+                color = if (status == "live") MhRed else MhTextSecondary,
+                fontSize = 11.sp, lineHeight = 14.sp,
+                fontWeight = if (status == "live") FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, false),
+            )
+            if (status == "live" || status == "upcoming") {
+                Text(
+                    " · " + if (status == "live") liveClock(now - e.startUtc) else liveTimeText(e.startUtc),
+                    color = if (status == "live") MhRed else MhTextSecondary,
+                    fontSize = 11.sp, lineHeight = 14.sp,
+                    fontWeight = if (status == "live") FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1, softWrap = false,
+                )
+            }
+        }
     }
 }

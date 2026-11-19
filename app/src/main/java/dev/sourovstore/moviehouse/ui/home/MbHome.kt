@@ -532,11 +532,14 @@ private fun MbTopBar(
             }
             Spacer(Modifier.width(4.dp))
         }
-        // The Live door (owner, 2026-11-18): one round badge beside the bell — an image
-        // in a circle that turns over between Live Sports and Live TV once TV exists.
-        dev.sourovstore.moviehouse.ui.live.LiveEntryBadge(onOpenLive)
-        Spacer(Modifier.width(2.dp))
+        // Order swapped (owner, 2026-11-19): the bell takes the spot beside the search
+        // box where the turning-over images sat, and the dual Sports/TV badge — the
+        // image that flips between Live Sports and Live TV — sits to the bell's right.
         Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
+        Spacer(Modifier.width(2.dp))
+        // The Live door (owner, 2026-11-18): one round badge — an image in a circle
+        // that turns over between Live Sports and Live TV once TV exists.
+        dev.sourovstore.moviehouse.ui.live.LiveEntryBadge(onOpenLive)
     }
 }
 
