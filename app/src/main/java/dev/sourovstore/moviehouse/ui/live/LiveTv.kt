@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +33,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,6 +143,30 @@ fun IconCrown(size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color = Color.Whi
     }
 }
 
+/** A magnifier for the channel search. Drawn, never an emoji. */
+@Composable
+fun IconSearch(size: androidx.compose.ui.unit.Dp = 20.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = w * 0.09f
+        drawCircle(tint, radius = w * 0.29f, center = Offset(w * 0.42f, h * 0.42f), style = Stroke(width = stroke))
+        drawLine(tint, Offset(w * 0.63f, h * 0.63f), Offset(w * 0.88f, h * 0.88f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+/** A small x that clears the search. Drawn, never an emoji. */
+@Composable
+fun IconClose(size: androidx.compose.ui.unit.Dp = 12.dp, tint: Color = Color.White, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = w * 0.14f
+        drawLine(tint, Offset(w * 0.18f, h * 0.18f), Offset(w * 0.82f, h * 0.82f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.82f, h * 0.18f), Offset(w * 0.18f, h * 0.82f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
 /**
  * THE LIVE TV SECTION (owner, 2026-11-19)
  * =====================================================================
@@ -161,6 +188,10 @@ fun LiveTvSection(
     val feed = state.feed
     var source by rememberSaveable { mutableIntStateOf(0) } // 0 Pro Server, 1 VIP Server
     var category by rememberSaveable { mutableStateOf("") }
+    // Channel search (owner, 2026-11-19): a name query searches EVERY
+    // category of the current source; it clears neither on a tab switch
+    // nor on leaving for a channel, like the grid's scroll below.
+    var query by rememberSaveable { mutableStateOf("") }
     // The grid's scroll survives leaving for a channel and coming back
     // (owner, 2026-11-19: the hub forgot where you were).
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
@@ -179,7 +210,12 @@ fun LiveTvSection(
             val src = if (source == 0) feed.pro else feed.vip
             val sourceLabel = if (source == 0) "Pro Server" else "VIP Server"
             val catCounts = src.channels.groupingBy { it.cat.orEmpty() }.eachCount()
-            val shown = src.channels.filter { category.isBlank() || it.cat.orEmpty() == category }
+            val q = query.trim()
+            val shown = if (q.isNotBlank()) {
+                src.channels.filter { it.name.contains(q, ignoreCase = true) }
+            } else {
+                src.channels.filter { category.isBlank() || it.cat.orEmpty() == category }
+            }
             Column(modifier.fillMaxWidth()) {
                 // The two sources, as tabs with icons
                 Row(
@@ -200,6 +236,42 @@ fun LiveTvSection(
                         icon = { tint -> IconCrown(21.dp, tint) },
                         modifier = Modifier.weight(1f),
                     ) { source = 1; category = "" }
+                }
+                // Channel search: one box for both sources; while a query
+                // stands, the grid below shows matches from every category.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(TvCard)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconSearch(19.dp, MhTextDim)
+                    Spacer(Modifier.width(9.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        cursorBrush = SolidColor(TvAccent),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) {
+                                    Text("Search channels", color = MhTextDim, fontSize = 14.sp)
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    if (query.isNotEmpty()) {
+                        Box(
+                            Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF1D2A44))
+                                .clickable { query = "" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconClose(11.dp, Color.White)
+                        }
+                    }
                 }
                 // Category squares with counts — the sports hub's own pattern
                 LazyRow(
@@ -251,7 +323,10 @@ fun LiveTvSection(
                 }
                 if (shown.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("No channels here right now", color = MhTextSecondary, fontSize = 13.5.sp)
+                        Text(
+                            if (q.isNotBlank()) "No channels match your search" else "No channels here right now",
+                            color = MhTextSecondary, fontSize = 13.5.sp,
+                        )
                     }
                 } else {
                     LazyVerticalGrid(
