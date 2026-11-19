@@ -56,6 +56,23 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="moviehouse" android:host="t" />
             </intent-filter>
+            <!-- A shared live match (owner, 2026-11-19): moviehouse.bond/live/<id>.
+                 A Verified App Link when the bond worker serves assetlinks.json
+                 for this package and certificate; without the app the same URL
+                 lands on the download page. moviehouse://live/<id> is the
+                 landing page's own "Open in the app" door. See LiveShareLink. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="moviehouse.bond" android:pathPrefix="/live/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="moviehouse" android:host="live" />
+            </intent-filter>
             <!--
                  SIGN IN ON TV (owner, 2026-10-05). The TV's QR holds account.sourovstore.dev/link?c=CODE.
                  Verified App Link: any camera or scanner opens it here when the app is installed

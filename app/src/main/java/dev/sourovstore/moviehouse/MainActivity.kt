@@ -323,6 +323,13 @@ class MainActivity : ComponentActivity() {
             dev.sourovstore.moviehouse.share.ShareLink.pending = it
             intent.data = null
         }
+        // A shared LIVE MATCH was tapped: the match's page, once the shell is
+        // up — and the shell only exists after sign-in, which is the login
+        // wall the owner ordered (no guest system; see LiveShareLink).
+        dev.sourovstore.moviehouse.ui.live.LiveShareLink.parse(intent.data)?.let {
+            dev.sourovstore.moviehouse.ui.live.LiveNav.pending = it to ""
+            intent.data = null
+        }
         // A live-match reminder was tapped: that match's page, once the shell is up
         // (see ui.live.LiveNotify).
         intent.getStringExtra(dev.sourovstore.moviehouse.ui.live.LiveNotify.EXTRA_LINKS)?.let { links ->

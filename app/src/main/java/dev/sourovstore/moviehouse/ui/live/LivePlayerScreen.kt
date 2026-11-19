@@ -188,6 +188,13 @@ fun LivePlayerScreen(
     var curEnd by remember { mutableStateOf(endUtc) }
     val feedEvent = feedState.feed?.events?.firstOrNull { it.links == curLinks }
         ?: feedState.feed?.highlights?.firstOrNull { it.links == curLinks }
+    // A shared link lands here with no title of its own (LiveNav carries only
+    // the links file): the feed's title fills the blank once it arrives.
+    LaunchedEffect(feedEvent?.title) {
+        if (curTitle.isBlank()) {
+            feedEvent?.title?.takeIf { it.isNotBlank() }?.let { curTitle = it }
+        }
+    }
     val effStart = feedEvent?.startUtc?.takeIf { it > 0 } ?: curStart
     val effEnd = feedEvent?.endUtc?.takeIf { it > 0 } ?: curEnd
     val status = feedEvent?.statusAt(now) ?: when {
@@ -1199,7 +1206,7 @@ fun LivePlayerScreen(
                         Modifier.clickable {
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "$curTitle — watch it live on MovieHouse: https://moviehouse.bond")
+                                putExtra(Intent.EXTRA_TEXT, "$curTitle — watch it live on MovieHouse: " + LiveShareLink.urlFor(curLinks))
                             }
                             context.startActivity(Intent.createChooser(send, "Share"))
                         }.padding(6.dp),
