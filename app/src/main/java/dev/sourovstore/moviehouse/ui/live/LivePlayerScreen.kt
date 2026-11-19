@@ -1,22 +1,28 @@
 package dev.sourovstore.moviehouse.ui.live
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.media.AudioManager
 import android.util.Base64
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,8 +33,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,27 +53,39 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.LiveServer
 import dev.sourovstore.moviehouse.data.LiveServerRef
+import dev.sourovstore.moviehouse.data.TvChannel
 import dev.sourovstore.moviehouse.data.liveClock
 import dev.sourovstore.moviehouse.data.liveDateText
 import dev.sourovstore.moviehouse.data.liveStartsInText
 import dev.sourovstore.moviehouse.data.liveTimeText
-import dev.sourovstore.moviehouse.ui.common.IconClose
+import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconExpand
+import dev.sourovstore.moviehouse.ui.common.IconFit
 import dev.sourovstore.moviehouse.ui.common.IconGear
+import dev.sourovstore.moviehouse.ui.common.IconLock
+import dev.sourovstore.moviehouse.ui.common.IconMute
 import dev.sourovstore.moviehouse.ui.common.IconPause
 import dev.sourovstore.moviehouse.ui.common.IconPipOut
 import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.common.IconSkip
+import dev.sourovstore.moviehouse.ui.common.IconStar
+import dev.sourovstore.moviehouse.ui.common.IconStep
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
@@ -74,6 +97,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -94,19 +118,26 @@ import java.net.URL
  *
  * The controls live ON the picture and behave like the source app's: they
  * appear on a tap and go away on their own after a few seconds, leaving the
- * picture clean — the small red Live word among them, never a slab. The thin
- * progress line is there to be seen, not dragged: a live stream has no place
- * to seek to. Buffering always shows its spinner; a wait is never silent.
+ * picture clean. The 2026-11-19 layout is the owner's own spec: Back + title +
+ * Lock + Mute along the top (the Live word never sits up there), one row of
+ * white icons along the bottom — play/pause, channel picker, PiP, settings,
+ * picture fit, full screen — and under it the RED progress line with its
+ * round knob, the Live word at its left and the live clock at its right.
+ * Settings carry the source app's quality system: Auto, or a rung the playing
+ * stream itself carries. Vertical drags drive brightness (left half) and
+ * volume (right half), like the film player; the first visit teaches them.
+ * Buffering always shows its spinner; a wait is never silent.
  *
  * If the playing channel fails — or stalls before its first frame — the next
  * channel of the SAME match takes over on its own, and so on down the list.
- * A channel that is playing is never touched.
+ * A channel that is playing is never touched. Live TV fails over the same
+ * way, server by server.
  *
  * Back: from full screen it returns to the small picture; from the small
  * picture it floats the match (PiP) and the page stays exactly as it was, so
  * expanding the window lands back on this same screen; the phone's Home
  * button floats it too, through the same Frontmost door the film player uses.
- * The X in the controls is the way out for good.
+ * The on-screen Back arrow runs the same rule — there is no separate X.
  *
  * Streams are DASH with ClearKey, or plain HLS; some channels demand a
  * User-Agent or a Referer, and a few hand over a resolver recipe instead of a
@@ -129,6 +160,15 @@ fun LivePlayerScreen(
      * the sports flow exactly as it was: fetch this event's own links file.
      */
     presetServers: List<LiveServer>? = null,
+    /**
+     * Live TV (owner, 2026-11-19): every channel of the same source, for the
+     * channel list under the player and the Previous/Next steps; a pick hands
+     * the new channel back to the hub, which reopens this page on it.
+     */
+    tvChannels: List<TvChannel> = emptyList(),
+    tvCurrentSid: String? = null,
+    tvSourceLabel: String = "",
+    onTvPick: (TvPlayTarget) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -238,6 +278,15 @@ fun LivePlayerScreen(
     }
     val advanceRef = rememberUpdatedState { advanceAfterFailure() }
 
+    // Control-set state the player listener itself reads — declared before the
+    // player is built: mute, the video's own aspect, and the quality pick.
+    var muted by remember { mutableStateOf(false) }
+    val mutedRef = rememberUpdatedState(muted)
+    var videoAspect by remember { mutableStateOf(16f / 9f) }
+    var qualityOptions by remember { mutableStateOf<List<QualityOption>>(emptyList()) }
+    var qualityKey by remember { mutableStateOf("auto") }
+    val qualityKeyRef = rememberUpdatedState(qualityKey)
+
     DisposableEffect(selectedIdx, resolvedUrl) {
         val s = servers?.getOrNull(selectedIdx ?: -1)
         val url = resolvedUrl
@@ -275,6 +324,34 @@ fun LivePlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 advanceRef.value()
             }
+            override fun onVideoSizeChanged(size: VideoSize) {
+                if (size.width > 0 && size.height > 0) {
+                    videoAspect = (size.width * size.pixelWidthHeightRatio) / size.height.toFloat()
+                }
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                // The quality list is the STREAM's own (owner, 2026-11-19 — the
+                // source app's system): Auto, then each rung the channel carries.
+                val opts = mutableListOf<QualityOption>()
+                for (g in tracks.groups) {
+                    if (g.type != C.TRACK_TYPE_VIDEO) continue
+                    for (i in 0 until g.length) {
+                        val f = g.getTrackFormat(i)
+                        if (f.height > 0) {
+                            opts += QualityOption("h${f.height}b${f.bitrate}", "${f.height}p", g.mediaTrackGroup, i, f.height)
+                        }
+                    }
+                }
+                val sorted = opts.sortedByDescending { it.height }
+                qualityOptions = sorted
+                // A manual pick survives a channel switch by matching the height.
+                val key = qualityKeyRef.value
+                if (key != "auto") {
+                    val h = key.removePrefix("h").substringBefore("b").toIntOrNull()
+                    val match = sorted.firstOrNull { it.height == h }
+                    if (match != null) applyQuality(p, match.key, sorted) else qualityKey = "auto"
+                }
+            }
         }
         p.addListener(listener)
         p.setMediaItem(
@@ -285,6 +362,7 @@ fun LivePlayerScreen(
         )
         p.prepare()
         p.playWhenReady = true
+        if (mutedRef.value) p.volume = 0f
         player = p
         surfaceView?.let { p.setVideoSurfaceView(it) }
         val drmRef = drm
@@ -341,6 +419,31 @@ fun LivePlayerScreen(
         onDispose { if (Pip.Frontmost.fullscreen === ctrl) Pip.Frontmost.fullscreen = null }
     }
 
+    // ---- the 2026-11-19 control set (owner's redesign): lock, mute, fit,
+    // quality the source app's way, volume/brightness gestures, the coach ----
+    var locked by remember { mutableStateOf(false) }
+    var fitMode by remember { mutableStateOf(0) } // 0 Fit, 1 Zoom, 2 Stretch
+    var settingsOpen by remember { mutableStateOf(false) }
+    var gestureLabel by remember { mutableStateOf<String?>(null) }
+    var gestureValue by remember { mutableStateOf(0f) }
+    var sessionStart by remember { mutableStateOf(0L) }
+    var favTick by remember { mutableStateOf(0) }
+    val coachPrefs = remember { context.getSharedPreferences("live_player", Context.MODE_PRIVATE) }
+    var coachSeen by remember { mutableStateOf(coachPrefs.getBoolean("coach_seen", false)) }
+    LaunchedEffect(now) { if (sessionStart == 0L) sessionStart = now }
+
+    /** Pin one quality (or hand the choice back to Auto) on the playing player. */
+    fun applyQuality(p: ExoPlayer, key: String, options: List<QualityOption>) {
+        val b = p.trackSelectionParameters.buildUpon()
+        if (key == "auto") {
+            b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        } else {
+            val o = options.firstOrNull { it.key == key } ?: return
+            b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
+        }
+        p.trackSelectionParameters = b.build()
+    }
+
     // ---- full screen: landscape, bars away; leaving restores both ----
     var fullscreen by remember { mutableStateOf(false) }
     LaunchedEffect(fullscreen) {
@@ -373,7 +476,10 @@ fun LivePlayerScreen(
         }
     }
 
-    BackHandler {
+    // THE BACK RULE (owner, 2026-11-19): full screen steps down to the small
+    // picture, the small picture floats (PiP) and the page stays — Back never
+    // acts like the Home button. The on-screen arrow runs this same rule.
+    fun handleBack() {
         when {
             fullscreen -> fullscreen = false
             selectedIdx != null && !playError -> {
@@ -382,13 +488,26 @@ fun LivePlayerScreen(
             else -> onBack()
         }
     }
+    BackHandler { handleBack() }
 
     val inPip = Pip.active
     val selectedServer = servers?.getOrNull(selectedIdx ?: -1)
 
     @Composable
     fun VideoArea(modifier: Modifier) {
-        Box(modifier.background(Color.Black)) {
+        BoxWithConstraints(modifier.background(Color.Black)) {
+            // Fit / Zoom / Stretch (owner, 2026-11-19): the surface scales from
+            // the video's own aspect into this box — Fit keeps it whole, Zoom
+            // fills and crops, Stretch fills both axes exactly.
+            val cAspect = (maxWidth.value / maxHeight.value).takeIf { it > 0f } ?: (16f / 9f)
+            val fitW = if (videoAspect >= cAspect) 1f else videoAspect / cAspect
+            val fitH = if (videoAspect >= cAspect) cAspect / videoAspect else 1f
+            val zoomS = maxOf(1f / fitW, 1f / fitH)
+            val (scaleX, scaleY) = when (fitMode) {
+                1 -> zoomS to zoomS
+                2 -> (1f / fitW) to (1f / fitH)
+                else -> 1f to 1f
+            }
             AndroidView(
                 factory = { ctx ->
                     SurfaceView(ctx).also { sv ->
@@ -400,10 +519,74 @@ fun LivePlayerScreen(
                     surfaceView = sv
                     player?.setVideoSurfaceView(sv)
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scaleX, scaleY = scaleY),
             )
             // One tap layer: a tap shows or hides the controls, nothing else.
-            Box(Modifier.fillMaxSize().clickable { controlsVisible = !controlsVisible })
+            // Locked, a tap does nothing at all.
+            Box(Modifier.fillMaxSize().clickable { if (!locked) controlsVisible = !controlsVisible })
+
+            // Volume + brightness gestures (owner, 2026-11-19, like the film
+            // player): a vertical drag on the LEFT half drives brightness, on
+            // the RIGHT half the volume — small picture and full screen alike.
+            if (!locked && !inPip) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        var totalDy = 0f
+                        var isVolume = false
+                        var startFrac = 0f
+                        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        detectDragGestures(
+                            onDragStart = { off ->
+                                totalDy = 0f
+                                isVolume = off.x > size.width / 2
+                                startFrac = if (isVolume) {
+                                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                    am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+                                } else {
+                                    activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f
+                                }
+                                gestureLabel = if (isVolume) "Volume" else "Brightness"
+                                gestureValue = startFrac
+                            },
+                            onDrag = { _, dragAmount ->
+                                totalDy += dragAmount.y
+                                val frac = (startFrac - totalDy / (size.height * 0.55f)).coerceIn(0f, 1f)
+                                gestureValue = frac
+                                if (isVolume) {
+                                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                    am.setStreamVolume(AudioManager.STREAM_MUSIC, (frac * max).roundToInt(), 0)
+                                } else {
+                                    activity?.let { a ->
+                                        val attrs = a.window.attributes
+                                        attrs.screenBrightness = frac
+                                        a.window.attributes = attrs
+                                    }
+                                }
+                            },
+                            onDragEnd = { gestureLabel = null },
+                            onDragCancel = { gestureLabel = null },
+                        )
+                    },
+                )
+            }
+
+            // The gesture readout, centre picture, while a drag is alive.
+            if (gestureLabel != null) {
+                Column(
+                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (gestureLabel == "Volume") IconMute(21.dp, Color.White, muted = gestureValue <= 0.01f)
+                    else IconBrightness(20.dp, Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    Text("${(gestureValue * 100).roundToInt()}%", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.width(90.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
+                        Box(Modifier.fillMaxWidth(gestureValue).height(3.dp).background(MhRed))
+                    }
+                }
+            }
 
             // Buffering is always honest, controls or no controls.
             if ((buffering || (selectedIdx != null && resolvedUrl == null)) && !playError) {
@@ -478,45 +661,73 @@ fun LivePlayerScreen(
                 }
             }
 
-            // The controls: on the picture, gone on their own (owner, 2026-11-18).
-            if (controlsVisible && !inPip && status != "upcoming") {
+            // Locked: nothing on the picture but the way back out of the lock.
+            if (locked && !inPip) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.5f))
+                        .clickable { locked = false }.padding(9.dp),
+                ) { IconLock(18.dp, Color.White) }
+            }
+
+            // The controls: on the picture, gone on their own. The 2026-11-19
+            // layout is the owner's own: Back + title + Lock + Mute on top (the
+            // Live word NEVER sits up here), one white icon row below, and the
+            // red progress line with its knob under that — Live at its left,
+            // the live clock at its right.
+            if (controlsVisible && !inPip && !locked && status != "upcoming") {
                 // top row
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.35f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (status == "live") {
-                        LiveDotText(12.5f)
-                        Spacer(Modifier.width(10.dp))
-                    }
+                    Box(Modifier.clickable { handleBack() }.padding(7.dp)) { IconBack(20.dp, Color.White) }
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         curTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    Box(Modifier.clickable { pickerOpen = true }.padding(7.dp)) { IconGear(19.dp, Color.White) }
-                    Box(Modifier.clickable { Pip.enter(context, 16f / 9f) }.padding(7.dp)) { IconPipOut(19.dp, Color.White) }
-                    Box(Modifier.clickable { fullscreen = !fullscreen }.padding(7.dp)) { IconExpand(19.dp, Color.White) }
                     Box(
                         Modifier.clickable {
-                            player?.stop()
-                            onBack()
+                            locked = true
+                            controlsVisible = false
                         }.padding(7.dp),
-                    ) { IconClose(17.dp, Color.White) }
+                    ) { IconLock(18.dp, Color.White) }
+                    Box(
+                        Modifier.clickable {
+                            val nowMuted = !muted
+                            muted = nowMuted
+                            player?.volume = if (nowMuted) 0f else 1f
+                        }.padding(7.dp),
+                    ) { IconMute(19.dp, Color.White, muted = muted) }
                 }
-                // centre transport
+                // centre transport: sports steps through time, TV steps through
+                // CHANNELS (owner, 2026-11-19 — TV gets no seek, ever).
                 if (selectedIdx != null && !playError) {
                     Row(
                         Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(26.dp),
                     ) {
-                        Box(
-                            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                .clickable { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) } },
-                            contentAlignment = Alignment.Center,
-                        ) { IconSkip(26.dp, Color.White, back = true) }
+                        if (presetServers != null) {
+                            val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                    .clickable(enabled = tvChannels.size > 1 && idx >= 0) {
+                                        val prev = tvChannels[(idx - 1 + tvChannels.size) % tvChannels.size]
+                                        onTvPick(TvPlayTarget(prev, tvSourceLabel, tvChannels))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { IconStep(24.dp, Color.White, forward = false) }
+                        } else {
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                    .clickable { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) } },
+                                contentAlignment = Alignment.Center,
+                            ) { IconSkip(26.dp, Color.White, back = true) }
+                        }
                         Box(
                             Modifier.size(58.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
                                 .clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } },
@@ -524,28 +735,89 @@ fun LivePlayerScreen(
                         ) {
                             if (isPlaying) IconPause(26.dp, Color.White) else IconPlay(26.dp, Color.White)
                         }
-                        Box(
-                            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                .clickable { player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) } },
-                            contentAlignment = Alignment.Center,
-                        ) { IconSkip(26.dp, Color.White, back = false) }
+                        if (presetServers != null) {
+                            val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                    .clickable(enabled = tvChannels.size > 1 && idx >= 0) {
+                                        val next = tvChannels[(idx + 1) % tvChannels.size]
+                                        onTvPick(TvPlayTarget(next, tvSourceLabel, tvChannels))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { IconStep(24.dp, Color.White, forward = true) }
+                        } else {
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                    .clickable { player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) } },
+                                contentAlignment = Alignment.Center,
+                            ) { IconSkip(26.dp, Color.White, back = false) }
+                        }
                     }
                 }
-                // the line that is seen, not dragged
-                Box(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
-                        .background(Color.White.copy(alpha = 0.25f)),
+                // The bottom block: one row of white icons, then the red line.
+                Column(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .padding(horizontal = 12.dp).padding(bottom = 10.dp),
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth(progress).height(3.dp).background(MhRed),
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box(
+                            Modifier.clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } }.padding(8.dp),
+                        ) {
+                            if (isPlaying) IconPause(20.dp, Color.White) else IconPlay(20.dp, Color.White)
+                        }
+                        Box(Modifier.clickable { pickerOpen = true }.padding(8.dp)) { IconBroadcast(21.dp, Color.White) }
+                        Box(Modifier.clickable { Pip.enter(context, 16f / 9f) }.padding(8.dp)) { IconPipOut(20.dp, Color.White) }
+                        Box(Modifier.clickable { settingsOpen = true }.padding(8.dp)) { IconGear(20.dp, Color.White) }
+                        Box(
+                            Modifier.clickable { fitMode = (fitMode + 1) % 3 }.padding(8.dp),
+                        ) { IconFit(20.dp, Color.White) }
+                        Box(Modifier.clickable { fullscreen = !fullscreen }.padding(8.dp)) { IconExpand(19.dp, Color.White) }
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (status == "live") {
+                            Text("Live", color = MhRed, fontSize = 11.5.sp, fontWeight = FontWeight.Black, softWrap = false)
+                        } else {
+                            Text("Replay", color = MhTextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        // The red progress line WITH its round knob (owner,
+                        // 2026-11-19). Red is the only colour on this row.
+                        BoxWithConstraints(Modifier.weight(1f).height(14.dp)) {
+                            Box(
+                                Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
+                            ) {
+                                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(MhRed))
+                            }
+                            Box(
+                                Modifier.align(Alignment.CenterStart)
+                                    .offset(x = (maxWidth * progress - 7.dp).coerceAtLeast(0.dp))
+                                    .size(13.dp).clip(CircleShape).background(MhRed)
+                                    .border(2.dp, Color.White, CircleShape),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            when {
+                                status == "live" && effStart > 0 -> liveClock(now - effStart)
+                                sessionStart > 0 -> liveClock(now - sessionStart)
+                                else -> ""
+                            },
+                            color = Color.White, fontSize = 11.5.sp, softWrap = false,
+                        )
+                    }
                 }
                 if (fullscreen) {
-                    // In full screen the channel chips ride on the picture, at its top.
+                    // In full screen the channel chips ride on the picture, under the top bar.
                     val list = servers.orEmpty()
                     if (list.size > 1) {
                         LazyRow(
-                            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 52.dp),
+                            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 54.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -636,6 +908,66 @@ fun LivePlayerScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
             }
 
+            // LIVE TV under the player (owner, 2026-11-19): the playing channel's
+            // logo + name up top, then the source's whole channel list — never
+            // empty — with a favourite star on every row.
+            if (presetServers != null && tvChannels.isNotEmpty()) {
+                val favs = remember(favTick) { tvFavKeys(context) }
+                val curCh = tvChannels.firstOrNull { it.sid == tvCurrentSid }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Now playing", color = MhTextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text(tvSourceLabel, color = MhTextSecondary, fontSize = 11.5.sp)
+                }
+                if (curCh != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TvLogoBox(curCh, 46.dp, 32.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            curCh.name, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        LiveEq()
+                        Spacer(Modifier.width(10.dp))
+                        val favKey = "$tvSourceLabel:${curCh.sid}"
+                        Box(
+                            Modifier.clickable { tvFavToggle(context, favKey); favTick++ }.padding(6.dp),
+                        ) {
+                            IconStar(19.dp, if (favKey in favs) Color(0xFFF5C518) else MhTextDim)
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                Text(
+                    "Channels",
+                    color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 8.dp),
+                )
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(tvChannels, key = { it.sid }) { ch ->
+                        TvChannelRow(
+                            ch = ch,
+                            current = ch.sid == tvCurrentSid,
+                            fav = "$tvSourceLabel:${ch.sid}" in favs,
+                            onFav = { tvFavToggle(context, "$tvSourceLabel:${ch.sid}"); favTick++ },
+                            onClick = { onTvPick(TvPlayTarget(ch, tvSourceLabel, tvChannels)) },
+                        )
+                    }
+                    item { Spacer(Modifier.height(bottomInset + 20.dp)) }
+                }
+            }
+
             // More of the day, under the picture: another live one swaps in place
             // through its own picker; an upcoming one shows its start and its bell.
             // (Sports only — a TV channel's page has no other matches to offer.)
@@ -644,7 +976,7 @@ fun LivePlayerScreen(
             } else {
                 emptyList()
             }
-            if (more.isNotEmpty()) {
+            if (presetServers == null && more.isNotEmpty()) {
                 Text(
                     "More matches",
                     color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
@@ -679,6 +1011,218 @@ fun LivePlayerScreen(
             onPick = { pickChannel(it, manual = true) },
             onDismiss = { pickerOpen = false },
         )
+    }
+
+    if (settingsOpen) {
+        LiveSettingsDialog(
+            options = qualityOptions,
+            currentKey = qualityKey,
+            onQuality = { key ->
+                qualityKey = key
+                player?.let { applyQuality(it, key, qualityOptions) }
+                settingsOpen = false
+            },
+            fitMode = fitMode,
+            onFit = { fitMode = it },
+            onDismiss = { settingsOpen = false },
+        )
+    }
+
+    // The first-time gesture coach (owner, 2026-11-19, like the film player's):
+    // shown once, over the page, until the viewer says Got it.
+    if (!coachSeen && !inPip) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f))
+                .clickable(enabled = false) { },
+        ) {
+            Column(
+                Modifier.align(Alignment.Center).padding(30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Live player gestures", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(20.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBrightness(20.dp, Color.White)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Swipe up or down on the left — brightness", color = Color.White, fontSize = 13.5.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconMute(20.dp, Color.White)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Swipe up or down on the right — volume", color = Color.White, fontSize = 13.5.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconPlay(20.dp, Color.White)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Tap the picture — show or hide the controls", color = Color.White, fontSize = 13.5.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconLock(20.dp, Color.White)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Lock the controls from the top bar", color = Color.White, fontSize = 13.5.sp)
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(9.dp)).background(MhRed)
+                        .clickable {
+                            coachPrefs.edit().putBoolean("coach_seen", true).apply()
+                            coachSeen = true
+                        }
+                        .padding(horizontal = 26.dp, vertical = 11.dp),
+                ) { Text("Got it", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+/** One selectable video quality: the stream's own rung, pinned by its track. */
+private data class QualityOption(
+    val key: String,
+    val label: String,
+    val group: TrackGroup,
+    val trackIndex: Int,
+    val height: Int,
+)
+
+/** Live TV favourites, kept on the phone (owner, 2026-11-19). Key: "source:sid". */
+private fun tvFavKeys(ctx: Context): Set<String> =
+    ctx.getSharedPreferences("live_tv_favs", Context.MODE_PRIVATE)
+        .getStringSet("keys", emptySet()) ?: emptySet()
+
+private fun tvFavToggle(ctx: Context, key: String) {
+    val sp = ctx.getSharedPreferences("live_tv_favs", Context.MODE_PRIVATE)
+    val cur = (sp.getStringSet("keys", emptySet()) ?: emptySet()).toMutableSet()
+    if (!cur.add(key)) cur.remove(key)
+    sp.edit().putStringSet("keys", cur).apply()
+}
+
+/** A channel's logo in a fixed box, or its initial in a disc when no logo loads. */
+@Composable
+private fun TvLogoBox(ch: TvChannel, w: Dp, h: Dp) {
+    var failed by remember(ch.sid) { mutableStateOf(false) }
+    Box(Modifier.width(w).height(h), contentAlignment = Alignment.Center) {
+        val logo = ch.logo
+        if (!logo.isNullOrBlank() && !failed) {
+            AsyncImage(
+                model = logo, contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                Modifier.size(h).clip(CircleShape).background(Color(0xFF1D2A44)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(ch.name.take(1).uppercase(), color = MhTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Black)
+            }
+        }
+    }
+}
+
+/** One row of the channel list under a Live TV player. */
+@Composable
+private fun TvChannelRow(
+    ch: TvChannel,
+    current: Boolean,
+    fav: Boolean,
+    onFav: () -> Unit,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(if (current) Color(0xFF2A1416) else MhCard)
+            .then(if (current) Modifier.border(1.dp, MhRed, RoundedCornerShape(10.dp)) else Modifier)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TvLogoBox(ch, 44.dp, 30.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            ch.name, color = if (ch.down) MhTextDim else Color.White,
+            fontSize = 13.5.sp, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        if (current) {
+            LiveEq()
+            Spacer(Modifier.width(8.dp))
+        }
+        if (ch.down) {
+            Text("Down", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+        }
+        Box(Modifier.clickable { onFav() }.padding(6.dp)) {
+            IconStar(17.dp, if (fav) Color(0xFFF5C518) else MhTextDim)
+        }
+    }
+}
+
+/**
+ * The live player's settings (owner, 2026-11-19): quality the source app's
+ * way — Auto, or one of the rungs the playing stream itself carries — and the
+ * picture fit. Nothing here invents a quality the stream does not have.
+ */
+@Composable
+private fun LiveSettingsDialog(
+    options: List<QualityOption>,
+    currentKey: String,
+    onQuality: (String) -> Unit,
+    fitMode: Int,
+    onFit: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF131B2E),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("Settings", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text("Quality", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                SettingsRow("Auto", currentKey == "auto") { onQuality("auto") }
+                for (o in options) {
+                    SettingsRow(o.label, currentKey == o.key) { onQuality(o.key) }
+                }
+                if (options.isEmpty()) {
+                    Text("The channel's qualities appear here once it is playing.", color = MhTextDim, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Picture fit", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                SettingsRow("Fit", fitMode == 0) { onFit(0) }
+                SettingsRow("Zoom", fitMode == 1) { onFit(1) }
+                SettingsRow("Stretch", fitMode == 2) { onFit(2) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = MhTextSecondary) }
+        },
+    )
+}
+
+@Composable
+private fun SettingsRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+            .background(if (selected) Color(0xFF2A1416) else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (selected) MhRed else Color.White,
+            fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(MhRed))
+        }
     }
 }
 

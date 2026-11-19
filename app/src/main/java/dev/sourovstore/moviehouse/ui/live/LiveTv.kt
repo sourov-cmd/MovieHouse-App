@@ -52,8 +52,14 @@ private val TvCard = Color(0xFF131B2E)
 // Selected means BRAND colour (owner, 2026-11-19), same rule as the sports hub.
 private val TvAccent = MhRed
 
-/** What the hub hands the player when a channel is tapped: the channel and its source's label. */
-data class TvPlayTarget(val channel: TvChannel, val sourceLabel: String)
+/** What the hub hands the player when a channel is tapped: the channel, its
+ * source's label, and every channel of that source (the player's under-player
+ * list and Previous/Next steps walk this same list). */
+data class TvPlayTarget(
+    val channel: TvChannel,
+    val sourceLabel: String,
+    val siblings: List<TvChannel> = emptyList(),
+)
 
 /**
  * The TV lists, loaded once and refreshed on an interval; the last good answer
@@ -257,7 +263,7 @@ fun LiveTvSection(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(shown, key = { sourceLabel + ":" + it.sid }) { ch ->
-                            TvChannelCard(ch) { onOpenChannel(TvPlayTarget(ch, sourceLabel)) }
+                            TvChannelCard(ch) { onOpenChannel(TvPlayTarget(ch, sourceLabel, src.channels)) }
                         }
                     }
                 }

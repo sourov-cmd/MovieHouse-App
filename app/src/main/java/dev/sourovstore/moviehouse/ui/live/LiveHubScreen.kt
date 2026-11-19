@@ -91,6 +91,10 @@ fun LiveHubScreen(
             bottomInset = bottomInset,
             onBack = { tvTarget = null },
             presetServers = target.channel.liveServers(),
+            tvChannels = target.siblings,
+            tvCurrentSid = target.channel.sid,
+            tvSourceLabel = target.sourceLabel,
+            onTvPick = { tvTarget = it },
         )
         return
     }
