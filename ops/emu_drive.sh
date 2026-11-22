@@ -129,22 +129,29 @@ sleep 2
 # Without the secrets this block is skipped and the walk behaves as before.
 if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   echo "emu login: signing in"
+  # A fresh install lands on the onboarding carousel first ("Get Started" /
+  # a "Sign In" link at the top right) — the auth form is one tap behind it.
+  # The first wired run typed into the carousel and only reached the form,
+  # empty, at the very end; enter the form FIRST this time.
+  tap_text "Get Started" || tap_text "Sign In" || true
+  sleep 3
   tap_text "Email address" || tap_editable || true
   sleep 1
   adb shell input text "$MH_EMU_EMAIL"
+  adb shell input keyevent 111
   sleep 1
   tap_text "Continue" || true
   sleep 5
   tap_text "Password" || tap_editable || true
   sleep 1
   adb shell input text "$MH_EMU_PASSWORD"
+  adb shell input keyevent 111
   sleep 1
   shot 01a-login-filled; dump 01a-login-filled
   tap_text "Sign in" || true
   sleep 9
   shot 01b-after-login; dump 01b-after-login
 fi
-
 shot 01-home; dump 01-home
 
 # Reveal the Live rail under the hero, then go back up.
