@@ -73,6 +73,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Walk the app on an emulator
+        env:
+          MH_EMU_EMAIL: ${{ secrets.MH_EMU_EMAIL }}
+          MH_EMU_PASSWORD: ${{ secrets.MH_EMU_PASSWORD }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

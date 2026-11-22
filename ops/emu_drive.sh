@@ -45,6 +45,34 @@ PY
 
 tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
 
+# Tap the centre of the first editable (text field) node on screen.
+tap_editable() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    if 'EditText' not in tag:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if b:
+        print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+        sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_editable -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
+
 # Tap the topmost sizeable clickable node that starts below y=$1
 # (first card of a list / first cell of a grid).
 tap_first_below() {
@@ -92,6 +120,31 @@ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
 sleep 12
 tap_text "Don't allow" || tap_text "Not now" || tap_text "Skip" || true
 sleep 2
+
+# Sign in when the run carries the owner's emulator credentials (repo
+# secrets MH_EMU_EMAIL / MH_EMU_PASSWORD, given by him 2026-11-22 so the
+# walk can finally pass the sign-in page — until now every walk stopped
+# there and Home / Live were never verified in the emulator). The flow is
+# the app's own: email first, Continue, then the password, then Sign in.
+# Without the secrets this block is skipped and the walk behaves as before.
+if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
+  echo "emu login: signing in"
+  tap_text "Email address" || tap_editable || true
+  sleep 1
+  adb shell input text "$MH_EMU_EMAIL"
+  sleep 1
+  tap_text "Continue" || true
+  sleep 5
+  tap_text "Password" || tap_editable || true
+  sleep 1
+  adb shell input text "$MH_EMU_PASSWORD"
+  sleep 1
+  shot 01a-login-filled; dump 01a-login-filled
+  tap_text "Sign in" || true
+  sleep 9
+  shot 01b-after-login; dump 01b-after-login
+fi
+
 shot 01-home; dump 01-home
 
 # Reveal the Live rail under the hero, then go back up.
