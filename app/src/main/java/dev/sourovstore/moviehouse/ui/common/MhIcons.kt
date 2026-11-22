@@ -570,3 +570,121 @@ fun IconPipOut(size: Dp = 20.dp, tint: Color = Color.White, modifier: Modifier =
         )
     }
 }
+
+/**
+ * The share mark the Live source app uses (owner, 2026-11-22): three nodes joined
+ * by two lines — the Android share glyph — NOT the upload arrow of [IconShare].
+ * Drawn here so the Live player can carry the source's own icon.
+ */
+@Composable
+fun IconShareNodes(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.075f
+        val left = Offset(w * 0.22f, w * 0.50f)
+        val topRight = Offset(w * 0.76f, w * 0.20f)
+        val bottomRight = Offset(w * 0.76f, w * 0.80f)
+        drawLine(tint, left, topRight, t, StrokeCap.Round)
+        drawLine(tint, left, bottomRight, t, StrokeCap.Round)
+        for (c in listOf(left, topRight, bottomRight)) {
+            drawCircle(tint, radius = w * 0.115f, center = c, style = Stroke(t))
+            drawCircle(color = Color.Black.copy(alpha = 0f), radius = w * 0.115f, center = c)
+        }
+    }
+
+/**
+ * The Live source app's first player icon (owner, 2026-11-22): four diagonal
+ * arrows pointing OUT at the corners — one tap cycles Fit / Zoom / Stretch,
+ * no pop-up ever. Drawn, like every icon here.
+ */
+@Composable
+fun IconZoomArrows(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        // top-left arrow: shaft out to the corner, head along both edges
+        drawLine(tint, Offset(w * 0.42f, w * 0.42f), Offset(w * 0.14f, w * 0.14f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.14f, w * 0.34f), Offset(w * 0.14f, w * 0.14f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.14f, w * 0.14f), Offset(w * 0.34f, w * 0.14f), t, StrokeCap.Round)
+        // top-right
+        drawLine(tint, Offset(w * 0.58f, w * 0.42f), Offset(w * 0.86f, w * 0.14f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.86f, w * 0.34f), Offset(w * 0.86f, w * 0.14f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.86f, w * 0.14f), Offset(w * 0.66f, w * 0.14f), t, StrokeCap.Round)
+        // bottom-left
+        drawLine(tint, Offset(w * 0.42f, w * 0.58f), Offset(w * 0.14f, w * 0.86f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.14f, w * 0.66f), Offset(w * 0.14f, w * 0.86f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.14f, w * 0.86f), Offset(w * 0.34f, w * 0.86f), t, StrokeCap.Round)
+        // bottom-right
+        drawLine(tint, Offset(w * 0.58f, w * 0.58f), Offset(w * 0.86f, w * 0.86f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.86f, w * 0.66f), Offset(w * 0.86f, w * 0.86f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.86f, w * 0.86f), Offset(w * 0.66f, w * 0.86f), t, StrokeCap.Round)
+    }
+
+/**
+ * The same four arrows pointing IN — the way the source app's full-screen
+ * picture offers to shrink back (owner, 2026-11-22).
+ */
+@Composable
+fun IconShrinkArrows(size: Dp = 22.dp, tint: Color = Color.White, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        // top-left arrow pointing in (down-right)
+        drawLine(tint, Offset(w * 0.14f, w * 0.14f), Offset(w * 0.40f, w * 0.40f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.20f, w * 0.40f), Offset(w * 0.40f, w * 0.40f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.40f, w * 0.20f), Offset(w * 0.40f, w * 0.40f), t, StrokeCap.Round)
+        // top-right pointing in (down-left)
+        drawLine(tint, Offset(w * 0.86f, w * 0.14f), Offset(w * 0.60f, w * 0.40f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.80f, w * 0.40f), Offset(w * 0.60f, w * 0.40f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.60f, w * 0.20f), Offset(w * 0.60f, w * 0.40f), t, StrokeCap.Round)
+        // bottom-left pointing in (up-right)
+        drawLine(tint, Offset(w * 0.14f, w * 0.86f), Offset(w * 0.40f, w * 0.60f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.20f, w * 0.60f), Offset(w * 0.40f, w * 0.60f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.40f, w * 0.80f), Offset(w * 0.40f, w * 0.60f), t, StrokeCap.Round)
+        // bottom-right pointing in (up-left)
+        drawLine(tint, Offset(w * 0.86f, w * 0.86f), Offset(w * 0.60f, w * 0.60f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.80f, w * 0.60f), Offset(w * 0.60f, w * 0.60f), t, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.60f, w * 0.80f), Offset(w * 0.60f, w * 0.60f), t, StrokeCap.Round)
+    }
+
+/**
+ * The Live source app's skip (owner, 2026-11-22): TWO filled triangles, not the
+ * circular 10-second rewind arrow of [IconSkip].
+ */
+@Composable
+fun IconSkipDouble(size: Dp = 24.dp, tint: Color = Color.White, back: Boolean = true, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        fun tri(x0: Float): Path = Path().apply {
+            if (back) {
+                moveTo(x0 + w * 0.20f, w * 0.18f); lineTo(x0, w * 0.50f); lineTo(x0 + w * 0.20f, w * 0.82f)
+            } else {
+                moveTo(x0, w * 0.18f); lineTo(x0 + w * 0.20f, w * 0.50f); lineTo(x0, w * 0.82f)
+            }
+            close()
+        }
+        if (back) {
+            drawPath(tri(w * 0.52f), tint)
+            drawPath(tri(w * 0.26f), tint)
+        } else {
+            drawPath(tri(w * 0.28f), tint)
+            drawPath(tri(w * 0.54f), tint)
+        }
+    }
+
+/** A heart for Live TV favourites — the reference app's own mark (owner, 2026-11-22). */
+@Composable
+fun IconHeart(size: Dp = 22.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.085f
+        val p = Path().apply {
+            moveTo(w * 0.50f, w * 0.86f)
+            cubicTo(w * 0.06f, w * 0.58f, w * 0.10f, w * 0.20f, w * 0.30f, w * 0.18f)
+            cubicTo(w * 0.42f, w * 0.17f, w * 0.48f, w * 0.26f, w * 0.50f, w * 0.32f)
+            cubicTo(w * 0.52f, w * 0.26f, w * 0.58f, w * 0.17f, w * 0.70f, w * 0.18f)
+            cubicTo(w * 0.90f, w * 0.20f, w * 0.94f, w * 0.58f, w * 0.50f, w * 0.86f)
+            close()
+        }
+        if (filled) drawPath(p, tint) else drawPath(p, tint, style = Stroke(width = t, cap = StrokeCap.Round))
+    }

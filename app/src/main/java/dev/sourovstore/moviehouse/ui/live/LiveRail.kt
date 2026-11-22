@@ -112,20 +112,32 @@ fun LiveNoticeBanner() {
     var textWPx by remember(lines, idx) { mutableStateOf(0) }
     var boxWPx by remember(lines) { mutableStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(lines, idx, cycle, textWPx, boxWPx) {
-        if (textWPx == 0 || boxWPx == 0) return@LaunchedEffect
+    // The cycle is keyed on the LINE only — never on the measured widths. The
+    // 1.2.61 build keyed it on textWPx/boxWPx too, and the text was measured
+    // inside the clipped box, so its "width" came back capped at the box width,
+    // the overflow computed as ZERO, and the line sat still forever (owner,
+    // 2026-11-22: "the text stays in one place, the whole line cannot be read").
+    // The text below is now measured UNBOUNDED (wrapContentWidth), and this
+    // effect waits for the measurements instead of restarting on them.
+    LaunchedEffect(lines, idx, cycle) {
         boxAnim.snapTo(0f)
         scrollAnim.snapTo(0f)
+        var waited = 0
+        while ((textWPx == 0 || boxWPx == 0) && waited < 40) {
+            delay(50)
+            waited++
+        }
         // Box animates in.
         boxAnim.animateTo(1f, tween(380))
         // Hold so the start of the line can be read before it moves.
         delay(1100)
         val overflowPx = (textWPx - boxWPx).coerceAtLeast(0)
         if (overflowPx > 0) {
-            // Slow scroll: about 24 dp per second, the website ticker's pace —
-            // fast enough to finish the line, slow enough to read as it passes.
-            val speedPxPerSec = with(density) { 24.dp.toPx() }.coerceAtLeast(1f)
-            val ms = (overflowPx / speedPxPerSec * 1000f).toInt().coerceAtLeast(1500)
+            // The website ticker's pace: the whole line crosses in the time its
+            // own length needs at ~40 dp per second — slow enough to read as
+            // it passes, fast enough to finish (owner, 2026-11-22).
+            val speedPxPerSec = with(density) { 40.dp.toPx() }.coerceAtLeast(1f)
+            val ms = (overflowPx / speedPxPerSec * 1000f).toInt().coerceAtLeast(2500)
             scrollAnim.animateTo(overflowPx.toFloat(), tween(ms, easing = LinearEasing))
         } else {
             // Short line: nothing to scroll, just let it be read.
@@ -158,6 +170,10 @@ fun LiveNoticeBanner() {
                 maxLines = 1, softWrap = false,
                 onTextLayout = { textWPx = it.size.width },
                 modifier = Modifier
+                    // UNBOUNDED width: the text lays out at its TRUE full
+                    // width, not capped at the box — the measurement the
+                    // scroll above lives on (the 1.2.61 cap froze it still).
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
                     .offset { IntOffset(-scrollAnim.value.roundToInt(), 0) },
             )
         }

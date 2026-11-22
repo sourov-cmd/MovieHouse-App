@@ -75,31 +75,17 @@ fun LiveHubScreen(
     val sportsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val highlightsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
-    // A tapped TV channel plays right here, in the live player, over the hub —
-    // Back from the player lands on the grid exactly as it was left.
+    // A tapped TV channel plays right here, in the live player, OVER the hub
+    // (owner, 2026-11-22): the hub stays composed underneath — its tab, its
+    // Pro/VIP source, its category, its scroll — so Back from the player lands
+    // on the grid exactly as it was left. The 1.2.61 build returned early and
+    // threw the whole hub away; coming back rebuilt it from the top and the
+    // viewer landed on Pro Server at the start, which he reported.
     var tvTarget by remember { mutableStateOf<TvPlayTarget?>(null) }
     val target = tvTarget
-    if (target != null) {
-        LivePlayerScreen(
-            links = "tv:" + target.sourceLabel + ":" + target.channel.sid,
-            title = target.channel.name,
-            sub = target.sourceLabel,
-            logo = target.channel.logo,
-            startUtc = 0,
-            endUtc = 0,
-            topInset = topInset,
-            bottomInset = bottomInset,
-            onBack = { tvTarget = null },
-            presetServers = target.channel.liveServers(),
-            tvChannels = target.siblings,
-            tvCurrentSid = target.channel.sid,
-            tvSourceLabel = target.sourceLabel,
-            onTvPick = { tvTarget = it },
-        )
-        return
-    }
 
-    Column(Modifier.fillMaxSize().background(MhBg).padding(top = topInset)) {
+    Box(Modifier.fillMaxSize().background(MhBg)) {
+    Column(Modifier.fillMaxSize().padding(top = topInset)) {
         // Header
         Row(
             Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
@@ -299,6 +285,26 @@ fun LiveHubScreen(
             HubNavItem(tab == 1, "Highlights", { IconStar(24.dp, if (tab == 1) HubAccent else MhTextDim) }) { tab = 1 }
             HubNavItem(tab == 2, "Live TV", { IconTvGlyph(24.dp, if (tab == 2) HubAccent else MhTextDim) }) { tab = 2 }
         }
+    }
+    if (target != null) {
+        LivePlayerScreen(
+            links = "tv:" + target.sourceLabel + ":" + target.channel.sid,
+            title = target.channel.name,
+            sub = target.sourceLabel,
+            logo = target.channel.logo,
+            startUtc = 0,
+            endUtc = 0,
+            topInset = topInset,
+            bottomInset = bottomInset,
+            onBack = { tvTarget = null },
+            presetServers = target.channel.liveServers(),
+            tvChannels = target.siblings,
+            tvCurrentSid = target.channel.sid,
+            tvSourceLabel = target.sourceLabel,
+            tvCatNames = target.catNames,
+            onTvPick = { tvTarget = it },
+        )
+    }
     }
 }
 

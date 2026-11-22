@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Base64
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -20,6 +24,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,17 +87,18 @@ import dev.sourovstore.moviehouse.data.liveTimeText
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconExpand
-import dev.sourovstore.moviehouse.ui.common.IconFit
 import dev.sourovstore.moviehouse.ui.common.IconGear
+import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.IconLock
 import dev.sourovstore.moviehouse.ui.common.IconMute
 import dev.sourovstore.moviehouse.ui.common.IconPause
 import dev.sourovstore.moviehouse.ui.common.IconPipOut
 import dev.sourovstore.moviehouse.ui.common.IconPlay
-import dev.sourovstore.moviehouse.ui.common.IconShare
-import dev.sourovstore.moviehouse.ui.common.IconSkip
-import dev.sourovstore.moviehouse.ui.common.IconStar
+import dev.sourovstore.moviehouse.ui.common.IconShareNodes
+import dev.sourovstore.moviehouse.ui.common.IconShrinkArrows
+import dev.sourovstore.moviehouse.ui.common.IconSkipDouble
 import dev.sourovstore.moviehouse.ui.common.IconStep
+import dev.sourovstore.moviehouse.ui.common.IconZoomArrows
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
@@ -179,6 +187,7 @@ fun LivePlayerScreen(
     tvChannels: List<TvChannel> = emptyList(),
     tvCurrentSid: String? = null,
     tvSourceLabel: String = "",
+    tvCatNames: Map<String, String> = emptyMap(),
     onTvPick: (TvPlayTarget) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -187,10 +196,15 @@ fun LivePlayerScreen(
     val feedState = rememberLiveFeed()
 
     // The event on screen. Another row below can replace it in place.
-    var curLinks by remember { mutableStateOf(links) }
-    var curTitle by remember { mutableStateOf(title) }
-    var curStart by remember { mutableStateOf(startUtc) }
-    var curEnd by remember { mutableStateOf(endUtc) }
+    // KEYED on the inputs (owner, 2026-11-22): unkeyed remembers kept the FIRST
+    // channel's links forever, so a Live TV channel pick recomposed this page
+    // with the new channel and the page went on playing the old one — the
+    // "channel switching does not work" he reported. Keyed, a new channel's
+    // links/title/start/end land the moment the hub hands them over.
+    var curLinks by remember(links) { mutableStateOf(links) }
+    var curTitle by remember(links, title) { mutableStateOf(title) }
+    var curStart by remember(links) { mutableStateOf(startUtc) }
+    var curEnd by remember(links) { mutableStateOf(endUtc) }
     val feedEvent = feedState.feed?.events?.firstOrNull { it.links == curLinks }
         ?: feedState.feed?.highlights?.firstOrNull { it.links == curLinks }
     // A shared link lands here with no title of its own (LiveNav carries only
@@ -229,14 +243,15 @@ fun LivePlayerScreen(
         loadFailed = false
         switching = false
         if (presetServers != null) {
-            // Live TV: the channel's servers came with the page. The picker's
-            // rule is unchanged — a choice is never made for the viewer when
-            // there is more than one channel to choose from.
+            // Live TV: the channel's servers came with the page, already
+            // sorted working-first by the gateway. NO server pop-up here
+            // (owner, 2026-11-22 — the pop-up on every TV channel was one of
+            // his rejections): the best server starts at once, and the picker
+            // stays one tap away on the player's channel button, like sports.
             servers = presetServers
             when {
                 presetServers.isEmpty() -> loadFailed = true
-                presetServers.size == 1 -> selectedIdx = 0
-                else -> pickerOpen = true
+                else -> selectedIdx = 0
             }
             return@LaunchedEffect
         }
@@ -331,15 +346,72 @@ fun LivePlayerScreen(
     var qualityOptions by remember { mutableStateOf<List<QualityOption>>(emptyList()) }
     var qualityKey by remember { mutableStateOf("auto") }
     val qualityKeyRef = rememberUpdatedState(qualityKey)
+    var audioOptions by remember { mutableStateOf<List<AudioOption>>(emptyList()) }
+    var audioKey by remember { mutableStateOf("auto") }
+    val audioKeyRef = rememberUpdatedState(audioKey)
 
     /** Pin one quality (or hand the choice back to Auto) on the playing player. */
     fun applyQuality(p: ExoPlayer, key: String, options: List<QualityOption>) {
         val b = p.trackSelectionParameters.buildUpon()
-        if (key == "auto") {
-            b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-        } else {
-            val o = options.firstOrNull { it.key == key } ?: return
-            b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
+        when (key) {
+            "auto" -> {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            }
+            "none" -> b.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            else -> {
+                val o = options.firstOrNull { it.key == key } ?: return
+                b.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
+            }
+        }
+        p.trackSelectionParameters = b.build()
+    }
+
+    // ---- connectivity: the glitch screen's eyes (owner, 2026-11-22) ----
+    var online by remember { mutableStateOf(liveIsOnline(context)) }
+    val onlineRef = rememberUpdatedState(online)
+    var offlineStuck by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm == null) return@DisposableEffect onDispose { }
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { online = true }
+            override fun onLost(network: Network) { online = liveIsOnline(context) }
+            override fun onUnavailable() { online = false }
+        }
+        runCatching {
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                cb,
+            )
+        }
+        onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
+    }
+    // Back online after a drop: retry the SAME channel from a clean slate.
+    LaunchedEffect(online) {
+        if (online && offlineStuck) {
+            offlineStuck = false
+            triedState.value = mutableSetOf()
+            playError = false
+            reloadTick++
+        }
+    }
+
+    /** Pin one audio track (or Auto / None) — the AUDIO tab of Select Track. */
+    fun applyAudio(p: ExoPlayer, key: String, options: List<AudioOption>) {
+        val b = p.trackSelectionParameters.buildUpon()
+        when (key) {
+            "auto" -> {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                b.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            }
+            "none" -> b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            else -> {
+                val o = options.firstOrNull { it.key == key } ?: return
+                b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
+            }
         }
         p.trackSelectionParameters = b.build()
     }
@@ -383,7 +455,17 @@ fun LivePlayerScreen(
             }
             override fun onIsPlayingChanged(on: Boolean) { isPlaying = on }
             override fun onPlayerError(error: PlaybackException) {
-                advanceRef.value()
+                // No internet is not a dead channel (owner, 2026-11-22): never
+                // burn through the channel list on a dropped connection — the
+                // glitch screen shows and the SAME channel retries when the
+                // phone comes back online.
+                if (!onlineRef.value) {
+                    offlineStuck = true
+                    buffering = false
+                    switching = false
+                } else {
+                    advanceRef.value()
+                }
             }
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.width > 0 && size.height > 0) {
@@ -391,23 +473,43 @@ fun LivePlayerScreen(
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {
-                // The quality list is the STREAM's own (owner, 2026-11-19 — the
-                // source app's system): Auto, then each rung the channel carries.
+                // The track lists are the STREAM's own (owner, 2026-11-19 — the
+                // source app's system): Auto, then each rung the channel carries,
+                // labelled the source app's way — "1280 × 720, 2.25 Mbps".
                 val opts = mutableListOf<QualityOption>()
+                val aopts = mutableListOf<AudioOption>()
                 for (g in tracks.groups) {
-                    if (g.type != C.TRACK_TYPE_VIDEO) continue
-                    for (i in 0 until g.length) {
-                        val f = g.getTrackFormat(i)
-                        if (f.height > 0) {
-                            opts += QualityOption("h${f.height}b${f.bitrate}", "${f.height}p", g.mediaTrackGroup, i, f.height)
+                    when (g.type) {
+                        C.TRACK_TYPE_VIDEO -> for (i in 0 until g.length) {
+                            val f = g.getTrackFormat(i)
+                            if (f.height > 0) {
+                                opts += QualityOption(
+                                    "h${f.height}b${f.bitrate}",
+                                    liveTrackLabel(f.width, f.height, f.bitrate),
+                                    g.mediaTrackGroup, i, f.height,
+                                )
+                            }
+                        }
+                        C.TRACK_TYPE_AUDIO -> for (i in 0 until g.length) {
+                            val f = g.getTrackFormat(i)
+                            val name = f.label?.takeIf { it.isNotBlank() }
+                                ?: f.language?.takeIf { it.isNotBlank() }?.uppercase()
+                                ?: "Audio ${aopts.size + 1}"
+                            val label = if (f.bitrate > 0) {
+                                name + ", " + liveMbps(f.bitrate) + " Mbps"
+                            } else {
+                                name
+                            }
+                            aopts += AudioOption("a${aopts.size}", label, g.mediaTrackGroup, i)
                         }
                     }
                 }
                 val sorted = opts.sortedByDescending { it.height }
                 qualityOptions = sorted
+                audioOptions = aopts
                 // A manual pick survives a channel switch by matching the height.
                 val key = qualityKeyRef.value
-                if (key != "auto") {
+                if (key != "auto" && key != "none") {
                     val h = key.removePrefix("h").substringBefore("b").toIntOrNull()
                     val match = sorted.firstOrNull { it.height == h }
                     if (match != null) applyQuality(p, match.key, sorted) else qualityKey = "auto"
@@ -545,16 +647,32 @@ fun LivePlayerScreen(
         }
     }
 
-    // THE BACK RULE (owner, 2026-11-19): full screen steps down to the small
-    // picture, the small picture floats (PiP) and the page stays — Back never
-    // acts like the Home button. The on-screen arrow runs this same rule.
+    // THE MINI WINDOW (owner, 2026-11-22): the PiP button and Back shrink the
+    // picture into a small floating window INSIDE the app — the page below
+    // stays alive and browsable, the app never leaves. The SYSTEM floating
+    // window is only for the phone's Home button (MainActivity's
+    // onUserLeaveHint, through the Frontmost door above). The 1.2.61 build
+    // sent Back straight into the system window — the app vanished and the
+    // sound kept playing over the home screen; that is exactly what he
+    // rejected, and it is gone.
+    var mini by remember { mutableStateOf(false) }
+
+    /** The last step out: stop the player first, so no sound outlives the page. */
+    fun exitPlayer() {
+        playerState.value?.let { runCatching { it.stop() } }
+        onBack()
+    }
+
+    // THE BACK RULE (owner, 2026-11-22): full screen steps down to the small
+    // picture; the small picture steps down to the in-app mini window; the
+    // mini window's Back leaves the page — player stopped, no background
+    // sound. The on-screen arrow runs this same rule.
     fun handleBack() {
         when {
             fullscreen -> fullscreen = false
-            selectedIdx != null && !playError -> {
-                if (!Pip.enter(context, 16f / 9f)) onBack()
-            }
-            else -> onBack()
+            mini -> exitPlayer()
+            selectedIdx != null && !playError -> mini = true
+            else -> exitPlayer()
         }
     }
     BackHandler { handleBack() }
@@ -599,8 +717,23 @@ fun LivePlayerScreen(
                 ),
             )
             // One tap layer: a tap shows or hides the controls, nothing else.
-            // Locked, a tap does nothing at all.
-            Box(Modifier.fillMaxSize().clickable { if (!locked) controlsVisible = !controlsVisible })
+            // Locked, a tap does nothing at all. In the mini window a tap
+            // grows the picture back to the small player. This layer sits
+            // UNDER the gesture overlays on purpose — their detectors do not
+            // consume plain taps, so the tap always lands here (owner,
+            // 2026-11-22: in 1.2.61 a tap did not bring the controls back).
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTapGestures {
+                        if (locked) return@detectTapGestures
+                        if (mini) {
+                            mini = false
+                        } else {
+                            controlsVisible = !controlsVisible
+                        }
+                    }
+                },
+            )
 
             // Volume + brightness gestures (owner, 2026-11-19, like the film
             // player): a vertical drag on the LEFT half drives brightness, on
@@ -841,8 +974,9 @@ fun LivePlayerScreen(
                 }
             }
 
-            // Buffering is always honest, controls or no controls.
-            if ((buffering || (selectedIdx != null && resolvedUrl == null)) && !playError) {
+            // Buffering is always honest, controls or no controls. (Offline
+            // the glitch screen speaks instead — no spinner over the bars.)
+            if ((buffering || (selectedIdx != null && resolvedUrl == null)) && !playError && online) {
                 Column(
                     Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -914,6 +1048,40 @@ fun LivePlayerScreen(
                 }
             }
 
+            // NO INTERNET over the picture (owner, 2026-11-22, the Bongo
+            // screen): the connection dropped mid-play — the colour bars take
+            // the picture, and the same channel resumes on its own the moment
+            // the phone is back online (the retry lives in the online effect).
+            if (!online && selectedIdx != null && !inPip && !mini) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    NoInternetGlitch(Modifier.fillMaxSize()) { }
+                }
+            }
+
+            // The mini window's own chrome: grow back, or close for good.
+            if (mini && !inPip) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { mini = false },
+                        contentAlignment = Alignment.Center,
+                    ) { IconExpand(15.dp, Color.White) }
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { exitPlayer() },
+                        contentAlignment = Alignment.Center,
+                    ) { IconClose(12.dp, Color.White) }
+                }
+                if (buffering) {
+                    CircularProgressIndicator(
+                        color = MhRed, modifier = Modifier.size(26.dp).align(Alignment.Center), strokeWidth = 2.5.dp,
+                    )
+                }
+            }
+
             // Locked: nothing on the picture but the way back out of the lock.
             if (locked && !inPip) {
                 Box(
@@ -928,7 +1096,7 @@ fun LivePlayerScreen(
             // Live word NEVER sits up here), one white icon row below, and the
             // red progress line with its knob under that — Live at its left,
             // the live clock at its right.
-            if (controlsVisible && !inPip && !locked && status != "upcoming") {
+            if (controlsVisible && !inPip && !locked && !mini && status != "upcoming") {
                 // top row
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth()
@@ -956,67 +1124,19 @@ fun LivePlayerScreen(
                         }.padding(7.dp),
                     ) { IconMute(19.dp, Color.White, muted = muted) }
                 }
-                // centre transport: sports steps through time, TV steps through
-                // CHANNELS (owner, 2026-11-19 — TV gets no seek, ever).
-                if (selectedIdx != null && !playError) {
-                    Row(
-                        Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(26.dp),
-                    ) {
-                        if (presetServers != null) {
-                            val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
-                            Box(
-                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                    .clickable(enabled = tvChannels.size > 1 && idx >= 0) {
-                                        val prev = tvChannels[(idx - 1 + tvChannels.size) % tvChannels.size]
-                                        onTvPick(TvPlayTarget(prev, tvSourceLabel, tvChannels))
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { IconStep(24.dp, Color.White, forward = false) }
-                        } else {
-                            Box(
-                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                    .clickable { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) } },
-                                contentAlignment = Alignment.Center,
-                            ) { IconSkip(26.dp, Color.White, back = true) }
-                        }
-                        Box(
-                            Modifier.size(58.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-                                .clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isPlaying) IconPause(26.dp, Color.White) else IconPlay(26.dp, Color.White)
-                        }
-                        if (presetServers != null) {
-                            val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
-                            Box(
-                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                    .clickable(enabled = tvChannels.size > 1 && idx >= 0) {
-                                        val next = tvChannels[(idx + 1) % tvChannels.size]
-                                        onTvPick(TvPlayTarget(next, tvSourceLabel, tvChannels))
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { IconStep(24.dp, Color.White, forward = true) }
-                        } else {
-                            // Forward skip at the live edge: visible but DISABLED
-                            // (owner, 2026-11-19) — there is nothing ahead of live.
-                            val fwdEnabled = seekable && behindMs > 5_000
-                            Box(
-                                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                                    .alpha(if (fwdEnabled) 1f else 0.35f)
-                                    .clickable(enabled = fwdEnabled) {
-                                        player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { IconSkip(26.dp, Color.White, back = false) }
-                        }
-                    }
-                }
-                // The bottom block: one row of white icons, then the red line.
+                // The bottom block (owner, 2026-11-22 — the source app's own
+                // layout, exactly): ONE row of white icons with a gap at both
+                // ends of the screen, in the source's order — Zoom/Fit (cycles
+                // directly, no pop-up), the mini-window button, skip back,
+                // Play/Pause, skip forward, Settings (Select Track), Full
+                // Screen. Live TV swaps the two skips for Previous / Next
+                // CHANNEL (it gets no seek, ever). Under the row, the progress
+                // line — WHITE now, like the source's screenshots (his call,
+                // 2026-11-22, over his earlier red): elapsed time at its left,
+                // the whole window at its right, a white round knob on it.
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 12.dp).padding(bottom = 10.dp),
+                        .padding(horizontal = 16.dp).padding(bottom = 10.dp),
                 ) {
                     // One tap back to Live from Preview (owner, 2026-11-19).
                     if (previewMode) {
@@ -1036,25 +1156,70 @@ fun LivePlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        // Zoom / Fit — cycles Fit → Zoom → Stretch in place.
                         Box(
-                            Modifier.clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } }.padding(8.dp),
-                        ) {
-                            if (isPlaying) IconPause(20.dp, Color.White) else IconPlay(20.dp, Color.White)
+                            Modifier.clickable { fitMode = (fitMode + 1) % 3 }.padding(6.dp),
+                        ) { IconZoomArrows(21.dp, Color.White) }
+                        // The mini window — in-app, never the system window.
+                        Box(
+                            Modifier.clickable { mini = true }.padding(6.dp),
+                        ) { IconPipOut(20.dp, Color.White) }
+                        if (presetServers != null) {
+                            // Live TV: Previous channel.
+                            val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
+                            Box(
+                                Modifier.clickable(enabled = tvChannels.size > 1 && idx >= 0) {
+                                    val prev = tvChannels[(idx - 1 + tvChannels.size) % tvChannels.size]
+                                    onTvPick(TvPlayTarget(prev, tvSourceLabel, tvChannels, tvCatNames))
+                                }.padding(6.dp),
+                            ) { IconStep(23.dp, Color.White, forward = false) }
+                        } else {
+                            Box(
+                                Modifier.clickable(enabled = seekable) {
+                                    player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) }
+                                }.alpha(if (seekable) 1f else 0.35f).padding(6.dp),
+                            ) { IconSkipDouble(23.dp, Color.White, back = true) }
                         }
-                        Box(Modifier.clickable { pickerOpen = true }.padding(8.dp)) { IconBroadcast(21.dp, Color.White) }
-                        Box(Modifier.clickable { Pip.enter(context, 16f / 9f) }.padding(8.dp)) { IconPipOut(20.dp, Color.White) }
-                        Box(Modifier.clickable { settingsOpen = true }.padding(8.dp)) { IconGear(20.dp, Color.White) }
                         Box(
-                            Modifier.clickable { fitMode = (fitMode + 1) % 3 }.padding(8.dp),
-                        ) { IconFit(20.dp, Color.White) }
-                        Box(Modifier.clickable { fullscreen = !fullscreen }.padding(8.dp)) { IconExpand(19.dp, Color.White) }
+                            Modifier.clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } }.padding(6.dp),
+                        ) {
+                            if (isPlaying) IconPause(25.dp, Color.White) else IconPlay(25.dp, Color.White)
+                        }
+                        if (presetServers != null) {
+                            // Live TV: Next channel.
+                            val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
+                            Box(
+                                Modifier.clickable(enabled = tvChannels.size > 1 && idx >= 0) {
+                                    val next = tvChannels[(idx + 1) % tvChannels.size]
+                                    onTvPick(TvPlayTarget(next, tvSourceLabel, tvChannels, tvCatNames))
+                                }.padding(6.dp),
+                            ) { IconStep(23.dp, Color.White, forward = true) }
+                        } else {
+                            // Forward skip at the live edge: visible but DISABLED
+                            // (owner, 2026-11-19) — there is nothing ahead of live.
+                            val fwdEnabled = seekable && behindMs > 5_000
+                            Box(
+                                Modifier.clickable(enabled = fwdEnabled) {
+                                    player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) }
+                                }.alpha(if (fwdEnabled) 1f else 0.35f).padding(6.dp),
+                            ) { IconSkipDouble(23.dp, Color.White, back = false) }
+                        }
+                        Box(Modifier.clickable { settingsOpen = true }.padding(6.dp)) { IconGear(21.dp, Color.White) }
+                        Box(Modifier.clickable { fullscreen = !fullscreen }.padding(6.dp)) {
+                            if (fullscreen) IconShrinkArrows(20.dp, Color.White) else IconExpand(19.dp, Color.White)
+                        }
                     }
                     Spacer(Modifier.height(9.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (status == "live") {
+                        if (seekable && durationMs > 0) {
+                            // The source app's own numbers: where you are, of
+                            // how much window there is (04:01 / 05:00).
+                            Text(
+                                liveClock(if (scrubbing) (scrubFrac * durationMs).toLong() else positionMs),
+                                color = Color.White, fontSize = 11.5.sp, softWrap = false,
+                            )
+                        } else if (status == "live") {
                             if (previewMode) {
-                                // The Live word hides in Preview Mode; how far
-                                // behind the edge you are stands in its place.
                                 Text(
                                     "-" + liveClock(behindMs), color = Color.White,
                                     fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
@@ -1066,23 +1231,22 @@ fun LivePlayerScreen(
                             Text("Replay", color = MhTextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false)
                         }
                         Spacer(Modifier.width(10.dp))
-                        // The red progress line WITH its round knob (owner,
-                        // 2026-11-19). Red is the only colour on this row. On a
-                        // seekable sports stream the line can be dragged and
-                        // tapped; on anything else it is only there to be seen.
+                        // The WHITE progress line with its round knob (owner,
+                        // 2026-11-22 — white like the source's screenshots).
+                        // On a seekable sports stream the line can be dragged
+                        // and tapped; on anything else it is only to be seen.
                         val displayFrac = if (scrubbing) scrubFrac else progress
                         BoxWithConstraints(Modifier.weight(1f).height(14.dp)) {
                             Box(
                                 Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
                                     .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
                             ) {
-                                Box(Modifier.fillMaxWidth(displayFrac).height(4.dp).background(MhRed))
+                                Box(Modifier.fillMaxWidth(displayFrac).height(4.dp).background(Color.White))
                             }
                             Box(
                                 Modifier.align(Alignment.CenterStart)
                                     .offset(x = (maxWidth * displayFrac - 7.dp).coerceAtLeast(0.dp))
-                                    .size(13.dp).clip(CircleShape).background(MhRed)
-                                    .border(2.dp, Color.White, CircleShape),
+                                    .size(13.dp).clip(CircleShape).background(Color.White),
                             )
                             if (seekable) {
                                 Box(
@@ -1116,6 +1280,7 @@ fun LivePlayerScreen(
                         Spacer(Modifier.width(10.dp))
                         Text(
                             when {
+                                seekable && durationMs > 0 -> liveClock(durationMs)
                                 status == "live" && effStart > 0 -> liveClock(now - effStart)
                                 sessionStart > 0 -> liveClock(now - sessionStart)
                                 else -> ""
@@ -1146,9 +1311,13 @@ fun LivePlayerScreen(
     if (fullscreen || inPip) {
         VideoArea(Modifier.fillMaxSize())
     } else {
-        Column(Modifier.fillMaxSize().background(MhBg).padding(top = topInset)) {
+        Box(Modifier.fillMaxSize().background(MhBg)) {
+        Column(Modifier.fillMaxSize().padding(top = topInset)) {
             // The picture first — directly under the status bar, no header above it.
-            VideoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            // In mini mode the picture leaves the column and floats (below).
+            if (!mini) {
+                VideoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            }
 
             // Channel chips under the picture: switch mid-play without leaving the page.
             val list = servers.orEmpty()
@@ -1206,7 +1375,12 @@ fun LivePlayerScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     TeamFlag(e.teamBFlag, 36.dp, e.teamBName)
+                    // The source app's own punctuation (owner, 2026-11-22):
+                    // the two sides, then a "|" bar, then ITS share icon —
+                    // the three-node Android share glyph, not our upload arrow.
                     Spacer(Modifier.width(14.dp))
+                    Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.3f)))
+                    Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier.clickable {
                             val send = Intent(Intent.ACTION_SEND).apply {
@@ -1215,68 +1389,154 @@ fun LivePlayerScreen(
                             }
                             context.startActivity(Intent.createChooser(send, "Share"))
                         }.padding(6.dp),
-                    ) { IconShare(21.dp, Color.White) }
+                    ) { IconShareNodes(21.dp, Color.White) }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
             }
 
-            // LIVE TV under the player (owner, 2026-11-19): the playing channel's
-            // logo + name up top, then the source's whole channel list — never
-            // empty — with a favourite star on every row.
+            // LIVE TV under the player (owner, 2026-11-22 — the reference
+            // app's own page, mirrored): the playing channel's header first —
+            // logo in a uniform rounded tile, its number, a "|" bar, its name
+            // in bold with its category faint under it, and a heart to
+            // favourite it. Then the source's categories as chips WITH
+            // counts, then ALL the channels as a grid, four to a row, every
+            // tile the same size and shape — never one channel per row.
             if (presetServers != null && tvChannels.isNotEmpty()) {
                 val favs = remember(favTick) { tvFavKeys(context) }
                 val curCh = tvChannels.firstOrNull { it.sid == tvCurrentSid }
+                var tvCat by remember { mutableStateOf("") }
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Now playing", color = MhTextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(tvSourceLabel, color = MhTextSecondary, fontSize = 11.5.sp)
-                }
                 if (curCh != null) {
+                    val num = tvChannels.indexOf(curCh) + 1
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TvLogoBox(curCh, 46.dp, 32.dp)
-                        Spacer(Modifier.width(10.dp))
+                        TvLogoBox(curCh, Modifier.size(52.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(
-                            curCh.name, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            "%02d".format(num), color = Color.White,
+                            fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false,
                         )
-                        LiveEq()
                         Spacer(Modifier.width(10.dp))
+                        Box(Modifier.width(1.dp).height(34.dp).background(Color.White.copy(alpha = 0.25f)))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                curCh.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            val catName = curCh.cat?.takeIf { it.isNotBlank() }?.let { tvCatNames[it] ?: it }
+                            if (catName != null) {
+                                Text(
+                                    catName.uppercase(), color = MhTextDim, fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                                )
+                            }
+                        }
+                        if (curCh.sid == tvCurrentSid) {
+                            LiveEq()
+                            Spacer(Modifier.width(8.dp))
+                        }
                         val favKey = "$tvSourceLabel:${curCh.sid}"
                         Box(
                             Modifier.clickable { tvFavToggle(context, favKey); favTick++ }.padding(6.dp),
                         ) {
-                            IconStar(19.dp, if (favKey in favs) Color(0xFFF5C518) else MhTextDim)
+                            IconHeart(21.dp, if (favKey in favs) MhRed else MhTextDim, filled = favKey in favs)
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
-                Text(
-                    "Channels",
-                    color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 8.dp),
-                )
-                LazyColumn(
-                    Modifier.fillMaxSize(),
+                // Categories with counts — a tap filters the grid below.
+                val tvCatCounts = tvChannels.groupingBy { it.cat.orEmpty() }.eachCount()
+                if (tvCatCounts.size > 1) {
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(listOf("") + tvCatCounts.keys.sortedByDescending { tvCatCounts[it] }, key = { it.ifBlank { "all" } }) { cat ->
+                            val selected = tvCat == cat
+                            val n = if (cat.isBlank()) tvChannels.size else (tvCatCounts[cat] ?: 0)
+                            Row(
+                                Modifier.clip(RoundedCornerShape(50))
+                                    .background(if (selected) MhRed else MhCard)
+                                    .clickable { tvCat = cat }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (cat.isBlank()) "All" else (tvCatNames[cat] ?: cat),
+                                    color = if (selected) Color.White else MhTextSecondary,
+                                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, softWrap = false,
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    "$n",
+                                    color = if (selected) Color.White else MhTextDim,
+                                    fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                val shownTv = tvChannels.filter { tvCat.isBlank() || it.cat.orEmpty() == tvCat }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(tvChannels, key = { it.sid }) { ch ->
-                        TvChannelRow(
+                    gridItems(shownTv, key = { it.sid }) { ch ->
+                        TvGridCell(
                             ch = ch,
+                            number = tvChannels.indexOf(ch) + 1,
                             current = ch.sid == tvCurrentSid,
                             fav = "$tvSourceLabel:${ch.sid}" in favs,
-                            onFav = { tvFavToggle(context, "$tvSourceLabel:${ch.sid}"); favTick++ },
-                            onClick = { onTvPick(TvPlayTarget(ch, tvSourceLabel, tvChannels)) },
-                        )
+                        ) { onTvPick(TvPlayTarget(ch, tvSourceLabel, tvChannels, tvCatNames)) }
                     }
-                    item { Spacer(Modifier.height(bottomInset + 20.dp)) }
+                    item { Spacer(Modifier.height(bottomInset + 8.dp)) }
+                }
+            }
+
+            // The day's categories WITH their counts, under the picture — the
+            // source app shows them under its small player too (owner,
+            // 2026-11-22). A tap filters the matches below to that category.
+            var moreCat by remember { mutableStateOf("") }
+            if (presetServers == null) {
+                val feedCats = feedState.feed?.events.orEmpty()
+                    .groupingBy { it.category }.eachCount()
+                if (feedCats.size > 1) {
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(listOf("") + feedCats.keys.sortedByDescending { feedCats[it] }, key = { it.ifBlank { "all" } }) { cat ->
+                            val selected = moreCat == cat
+                            val n = if (cat.isBlank()) feedState.feed?.events?.size ?: 0 else (feedCats[cat] ?: 0)
+                            Row(
+                                Modifier.clip(RoundedCornerShape(50))
+                                    .background(if (selected) MhRed else MhCard)
+                                    .clickable { moreCat = cat }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (cat.isBlank()) "All" else cat,
+                                    color = if (selected) Color.White else MhTextSecondary,
+                                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, softWrap = false,
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    "$n",
+                                    color = if (selected) Color.White else MhTextDim,
+                                    fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1284,7 +1544,10 @@ fun LivePlayerScreen(
             // through its own picker; an upcoming one shows its start and its bell.
             // (Sports only — a TV channel's page has no other matches to offer.)
             val more = if (presetServers == null) {
-                feedState.feed?.events.orEmpty().filter { it.links.isNotBlank() && it.links != curLinks }
+                feedState.feed?.events.orEmpty().filter {
+                    it.links.isNotBlank() && it.links != curLinks &&
+                        (moreCat.isBlank() || it.category == moreCat)
+                }
             } else {
                 emptyList()
             }
@@ -1313,6 +1576,19 @@ fun LivePlayerScreen(
                 Spacer(Modifier.height(bottomInset + 20.dp))
             }
         }
+        // The mini window floats over the page's bottom corner (owner,
+        // 2026-11-22): the list below stays scrollable and tappable while
+        // the match plays on. A tap on the window grows it back.
+        if (mini) {
+            VideoArea(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = bottomInset + 12.dp)
+                    .width(216.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+            )
+        }
+        }
     }
 
     if (pickerOpen && servers != null && servers!!.size > 1) {
@@ -1326,21 +1602,25 @@ fun LivePlayerScreen(
     }
 
     if (settingsOpen) {
-        LiveSettingsDialog(
-            options = qualityOptions,
-            currentKey = qualityKey,
-            onQuality = { key ->
-                qualityKey = key
-                player?.let { applyQuality(it, key, qualityOptions) }
+        SelectTrackDialog(
+            videoOptions = qualityOptions,
+            videoKey = qualityKey,
+            audioOptions = audioOptions,
+            audioKey = audioKey,
+            onApply = { vKey, aKey ->
+                qualityKey = vKey
+                audioKey = aKey
+                player?.let {
+                    applyQuality(it, vKey, qualityOptions)
+                    applyAudio(it, aKey, audioOptions)
+                }
                 settingsOpen = false
             },
-            fitMode = fitMode,
-            onFit = { fitMode = it },
             speed = speed,
             showSpeed = presetServers == null,
-            onSpeed = { s ->
-                speed = s
-                player?.setPlaybackSpeed(s)
+            onSpeed = { s2 ->
+                speed = s2
+                player?.setPlaybackSpeed(s2)
             },
             onDismiss = { settingsOpen = false },
         )
@@ -1404,6 +1684,33 @@ private data class QualityOption(
     val height: Int,
 )
 
+/** One selectable audio track: the stream's own, pinned by its track. */
+private data class AudioOption(
+    val key: String,
+    val label: String,
+    val group: TrackGroup,
+    val trackIndex: Int,
+)
+
+/** A bitrate the source app's way: "2.25" from 2_250_000. */
+private fun liveMbps(bitrate: Int): String =
+    String.format(java.util.Locale.US, "%.2f", bitrate / 1_000_000.0)
+
+/** A video track's label the source app's way: "1280 × 720, 2.25 Mbps". */
+private fun liveTrackLabel(width: Int, height: Int, bitrate: Int): String = when {
+    width > 0 && bitrate > 0 -> "$width × $height, ${liveMbps(bitrate)} Mbps"
+    width > 0 -> "$width × $height"
+    bitrate > 0 -> "${height}p, ${liveMbps(bitrate)} Mbps"
+    else -> "${height}p"
+}
+
+/** Is any network up and internet-capable right now? The glitch screen's test. */
+private fun liveIsOnline(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+    val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
 /** Live TV favourites, kept on the phone (owner, 2026-11-19). Key: "source:sid". */
 private fun tvFavKeys(ctx: Context): Set<String> =
     ctx.getSharedPreferences("live_tv_favs", Context.MODE_PRIVATE)
@@ -1416,144 +1723,230 @@ private fun tvFavToggle(ctx: Context, key: String) {
     sp.edit().putStringSet("keys", cur).apply()
 }
 
-/** A channel's logo in a fixed box, or its initial in a disc when no logo loads. */
+/** A channel's logo in ONE uniform tile (owner, 2026-11-22): a rounded
+ * square, light background, the logo fitted inside with the same padding on
+ * every channel — whatever shape a logo arrives in, every tile reads the
+ * same size and shape, nothing cropped. No logo: the channel's initial.
+ * The caller sets the size through [modifier]. */
 @Composable
-private fun TvLogoBox(ch: TvChannel, w: Dp, h: Dp) {
+private fun TvLogoBox(ch: TvChannel, modifier: Modifier = Modifier) {
     var failed by remember(ch.sid) { mutableStateOf(false) }
-    Box(Modifier.width(w).height(h), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFF2F3F5)),
+        contentAlignment = Alignment.Center,
+    ) {
         val logo = ch.logo
         if (!logo.isNullOrBlank() && !failed) {
             AsyncImage(
                 model = logo, contentDescription = null,
                 contentScale = ContentScale.Fit,
                 onError = { failed = true },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(5.dp),
             )
         } else {
-            Box(
-                Modifier.size(h).clip(CircleShape).background(Color(0xFF1D2A44)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(ch.name.take(1).uppercase(), color = MhTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Black)
-            }
+            Text(
+                ch.name.take(1).uppercase(), color = Color(0xFF5A6376),
+                fontSize = 16.sp, fontWeight = FontWeight.Black,
+            )
         }
     }
 }
 
-/** One row of the channel list under a Live TV player. */
+/** One cell of the channel grid under a Live TV player: the uniform tile,
+ * then its number and name under it. The playing channel wears a red ring. */
 @Composable
-private fun TvChannelRow(
+private fun TvGridCell(
     ch: TvChannel,
+    number: Int,
     current: Boolean,
     fav: Boolean,
-    onFav: () -> Unit,
     onClick: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .background(if (current) Color(0xFF2A1416) else MhCard)
-            .then(if (current) Modifier.border(1.dp, MhRed, RoundedCornerShape(10.dp)) else Modifier)
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = ch.servers.isNotEmpty()) { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TvLogoBox(ch, 44.dp, 30.dp)
-        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).alpha(if (ch.down) 0.45f else 1f)
+                .then(if (current) Modifier.border(2.dp, MhRed, RoundedCornerShape(10.dp)) else Modifier),
+        ) {
+            TvLogoBox(ch, Modifier.fillMaxSize())
+            if (fav) {
+                Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                    IconHeart(13.dp, MhRed, filled = true)
+                }
+            }
+        }
+        Spacer(Modifier.height(5.dp))
         Text(
-            ch.name, color = if (ch.down) MhTextDim else Color.White,
-            fontSize = 13.5.sp, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            "%02d. %s".format(number, ch.name),
+            color = if (ch.down) MhTextDim else Color.White,
+            fontSize = 10.5.sp, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
-        if (current) {
-            LiveEq()
-            Spacer(Modifier.width(8.dp))
-        }
         if (ch.down) {
-            Text("Down", color = MhTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(6.dp))
-        }
-        Box(Modifier.clickable { onFav() }.padding(6.dp)) {
-            IconStar(17.dp, if (fav) Color(0xFFF5C518) else MhTextDim)
+            Text("Down", color = MhTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 /**
- * The live player's settings (owner, 2026-11-19): quality the source app's
- * way — Auto, or one of the rungs the playing stream itself carries — and the
- * picture fit. Nothing here invents a quality the stream does not have.
+ * SELECT TRACK (owner, 2026-11-22 — the source app's own dialog, mirrored from
+ * his screenshot): a "Select Track" title, VIDEO and AUDIO tabs, and under
+ * each the rows None / Auto / one row per track the stream itself carries —
+ * video rows labelled "1280 × 720, 2.25 Mbps". Picks are STAGED: nothing
+ * changes until OK; CANCEL throws them away, exactly like the source.
+ * Playback speed (sports only) rides at the bottom and applies at once.
  */
 @Composable
-private fun LiveSettingsDialog(
-    options: List<QualityOption>,
-    currentKey: String,
-    onQuality: (String) -> Unit,
-    fitMode: Int,
-    onFit: (Int) -> Unit,
+private fun SelectTrackDialog(
+    videoOptions: List<QualityOption>,
+    videoKey: String,
+    audioOptions: List<AudioOption>,
+    audioKey: String,
+    onApply: (String, String) -> Unit,
     speed: Float,
     showSpeed: Boolean,
     onSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131B2E),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = { Text("Settings", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text("Quality", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                SettingsRow("Auto", currentKey == "auto") { onQuality("auto") }
-                for (o in options) {
-                    SettingsRow(o.label, currentKey == o.key) { onQuality(o.key) }
-                }
-                if (options.isEmpty()) {
-                    Text("The channel's qualities appear here once it is playing.", color = MhTextDim, fontSize = 12.sp)
-                }
-                if (showSpeed) {
-                    Spacer(Modifier.height(14.dp))
-                    Text("Playback speed", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    for (s in listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)) {
-                        SettingsRow(
-                            if (s == 1f) "Normal (1x)" else "${s}x",
-                            speed == s,
-                        ) { onSpeed(s) }
+    var tab by remember { mutableStateOf(0) } // 0 VIDEO, 1 AUDIO
+    var vKey by remember { mutableStateOf(videoKey) }
+    var aKey by remember { mutableStateOf(audioKey) }
+    val accent = Color(0xFF35C4DC)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF131B2E))
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Text("Select Track", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth()) {
+                listOf("VIDEO", "AUDIO").forEachIndexed { i, label ->
+                    Column(
+                        Modifier.weight(1f).clickable { tab = i },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            label,
+                            color = if (tab == i) accent else MhTextDim,
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier.fillMaxWidth().height(2.dp)
+                                .background(if (tab == i) accent else Color.White.copy(alpha = 0.10f)),
+                        )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("Picture fit", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                SettingsRow("Fit", fitMode == 0) { onFit(0) }
-                SettingsRow("Zoom", fitMode == 1) { onFit(1) }
-                SettingsRow("Stretch", fitMode == 2) { onFit(2) }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = MhTextSecondary) }
-        },
-    )
+            Spacer(Modifier.height(10.dp))
+            if (tab == 0) {
+                TrackRow("None", vKey == "none", radio = true, accent = accent) { vKey = "none" }
+                TrackRow("Auto", vKey == "auto", radio = true, accent = accent) { vKey = "auto" }
+                for (o in videoOptions) {
+                    TrackRow(o.label, vKey == o.key, radio = false, accent = accent) { vKey = o.key }
+                }
+                if (videoOptions.isEmpty()) {
+                    Text(
+                        "The channel's qualities appear here once it is playing.",
+                        color = MhTextDim, fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            } else {
+                TrackRow("None", aKey == "none", radio = true, accent = accent) { aKey = "none" }
+                TrackRow("Auto", aKey == "auto", radio = true, accent = accent) { aKey = "auto" }
+                for (o in audioOptions) {
+                    TrackRow(o.label, aKey == o.key, radio = false, accent = accent) { aKey = o.key }
+                }
+                if (audioOptions.isEmpty()) {
+                    Text(
+                        "This channel carries one audio track.",
+                        color = MhTextDim, fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            }
+            if (showSpeed) {
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                Spacer(Modifier.height(10.dp))
+                Text("Speed", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f), key = { it }) { s2 ->
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(if (speed == s2) accent else Color(0xFF0D1424))
+                                .clickable { onSpeed(s2) }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                if (s2 == 1f) "1x" else "${s2}x",
+                                color = if (speed == s2) Color(0xFF06222B) else Color.White,
+                                fontSize = 12.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) {
+                    Text("CANCEL", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(6.dp))
+                TextButton(onClick = { onApply(vKey, aKey) }) {
+                    Text("OK", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
+/** One row of Select Track: the label, and at its right the source app's mark —
+ * a radio ring for None / Auto, a square box for a single track. */
 @Composable
-private fun SettingsRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TrackRow(label: String, selected: Boolean, radio: Boolean, accent: Color, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
-            .background(if (selected) Color(0xFF2A1416) else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            label,
-            color = if (selected) MhRed else Color.White,
-            fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.weight(1f),
+            label, color = Color.White, fontSize = 14.sp,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (selected) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(MhRed))
+        Spacer(Modifier.width(10.dp))
+        if (radio) {
+            Box(
+                Modifier.size(19.dp).clip(CircleShape)
+                    .border(2.dp, if (selected) accent else Color.White.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(accent))
+                }
+            }
+        } else {
+            Box(
+                Modifier.size(19.dp).clip(RoundedCornerShape(3.dp))
+                    .then(
+                        if (selected) Modifier.background(accent)
+                        else Modifier.border(2.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(3.dp)),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Canvas(Modifier.size(11.dp)) {
+                        val w = size.width
+                        val t = w * 0.16f
+                        drawLine(Color(0xFF06222B), Offset(w * 0.08f, w * 0.52f), Offset(w * 0.38f, w * 0.82f), t, androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(Color(0xFF06222B), Offset(w * 0.38f, w * 0.82f), Offset(w * 0.94f, w * 0.16f), t, androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+            }
         }
     }
 }

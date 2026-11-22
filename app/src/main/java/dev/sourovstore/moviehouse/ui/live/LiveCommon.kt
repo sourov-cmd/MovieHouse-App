@@ -462,43 +462,64 @@ fun NoInternetGlitch(modifier: Modifier = Modifier, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Canvas(Modifier.size(132.dp, 92.dp)) {
-            val w = size.width
-            val h = size.height
-            val stroke = w * 0.035f
-            // The glitch: the same screen drawn three times, a few pixels apart,
-            // in the dim base colour and the two split colours of a broken signal.
-            for ((dx, dy, col) in listOf(
-                Triple(-w * 0.02f, 0f, Color(0xFF08C7D6)),
-                Triple(w * 0.02f, h * 0.015f, MhRed),
-                Triple(0f, 0f, Color(0xFF8A93A6)),
-            )) {
-                drawRoundRect(
-                    col, topLeft = Offset(dx, dy), size = androidx.compose.ui.geometry.Size(w * 0.94f, h * 0.82f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.06f, w * 0.06f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+        // The reference app's own no-signal screen (owner, 2026-11-22, after his
+        // Bongo screenshot): the broadcast colour bars, torn by noise bands,
+        // with the plain words in a dark pill in the middle — NO INTERNET, and
+        // it plays again when the phone is back online.
+        Box(
+            Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(10.dp)),
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val bars = listOf(
+                    Color(0xFFC0C0C0), Color(0xFFC0C000), Color(0xFF00C0C0), Color(0xFF00C000),
+                    Color(0xFFC000C0), Color(0xFFC00000), Color(0xFF0000C0),
+                )
+                val bw = w / bars.size
+                bars.forEachIndexed { i, col ->
+                    drawRect(col, topLeft = Offset(bw * i, 0f), size = androidx.compose.ui.geometry.Size(bw + 1f, h))
+                }
+                // The glitch: three horizontal tears where the bars slip sideways
+                // and a band of static snow across the lower third.
+                drawRect(Color.Black.copy(alpha = 0.22f), topLeft = Offset(0f, h * 0.30f), size = androidx.compose.ui.geometry.Size(w, h * 0.045f))
+                drawRect(Color.White.copy(alpha = 0.20f), topLeft = Offset(0f, h * 0.55f), size = androidx.compose.ui.geometry.Size(w, h * 0.03f))
+                drawRect(Color.Black.copy(alpha = 0.30f), topLeft = Offset(0f, h * 0.78f), size = androidx.compose.ui.geometry.Size(w, h * 0.22f))
+                var seed = 7919
+                fun rnd(): Float {
+                    seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                    return (seed % 1000) / 1000f
+                }
+                repeat(260) {
+                    val x = rnd() * w
+                    val y = h * 0.72f + rnd() * h * 0.28f
+                    drawRect(
+                        if (rnd() > 0.5f) Color.White.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.5f),
+                        topLeft = Offset(x, y),
+                        size = androidx.compose.ui.geometry.Size(2.2f, 2.2f),
+                    )
+                }
+            }
+            Column(
+                Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.82f))
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("NO INTERNET", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "plays again when the phone is back online",
+                    color = Color.White.copy(alpha = 0.75f), fontSize = 11.5.sp, textAlign = TextAlign.Center,
                 )
             }
-            // Static: uneven horizontal noise bars inside the screen.
-            val bars = listOf(0.16f to 0.55f, 0.30f to 0.85f, 0.44f to 0.38f, 0.58f to 0.70f, 0.70f to 0.48f)
-            for ((yy, len) in bars) {
-                drawLine(
-                    Color(0xFF5A6376), Offset(w * 0.10f, h * yy), Offset(w * (0.10f + 0.74f * len), h * yy),
-                    strokeWidth = stroke * 0.8f, cap = StrokeCap.Round,
-                )
-            }
-            // Antennae, crossed by the no-signal slash.
-            drawLine(Color(0xFF8A93A6), Offset(w * 0.50f, h * 0.02f), Offset(w * 0.30f, -h * 0.0f + stroke), strokeWidth = stroke, cap = StrokeCap.Round)
-            drawLine(MhRed, Offset(w * 0.14f, h * 0.68f), Offset(w * 0.82f, h * 0.14f), strokeWidth = stroke * 1.2f, cap = StrokeCap.Round)
         }
-        Spacer(Modifier.height(18.dp))
-        Text("No Internet Connection", color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
             "Please check your connection. The app will keep retrying on its own.",
             color = MhTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         Box(
             Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { onRetry() }
                 .padding(horizontal = 22.dp, vertical = 10.dp),

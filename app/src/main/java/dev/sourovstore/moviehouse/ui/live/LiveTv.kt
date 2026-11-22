@@ -62,6 +62,9 @@ data class TvPlayTarget(
     val channel: TvChannel,
     val sourceLabel: String,
     val siblings: List<TvChannel> = emptyList(),
+    /** Category id → display name for this source, so the player can name a
+     * channel's category the way the hub does instead of showing a raw id. */
+    val catNames: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -357,7 +360,7 @@ fun LiveTvSection(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Fixed(4),
                         state = gridState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(12.dp),
@@ -365,7 +368,14 @@ fun LiveTvSection(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(shown, key = { sourceLabel + ":" + it.sid }) { ch ->
-                            TvChannelCard(ch) { onOpenChannel(TvPlayTarget(ch, sourceLabel, src.channels)) }
+                            TvChannelCard(ch, number = src.channels.indexOf(ch) + 1) {
+                                onOpenChannel(
+                                    TvPlayTarget(
+                                        ch, sourceLabel, src.channels,
+                                        src.cats.associate { it.id to it.name },
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -406,56 +416,50 @@ private fun SourceTab(
     }
 }
 
-/** One channel: its own logo over its name. A down channel stays, dimmed — never silently dropped. */
+/** One channel (owner, 2026-11-22 — the reference app's grid, mirrored):
+ * its logo in ONE uniform rounded square tile — light background, logo fitted
+ * inside, same size and shape for every channel, nothing cropped — and under
+ * it the channel's number and name ("01. Channel I"). Four to a row. A down
+ * channel stays, dimmed — never silently dropped. Server counts are NEVER
+ * shown on a card (owner, 2026-11-19). */
 @Composable
-private fun TvChannelCard(ch: TvChannel, onClick: () -> Unit) {
+private fun TvChannelCard(ch: TvChannel, number: Int, onClick: () -> Unit) {
     var logoFailed by remember(ch.sid) { mutableStateOf(false) }
     val dim = if (ch.down) 0.45f else 1f
     Column(
-        // Every card the SAME size (owner, 2026-11-19): fixed height, a fixed logo
-        // box and a fixed name block, so the grid reads as one set of equal tiles
-        // whatever shape a channel's logo arrives in.
-        Modifier.fillMaxWidth().height(124.dp).clip(RoundedCornerShape(12.dp)).background(TvCard)
-            .clickable(enabled = ch.servers.isNotEmpty()) { onClick() }
-            .padding(horizontal = 8.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = ch.servers.isNotEmpty()) { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.height(42.dp).alpha(dim), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).alpha(dim)
+                .clip(RoundedCornerShape(10.dp)).background(Color(0xFFF2F3F5)),
+            contentAlignment = Alignment.Center,
+        ) {
             val logo = ch.logo
             if (!logo.isNullOrBlank() && !logoFailed) {
                 AsyncImage(
                     model = logo, contentDescription = null,
                     contentScale = ContentScale.Fit,
                     onError = { logoFailed = true },
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    modifier = Modifier.fillMaxSize().padding(6.dp),
                 )
             } else {
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF1D2A44)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        ch.name.take(1).uppercase(), color = MhTextSecondary,
-                        fontSize = 16.sp, fontWeight = FontWeight.Black,
-                    )
-                }
+                Text(
+                    ch.name.take(1).uppercase(), color = Color(0xFF5A6376),
+                    fontSize = 17.sp, fontWeight = FontWeight.Black,
+                )
             }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(5.dp))
         Text(
-            ch.name, color = Color.White.copy(alpha = dim), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.height(30.dp),
+            "%02d. %s".format(number, ch.name),
+            color = Color.White.copy(alpha = dim), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(4.dp))
-        // A fixed-height status slot: "Down" shows here, and server counts are
-        // NEVER shown on a card (owner, 2026-11-19) — the picker inside the
-        // player is where servers are chosen. An empty slot keeps every card
-        // the same height.
-        Box(Modifier.height(14.dp), contentAlignment = Alignment.Center) {
-            if (ch.down) {
-                Text("Down", color = MhTextDim, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-            }
+        if (ch.down) {
+            Text("Down", color = MhTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
