@@ -152,6 +152,11 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   sleep 9
   shot 01b-after-login; dump 01b-after-login
 fi
+# Home's first-visit widget promo ("Keep MovieHouse one tap away") covers
+# the screen right after sign-in and swallows the walk's taps; the run of
+# 2026-11-22 21:0x lost its hub entry to it. Dismiss it before anything else.
+tap_text "Not now" || true
+sleep 1
 shot 01-home; dump 01-home
 
 # Reveal the Live rail under the hero, then go back up.
@@ -160,12 +165,12 @@ shot 02-home-scrolled; dump 02-home-scrolled
 adb shell input swipe 540 900 540 1800 400; sleep 1
 
 # Into the Live hub: label first, else the top-bar flipping badge (top right).
-tap_text "LIVE SPORTS" || tap_text "Live Sports" || tap_text "LIVE" || tap_xy 950 140
+tap_text "See All" || tap_xy 1000 195 || tap_text "LIVE SPORTS"
 sleep 5
 shot 03-hub-sports; dump 03-hub-sports
 
 # Live TV section: label first, else the hub's bottom-nav third icon.
-tap_text "TV" || tap_xy 900 2290
+tap_text "Live TV" || tap_xy 900 2290
 sleep 5
 shot 04-tv-pro; dump 04-tv-pro
 
