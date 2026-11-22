@@ -671,20 +671,3 @@ fun IconSkipDouble(size: Dp = 24.dp, tint: Color = Color.White, back: Boolean = 
             drawPath(tri(w * 0.54f), tint)
         }
     }
-
-/** A heart for Live TV favourites — the reference app's own mark (owner, 2026-11-22). */
-@Composable
-fun IconHeart(size: Dp = 22.dp, tint: Color = Color.White, filled: Boolean = false, modifier: Modifier = Modifier) =
-    Canvas(modifier.size(size)) {
-        val w = this.size.width
-        val t = w * 0.085f
-        val p = Path().apply {
-            moveTo(w * 0.50f, w * 0.86f)
-            cubicTo(w * 0.06f, w * 0.58f, w * 0.10f, w * 0.20f, w * 0.30f, w * 0.18f)
-            cubicTo(w * 0.42f, w * 0.17f, w * 0.48f, w * 0.26f, w * 0.50f, w * 0.32f)
-            cubicTo(w * 0.52f, w * 0.26f, w * 0.58f, w * 0.17f, w * 0.70f, w * 0.18f)
-            cubicTo(w * 0.90f, w * 0.20f, w * 0.94f, w * 0.58f, w * 0.50f, w * 0.86f)
-            close()
-        }
-        if (filled) drawPath(p, tint) else drawPath(p, tint, style = Stroke(width = t, cap = StrokeCap.Round))
-    }
