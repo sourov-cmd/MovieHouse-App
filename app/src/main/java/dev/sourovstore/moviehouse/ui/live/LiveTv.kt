@@ -196,8 +196,11 @@ fun LiveTvSection(
     // nor on leaving for a channel, like the grid's scroll below.
     var query by rememberSaveable { mutableStateOf("") }
     // The grid's scroll survives leaving for a channel and coming back
-    // (owner, 2026-11-19: the hub forgot where you were).
-    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    // (owner, 2026-11-19: the hub forgot where you were). ONE STATE PER
+    // SOURCE (owner, 2026-11-23): Pro and VIP used to share a single state,
+    // so each grid opened scrolled to wherever the OTHER had been left.
+    val proGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val vipGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
     when {
         state.loading && feed == null -> {
@@ -361,7 +364,7 @@ fun LiveTvSection(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(4),
-                        state = gridState,
+                        state = if (source == 0) proGridState else vipGridState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

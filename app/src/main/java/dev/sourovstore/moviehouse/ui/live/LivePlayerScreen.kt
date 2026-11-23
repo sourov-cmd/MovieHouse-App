@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -84,27 +85,17 @@ import dev.sourovstore.moviehouse.data.liveClock
 import dev.sourovstore.moviehouse.data.liveDateText
 import dev.sourovstore.moviehouse.data.liveStartsInText
 import dev.sourovstore.moviehouse.data.liveTimeText
-import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconBrightness
-import dev.sourovstore.moviehouse.ui.common.IconExpand
-import dev.sourovstore.moviehouse.ui.common.IconGear
 import dev.sourovstore.moviehouse.ui.common.IconHeart
-import dev.sourovstore.moviehouse.ui.common.IconLock
 import dev.sourovstore.moviehouse.ui.common.IconMute
-import dev.sourovstore.moviehouse.ui.common.IconPause
-import dev.sourovstore.moviehouse.ui.common.IconPipOut
-import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconShareNodes
-import dev.sourovstore.moviehouse.ui.common.IconShrinkArrows
-import dev.sourovstore.moviehouse.ui.common.IconSkipDouble
-import dev.sourovstore.moviehouse.ui.common.IconStep
-import dev.sourovstore.moviehouse.ui.common.IconZoomArrows
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.Dispatchers
@@ -310,6 +301,10 @@ fun LivePlayerScreen(
     var boxH by remember { mutableStateOf(0) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFrac by remember { mutableStateOf(0f) }
+    // Whether this player has already been put on the live edge (owner,
+    // 2026-11-23): a DVR stream starts wherever the window begins, which the
+    // app then called "Preview Mode" from the first second.
+    var liveEdgeDone by remember { mutableStateOf(false) }
     val previewMode = seekable && behindMs > 10_000
 
     /** Keep a pinch pan inside the zoomed picture — no empty edges, ever. */
@@ -371,6 +366,10 @@ fun LivePlayerScreen(
     // ---- connectivity: the glitch screen's eyes (owner, 2026-11-22) ----
     var online by remember { mutableStateOf(liveIsOnline(context)) }
     val onlineRef = rememberUpdatedState(online)
+    // Sports or TV, kept current for the one gesture layer: presetServers is a
+    // parameter, and a pointerInput that never restarts would freeze the first
+    // value it saw (a TV player opened after a match would answer to pinch).
+    val sportsRef = rememberUpdatedState(presetServers == null)
     var offlineStuck by remember { mutableStateOf(false) }
     DisposableEffect(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -520,7 +519,26 @@ fun LivePlayerScreen(
         p.setMediaItem(
             MediaItem.Builder()
                 .setUri(url)
-                .setMimeType(declaredMime(if (s.isDash) "dash" else "hls", null))
+                // The kind comes from the URL's own shape (owner, 2026-11-23):
+                // everything that was not DASH used to be declared HLS, so a
+                // channel that is a plain FILE — the Beseler Point episodes
+                // are single .mkv files on R2 — was handed to the HLS parser
+                // and could never play, though the file itself is public and
+                // healthy. declaredMime already knows the containers; the
+                // live player just never asked it.
+                .setMimeType(
+                    declaredMime(
+                        when {
+                            s.isDash -> "dash"
+                            url.contains(".mkv", ignoreCase = true) -> "mkv"
+                            url.contains(".webm", ignoreCase = true) -> "webm"
+                            url.contains(".mp4", ignoreCase = true) -> "mp4"
+                            url.contains(".m3u8", ignoreCase = true) -> "hls"
+                            else -> "hls"
+                        },
+                        null,
+                    )
+                )
                 .build(),
         )
         p.prepare()
@@ -550,6 +568,7 @@ fun LivePlayerScreen(
     // second while a channel is chosen. Seekability is MEASURED here: a live
     // stream whose window is longer than a few seconds can be scrubbed; one
     // with no window reports no duration and stays plain live.
+    LaunchedEffect(player) { liveEdgeDone = false }
     LaunchedEffect(selectedIdx) {
         while (true) {
             val p = playerState.value
@@ -559,9 +578,22 @@ fun LivePlayerScreen(
                 seekable = presetServers == null && d != C.TIME_UNSET && d > 20_000
                 durationMs = if (d != C.TIME_UNSET && d > 0) d else 0L
                 positionMs = pos
+                // START ON THE LIVE EDGE (owner, 2026-11-23): the moment a
+                // window first measures seekable, jump to its live end, once
+                // per player. Playback used to begin at the window's start —
+                // minutes behind — and wear the Preview Mode label from the
+                // first second; now Preview means the viewer really sought
+                // back, and only then.
+                if (seekable && !liveEdgeDone && durationMs > 0) {
+                    liveEdgeDone = true
+                    runCatching { p.seekToDefaultPosition() }
+                }
                 behindMs = if (seekable && durationMs > 0) (durationMs - pos).coerceAtLeast(0L) else 0L
                 progress = when {
                     scrubbing -> scrubFrac
+                    // Live TV is display-only: its line sits at the live end
+                    // whatever duration the stream reports (owner, 2026-11-23).
+                    presetServers != null -> 1f
                     durationMs > 0 -> (pos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                     else -> 1f
                 }
@@ -730,70 +762,184 @@ fun LivePlayerScreen(
                     translationY = panY,
                 ),
             )
-            // One tap layer: a tap shows or hides the controls, nothing else.
-            // Locked, a tap does nothing at all. In the mini window a tap
-            // grows the picture back to the small player. This layer sits
-            // UNDER the gesture overlays on purpose — their detectors do not
-            // consume plain taps, so the tap always lands here (owner,
-            // 2026-11-22: in 1.2.61 a tap did not bring the controls back).
+            // ONE GESTURE LAYER (owner, 2026-11-23 — his 1.2.62 test: the
+            // controls vanished and a tap did NOT bring them back). The old
+            // stack — a tap detector under a drag detector under pinch and
+            // hold detectors, four pointerInput blocks deep — let the blocks
+            // eat each other's events, and a plain tap could die inside a
+            // drag detector that never reported it. Everything the picture
+            // answers to now runs in this ONE state machine, so a tap is
+            // always a tap:
+            //   tap             → show/hide the controls (mini: grow back)
+            //   vertical drag   → brightness (left half) / volume (right)
+            //   horizontal drag → seek (Sports, while the stream can seek)
+            //   drag zoomed / two fingers → pan / pinch (Sports only)
+            //   hold still      → 2x speed until the finger lifts (Sports)
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTapGestures {
-                        if (locked) return@detectTapGestures
-                        if (mini) {
-                            mini = false
-                        } else {
-                            controlsVisible = !controlsVisible
+                    val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (Pip.active) return@awaitEachGesture
+                        if (locked) {
+                            waitForUpOrCancellation()
+                            return@awaitEachGesture
+                        }
+                        val sports = sportsRef.value
+                        var mode = 0 // 0 undecided · 1 vol/bright · 2 seek · 3 pan · 4 pinch · 5 hold
+                        var isVolume = false
+                        var startFrac = 0f
+                        var seekStartFrac = 0f
+                        var lastX = down.position.x
+                        var lastY = down.position.y
+                        var pinchDist = 0f
+                        var pinchMid = Offset.Zero
+                        var holdFired = false
+                        var endTime = down.uptimeMillis
+                        val slop = viewConfiguration.touchSlop
+                        try {
+                            while (true) {
+                                val event = withTimeoutOrNull(50L) { awaitPointerEvent() }
+                                if (event == null) {
+                                    // A still finger, Sports only: hold-to-speed.
+                                    if (sports && mode == 0 && !holdFired &&
+                                        android.os.SystemClock.uptimeMillis() - down.uptimeMillis >=
+                                        viewConfiguration.longPressTimeoutMillis
+                                    ) {
+                                        holdFired = true
+                                        mode = 5
+                                        playerState.value?.setPlaybackSpeed(2f)
+                                    }
+                                    continue
+                                }
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    endTime = event.changes.firstOrNull()?.uptimeMillis ?: endTime
+                                    break
+                                }
+                                if (pressed.size >= 2) {
+                                    // Two fingers: pinch (Sports). Any one-finger
+                                    // business is cancelled, never half-applied.
+                                    if (mode == 2) scrubbing = false
+                                    if (mode == 1) gestureLabel = null
+                                    if (holdFired) {
+                                        playerState.value?.setPlaybackSpeed(speedRef.value)
+                                        holdFired = false
+                                    }
+                                    mode = 4
+                                    if (sports) {
+                                        val a = pressed[0]
+                                        val b = pressed[1]
+                                        val dist = (a.position - b.position).getDistance()
+                                        val mid = (a.position + b.position) / 2f
+                                        if (pinchDist > 0f) {
+                                            zoomScale = (zoomScale * (dist / pinchDist)).coerceIn(1f, 4f)
+                                            if (zoomScale <= 1.01f) {
+                                                panX = 0f
+                                                panY = 0f
+                                            } else {
+                                                panX += mid.x - pinchMid.x
+                                                panY += mid.y - pinchMid.y
+                                                clampPan()
+                                            }
+                                        }
+                                        pinchDist = dist
+                                        pinchMid = mid
+                                        pinchActive = true
+                                    }
+                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                    continue
+                                }
+                                val ch = pressed[0]
+                                if (mode == 4) {
+                                    // The pinch ended with one finger left: it pans.
+                                    mode = if (sports && zoomScale > 1.01f) 3 else 0
+                                    lastX = ch.position.x
+                                    lastY = ch.position.y
+                                    pinchDist = 0f
+                                    pinchActive = false
+                                    continue
+                                }
+                                val dx = ch.position.x - down.position.x
+                                val dy = ch.position.y - down.position.y
+                                if (mode == 0) {
+                                    if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) {
+                                        mode = when {
+                                            sports && zoomScale > 1.01f -> 3
+                                            sports && seekable &&
+                                                kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f -> {
+                                                seekStartFrac = if (durationMs > 0) {
+                                                    positionMs.toFloat() / durationMs.toFloat()
+                                                } else 0f
+                                                scrubbing = true
+                                                2
+                                            }
+                                            else -> {
+                                                isVolume = down.position.x > size.width / 2
+                                                startFrac = if (isVolume) {
+                                                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                    am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+                                                } else {
+                                                    activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f
+                                                }
+                                                gestureLabel = if (isVolume) "Volume" else "Brightness"
+                                                gestureValue = startFrac
+                                                1
+                                            }
+                                        }
+                                        lastX = ch.position.x
+                                        lastY = ch.position.y
+                                    }
+                                }
+                                when (mode) {
+                                    1 -> {
+                                        val frac = (startFrac - dy / (size.height * 0.55f)).coerceIn(0f, 1f)
+                                        gestureValue = frac
+                                        if (isVolume) {
+                                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                            am.setStreamVolume(AudioManager.STREAM_MUSIC, (frac * max).roundToInt(), 0)
+                                        } else {
+                                            activity?.let { a ->
+                                                val attrs = a.window.attributes
+                                                attrs.screenBrightness = frac
+                                                a.window.attributes = attrs
+                                            }
+                                        }
+                                        ch.consume()
+                                    }
+                                    2 -> {
+                                        scrubFrac = (seekStartFrac + dx / size.width).coerceIn(0f, 1f)
+                                        ch.consume()
+                                    }
+                                    3 -> {
+                                        panX += ch.position.x - lastX
+                                        panY += ch.position.y - lastY
+                                        lastX = ch.position.x
+                                        lastY = ch.position.y
+                                        clampPan()
+                                        ch.consume()
+                                    }
+                                }
+                            }
+                        } finally {
+                            pinchActive = false
+                            if (holdFired) playerState.value?.setPlaybackSpeed(speedRef.value)
+                            if (mode == 2 && scrubbing) {
+                                playerState.value?.seekTo((scrubFrac * durationMs).toLong())
+                            }
+                            if (scrubbing) scrubbing = false
+                            if (gestureLabel != null) gestureLabel = null
+                        }
+                        // A tap: never moved, never held. (Reached only when the
+                        // gesture ended with every finger up.)
+                        if (mode == 0 &&
+                            endTime - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                        ) {
+                            if (mini) mini = false else controlsVisible = !controlsVisible
                         }
                     }
                 },
             )
-
-            // Volume + brightness gestures (owner, 2026-11-19, like the film
-            // player): a vertical drag on the LEFT half drives brightness, on
-            // the RIGHT half the volume — small picture and full screen alike.
-            // While the picture is pinch-zoomed, drags pan it instead (below).
-            if (!locked && !inPip && zoomScale <= 1.01f) {
-                Box(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        var totalDy = 0f
-                        var isVolume = false
-                        var startFrac = 0f
-                        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                        detectDragGestures(
-                            onDragStart = { off ->
-                                totalDy = 0f
-                                isVolume = off.x > size.width / 2
-                                startFrac = if (isVolume) {
-                                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
-                                } else {
-                                    activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f
-                                }
-                                gestureLabel = if (isVolume) "Volume" else "Brightness"
-                                gestureValue = startFrac
-                            },
-                            onDrag = { _, dragAmount ->
-                                totalDy += dragAmount.y
-                                val frac = (startFrac - totalDy / (size.height * 0.55f)).coerceIn(0f, 1f)
-                                gestureValue = frac
-                                if (isVolume) {
-                                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                    am.setStreamVolume(AudioManager.STREAM_MUSIC, (frac * max).roundToInt(), 0)
-                                } else {
-                                    activity?.let { a ->
-                                        val attrs = a.window.attributes
-                                        attrs.screenBrightness = frac
-                                        a.window.attributes = attrs
-                                    }
-                                }
-                            },
-                            onDragEnd = { gestureLabel = null },
-                            onDragCancel = { gestureLabel = null },
-                        )
-                    },
-                )
-            }
 
             // The gesture readout, centre picture, while a drag is alive.
             if (gestureLabel != null) {
@@ -813,120 +959,6 @@ fun LivePlayerScreen(
                 }
             }
 
-            // ADVANCED GESTURES (owner, 2026-11-19 — SPORTS ONLY; Live TV gets
-            // none of this): pinch to zoom with pan, a one-finger pan while
-            // zoomed, and hold-to-speed. None of them touches playback state
-            // beyond the speed the viewer asked for.
-            if (!locked && !inPip && presetServers == null) {
-                // One-finger pan while the picture is zoomed.
-                if (zoomScale > 1.01f) {
-                    Box(
-                        Modifier.fillMaxSize().pointerInput(Unit) {
-                            detectDragGestures { _, dragAmount ->
-                                panX += dragAmount.x
-                                panY += dragAmount.y
-                                clampPan()
-                            }
-                        },
-                    )
-                }
-                // Pinch: two fingers zoom around their midpoint and drag it;
-                // after a pinch, the remaining finger keeps panning.
-                Box(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            var pinching = false
-                            var prevDist = 0f
-                            var prevMid = Offset.Zero
-                            var lastSingle: Offset? = null
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val pressed = event.changes.filter { it.pressed }
-                                    if (pressed.isEmpty()) break
-                                    if (pressed.size >= 2) {
-                                        val a = pressed[0]
-                                        val b = pressed[1]
-                                        val dist = (a.position - b.position).getDistance()
-                                        val mid = (a.position + b.position) / 2f
-                                        if (pinching && prevDist > 0f) {
-                                            zoomScale = (zoomScale * (dist / prevDist)).coerceIn(1f, 4f)
-                                            if (zoomScale <= 1.01f) {
-                                                panX = 0f
-                                                panY = 0f
-                                            } else {
-                                                panX += mid.x - prevMid.x
-                                                panY += mid.y - prevMid.y
-                                                clampPan()
-                                            }
-                                        }
-                                        pinching = true
-                                        pinchActive = true
-                                        prevDist = dist
-                                        prevMid = mid
-                                        lastSingle = null
-                                        event.changes.forEach { if (it.pressed) it.consume() }
-                                    } else if (pinching) {
-                                        val p = pressed[0]
-                                        lastSingle?.let { prev ->
-                                            if (zoomScale > 1.01f) {
-                                                panX += p.position.x - prev.x
-                                                panY += p.position.y - prev.y
-                                                clampPan()
-                                            }
-                                        }
-                                        lastSingle = p.position
-                                        event.changes.forEach { if (it.pressed) it.consume() }
-                                    }
-                                }
-                            } finally {
-                                pinchActive = false
-                            }
-                        }
-                    },
-                )
-                // Hold-to-speed: a still press held past the long-press
-                // timeout plays at 2x until the finger lifts; a tap or a drag
-                // never triggers it.
-                Box(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val startPos = down.position
-                            var engaged = false
-                            var done = false
-                            while (!done) {
-                                val event = withTimeoutOrNull(60L) { awaitPointerEvent() }
-                                if (event == null) {
-                                    if (!engaged &&
-                                        android.os.SystemClock.uptimeMillis() - down.uptimeMillis >=
-                                        viewConfiguration.longPressTimeoutMillis
-                                    ) {
-                                        engaged = true
-                                        playerState.value?.setPlaybackSpeed(2f)
-                                    }
-                                    continue
-                                }
-                                val ch = event.changes.firstOrNull { it.id == down.id }
-                                if (ch == null) {
-                                    done = true
-                                } else if ((ch.position - startPos).getDistance() > viewConfiguration.touchSlop) {
-                                    done = true // a drag, not a hold
-                                } else if (!ch.pressed) {
-                                    done = true // lifted
-                                } else if (!engaged &&
-                                    ch.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-                                ) {
-                                    engaged = true
-                                    playerState.value?.setPlaybackSpeed(2f)
-                                }
-                            }
-                            if (engaged) playerState.value?.setPlaybackSpeed(speedRef.value)
-                        }
-                    },
-                )
-            }
 
             // The viewport preview while zoomed: the whole frame as a faint
             // box, the part on screen as the red window inside it.
@@ -976,17 +1008,11 @@ fun LivePlayerScreen(
                 }
             }
 
-            // Preview Mode's label (owner, 2026-11-19): at the top while the
-            // viewer is behind the live edge; the Live word hides meanwhile.
-            if (previewMode && !inPip) {
-                Box(
-                    Modifier.align(Alignment.TopCenter).padding(top = 54.dp)
-                        .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                ) {
-                    Text("Preview Mode", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            // Preview Mode has NO standing label any more (owner, 2026-11-23):
+            // the pill sat on the picture permanently, controls or no
+            // controls, and ruined the match. Being behind is now told inside
+            // the controls alone — the "-mm:ss" at the bar's left and the
+            // Go Live button above the button row — and nowhere else.
 
             // Buffering is always honest, controls or no controls. (Offline
             // the glitch screen speaks instead — no spinner over the bars.)
@@ -1034,30 +1060,26 @@ fun LivePlayerScreen(
                 }
             }
 
-            if (playError) {
-                Column(
-                    Modifier.align(Alignment.Center).padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("These channels could not play", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Your connection may be slow, or the channels are down right now.", color = MhTextSecondary, fontSize = 12.5.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            Modifier.clip(RoundedCornerShape(7.dp)).background(MhRed)
-                                .clickable {
-                                    playError = false
-                                    triedState.value = mutableSetOf()
-                                    reloadTick++
-                                }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                        ) { Text("Retry", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                        Box(
-                            Modifier.clip(RoundedCornerShape(7.dp)).background(MhCard)
-                                .clickable { pickerOpen = true }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                        ) { Text("Channels", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            // CHANNELS THAT COULD NOT PLAY — the glitch screen, not plain
+            // text (owner, 2026-11-23, his own suggestion: "সেম টু সেম এরকম
+            // করে দিলে ভালো হয়"). No auto-retry here: every server has
+            // already had its turn through the failover; Retry is the
+            // viewer's call, and Sports keeps its Channels button (TV picks
+            // its channels from the grid under the player instead).
+            if (playError && !mini) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    NoInternetGlitch(
+                        Modifier.fillMaxSize(),
+                        title = "COULD NOT PLAY",
+                        sub = "these channels could not play",
+                        hint = "Your connection may be slow, or the channels are down right now.",
+                        secondaryLabel = if (presetServers == null) "Channels" else null,
+                        onSecondary = if (presetServers == null) ({ pickerOpen = true }) else null,
+                        autoRetry = false,
+                    ) {
+                        playError = false
+                        triedState.value = mutableSetOf()
+                        reloadTick++
                     }
                 }
             }
@@ -1072,6 +1094,27 @@ fun LivePlayerScreen(
                 }
             }
 
+            // A MATCH WHOSE CHANNELS NEVER ARRIVED (owner, 2026-11-23):
+            // entering a match with no connection used to strand the viewer
+            // on a black picture over a line of grey text — the overlay above
+            // needs a chosen channel, and offline at the door there is none.
+            // The failed load takes the picture itself, glitch and all, and
+            // its own retry keeps asking for the channels.
+            if (loadFailed && presetServers == null && selectedIdx == null && !inPip && !mini) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    NoInternetGlitch(
+                        Modifier.fillMaxSize(),
+                        title = if (online) "COULD NOT LOAD" else "NO INTERNET",
+                        sub = if (online) "the channels could not be loaded" else "plays again when the phone is back online",
+                        hint = if (online) {
+                            "The app will keep retrying on its own."
+                        } else {
+                            "Please check your connection. The app will keep retrying on its own."
+                        },
+                    ) { reloadTick++ }
+                }
+            }
+
             // The mini window's own chrome: grow back, or close for good.
             if (mini && !inPip) {
                 Row(
@@ -1082,7 +1125,7 @@ fun LivePlayerScreen(
                         Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
                             .clickable { mini = false },
                         contentAlignment = Alignment.Center,
-                    ) { IconExpand(15.dp, Color.White) }
+                    ) { LiveIconFullscreen(15.dp, Color.White) }
                     Box(
                         Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
                             .clickable { exitPlayer() },
@@ -1102,55 +1145,63 @@ fun LivePlayerScreen(
                     Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.5f))
                         .clickable { locked = false }.padding(9.dp),
-                ) { IconLock(18.dp, Color.White) }
+                ) { LiveIconLock(18.dp, Color.White) }
             }
 
-            // The controls: on the picture, gone on their own. The 2026-11-19
-            // layout is the owner's own: Back + title + Lock + Mute on top (the
-            // Live word NEVER sits up here), one white icon row below, and the
-            // red progress line with its knob under that — Live at its left,
-            // the live clock at its right.
+            // The controls: on the picture, gone on their own. Their layout is
+            // CricZ's own, measured from its APK (owner, 2026-11-23): ONE even
+            // film (#6E000000 — its controller's own background) over the whole
+            // picture, never a separate dark band behind the top row; on top
+            // Back · title · Mute · Lock as 30dp buttons with the title at
+            // 16sp; at the bottom the centred button row over the timer bar.
             if (controlsVisible && !inPip && !locked && !mini && status != "upcoming") {
+                Box(Modifier.fillMaxSize().background(Color(0x6E000000)))
                 // top row
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 5.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.clickable { handleBack() }.padding(7.dp)) { IconBack(20.dp, Color.White) }
-                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        Modifier.size(30.dp).clickable { handleBack() },
+                        contentAlignment = Alignment.Center,
+                    ) { LiveIconBack(23.dp, Color.White) }
+                    Spacer(Modifier.width(17.dp))
                     Text(
-                        curTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        curTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
                     Box(
-                        Modifier.clickable {
-                            locked = true
-                            controlsVisible = false
-                        }.padding(7.dp),
-                    ) { IconLock(18.dp, Color.White) }
-                    Box(
-                        Modifier.clickable {
+                        Modifier.size(30.dp).clickable {
                             val nowMuted = !muted
                             muted = nowMuted
                             player?.volume = if (nowMuted) 0f else 1f
-                        }.padding(7.dp),
-                    ) { IconMute(19.dp, Color.White, muted = muted) }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { if (muted) LiveIconVolumeOff(23.dp, Color.White) else LiveIconVolumeUp(23.dp, Color.White) }
+                    Spacer(Modifier.width(5.dp))
+                    Box(
+                        Modifier.size(30.dp).clickable {
+                            locked = true
+                            controlsVisible = false
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { LiveIconUnlock(23.dp, Color.White) }
                 }
-                // The bottom block (owner, 2026-11-22 — the source app's own
-                // layout, exactly): ONE row of white icons with a gap at both
-                // ends of the screen, in the source's order — Zoom/Fit (cycles
-                // directly, no pop-up), the mini-window button, skip back,
-                // Play/Pause, skip forward, Settings (Select Track), Full
-                // Screen. Live TV swaps the two skips for Previous / Next
-                // CHANNEL (it gets no seek, ever). Under the row, the progress
-                // line — WHITE now, like the source's screenshots (his call,
-                // 2026-11-22, over his earlier red): elapsed time at its left,
-                // the whole window at its right, a white round knob on it.
+                // The bottom block — CricZ's own layout, measured from its
+                // APK (owner, 2026-11-23): the button row is a CENTRED cluster
+                // (its bottom_controller gravity is CENTER — the earlier
+                // SpaceBetween reading came from screenshots and was wrong),
+                // every button 30dp with a 5dp margin, in its order — Resize
+                // (cycles directly, no pop-up), PiP, Rewind, Play/Pause,
+                // Fast-forward, Settings (Select Track), Fullscreen. Live TV
+                // swaps the two skips for Previous / Next CHANNEL (it gets no
+                // seek, ever). Under the row, the timer bar the same way:
+                // position at its left, duration at its right, 14sp bold
+                // #BEBEBE, the bar's touch strip 26dp tall.
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 16.dp).padding(bottom = 10.dp),
+                        .padding(horizontal = 5.dp).padding(bottom = 3.dp),
                 ) {
                     // One tap back to Live from Preview (owner, 2026-11-19).
                     if (previewMode) {
@@ -1166,91 +1217,126 @@ fun LivePlayerScreen(
                         Spacer(Modifier.height(8.dp))
                     }
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        // Zoom / Fit — cycles Fit → Zoom → Stretch in place.
+                        // Resize — cycles Fit → Zoom → Stretch in place.
                         Box(
-                            Modifier.clickable { fitMode = (fitMode + 1) % 3 }.padding(6.dp),
-                        ) { IconZoomArrows(21.dp, Color.White) }
+                            Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                .clickable { fitMode = (fitMode + 1) % 3 },
+                            contentAlignment = Alignment.Center,
+                        ) { LiveIconResize(23.dp, Color.White) }
                         // The mini window — in-app, never the system window.
                         Box(
-                            Modifier.clickable { mini = true }.padding(6.dp),
-                        ) { IconPipOut(20.dp, Color.White) }
+                            Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                .clickable { mini = true },
+                            contentAlignment = Alignment.Center,
+                        ) { LiveIconPip(23.dp, Color.White) }
                         if (presetServers != null) {
                             // Live TV: Previous channel.
                             val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
                             Box(
-                                Modifier.clickable(enabled = tvChannels.size > 1 && idx >= 0) {
-                                    val prev = tvChannels[(idx - 1 + tvChannels.size) % tvChannels.size]
-                                    onTvPick(TvPlayTarget(prev, tvSourceLabel, tvChannels, tvCatNames))
-                                }.padding(6.dp),
-                            ) { IconStep(23.dp, Color.White, forward = false) }
+                                Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                    .clickable(enabled = tvChannels.size > 1 && idx >= 0) {
+                                        val prev = tvChannels[(idx - 1 + tvChannels.size) % tvChannels.size]
+                                        onTvPick(TvPlayTarget(prev, tvSourceLabel, tvChannels, tvCatNames))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { LiveIconPrev(23.dp, Color.White) }
                         } else {
                             Box(
-                                Modifier.clickable(enabled = seekable) {
-                                    player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) }
-                                }.alpha(if (seekable) 1f else 0.35f).padding(6.dp),
-                            ) { IconSkipDouble(23.dp, Color.White, back = true) }
+                                Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                    .clickable(enabled = seekable) {
+                                        player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0L)) }
+                                    }.alpha(if (seekable) 1f else 0.35f),
+                                contentAlignment = Alignment.Center,
+                            ) { LiveIconRew(23.dp, Color.White) }
                         }
                         Box(
-                            Modifier.clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } }.padding(6.dp),
+                            Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                .clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (isPlaying) IconPause(25.dp, Color.White) else IconPlay(25.dp, Color.White)
+                            if (isPlaying) LiveIconPause(25.dp, Color.White) else LiveIconPlay(25.dp, Color.White)
                         }
                         if (presetServers != null) {
                             // Live TV: Next channel.
                             val idx = tvChannels.indexOfFirst { it.sid == tvCurrentSid }
                             Box(
-                                Modifier.clickable(enabled = tvChannels.size > 1 && idx >= 0) {
-                                    val next = tvChannels[(idx + 1) % tvChannels.size]
-                                    onTvPick(TvPlayTarget(next, tvSourceLabel, tvChannels, tvCatNames))
-                                }.padding(6.dp),
-                            ) { IconStep(23.dp, Color.White, forward = true) }
+                                Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                    .clickable(enabled = tvChannels.size > 1 && idx >= 0) {
+                                        val next = tvChannels[(idx + 1) % tvChannels.size]
+                                        onTvPick(TvPlayTarget(next, tvSourceLabel, tvChannels, tvCatNames))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { LiveIconNext(23.dp, Color.White) }
                         } else {
                             // Forward skip at the live edge: visible but DISABLED
                             // (owner, 2026-11-19) — there is nothing ahead of live.
                             val fwdEnabled = seekable && behindMs > 5_000
                             Box(
-                                Modifier.clickable(enabled = fwdEnabled) {
-                                    player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) }
-                                }.alpha(if (fwdEnabled) 1f else 0.35f).padding(6.dp),
-                            ) { IconSkipDouble(23.dp, Color.White, back = false) }
+                                Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                    .clickable(enabled = fwdEnabled) {
+                                        player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtLeast(0L)) }
+                                    }.alpha(if (fwdEnabled) 1f else 0.35f),
+                                contentAlignment = Alignment.Center,
+                            ) { LiveIconFfwd(23.dp, Color.White) }
                         }
-                        Box(Modifier.clickable { settingsOpen = true }.padding(6.dp)) { IconGear(21.dp, Color.White) }
-                        Box(Modifier.clickable { fullscreen = !fullscreen }.padding(6.dp)) {
-                            if (fullscreen) IconShrinkArrows(20.dp, Color.White) else IconExpand(19.dp, Color.White)
+                        Box(
+                            Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                .clickable { settingsOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) { LiveIconSettings(23.dp, Color.White) }
+                        Box(
+                            Modifier.padding(horizontal = 5.dp).size(30.dp)
+                                .clickable { fullscreen = !fullscreen },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (fullscreen) LiveIconFullscreenExit(23.dp, Color.White) else LiveIconFullscreen(23.dp, Color.White)
                         }
                     }
-                    Spacer(Modifier.height(9.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        // The timer bar's own texts (CricZ, measured): 14sp
+                        // bold, #BEBEBE, position at the left of the bar and
+                        // duration at its right.
                         if (seekable && durationMs > 0) {
                             // The source app's own numbers: where you are, of
                             // how much window there is (04:01 / 05:00).
                             Text(
                                 liveClock(if (scrubbing) (scrubFrac * durationMs).toLong() else positionMs),
-                                color = Color.White, fontSize = 11.5.sp, softWrap = false,
+                                color = Color(0xFFBEBEBE), fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false,
                             )
                         } else if (status == "live") {
                             if (previewMode) {
                                 Text(
-                                    "-" + liveClock(behindMs), color = Color.White,
-                                    fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                    "-" + liveClock(behindMs), color = Color(0xFFBEBEBE),
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false,
                                 )
                             } else {
-                                Text("Live", color = MhRed, fontSize = 11.5.sp, fontWeight = FontWeight.Black, softWrap = false)
+                                Text("Live", color = MhRed, fontSize = 14.sp, fontWeight = FontWeight.Black, softWrap = false)
                             }
                         } else {
-                            Text("Replay", color = MhTextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, softWrap = false)
+                            Text("Replay", color = MhTextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false)
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(4.dp))
                         // The WHITE progress line with its round knob (owner,
                         // 2026-11-22 — white like the source's screenshots).
+                        // Its touch strip is the source's own 26dp (owner,
+                        // 2026-11-23: at 14dp the line was barely scrub-able,
+                        // and a drag on the picture changed the volume
+                        // instead — the picture now seeks on a flat drag too).
                         // On a seekable sports stream the line can be dragged
-                        // and tapped; on anything else it is only to be seen.
-                        val displayFrac = if (scrubbing) scrubFrac else progress
-                        BoxWithConstraints(Modifier.weight(1f).height(14.dp)) {
+                        // and tapped; on Live TV the line is display-only and
+                        // sits pinned at the live end, always (owner,
+                        // 2026-11-23: a TV stream that reports a duration drew
+                        // the knob mid-line, looking draggable and behind).
+                        val displayFrac = when {
+                            scrubbing -> scrubFrac
+                            presetServers != null -> 1f
+                            else -> progress
+                        }
+                        BoxWithConstraints(Modifier.weight(1f).height(26.dp)) {
                             Box(
                                 Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
                                     .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
@@ -1291,7 +1377,7 @@ fun LivePlayerScreen(
                                 )
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             when {
                                 seekable && durationMs > 0 -> liveClock(durationMs)
@@ -1299,14 +1385,17 @@ fun LivePlayerScreen(
                                 sessionStart > 0 -> liveClock(now - sessionStart)
                                 else -> ""
                             },
-                            color = Color.White, fontSize = 11.5.sp, softWrap = false,
+                            color = Color(0xFFBEBEBE), fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false,
                         )
                     }
                 }
                 if (fullscreen) {
                     // In full screen the channel chips ride on the picture, under the top bar.
+                    // Sports only (owner, 2026-11-23): a TV channel's servers are
+                    // never the viewer's business — it plays on its first server
+                    // and fails over silently.
                     val list = servers.orEmpty()
-                    if (list.size > 1) {
+                    if (presetServers == null && list.size > 1) {
                         LazyRow(
                             Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 54.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -1348,9 +1437,13 @@ fun LivePlayerScreen(
                 VideoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             }
 
-            // Channel chips under the picture: switch mid-play without leaving the page.
+            // Channel chips under the picture: switch mid-play without leaving
+            // the page. SPORTS ONLY (owner, 2026-11-23): the TV player showed
+            // this same "Server 1" row, and a TV channel is never the viewer's
+            // to pick a server for — it starts on its first and fails over
+            // silently (advanceAfterFailure).
             val list = servers.orEmpty()
-            if (list.isNotEmpty()) {
+            if (presetServers == null && list.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 14.dp),
@@ -1360,7 +1453,9 @@ fun LivePlayerScreen(
                         ChannelChip(s, i == selectedIdx) { pickChannel(i, manual = true) }
                     }
                 }
-            } else if (status != "upcoming") {
+            } else if (presetServers == null && status != "upcoming" && !loadFailed) {
+                // (A failed load says nothing here — the glitch screen has
+                // taken the picture, with its own words and Retry.)
                 Row(
                     Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1396,7 +1491,7 @@ fun LivePlayerScreen(
                             }
                             "upcoming" -> {
                                 Text(liveTimeText(effStart), color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                Text(liveDateText(effStart), color = Color(0xFF35C4DC), fontSize = 11.5.sp)
+                                Text(liveDateText(effStart), color = MhRed, fontSize = 11.5.sp)
                                 Text(liveStartsInText(e, now), color = MhTextSecondary, fontSize = 11.sp)
                             }
                             else -> Text("Event Finished", color = MhTextDim, fontSize = 12.sp)
@@ -1433,7 +1528,16 @@ fun LivePlayerScreen(
             if (presetServers != null && tvChannels.isNotEmpty()) {
                 val favs = remember(favTick) { tvFavKeys(context) }
                 val curCh = tvChannels.firstOrNull { it.sid == tvCurrentSid }
-                var tvCat by remember { mutableStateOf("") }
+                // The category starts on the PLAYING channel's own (owner,
+                // 2026-11-23): the page opened on "All" every time, wherever
+                // the channel lived. Afterwards it is the viewer's — and a
+                // channel stepped to from another category takes it along, so
+                // the grid below always holds the channel that is playing.
+                var tvCat by remember { mutableStateOf(curCh?.cat.orEmpty()) }
+                LaunchedEffect(tvCurrentSid) {
+                    val c = tvChannels.firstOrNull { it.sid == tvCurrentSid }?.cat.orEmpty()
+                    if (c.isNotBlank()) tvCat = c
+                }
                 Spacer(Modifier.height(12.dp))
                 if (curCh != null) {
                     val num = tvChannels.indexOf(curCh) + 1
@@ -1510,7 +1614,17 @@ fun LivePlayerScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 val shownTv = tvChannels.filter { tvCat.isBlank() || it.cat.orEmpty() == tvCat }
+                // The grid opens ON the playing channel (owner, 2026-11-23):
+                // it started at the top every time, so a channel picked from
+                // the bottom of the list had to be hunted for on return.
+                val tvGridState = rememberLazyGridState()
+                LaunchedEffect(tvCurrentSid, tvCat) {
+                    val list = tvChannels.filter { tvCat.isBlank() || it.cat.orEmpty() == tvCat }
+                    val i = list.indexOfFirst { it.sid == tvCurrentSid }
+                    if (i >= 0) tvGridState.scrollToItem(i)
+                }
                 LazyVerticalGrid(
+                    state = tvGridState,
                     columns = GridCells.Fixed(4),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 12.dp),
@@ -1668,12 +1782,12 @@ fun LivePlayerScreen(
                         Text("Swipe up or down on the right — volume", color = Color.White, fontSize = 13.5.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconPlay(20.dp, Color.White)
+                        LiveIconPlay(20.dp, Color.White)
                         Spacer(Modifier.width(12.dp))
                         Text("Tap the picture — show or hide the controls", color = Color.White, fontSize = 13.5.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconLock(20.dp, Color.White)
+                        LiveIconLock(20.dp, Color.White)
                         Spacer(Modifier.width(12.dp))
                         Text("Lock the controls from the top bar", color = Color.White, fontSize = 13.5.sp)
                     }
@@ -1831,10 +1945,13 @@ private fun SelectTrackDialog(
     var tab by remember { mutableStateOf(0) } // 0 VIDEO, 1 AUDIO
     var vKey by remember { mutableStateOf(videoKey) }
     var aKey by remember { mutableStateOf(audioKey) }
-    val accent = Color(0xFF35C4DC)
+    // MovieHouse's own colours (owner, 2026-11-23): this dialog shipped in
+    // the source app's cyan and navy — the accent is the brand red and the
+    // sheet is the app's own surface now, like every other MovieHouse dialog.
+    val accent = MhRed
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF131B2E))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MhSurface)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
             Text("Select Track", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1972,7 +2089,7 @@ private fun TrackRow(label: String, selected: Boolean, radio: Boolean, accent: C
 private fun ChannelChip(s: LiveServer, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(8.dp))
-            .background(if (on) MhRed else Color(0xFF131B2E))
+            .background(if (on) MhRed else MhCard)
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

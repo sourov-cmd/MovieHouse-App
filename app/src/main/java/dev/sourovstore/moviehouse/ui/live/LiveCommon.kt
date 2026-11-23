@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -332,7 +333,7 @@ fun LiveEventCard(e: LiveEvent, now: Long, onClick: () -> Unit) {
                         )
                         Text(
                             liveDateText(e.startUtc),
-                            color = Color(0xFF35C4DC), fontSize = 11.5.sp,
+                            color = MhRed, fontSize = 11.5.sp,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(2.dp))
@@ -350,7 +351,7 @@ fun LiveEventCard(e: LiveEvent, now: Long, onClick: () -> Unit) {
                         )
                         Text(
                             liveDateText(e.startUtc),
-                            color = Color(0xFF35C4DC), fontSize = 11.5.sp,
+                            color = MhRed, fontSize = 11.5.sp,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(2.dp))
@@ -443,86 +444,145 @@ fun LiveLoading(label: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The NO-INTERNET glitch screen (owner, 2026-11-19, after the reference app's own):
- * a glitched TV — drawn, never an emoji — with the plain words and an automatic
- * retry every few seconds, so a dropped connection heals itself on screen the
- * moment it comes back instead of stranding the user on a dead page. The manual
- * Retry button stays for anyone who does not want to wait for the next pass.
+ * The GLITCH screen (owner, 2026-11-19, after the reference app's own;
+ * rebuilt 2026-11-23): the broadcast colour bars, torn and snowing, FILLING
+ * whatever area it is given and MOVING — the bars slip sideways in slices,
+ * tear bands jump, and static rolls through the frame, re-drawn every 90 ms.
+ * The 1.2.62 drawing was a single still frame in a 168dp strip; he measured
+ * it against the reference's full, living screen and it failed.
+ *
+ * One screen serves three failures, with its own words for each: no internet
+ * (the defaults), a match whose channels could not be loaded, and channels
+ * that could not play (with a Channels button beside Retry). It retries on
+ * its own every few seconds unless [autoRetry] is off.
  */
 @Composable
-fun NoInternetGlitch(modifier: Modifier = Modifier, onRetry: () -> Unit) {
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(4000)
-            onRetry()
+fun NoInternetGlitch(
+    modifier: Modifier = Modifier,
+    title: String = "NO INTERNET",
+    sub: String = "plays again when the phone is back online",
+    hint: String = "Please check your connection. The app will keep retrying on its own.",
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+    autoRetry: Boolean = true,
+    onRetry: () -> Unit,
+) {
+    if (autoRetry) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(4000)
+                onRetry()
+            }
         }
     }
-    Column(
-        modifier.fillMaxWidth().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // The reference app's own no-signal screen (owner, 2026-11-22, after his
-        // Bongo screenshot): the broadcast colour bars, torn by noise bands,
-        // with the plain words in a dark pill in the middle — NO INTERNET, and
-        // it plays again when the phone is back online.
-        Box(
-            Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(10.dp)),
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val bars = listOf(
-                    Color(0xFFC0C0C0), Color(0xFFC0C000), Color(0xFF00C0C0), Color(0xFF00C000),
-                    Color(0xFFC000C0), Color(0xFFC00000), Color(0xFF0000C0),
-                )
-                val bw = w / bars.size
-                bars.forEachIndexed { i, col ->
-                    drawRect(col, topLeft = Offset(bw * i, 0f), size = androidx.compose.ui.geometry.Size(bw + 1f, h))
-                }
-                // The glitch: three horizontal tears where the bars slip sideways
-                // and a band of static snow across the lower third.
-                drawRect(Color.Black.copy(alpha = 0.22f), topLeft = Offset(0f, h * 0.30f), size = androidx.compose.ui.geometry.Size(w, h * 0.045f))
-                drawRect(Color.White.copy(alpha = 0.20f), topLeft = Offset(0f, h * 0.55f), size = androidx.compose.ui.geometry.Size(w, h * 0.03f))
-                drawRect(Color.Black.copy(alpha = 0.30f), topLeft = Offset(0f, h * 0.78f), size = androidx.compose.ui.geometry.Size(w, h * 0.22f))
-                var seed = 7919
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            tick++
+            delay(90)
+        }
+    }
+    Box(modifier.background(Color.Black)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val bars = listOf(
+                Color(0xFFC0C0C0), Color(0xFFC0C000), Color(0xFF00C0C0), Color(0xFF00C000),
+                Color(0xFFC000C0), Color(0xFFC00000), Color(0xFF0000C0),
+            )
+            val bw = w / bars.size
+            // The bars in horizontal slices; a slice slips sideways when its
+            // number comes up, and the numbers change every frame — that is
+            // the tear. Seeded per slice per frame, so it never repeats.
+            val slices = 18
+            val sh = h / slices
+            for (i in 0 until slices) {
+                var seed = (tick * 1103515245 + i * 7919 + 12345) and 0x7fffffff
                 fun rnd(): Float {
                     seed = (seed * 1103515245 + 12345) and 0x7fffffff
                     return (seed % 1000) / 1000f
                 }
-                repeat(260) {
-                    val x = rnd() * w
-                    val y = h * 0.72f + rnd() * h * 0.28f
+                val dx = if (rnd() < 0.22f) (rnd() - 0.5f) * w * 0.18f else 0f
+                bars.forEachIndexed { bi, col ->
                     drawRect(
-                        if (rnd() > 0.5f) Color.White.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.5f),
-                        topLeft = Offset(x, y),
-                        size = androidx.compose.ui.geometry.Size(2.2f, 2.2f),
+                        col, topLeft = Offset(bw * bi + dx, sh * i),
+                        size = androidx.compose.ui.geometry.Size(bw + 1f, sh + 1f),
                     )
                 }
             }
+            // Two tear bands jump around the frame, one dark, one bright.
+            var seed2 = (tick * 22695477 + 97) and 0x7fffffff
+            fun rnd2(): Float {
+                seed2 = (seed2 * 1103515245 + 12345) and 0x7fffffff
+                return (seed2 % 1000) / 1000f
+            }
+            drawRect(
+                Color.Black.copy(alpha = 0.28f), topLeft = Offset(0f, rnd2() * h * 0.9f),
+                size = androidx.compose.ui.geometry.Size(w, h * (0.02f + rnd2() * 0.04f)),
+            )
+            drawRect(
+                Color.White.copy(alpha = 0.20f), topLeft = Offset(0f, rnd2() * h * 0.9f),
+                size = androidx.compose.ui.geometry.Size(w, h * (0.015f + rnd2() * 0.03f)),
+            )
+            // Static snow over the whole frame, denser in a band that rolls
+            // slowly downward — a set with no signal, alive.
+            val bandY = h * ((tick % 44) / 44f)
+            var seed3 = (tick * 1013904223 + 555) and 0x7fffffff
+            fun rnd3(): Float {
+                seed3 = (seed3 * 1103515245 + 12345) and 0x7fffffff
+                return (seed3 % 1000) / 1000f
+            }
+            repeat(430) {
+                val inBand = rnd3() < 0.45f
+                val x = rnd3() * w
+                val y = if (inBand) bandY + (rnd3() - 0.5f) * h * 0.22f else rnd3() * h
+                val s = 1.6f + rnd3() * 1.8f
+                drawRect(
+                    if (rnd3() > 0.5f) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.55f),
+                    topLeft = Offset(x, y.coerceIn(0f, h)),
+                    size = androidx.compose.ui.geometry.Size(s, s),
+                )
+            }
+        }
+        Column(
+            Modifier.align(Alignment.Center).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Column(
-                Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp))
+                Modifier.clip(RoundedCornerShape(10.dp))
                     .background(Color.Black.copy(alpha = 0.82f))
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("NO INTERNET", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "plays again when the phone is back online",
+                    sub,
                     color = Color.White.copy(alpha = 0.75f), fontSize = 11.5.sp, textAlign = TextAlign.Center,
                 )
             }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                hint,
+                color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { onRetry() }
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+                if (secondaryLabel != null && onSecondary != null) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(MhCard).clickable { onSecondary() }
+                            .padding(horizontal = 22.dp, vertical = 10.dp),
+                    ) { Text(secondaryLabel, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Please check your connection. The app will keep retrying on its own.",
-            color = MhTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(14.dp))
-        Box(
-            Modifier.clip(RoundedCornerShape(8.dp)).background(MhRed).clickable { onRetry() }
-                .padding(horizontal = 22.dp, vertical = 10.dp),
-        ) { Text("Retry", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
     }
 }
