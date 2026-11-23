@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.LiveEvent
-import dev.sourovstore.moviehouse.data.liveServers
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconShare
 import dev.sourovstore.moviehouse.ui.common.IconStar
@@ -75,15 +74,11 @@ fun LiveHubScreen(
     val sportsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val highlightsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
-    // A tapped TV channel plays right here, in the live player, OVER the hub
-    // (owner, 2026-11-22): the hub stays composed underneath — its tab, its
-    // Pro/VIP source, its category, its scroll — so Back from the player lands
-    // on the grid exactly as it was left. The 1.2.61 build returned early and
-    // threw the whole hub away; coming back rebuilt it from the top and the
-    // viewer landed on Pro Server at the start, which he reported.
-    var tvTarget by remember { mutableStateOf<TvPlayTarget?>(null) }
-    val target = tvTarget
-
+    // A tapped TV channel plays in the root live host (owner, 2026-11-23):
+    // the hub stays composed underneath — its tab, its Pro/VIP source, its
+    // category, its scroll — and the player no longer belongs to this page,
+    // so its mini window survives leaving the hub for the main Home. See
+    // LiveHost.
     Box(Modifier.fillMaxSize().background(MhBg)) {
     Column(Modifier.fillMaxSize().padding(top = topInset)) {
         // Header
@@ -113,7 +108,7 @@ fun LiveHubScreen(
 
         when {
             tab == 2 -> {
-                LiveTvSection(Modifier.weight(1f)) { tvTarget = it }
+                LiveTvSection(Modifier.weight(1f)) { LiveHost.openTv(it) }
             }
             state.loading && feed == null -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -285,25 +280,6 @@ fun LiveHubScreen(
             HubNavItem(tab == 1, "Highlights", { IconStar(24.dp, if (tab == 1) HubAccent else MhTextDim) }) { tab = 1 }
             HubNavItem(tab == 2, "Live TV", { IconTvGlyph(24.dp, if (tab == 2) HubAccent else MhTextDim) }) { tab = 2 }
         }
-    }
-    if (target != null) {
-        LivePlayerScreen(
-            links = "tv:" + target.sourceLabel + ":" + target.channel.sid,
-            title = target.channel.name,
-            sub = target.sourceLabel,
-            logo = target.channel.logo,
-            startUtc = 0,
-            endUtc = 0,
-            topInset = topInset,
-            bottomInset = bottomInset,
-            onBack = { tvTarget = null },
-            presetServers = target.channel.liveServers(),
-            tvChannels = target.siblings,
-            tvCurrentSid = target.channel.sid,
-            tvSourceLabel = target.sourceLabel,
-            tvCatNames = target.catNames,
-            onTvPick = { tvTarget = it },
-        )
     }
     }
 }

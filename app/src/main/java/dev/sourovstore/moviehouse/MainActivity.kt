@@ -238,9 +238,25 @@ class MainActivity : ComponentActivity() {
          * WatchActivity and float themselves; a watch page left in the background must never
          * make home ask for a window with nothing of its own to show in it.
          */
-        val clips = front.clips ?: return
-        if (Settings.pip && clips.started && clips.playing && pip.supported(this)) {
-            pip.enter(this, clips.aspect)
+        val clips = front.clips
+        if (clips != null) {
+            if (Settings.pip && clips.started && clips.playing && pip.supported(this)) {
+                pip.enter(this, clips.aspect)
+            }
+            return
+        }
+        /*
+         * THE LIVE PLAYER FLOATS TOO (owner, 2026-11-23 — his 1.2.62 test: Home on a
+         * live match never floated at all). The live player is the only Frontmost
+         * fullscreen registrant inside THIS activity (the film's full screen player
+         * registers from WatchActivity, which floats itself), so a fullscreen
+         * registration standing here is the match. It floats on wantsToPlay, not
+         * playing: a live stream rebuffers, and Home pressed in those two seconds is
+         * still leaving a running match.
+         */
+        val live = front.fullscreen ?: return
+        if (Settings.pip && live.started && live.wantsToPlay && pip.supported(this)) {
+            pip.enter(this, live.aspect)
         }
     }
 
@@ -1101,17 +1117,22 @@ class MainActivity : ComponentActivity() {
                         },
                     )
 
-                    is Screen.LiveWatch -> dev.sourovstore.moviehouse.ui.live.LivePlayerScreen(
-                        links = cur.links,
-                        title = cur.title,
-                        sub = cur.sub,
-                        logo = cur.logo,
-                        startUtc = cur.startUtc,
-                        endUtc = cur.endUtc,
-                        topInset = topInset,
-                        bottomInset = bottomInset,
-                        onBack = { pop() },
-                    )
+                    // Never a stack page any more (owner, 2026-11-23): the live player
+                    // lives at the app root in LiveHost, so its mini window survives
+                    // leaving for the main Home. Every door that used to push this
+                    // screen — the hub, the Home rail, share links — lands in the host
+                    // instead, and this entry takes itself off the stack.
+                    is Screen.LiveWatch -> LaunchedEffect(cur) {
+                        dev.sourovstore.moviehouse.ui.live.LiveHost.openSports(
+                            links = cur.links,
+                            title = cur.title,
+                            sub = cur.sub,
+                            logo = cur.logo,
+                            startUtc = cur.startUtc,
+                            endUtc = cur.endUtc,
+                        )
+                        if (stack.size > 1 && stack.last() == cur) stack.removeAt(stack.lastIndex)
+                    }
 
                     Screen.MyListPage -> dev.sourovstore.moviehouse.ui.history.MyListScreen(
                         topInset = topInset,
@@ -1173,6 +1194,14 @@ class MainActivity : ComponentActivity() {
                 if (WatchWindow.fallback && !Pip.windowUp && PlaybackHost.mini && PlaybackHost.live) {
                     MiniWindow(onOpen = { reopenWatchPage() })
                 }
+
+                // The live player, at the root (owner, 2026-11-23): composed above
+                // the stack, so a live match — page or mini window — survives every
+                // navigation, the main Home included. See LiveHost.
+                dev.sourovstore.moviehouse.ui.live.LiveHostPlayer(
+                    topInset = topInset,
+                    bottomInset = bottomInset,
+                )
                 }
                 }
 

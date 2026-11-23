@@ -581,12 +581,15 @@ fun LivePlayerScreen(
 
     // The floating window's controls are ours while this page is up (the film
     // player's own door — Home floats the match too, not only the PiP button).
+    // The window is asked for at the PICTURE's shape, not a hard 16:9 (owner,
+    // 2026-11-23): videoAspect is measured from the stream itself.
+    val liveAspectRef = rememberUpdatedState(videoAspect)
     DisposableEffect(player) {
         val p = player
         if (p == null) return@DisposableEffect onDispose { }
         val ctrl = object : Pip.Frontmost.Controls {
             override val playing: Boolean get() = p.isPlaying
-            override val aspect: Float get() = 16f / 9f
+            override val aspect: Float get() = liveAspectRef.value
             override val started: Boolean get() = true
             override val wantsToPlay: Boolean get() = p.playWhenReady
             override fun playPause() { if (p.isPlaying) p.pause() else p.play() }
@@ -667,6 +670,11 @@ fun LivePlayerScreen(
     // picture; the small picture steps down to the in-app mini window; the
     // mini window's Back leaves the page — player stopped, no background
     // sound. The on-screen arrow runs this same rule.
+    // AT THE ROOT (2026-11-23) the handler stands down while the window is
+    // mini: the window then floats over other pages, and Back belongs to the
+    // page underneath (the hub's Back takes the viewer Home with the match
+    // still playing — the owner's 1.2.62 complaint was the window DYING on
+    // that walk). The mini window's own ✕ still closes it, stopped.
     fun handleBack() {
         when {
             fullscreen -> fullscreen = false
@@ -675,9 +683,15 @@ fun LivePlayerScreen(
             else -> exitPlayer()
         }
     }
-    BackHandler { handleBack() }
+    BackHandler(enabled = !mini) { handleBack() }
 
     val inPip = Pip.active
+    // While the system window is up, keep its middle button honest: it shows
+    // pause while the match plays and play while it waits (Pip.update talks
+    // to whichever activity IS the window and no-ops otherwise).
+    LaunchedEffect(isPlaying, inPip) {
+        if (inPip) Pip.update(videoAspect, isPlaying)
+    }
     val selectedServer = servers?.getOrNull(selectedIdx ?: -1)
 
     @Composable
@@ -1310,6 +1324,21 @@ fun LivePlayerScreen(
 
     if (fullscreen || inPip) {
         VideoArea(Modifier.fillMaxSize())
+    } else if (mini) {
+        // THE MINI AT THE ROOT (owner, 2026-11-23): the player lives at the app
+        // root now (LiveHost), so the mini window floats over the app itself —
+        // the main Home included — and NOTHING of this page is drawn under it.
+        // The box draws no background and takes no taps outside the window, so
+        // the app beneath stays usable around the window.
+        Box(Modifier.fillMaxSize()) {
+            VideoArea(
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = bottomInset + 12.dp)
+                    .width(216.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+            )
+        }
     } else {
         Box(Modifier.fillMaxSize().background(MhBg)) {
         Column(Modifier.fillMaxSize().padding(top = topInset)) {
@@ -1575,18 +1604,6 @@ fun LivePlayerScreen(
             } else {
                 Spacer(Modifier.height(bottomInset + 20.dp))
             }
-        }
-        // The mini window floats over the page's bottom corner (owner,
-        // 2026-11-22): the list below stays scrollable and tappable while
-        // the match plays on. A tap on the window grows it back.
-        if (mini) {
-            VideoArea(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = bottomInset + 12.dp)
-                    .width(216.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
-            )
         }
         }
     }
