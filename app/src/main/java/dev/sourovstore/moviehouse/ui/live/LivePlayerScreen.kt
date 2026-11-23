@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +91,11 @@ import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.IconMute
 import dev.sourovstore.moviehouse.ui.common.IconShareNodes
+import dev.sourovstore.moviehouse.ui.player.CoachGesture
+import dev.sourovstore.moviehouse.ui.player.CoachOverlayContent
+import dev.sourovstore.moviehouse.ui.player.CoachTip
 import dev.sourovstore.moviehouse.ui.player.Pip
+import dev.sourovstore.moviehouse.ui.player.rememberCoachProgress
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -278,7 +284,38 @@ fun LivePlayerScreen(
     // ---- the player, rebuilt for each channel ----
     val playerState = remember { mutableStateOf<ExoPlayer?>(null) }
     var player by playerState
-    var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+    // THE SURFACE STACK (owner, 2026-11-23): the film host's discipline
+    // (PlaybackHost), word for word in behaviour. Every VideoArea the page
+    // shows - normal, full screen, mini, the PiP stage - attaches its surface
+    // here; the player is pointed at the newest one the moment it appears,
+    // and when one is destroyed the picture falls back to the previous
+    // surface still alive instead of pointing at a dead one. Live used to
+    // hold a single surface with no detach handling at all: on the PiP
+    // transition the old surface died under the player, the new one was
+    // never handed over in time, and the system window opened on a picture
+    // that never arrived - the white box with the logo his phone showed.
+    val liveSurfaces = remember { mutableListOf<SurfaceView>() }
+    var liveAttachedSurface by remember { mutableStateOf<SurfaceView?>(null) }
+    fun attachLiveSurface(view: SurfaceView) {
+        liveSurfaces.remove(view)
+        liveSurfaces.add(view)
+        liveAttachedSurface = view
+        playerState.value?.let { runCatching { it.setVideoSurfaceView(view) } }
+    }
+    fun detachLiveSurface(view: SurfaceView) {
+        liveSurfaces.remove(view)
+        if (liveAttachedSurface === view) {
+            liveAttachedSurface = null
+            val back = liveSurfaces.lastOrNull { it.isAttachedToWindow }
+            val p = playerState.value
+            if (back != null && p != null) {
+                liveAttachedSurface = back
+                runCatching { p.setVideoSurfaceView(back) }
+            } else {
+                runCatching { p?.clearVideoSurface() }
+            }
+        }
+    }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf(false) }
@@ -546,7 +583,7 @@ fun LivePlayerScreen(
         if (mutedRef.value) p.volume = 0f
         if (speedRef.value != 1f) p.setPlaybackSpeed(speedRef.value)
         player = p
-        surfaceView?.let { p.setVideoSurfaceView(it) }
+        liveAttachedSurface?.let { p.setVideoSurfaceView(it) }
         val drmRef = drm
         onDispose {
             p.removeListener(listener)
@@ -586,7 +623,14 @@ fun LivePlayerScreen(
                 // back, and only then.
                 if (seekable && !liveEdgeDone && durationMs > 0) {
                     liveEdgeDone = true
-                    runCatching { p.seekToDefaultPosition() }
+                    // To the window's END, not the player's default position
+                    // (owner's phone test, 2026-11-23): on these streams the
+                    // default position is NOT the live edge — playback stayed
+                    // in Preview Mode from the first second and Go Live,
+                    // which sought to the same default, never arrived in one
+                    // tap. The end of the seekable window IS the live edge,
+                    // the same number behindMs is measured against.
+                    runCatching { p.seekTo(durationMs) }
                 }
                 behindMs = if (seekable && durationMs > 0) (durationMs - pos).coerceAtLeast(0L) else 0L
                 progress = when {
@@ -647,7 +691,10 @@ fun LivePlayerScreen(
     var sessionStart by remember { mutableStateOf(0L) }
     var favTick by remember { mutableStateOf(0) }
     val coachPrefs = remember { context.getSharedPreferences("live_player", Context.MODE_PRIVATE) }
-    var coachSeen by remember { mutableStateOf(coachPrefs.getBoolean("coach_seen", false)) }
+    // A fresh key for the animated coach (owner, 2026-11-23): whoever saw the
+    // old text list still meets the real demonstration once.
+    var coachSeen by remember { mutableStateOf(coachPrefs.getBoolean("coach2_seen", false)) }
+    var liveCoachStep by remember { mutableIntStateOf(if (coachSeen) -1 else 0) }
     LaunchedEffect(now) { if (sessionStart == 0L) sessionStart = now }
 
     // ---- full screen: landscape, bars away; leaving restores both ----
@@ -746,21 +793,29 @@ fun LivePlayerScreen(
             }
             AndroidView(
                 factory = { ctx ->
-                    SurfaceView(ctx).also { sv ->
-                        surfaceView = sv
-                        player?.setVideoSurfaceView(sv)
-                    }
+                    SurfaceView(ctx).also { sv -> attachLiveSurface(sv) }
                 },
+                onRelease = { sv -> detachLiveSurface(sv) },
                 update = { sv ->
-                    surfaceView = sv
-                    player?.setVideoSurfaceView(sv)
+                    if (liveAttachedSurface !== sv) attachLiveSurface(sv)
                 },
                 modifier = Modifier.fillMaxSize().graphicsLayer(
                     scaleX = scaleX * zoomScale,
                     scaleY = scaleY * zoomScale,
                     translationX = panX,
                     translationY = panY,
-                ),
+                ).onGloballyPositioned { c ->
+                    // The picture reports its own bounds, exactly as the film
+                    // player's does (PlayerScreen): the floating window grows
+                    // out of the picture, not out of the whole page. Live
+                    // never reported them, so its window shrank the page.
+                    val o = c.boundsInWindow()
+                    if (o.width > 1f && o.height > 1f) {
+                        Pip.sourceRect = android.graphics.Rect(
+                            o.left.toInt(), o.top.toInt(), o.right.toInt(), o.bottom.toInt(),
+                        )
+                    }
+                },
             )
             // ONE GESTURE LAYER (owner, 2026-11-23 — his 1.2.62 test: the
             // controls vanished and a tap did NOT bring them back). The old
@@ -959,7 +1014,9 @@ fun LivePlayerScreen(
                     Text("${(gestureValue * 100).roundToInt()}%", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Box(Modifier.width(90.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                        Box(Modifier.fillMaxWidth(gestureValue).height(3.dp).background(MhRed))
+                        // All white (owner, 2026-11-23): the volume and
+                        // brightness readout is a white preview, no red.
+                        Box(Modifier.fillMaxWidth(gestureValue).height(3.dp).background(Color.White))
                     }
                 }
             }
@@ -1213,7 +1270,17 @@ fun LivePlayerScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Box(
                                 Modifier.clip(RoundedCornerShape(50)).background(MhRed)
-                                    .clickable { player?.seekToDefaultPosition() }
+                                    .clickable {
+                                        // One tap, all the way to the live edge:
+                                        // the window's end (see the start seek).
+                                        val p = player
+                                        val d = p?.duration ?: C.TIME_UNSET
+                                        if (p != null && d != C.TIME_UNSET && d > 0) {
+                                            runCatching { p.seekTo(d) }
+                                        } else {
+                                            runCatching { p?.seekToDefaultPosition() }
+                                        }
+                                    }
                                     .padding(horizontal = 14.dp, vertical = 7.dp),
                             ) {
                                 Text("Go Live", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1762,53 +1829,58 @@ fun LivePlayerScreen(
         )
     }
 
-    // The first-time gesture coach (owner, 2026-11-19, like the film player's):
-    // shown once, over the page, until the viewer says Got it.
-    if (!coachSeen && !inPip) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f))
-                .clickable(enabled = false) { },
+    // The first-time gesture coach (owner, 2026-11-23): the film player's
+    // own coach, not a text list - an animated hand performs each gesture on
+    // the picture itself, full screen, a tap moves to the next one. The old
+    // Live coach was a static icon-and-text list with a Got it button; he
+    // asked for the film treatment here too, with Live's own gesture set.
+    if (liveCoachStep >= 0 && !inPip) {
+        val tips = liveCoachTips(sports = presetServers == null)
+        val tip = tips[liveCoachStep.coerceIn(0, tips.lastIndex)]
+        CoachOverlayContent(
+            tip = tip,
+            step = liveCoachStep.coerceIn(0, tips.lastIndex),
+            total = tips.size,
+            progress = rememberCoachProgress(tip.gesture),
         ) {
-            Column(
-                Modifier.align(Alignment.Center).padding(30.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("Live player gestures", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(20.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconBrightness(20.dp, Color.White)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Swipe up or down on the left — brightness", color = Color.White, fontSize = 13.5.sp)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconMute(20.dp, Color.White)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Swipe up or down on the right — volume", color = Color.White, fontSize = 13.5.sp)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveIconPlay(20.dp, Color.White)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Tap the picture — show or hide the controls", color = Color.White, fontSize = 13.5.sp)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveIconLock(20.dp, Color.White)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Lock the controls from the top bar", color = Color.White, fontSize = 13.5.sp)
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(9.dp)).background(MhRed)
-                        .clickable {
-                            coachPrefs.edit().putBoolean("coach_seen", true).apply()
-                            coachSeen = true
-                        }
-                        .padding(horizontal = 26.dp, vertical = 11.dp),
-                ) { Text("Got it", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            if (liveCoachStep >= tips.lastIndex) {
+                coachPrefs.edit().putBoolean("coach2_seen", true).apply()
+                coachSeen = true
+                liveCoachStep = -1
+            } else {
+                liveCoachStep += 1
             }
         }
     }
+}
+
+/** The Live coach's pages: the gestures this player really has, in show order. */
+private fun liveCoachTips(sports: Boolean): List<CoachTip> {
+    val base = listOf(
+        CoachTip(
+            CoachGesture.SLIDE_BRIGHTNESS, "Slide for brightness",
+            "Drag up and down on the left half of the picture.",
+            "Brightness",
+        ),
+        CoachTip(
+            CoachGesture.SLIDE_VOLUME, "Slide for volume",
+            "Drag up and down on the right half of the picture.",
+            "Volume",
+        ),
+    )
+    if (!sports) return base
+    return base + listOf(
+        CoachTip(
+            CoachGesture.HOLD, "Hold for speed",
+            "Press and hold anywhere on the picture to run at 2x. Let go and it goes back to normal.",
+            "2x",
+        ),
+        CoachTip(
+            CoachGesture.PINCH, "Pinch to zoom",
+            "Pinch to fill the screen, or use the Fit button in the corner.",
+            "Zoom",
+        ),
+    )
 }
 
 /** One selectable video quality: the stream's own rung, pinned by its track. */
