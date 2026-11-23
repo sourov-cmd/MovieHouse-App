@@ -180,13 +180,45 @@ sleep 4
 shot 05-tv-vip; dump 05-tv-vip
 
 # Back to Pro, open the first channel, watch the player settle.
+# (tap_first_below 850, not 500: the category tiles start at y~640 and the
+# 1.2.62 walk tapped "All" instead of a channel — the player never opened.)
 tap_text "Pro Server" || tap_text "Pro" || true
 sleep 3
-tap_first_below 500 || tap_xy 180 800
+tap_first_below 850 || tap_xy 180 1000
 sleep 8
 shot 06-tv-player-early; dump 06-tv-player-early
 sleep 15
-shot 07-tv-player
+shot 07-tv-player; dump 07-tv-player
+
+# ---- 1.2.63 regression hunt (owner's phone test, 2026-11-23) ----
+# His phone CRASHES leaving fullscreen on Live TV (to the small player or
+# to PiP) and Home never floats a Live match at all. After each risky step
+# the process is checked; a death leaves the crash stack in shots/, and the
+# MHPERF lines (which include MainActivity's own leaveHint conditions) are
+# saved either way.
+alive() { adb shell pidof "$PKG" >/dev/null 2>&1; }
+crashdump() { adb logcat -d 2>/dev/null | grep -A 45 "FATAL EXCEPTION" | tail -160 > "shots/$1.txt"; echo "crashdump: $1"; }
+
+# Wake the controls, then fullscreen (last button of the centred row).
+adb shell input tap 540 300; sleep 1
+shot 07a-tv-controls; dump 07a-tv-controls
+adb shell input tap 905 545; sleep 3
+shot 07b-tv-fullscreen; dump 07b-tv-fullscreen
+alive || crashdump 07b-crash
+# Back to the small player — the step that kills his phone.
+adb shell input keyevent 4; sleep 3
+shot 07c-tv-small-again; dump 07c-tv-small-again
+alive || crashdump 07c-crash
+# Home: the channel should float into the system window over the launcher.
+adb shell input keyevent 3; sleep 3
+shot 07d-home-pip; dump 07d-home-pip
+alive || crashdump 07d-crash
+adb logcat -d -s MHPERF 2>/dev/null | tail -60 > shots/07d-perf.txt
+# Bring the app back and leave the player for the grid.
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+sleep 4
+shot 07e-back-in-app; dump 07e-back-in-app
+alive || crashdump 07e-crash
 adb shell input keyevent 4
 sleep 2
 shot 08-tv-grid-back; dump 08-tv-grid-back
@@ -199,7 +231,24 @@ tap_first_below 400 || true
 sleep 8
 shot 10-match-early; dump 10-match-early
 sleep 15
-shot 11-match-player
+shot 11-match-player; dump 11-match-player
+
+# Sports probes (same hunt): wake the controls — a "Go Live" pill while the
+# match sits at its live edge is the owner's Preview Mode complaint — tap
+# it once if it is there, then Home for the system window.
+adb shell input tap 540 300; sleep 1
+shot 11a-match-controls; dump 11a-match-controls
+tap_text "Go Live" || true
+sleep 3
+adb shell input tap 540 300; sleep 1
+shot 11b-match-after-golive; dump 11b-match-after-golive
+adb shell input keyevent 3; sleep 3
+shot 11c-home-pip-sports; dump 11c-home-pip-sports
+alive || crashdump 11c-crash
+adb logcat -d -s MHPERF 2>/dev/null | tail -80 > shots/11c-perf.txt
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+sleep 4
 adb shell input keyevent 4
+adb logcat -d 2>/dev/null | tail -400 > shots/logcat-tail.txt
 echo "drive done"
 ls -lh shots/
