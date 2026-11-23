@@ -782,6 +782,21 @@ fun LivePlayerScreen(
     BackHandler(enabled = !mini) { handleBack() }
 
     val inPip = Pip.active
+    // Coming back from the system window means coming back to the PLAYER
+    // (owner, 2026-11-23): the mini flag used to survive the whole PiP
+    // round-trip, so a match shrunk to the in-app mini, floated out with
+    // Home and tapped back in landed as the little mini window floating
+    // over Home - not as the player he asked to return to. The window
+    // closing back into the app clears the mini; the player page returns.
+    val wasInPip = remember { mutableStateOf(false) }
+    LaunchedEffect(inPip) {
+        if (inPip) {
+            wasInPip.value = true
+        } else if (wasInPip.value) {
+            wasInPip.value = false
+            mini = false
+        }
+    }
     // While the system window is up, keep its middle button honest: it shows
     // pause while the match plays and play while it waits (Pip.update talks
     // to whichever activity IS the window and no-ops otherwise).
