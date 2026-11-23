@@ -58,7 +58,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -94,6 +97,7 @@ import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.IconMute
 import dev.sourovstore.moviehouse.ui.common.IconShareNodes
+import dev.sourovstore.moviehouse.ui.common.IconSkip
 import dev.sourovstore.moviehouse.ui.player.CoachGesture
 import dev.sourovstore.moviehouse.ui.player.CoachOverlayContent
 import dev.sourovstore.moviehouse.ui.player.CoachTip
@@ -287,6 +291,19 @@ fun LivePlayerScreen(
     // ---- the player, rebuilt for each channel ----
     val playerState = remember { mutableStateOf<ExoPlayer?>(null) }
     var player by playerState
+    /** The floating window's steppers: ten seconds inside the measured
+     * window, nowhere else - a plain live edge has nothing to step in. */
+    fun nudgeLive(deltaMs: Long) {
+        val p = playerState.value ?: return
+        if (!seekable || durationMs <= 0) return
+        p.seekTo((p.currentPosition + deltaMs).coerceIn(0L, durationMs))
+    }
+
+    fun togglePlay() {
+        val p = playerState.value ?: return
+        if (p.isPlaying) p.pause() else p.play()
+    }
+
     // THE SURFACE STACK (owner, 2026-11-23): the film host's discipline
     // (PlaybackHost), word for word in behaviour. Every VideoArea the page
     // shows - normal, full screen, mini, the PiP stage - attaches its surface
@@ -755,6 +772,9 @@ fun LivePlayerScreen(
     // sound kept playing over the home screen; that is exactly what he
     // rejected, and it is gone.
     var mini by remember { mutableStateOf(false) }
+    var miniControls by remember { mutableStateOf(true) }
+    var miniDragX by remember { mutableStateOf<Float?>(null) }
+    var miniDragY by remember { mutableStateOf<Float?>(null) }
 
     /** The last step out: stop the player first, so no sound outlives the page. */
     fun exitPlayer() {
@@ -795,6 +815,14 @@ fun LivePlayerScreen(
         } else if (wasInPip.value) {
             wasInPip.value = false
             mini = false
+        }
+    }
+    // The floating window's controls rest after a moment, as the film
+    // window's do; a tap on the window calls them back.
+    LaunchedEffect(mini, miniControls) {
+        if (mini && miniControls) {
+            delay(2600)
+            miniControls = false
         }
     }
     // While the system window is up, keep its middle button honest: it shows
@@ -874,6 +902,31 @@ fun LivePlayerScreen(
                             while (true) {
                                 val e = awaitPointerEvent()
                                 if (e.changes.none { it.pressed }) break
+                            }
+                            return@awaitEachGesture
+                        }
+                        if (mini) {
+                            // THE WINDOW'S OWN TOUCH (the film window's
+                            // recipe): a tap calls the window's controls up;
+                            // drags belong to the window frame, which moves
+                            // the window - no slide, seek or hold is read here.
+                            var upX = down.position.x
+                            var upY = down.position.y
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                val ch = e.changes.firstOrNull { it.id == down.id }
+                                    ?: e.changes.firstOrNull()
+                                if (ch != null) {
+                                    upX = ch.position.x
+                                    upY = ch.position.y
+                                }
+                                if (e.changes.none { it.pressed }) break
+                            }
+                            val mdx = upX - down.position.x
+                            val mdy = upY - down.position.y
+                            val slopPx = viewConfiguration.touchSlop
+                            if (mdx * mdx + mdy * mdy < 4f * slopPx * slopPx) {
+                                miniControls = true
                             }
                             return@awaitEachGesture
                         }
@@ -1223,25 +1276,58 @@ fun LivePlayerScreen(
 
             // The mini window's own chrome: grow back, or close for good.
             if (mini && !inPip) {
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-                            .clickable { mini = false },
-                        contentAlignment = Alignment.Center,
-                    ) { LiveIconFullscreen(15.dp, Color.White) }
-                    Box(
-                        Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-                            .clickable { exitPlayer() },
-                        contentAlignment = Alignment.Center,
-                    ) { IconClose(12.dp, Color.White) }
-                }
                 if (buffering) {
                     CircularProgressIndicator(
-                        color = Color.White, modifier = Modifier.size(26.dp).align(Alignment.Center), strokeWidth = 2.5.dp,
+                        color = Color.White, modifier = Modifier.size(18.dp).align(Alignment.Center), strokeWidth = 2.dp,
                     )
+                }
+                if (miniControls) {
+                    // THE SAME WINDOW, DRAWN TO MATCH (owner, 2026-11-23 -
+                    // the film window's own recipe, Stages.MiniWindow): the
+                    // platform's 20% scrim over the picture, the same three
+                    // round controls the outside window carries - back 10,
+                    // play/pause, forward 10 - at the bottom centre, expand
+                    // top-left, close top-right. Live's window used to carry
+                    // only expand and close in a top row: two windows, two
+                    // kinds - the very thing he laughed at.
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.20f)))
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LiveMiniControl(26.dp, onClick = { nudgeLive(-10_000L) }) {
+                            IconSkip(15.dp, back = true)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        LiveMiniControl(30.dp, onClick = { togglePlay() }) {
+                            if (isPlaying) LiveIconPause(15.dp, Color.White) else LiveIconPlay(15.dp, Color.White)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        LiveMiniControl(26.dp, onClick = { nudgeLive(10_000L) }) {
+                            IconSkip(15.dp, back = false)
+                        }
+                    }
+                    Box(Modifier.align(Alignment.TopStart).padding(3.dp)) {
+                        LiveMiniControl(24.dp, onClick = { mini = false }) {
+                            LiveIconFullscreen(12.dp, Color.White)
+                        }
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
+                        LiveMiniControl(24.dp, onClick = { exitPlayer() }) {
+                            IconClose(12.dp, Color.White)
+                        }
+                    }
+                }
+                // A hairline of progress, as the film window draws - a
+                // seekable stream only; a plain live edge has no fraction.
+                if (seekable && durationMs > 0) {
+                    val f = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    Box(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp)
+                            .background(Color.White.copy(alpha = 0.25f)),
+                    ) {
+                        Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(MhRed))
+                    }
                 }
             }
 
@@ -1549,7 +1635,16 @@ fun LivePlayerScreen(
     // mode the page under it is not drawn at all (the window floats over the
     // app at the root, LiveHost) and the root draws no background, so the
     // app beneath stays visible and usable around the window.
-    Box(Modifier.fillMaxSize().then(if (mini) Modifier else Modifier.background(MhBg))) {
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (mini) Modifier else Modifier.background(MhBg))) {
+        // The floating window is the OUTSIDE window's size on this phone
+        // (Pip.windowSizeDp - the film window's own measure), so a match is
+        // one shape inside the app and the same shape outside it. It used to
+        // be a fixed 216dp wide: another size, another kind.
+        val winDensity = LocalDensity.current
+        val winConf = LocalConfiguration.current
+        val (miniW, miniH) = Pip.windowSizeDp(videoAspect, winConf.screenWidthDp, winConf.screenHeightDp)
+        val miniMaxX = with(winDensity) { (maxWidth - miniW.dp - 12.dp).toPx() }.coerceAtLeast(0f)
+        val miniMaxY = with(winDensity) { (maxHeight - miniH.dp - bottomInset - 12.dp).toPx() }.coerceAtLeast(0f)
         if (!fullscreen && !inPip && !mini) {
         Column(Modifier.fillMaxSize().padding(top = topInset)) {
             // The picture's place in the page, reserved: the picture itself is
@@ -1842,11 +1937,27 @@ fun LivePlayerScreen(
         VideoArea(
             when {
                 fullscreen || inPip -> Modifier.fillMaxSize()
-                mini -> Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = bottomInset + 12.dp)
-                    .width(216.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                mini -> Modifier
+                    .offset {
+                        IntOffset(
+                            (miniDragX ?: miniMaxX).coerceIn(0f, miniMaxX).roundToInt(),
+                            (miniDragY ?: miniMaxY).coerceIn(0f, miniMaxY).roundToInt(),
+                        )
+                    }
+                    .size(miniW.dp, miniH.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .pointerInput(miniMaxX, miniMaxY) {
+                        detectDragGestures(
+                            onDragStart = {
+                                if (miniDragX == null) miniDragX = miniMaxX
+                                if (miniDragY == null) miniDragY = miniMaxY
+                            },
+                        ) { change, drag ->
+                            change.consume()
+                            miniDragX = ((miniDragX ?: miniMaxX) + drag.x).coerceIn(0f, miniMaxX)
+                            miniDragY = ((miniDragY ?: miniMaxY) + drag.y).coerceIn(0f, miniMaxY)
+                        }
+                    }
                 else -> Modifier.align(Alignment.TopStart).padding(top = topInset)
                     .fillMaxWidth().aspectRatio(16f / 9f)
             }
@@ -2025,6 +2136,21 @@ private fun TvLogoBox(ch: TvChannel, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/** One round control on the floating window - the film window's own
+ * recipe (Stages.RoundControl): a black 45% circle. */
+@Composable
+private fun LiveMiniControl(
+    size: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /** One cell of the channel grid under a Live TV player - the SAME card as
