@@ -221,6 +221,13 @@ data class TvChannel(
     val logo: String? = null,
     /** The source flags the channel down; it stays listed (owner: replacements come by his word). */
     val down: Boolean = false,
+    /**
+     * The source's premium-tier flag. Its own word for the tier NEVER appears
+     * in this app (owner, 2026-11-23): where a label is shown it is the app's
+     * own "VIP", and the flag changes nothing about playback — a channel that
+     * plays in the source's app plays here, flagged or not.
+     */
+    val plus: Boolean = false,
     val servers: List<TvServer> = emptyList(),
 ) {
     val sid: String get() = (id as? JsonPrimitive)?.contentOrNull ?: ""

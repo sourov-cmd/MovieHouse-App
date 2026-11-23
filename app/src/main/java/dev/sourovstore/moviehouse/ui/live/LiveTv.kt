@@ -461,8 +461,17 @@ private fun TvChannelCard(ch: TvChannel, number: Int, onClick: () -> Unit) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (ch.down) {
-            Text("Down", color = MhTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        // The source's premium tier under the app's own name (owner,
+        // 2026-11-23): the card says VIP — never the source's Paid/Plus word.
+        if (ch.plus || ch.down) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (ch.plus) {
+                    Text("VIP", color = TvAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                }
+                if (ch.down) {
+                    Text("Down", color = MhTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

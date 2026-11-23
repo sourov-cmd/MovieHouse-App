@@ -782,7 +782,12 @@ fun LivePlayerScreen(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (Pip.active) return@awaitEachGesture
                         if (locked) {
-                            waitForUpOrCancellation()
+                            // Swallow the whole touch — a locked player
+                            // answers nothing, not even a tap.
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                if (e.changes.none { it.pressed }) break
+                            }
                             return@awaitEachGesture
                         }
                         val sports = sportsRef.value
