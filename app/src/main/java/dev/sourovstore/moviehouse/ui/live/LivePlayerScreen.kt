@@ -29,8 +29,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -359,7 +361,11 @@ fun LivePlayerScreen(
         val list = serversRef.value.orEmpty()
         val cur = selectedRef.value ?: return
         triedState.value.add(cur)
-        val next = list.indices.firstOrNull { it !in triedState.value }
+        // Forward from the failed one, wrapping to the top only after the
+        // rest have had their turn (owner, 2026-11-23): the old scan started
+        // at index 0 every time, so a failure on the second channel bounced
+        // straight back to the first instead of trying the next one.
+        val next = ((cur + 1 until list.size) + (0 until cur)).firstOrNull { it !in triedState.value }
         if (next != null) {
             switching = true
             selectedIdxState.value = next
@@ -680,6 +686,16 @@ fun LivePlayerScreen(
     // quality the source app's way, volume/brightness gestures, the coach ----
     var locked by remember { mutableStateOf(false) }
     var fitMode by remember { mutableStateOf(0) } // 0 Fit, 1 Zoom, 2 Stretch
+    // The resize button speaks (owner, 2026-11-23): a tap cycled Fit, Zoom,
+    // Stretch in silence and the viewer could not tell which one was on.
+    // The new mode's name floats at the centre for a moment, then goes.
+    var fitLabel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(fitLabel) {
+        if (fitLabel != null) {
+            delay(1300)
+            fitLabel = null
+        }
+    }
     var settingsOpen by remember { mutableStateOf(false) }
     var gestureLabel by remember { mutableStateOf<String?>(null) }
     var gestureValue by remember { mutableStateOf(0f) }
@@ -1084,11 +1100,23 @@ fun LivePlayerScreen(
                     Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CircularProgressIndicator(color = MhRed, modifier = Modifier.size(38.dp), strokeWidth = 3.dp)
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(38.dp), strokeWidth = 3.dp)
                     if (switching) {
                         Spacer(Modifier.height(10.dp))
                         Text("Switching channel…", color = Color.White, fontSize = 12.5.sp)
                     }
+                }
+            }
+
+            // The resize mode's name, centre screen, briefly (owner,
+            // 2026-11-23): Fit, Zoom or Stretch — whichever the tap landed on.
+            if (fitLabel != null && !inPip) {
+                Box(
+                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(fitLabel!!, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1197,7 +1225,7 @@ fun LivePlayerScreen(
                 }
                 if (buffering) {
                     CircularProgressIndicator(
-                        color = MhRed, modifier = Modifier.size(26.dp).align(Alignment.Center), strokeWidth = 2.5.dp,
+                        color = Color.White, modifier = Modifier.size(26.dp).align(Alignment.Center), strokeWidth = 2.5.dp,
                     )
                 }
             }
@@ -1294,16 +1322,28 @@ fun LivePlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        // Resize — cycles Fit → Zoom → Stretch in place.
+                        // Resize — cycles Fit, Zoom, Stretch in place, and
+                        // names the mode it landed on (owner, 2026-11-23).
                         Box(
                             Modifier.padding(horizontal = 5.dp).size(30.dp)
-                                .clickable { fitMode = (fitMode + 1) % 3 },
+                                .clickable {
+                                    fitMode = (fitMode + 1) % 3
+                                    fitLabel = listOf("Fit", "Zoom", "Stretch")[fitMode]
+                                },
                             contentAlignment = Alignment.Center,
                         ) { LiveIconResize(23.dp, Color.White) }
                         // The mini window — in-app, never the system window.
+                        // From fullscreen it steps down first (owner,
+                        // 2026-11-23): mini was set while the fullscreen
+                        // layout still won, so the tap looked dead on TV and
+                        // painted mini chrome over the fullscreen picture on
+                        // Sports.
                         Box(
                             Modifier.padding(horizontal = 5.dp).size(30.dp)
-                                .clickable { mini = true },
+                                .clickable {
+                                    if (fullscreen) fullscreen = false
+                                    mini = true
+                                },
                             contentAlignment = Alignment.Center,
                         ) { LiveIconPip(23.dp, Color.White) }
                         if (presetServers != null) {
@@ -1484,31 +1524,22 @@ fun LivePlayerScreen(
         }
     }
 
-    if (fullscreen || inPip) {
-        VideoArea(Modifier.fillMaxSize())
-    } else if (mini) {
-        // THE MINI AT THE ROOT (owner, 2026-11-23): the player lives at the app
-        // root now (LiveHost), so the mini window floats over the app itself —
-        // the main Home included — and NOTHING of this page is drawn under it.
-        // The box draws no background and takes no taps outside the window, so
-        // the app beneath stays usable around the window.
-        Box(Modifier.fillMaxSize()) {
-            VideoArea(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = bottomInset + 12.dp)
-                    .width(216.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
-            )
-        }
-    } else {
-        Box(Modifier.fillMaxSize().background(MhBg)) {
+    // ONE PICTURE, ONE CALL SITE (owner, 2026-11-23): the picture used to be
+    // composed at three call sites - full screen, mini, and the page column -
+    // so every mode switch destroyed its SurfaceView and created a new one,
+    // and the stream loaded again from scratch on every switch: PiP to
+    // player, player to mini, mini to full screen. The picture is now
+    // composed ONCE, over the page; only its modifier changes with the mode,
+    // so the surface - and the playback - survives every switch. In mini
+    // mode the page under it is not drawn at all (the window floats over the
+    // app at the root, LiveHost) and the root draws no background, so the
+    // app beneath stays visible and usable around the window.
+    Box(Modifier.fillMaxSize().then(if (mini) Modifier else Modifier.background(MhBg))) {
+        if (!fullscreen && !inPip && !mini) {
         Column(Modifier.fillMaxSize().padding(top = topInset)) {
-            // The picture first — directly under the status bar, no header above it.
-            // In mini mode the picture leaves the column and floats (below).
-            if (!mini) {
-                VideoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-            }
+            // The picture's place in the page, reserved: the picture itself is
+            // composed once, over exactly this space, at the end of the root.
+            Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
 
             // Channel chips under the picture: switch mid-play without leaving
             // the page. SPORTS ONLY (owner, 2026-11-23): the TV player showed
@@ -1540,7 +1571,7 @@ fun LivePlayerScreen(
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) { Text("Retry", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold) }
                     } else {
-                        CircularProgressIndicator(color = MhRed, modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
                         Text("Loading channels…", color = MhTextSecondary, fontSize = 13.sp)
                     }
@@ -1793,6 +1824,47 @@ fun LivePlayerScreen(
             }
         }
         }
+        VideoArea(
+            when {
+                fullscreen || inPip -> Modifier.fillMaxSize()
+                mini -> Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = bottomInset + 12.dp)
+                    .width(216.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                else -> Modifier.align(Alignment.TopStart).padding(top = topInset)
+                    .fillMaxWidth().aspectRatio(16f / 9f)
+            }
+        )
+        // The gesture coach lives INSIDE the picture (owner, 2026-11-23):
+        // it used to overlay the whole screen, so the hand performed over
+        // the page around the small player too. Bounded to the picture's own
+        // bounds in every mode - the small picture when small, the full
+        // screen when full screen.
+        if (liveCoachStep >= 0 && !inPip && !mini) {
+            Box(
+                if (fullscreen) Modifier.fillMaxSize()
+                else Modifier.align(Alignment.TopStart).padding(top = topInset)
+                    .fillMaxWidth().aspectRatio(16f / 9f),
+            ) {
+                val tips = liveCoachTips(sports = presetServers == null)
+                val tip = tips[liveCoachStep.coerceIn(0, tips.lastIndex)]
+                CoachOverlayContent(
+                    tip = tip,
+                    step = liveCoachStep.coerceIn(0, tips.lastIndex),
+                    total = tips.size,
+                    progress = rememberCoachProgress(tip.gesture),
+                ) {
+                    if (liveCoachStep >= tips.lastIndex) {
+                        coachPrefs.edit().putBoolean("coach2_seen", true).apply()
+                        coachSeen = true
+                        liveCoachStep = -1
+                    } else {
+                        liveCoachStep += 1
+                    }
+                }
+            }
+        }
     }
 
     if (pickerOpen && servers != null && servers!!.size > 1) {
@@ -1830,29 +1902,8 @@ fun LivePlayerScreen(
         )
     }
 
-    // The first-time gesture coach (owner, 2026-11-23): the film player's
-    // own coach, not a text list - an animated hand performs each gesture on
-    // the picture itself, full screen, a tap moves to the next one. The old
-    // Live coach was a static icon-and-text list with a Got it button; he
-    // asked for the film treatment here too, with Live's own gesture set.
-    if (liveCoachStep >= 0 && !inPip) {
-        val tips = liveCoachTips(sports = presetServers == null)
-        val tip = tips[liveCoachStep.coerceIn(0, tips.lastIndex)]
-        CoachOverlayContent(
-            tip = tip,
-            step = liveCoachStep.coerceIn(0, tips.lastIndex),
-            total = tips.size,
-            progress = rememberCoachProgress(tip.gesture),
-        ) {
-            if (liveCoachStep >= tips.lastIndex) {
-                coachPrefs.edit().putBoolean("coach2_seen", true).apply()
-                coachSeen = true
-                liveCoachStep = -1
-            } else {
-                liveCoachStep += 1
-            }
-        }
-    }
+    // The gesture coach is composed with the picture, inside the root box
+    // above - never over the whole screen (owner, 2026-11-23).
 }
 
 /** The Live coach's pages: the gestures this player really has, in show order. */
@@ -1961,8 +2012,12 @@ private fun TvLogoBox(ch: TvChannel, modifier: Modifier = Modifier) {
     }
 }
 
-/** One cell of the channel grid under a Live TV player: the uniform tile,
- * then its number and name under it. The playing channel wears a red ring. */
+/** One cell of the channel grid under a Live TV player - the SAME card as
+ * the Live TV hub grid (owner, 2026-11-23: the player page kept the old
+ * light tile with the name under it while the hub got the new card, because
+ * the two grids were two different composables): a dark card, the logo on a
+ * fixed white stage inside it, the number and name inside the card under
+ * the stage. The playing channel wears a red ring. */
 @Composable
 private fun TvGridCell(
     ch: TvChannel,
@@ -1971,14 +2026,15 @@ private fun TvGridCell(
     fav: Boolean,
     onClick: () -> Unit,
 ) {
+    val dim = if (ch.down) 0.45f else 1f
     Column(
-        Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = ch.servers.isNotEmpty()) { onClick() },
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF131B2E))
+            .clickable(enabled = ch.servers.isNotEmpty()) { onClick() }
+            .then(if (current) Modifier.border(2.dp, MhRed, RoundedCornerShape(12.dp)) else Modifier)
+            .padding(start = 15.dp, end = 15.dp, top = 9.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).alpha(if (ch.down) 0.45f else 1f)
-                .then(if (current) Modifier.border(2.dp, MhRed, RoundedCornerShape(10.dp)) else Modifier),
-        ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(47f / 44f).alpha(dim)) {
             TvLogoBox(ch, Modifier.fillMaxSize())
             if (fav) {
                 Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
@@ -1986,16 +2042,23 @@ private fun TvGridCell(
                 }
             }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             "%02d. %s".format(number, ch.name),
-            color = if (ch.down) MhTextDim else Color.White,
-            fontSize = 10.5.sp, fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+            color = Color.White.copy(alpha = dim),
+            fontSize = 10.5.sp, fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (ch.down) {
-            Text("Down", color = MhTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        if (ch.plus || ch.down) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (ch.plus) {
+                    Text("VIP", color = MhRed, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                }
+                if (ch.down) {
+                    Text("Down", color = MhTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -2028,8 +2091,12 @@ private fun SelectTrackDialog(
     // sheet is the app's own surface now, like every other MovieHouse dialog.
     val accent = MhRed
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        // Capped and scrolling (owner, 2026-11-23): the plain column outgrew
+        // the short landscape screen in fullscreen and the OK row fell off
+        // the bottom. The sheet now stops at 470.dp, the track list scrolls
+        // inside it, and CANCEL / OK stay pinned where they can be reached.
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MhSurface)
+            Modifier.fillMaxWidth().heightIn(max = 470.dp).clip(RoundedCornerShape(14.dp)).background(MhSurface)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
             Text("Select Track", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -2054,6 +2121,7 @@ private fun SelectTrackDialog(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (tab == 0) {
                 TrackRow("None", vKey == "none", radio = true, accent = accent) { vKey = "none" }
                 TrackRow("Auto", vKey == "auto", radio = true, accent = accent) { vKey = "auto" }
@@ -2080,6 +2148,7 @@ private fun SelectTrackDialog(
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
+            }
             }
             if (showSpeed) {
                 Spacer(Modifier.height(14.dp))
