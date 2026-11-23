@@ -706,7 +706,7 @@ fun LivePlayerScreen(
     // mini: the window then floats over other pages, and Back belongs to the
     // page underneath (the hub's Back takes the viewer Home with the match
     // still playing — the owner's 1.2.62 complaint was the window DYING on
-    // that walk). The mini window's own ✕ still closes it, stopped.
+    // that walk). The mini window's own close button still closes it, stopped.
     fun handleBack() {
         when {
             fullscreen -> fullscreen = false

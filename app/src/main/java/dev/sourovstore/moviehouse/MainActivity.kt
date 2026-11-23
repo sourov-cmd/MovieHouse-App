@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Keep the middle button showing what the film is doing while the window is open.
      *
-     * The window's own three buttons (⏪10 · ⏯ · ⏩10) come back as a broadcast, and the
+     * The window's own three buttons (back 10, play/pause, forward 10) come back as a broadcast, and the
      * receiver for it lives in [MovieHouseApp] — for the whole process, not for this
      * activity — because since 1.2.31 the window outlives this activity's visible life:
      * measured 2026-09-28, with the window over the launcher this activity is stopped, and
