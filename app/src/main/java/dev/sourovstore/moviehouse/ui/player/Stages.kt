@@ -704,7 +704,7 @@ fun MiniWindow(onOpen: () -> Unit) {
  * bottom row, because the platform's window is the one he calls perfect.
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.FloatingActions(
+fun androidx.compose.foundation.layout.BoxScope.FloatingActions(
     playing: Boolean,
     onBack10: () -> Unit,
     onToggle: () -> Unit,
