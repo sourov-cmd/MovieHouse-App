@@ -97,7 +97,7 @@ import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.IconMute
 import dev.sourovstore.moviehouse.ui.common.IconShareNodes
-import dev.sourovstore.moviehouse.ui.common.IconSkip
+import dev.sourovstore.moviehouse.ui.player.FloatingActions
 import dev.sourovstore.moviehouse.ui.player.CoachGesture
 import dev.sourovstore.moviehouse.ui.player.CoachOverlayContent
 import dev.sourovstore.moviehouse.ui.player.CoachTip
@@ -1282,41 +1282,20 @@ fun LivePlayerScreen(
                     )
                 }
                 if (miniControls) {
-                    // THE SAME WINDOW, DRAWN TO MATCH (owner, 2026-11-23 -
-                    // the film window's own recipe, Stages.MiniWindow): the
-                    // platform's 20% scrim over the picture, the same three
-                    // round controls the outside window carries - back 10,
-                    // play/pause, forward 10 - at the bottom centre, expand
-                    // top-left, close top-right. Live's window used to carry
-                    // only expand and close in a top row: two windows, two
-                    // kinds - the very thing he laughed at.
-                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.20f)))
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LiveMiniControl(26.dp, onClick = { nudgeLive(-10_000L) }) {
-                            IconSkip(15.dp, back = true)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        LiveMiniControl(30.dp, onClick = { togglePlay() }) {
-                            if (isPlaying) LiveIconPause(15.dp, Color.White) else LiveIconPlay(15.dp, Color.White)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        LiveMiniControl(26.dp, onClick = { nudgeLive(10_000L) }) {
-                            IconSkip(15.dp, back = false)
-                        }
-                    }
-                    Box(Modifier.align(Alignment.TopStart).padding(3.dp)) {
-                        LiveMiniControl(24.dp, onClick = { mini = false }) {
-                            LiveIconFullscreen(12.dp, Color.White)
-                        }
-                    }
-                    Box(Modifier.align(Alignment.TopEnd).padding(3.dp)) {
-                        LiveMiniControl(24.dp, onClick = { exitPlayer() }) {
-                            IconClose(12.dp, Color.White)
-                        }
-                    }
+                    // THE FILM WINDOW'S OWN CHROME - Stages.FloatingActions
+                    // itself, not a copy drawn to look like it (owner,
+                    // 2026-11-24). The very composable the Movie/Series
+                    // floating window renders - its 20% scrim, its three
+                    // round controls, expand top-left, close top-right -
+                    // fed here with Live's own player.
+                    FloatingActions(
+                        playing = isPlaying,
+                        onBack10 = { nudgeLive(-10_000L) },
+                        onToggle = { togglePlay() },
+                        onForward10 = { nudgeLive(10_000L) },
+                        onExpand = { mini = false },
+                        onClose = { exitPlayer() },
+                    )
                 }
                 // A hairline of progress, as the film window draws - a
                 // seekable stream only; a plain live edge has no fraction.
@@ -2136,21 +2115,6 @@ private fun TvLogoBox(ch: TvChannel, modifier: Modifier = Modifier) {
             )
         }
     }
-}
-
-/** One round control on the floating window - the film window's own
- * recipe (Stages.RoundControl): a black 45% circle. */
-@Composable
-private fun LiveMiniControl(
-    size: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) { content() }
 }
 
 /** One cell of the channel grid under a Live TV player - the SAME card as
