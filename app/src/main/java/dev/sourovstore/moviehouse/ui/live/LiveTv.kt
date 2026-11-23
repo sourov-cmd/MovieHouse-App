@@ -430,13 +430,22 @@ private fun TvChannelCard(ch: TvChannel, number: Int, onClick: () -> Unit) {
     var logoFailed by remember(ch.sid) { mutableStateOf(false) }
     val dim = if (ch.down) 0.45f else 1f
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = ch.servers.isNotEmpty()) { onClick() },
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TvCard)
+            .clickable(enabled = ch.servers.isNotEmpty()) { onClick() }
+            .padding(start = 15.dp, end = 15.dp, top = 9.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // THE STAGE (measured from the source app's own grid, owner,
+        // 2026-11-23): every logo, whatever its own shape, is presented on
+        // the same fixed white stage - about 60 percent of the card width,
+        // 47:44 - inside a dark card, with the name inside the card under
+        // the stage. The old card let the logo fill a square tile edge to
+        // edge, so a logo with a baked-in background bled to the edges and
+        // a padded one floated small; the grid read uneven though every
+        // tile was the same size.
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).alpha(dim)
-                .clip(RoundedCornerShape(10.dp)).background(Color(0xFFF2F3F5)),
+            Modifier.fillMaxWidth().aspectRatio(47f / 44f).alpha(dim)
+                .clip(RoundedCornerShape(8.dp)).background(Color(0xFFF2F3F5)),
             contentAlignment = Alignment.Center,
         ) {
             val logo = ch.logo
@@ -445,7 +454,7 @@ private fun TvChannelCard(ch: TvChannel, number: Int, onClick: () -> Unit) {
                     model = logo, contentDescription = null,
                     contentScale = ContentScale.Fit,
                     onError = { logoFailed = true },
-                    modifier = Modifier.fillMaxSize().padding(6.dp),
+                    modifier = Modifier.fillMaxSize().padding(5.dp),
                 )
             } else {
                 Text(
@@ -454,7 +463,7 @@ private fun TvChannelCard(ch: TvChannel, number: Int, onClick: () -> Unit) {
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             "%02d. %s".format(number, ch.name),
             color = Color.White.copy(alpha = dim), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
