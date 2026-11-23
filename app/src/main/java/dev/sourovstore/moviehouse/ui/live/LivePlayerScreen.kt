@@ -291,14 +291,6 @@ fun LivePlayerScreen(
     // ---- the player, rebuilt for each channel ----
     val playerState = remember { mutableStateOf<ExoPlayer?>(null) }
     var player by playerState
-    /** The floating window's steppers: ten seconds inside the measured
-     * window, nowhere else - a plain live edge has nothing to step in. */
-    fun nudgeLive(deltaMs: Long) {
-        val p = playerState.value ?: return
-        if (!seekable || durationMs <= 0) return
-        p.seekTo((p.currentPosition + deltaMs).coerceIn(0L, durationMs))
-    }
-
     fun togglePlay() {
         val p = playerState.value ?: return
         if (p.isPlaying) p.pause() else p.play()
@@ -346,6 +338,14 @@ fun LivePlayerScreen(
     // fall back to plain live on their own, and playback is never touched.
     var seekable by remember { mutableStateOf(false) }
     var durationMs by remember { mutableStateOf(0L) }
+
+    /** The floating window's steppers: ten seconds inside the measured
+     * window, nowhere else - a plain live edge has nothing to step in. */
+    fun nudgeLive(deltaMs: Long) {
+        val p = playerState.value ?: return
+        if (!seekable || durationMs <= 0) return
+        p.seekTo((p.currentPosition + deltaMs).coerceIn(0L, durationMs))
+    }
     var positionMs by remember { mutableStateOf(0L) }
     var behindMs by remember { mutableStateOf(0L) }
     var speed by remember { mutableStateOf(1f) }
