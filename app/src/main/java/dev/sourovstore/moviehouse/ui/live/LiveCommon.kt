@@ -55,6 +55,7 @@ import dev.sourovstore.moviehouse.data.liveTimeText
 import dev.sourovstore.moviehouse.ui.common.IconBell
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
@@ -384,9 +385,12 @@ fun ChannelPickerDialog(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // MovieHouse's own colours throughout (owner, 2026-11-23): the sheet,
+    // the rows and the channel marks wear the app's surface, card and brand
+    // red — never the source app's navy or its per-channel colours.
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141C30),
+        containerColor = MhSurface,
         title = {
             Column {
                 Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -399,12 +403,12 @@ fun ChannelPickerDialog(
                 servers.forEachIndexed { i, s ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-                            .background(if (i == current) MhRed.copy(alpha = 0.14f) else Color(0xFF0D1424))
+                            .background(if (i == current) MhRed.copy(alpha = 0.14f) else MhCard)
                             .clickable { onPick(i) }
                             .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(liveColor(s.color)))
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(MhRed))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             s.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -412,8 +416,8 @@ fun ChannelPickerDialog(
                         )
                         if (s.tag.isNotBlank()) {
                             Spacer(Modifier.width(8.dp))
-                            Box(Modifier.clip(RoundedCornerShape(4.dp)).background(liveColor(s.color).copy(alpha = 0.18f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                Text(s.tag, color = liveColor(s.color), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Box(Modifier.clip(RoundedCornerShape(4.dp)).background(MhRed).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                Text(s.tag, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         if (i == current) {
@@ -435,7 +439,7 @@ fun ChannelPickerDialog(
 @Composable
 fun LiveLoading(label: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator(color = MhRed, modifier = Modifier.size(34.dp), strokeWidth = 3.dp)
+        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(34.dp), strokeWidth = 3.dp)
         if (label.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
             Text(label, color = MhTextSecondary, fontSize = 12.5.sp)
