@@ -400,6 +400,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        // The crash trap first (owner, 2026-11-24): if the last run died, its
+        // stack is already on disk - send it home before anything else, and
+        // arm the trap for this run.
+        CrashTrap.install(applicationContext)
+        CrashTrap.flush(applicationContext)
         readIntent(intent)
         Settings.init(applicationContext)
         // The saved recipe, so the first frame of home is already the right home — no
