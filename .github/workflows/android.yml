@@ -15,6 +15,10 @@ on:
         description: "Also run the emulator screenshot walk (ops/emu_drive.sh)"
         type: boolean
         default: false
+      walk:
+        description: "Walk script in ops/ to run when emu_check is on"
+        type: string
+        default: "emu_drive.sh"
 
 permissions:
   contents: write
@@ -363,7 +367,7 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: bash ops/emu_drive.sh
+          script: bash ops/${{ inputs.walk }}
           pre-emulator-launch-script: |
             grep -i 'partition' "$HOME/.android/avd/test.avd/config.ini" || true
             sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=2048M/' "$HOME/.android/avd/test.avd/config.ini"
