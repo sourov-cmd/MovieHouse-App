@@ -146,7 +146,7 @@ fun LiveHubScreen(
                     "finished" to events.count { it.statusAt(now) == "finished" },
                 )
                 val catCounts = events.groupingBy { it.category }.eachCount()
-                val cats = listOf("") + catCounts.keys.sortedByDescending { catCounts[it] }
+                val cats = listOf("") + catCounts.keys.filter { it.isNotBlank() }.sortedByDescending { catCounts[it] }
                 // Category icon row
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
