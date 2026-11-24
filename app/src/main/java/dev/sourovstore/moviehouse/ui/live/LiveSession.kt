@@ -5,6 +5,7 @@ import android.view.SurfaceView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -20,6 +21,7 @@ import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.sourovstore.moviehouse.data.LiveServer
+import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
 import kotlinx.coroutines.CoroutineScope
@@ -244,7 +246,20 @@ object LiveSession {
             drm = d
             msFactory.setDrmSessionManagerProvider { d }
         }
-        val p = ExoPlayer.Builder(appCtx).setMediaSourceFactory(msFactory).build()
+        val p = ExoPlayer.Builder(appCtx).setMediaSourceFactory(msFactory)
+            // The film player's own audio manners (owner, 2026-11-25):
+            // audio focus held while it plays, and a pause when the
+            // headphones come out. Live never asked for focus before, so
+            // nothing anywhere paused it — or paused for it.
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
         p.addListener(listener)
         p.setMediaItem(
             MediaItem.Builder()
@@ -282,7 +297,16 @@ object LiveSession {
             }
         }
 
-        override fun onIsPlayingChanged(on: Boolean) { isPlaying = on }
+        override fun onIsPlayingChanged(on: Boolean) {
+            isPlaying = on
+            // ONE SOUND AT A TIME (owner, 2026-11-25, his choice): the
+            // moment a match or channel starts sounding, the film pauses
+            // — the house rule Clips already lived by (PlaybackHost's
+            // pauseForClip), now kept between the two players both ways.
+            // Paused, never closed: each keeps its place and resumes
+            // where it left off when the viewer presses play again.
+            if (on) PlaybackHost.pauseForLive()
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             // No internet is not a dead channel (owner, 2026-11-22).
@@ -384,6 +408,13 @@ object LiveSession {
         player = null
         runCatching { drm?.release() }
         drm = null
+    }
+
+    /** The film started: Live pauses and keeps its place (the other
+     * half of one sound at a time — see the listener above). */
+    fun pauseForFilm() {
+        val p = player ?: return
+        if (p.isPlaying || p.playWhenReady) p.pause()
     }
 
     /** The session ends: window closed, page left for good. */
