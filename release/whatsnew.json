@@ -1,5 +1,5 @@
 {
- "_comment": "MovieHouse — what changed, per release. The app reads the copy of this file in the public repo sourov-cmd/moviehouse-releases (raw.githubusercontent), because the app's own repo is private. COPY RULES (owner, 2026-09-08): this page is read by real users, so write like a product, not like a changelog to the developer — no internal words (admin, endpoint, fallback), no confessing old bugs, no Bengali (the whole app UI is English), one benefit per line, present tense. Update this file, mirror it to the public repo, and keep app_config.release_notes in the same voice.",
+ "_comment": "MovieHouse — what changed, per release. The app reads the copy of this file in the public repo sourov-cmd/moviehouse-releases (raw.githubusercontent), because the app's own repo is private. COPY RULES (owner, 2026-09-08): this page is read by real users, so write like a product, not like a changelog to the developer — no internal words (admin, endpoint, fallback), no confessing old bugs, no Bengali in the English points (the whole app UI is English) — since 1.2.70 each release ALSO carries highlightsBn, the same points in Bangla, for the update page's Bangla tab (owner's order, 2026-11-25; that tab is the one exception), one benefit per line, present tense. Update this file, mirror it to the public repo, and keep app_config.release_notes in the same voice.",
  "baseUrl": "https://raw.githubusercontent.com/sourov-cmd/moviehouse-releases/main/shots",
  "support": {
   "telegram": "https://t.me/moviehouse_release",
@@ -10,6 +10,63 @@
   "website": "https://moviehouse.bond"
  },
  "releases": [
+  {
+   "versionCode": 92,
+   "versionName": "1.2.70",
+   "date": "2026-11-25",
+   "highlights": [
+    {
+     "title": "Highlights play like recordings",
+     "body": "A finished match's highlights now start at the beginning and scrub like any recording — no live badge, and no Go Live over a video that already ended."
+    },
+    {
+     "title": "Settings that always fit",
+     "body": "The player's track sheet keeps its OK and Cancel in view on every screen — tall, wide, and everywhere in between."
+    },
+    {
+     "title": "A line that shows the way",
+     "body": "Long lists and sheets carry a slim scroll line at the edge, so you can see there is more below, and where you are in it."
+    },
+    {
+     "title": "One sound at a time",
+     "body": "Start a match and the film pauses; start a film and the match pauses. Two pictures never talk over each other, and each one keeps its place."
+    },
+    {
+     "title": "A clearer progress line",
+     "body": "The player's clocks get room to breathe — the position and the duration never crowd the ends of the line again."
+    },
+    {
+     "title": "Bangla on the update page",
+     "body": "What is new now arrives in Bangla and English — the Bangla tab is selected first, with a scroll line to read it all."
+    }
+   ],
+   "highlightsBn": [
+    {
+     "title": "হাইলাইটস এখন রেকর্ডিংয়ের মতো",
+     "body": "শেষ হয়ে যাওয়া ম্যাচের হাইলাইটস এখন শুরু থেকে চলে আর রেকর্ডিংয়ের মতো টেনে দেখা যায় — লাইভ ব্যাজ নেই, শেষ হয়ে যাওয়া ভিডিওতে Go Live-ও নেই।"
+    },
+    {
+     "title": "সব পর্দায় পুরো সেটিংস",
+     "body": "প্লেয়ারের ট্র্যাক শিটে OK আর Cancel এখন সব পর্দায় দেখা যায় — লম্বা, চওড়া, যেমন পর্দাই হোক।"
+    },
+    {
+     "title": "স্ক্রলের দাগ",
+     "body": "লম্বা তালিকা আর শিটের ধারে এখন সরু একটা দাগ থাকে — নিচে আরো আছে কিনা, আর আপনি তালিকার কোথায় আছেন, দেখেই বোঝা যায়।"
+    },
+    {
+     "title": "একসাথে একটাই শব্দ",
+     "body": "ম্যাচ চালালে সিনেমা থেমে থাকে, সিনেমা চালালে ম্যাচ থেমে থাকে — দুটো ছবি কখনো একসাথে কথা বলে না, আর প্রতিটা তার জায়গা ধরে রাখে।"
+    },
+    {
+     "title": "পরিষ্কার প্রোগ্রেস লাইন",
+     "body": "প্লেয়ারের সময়ের সংখ্যাগুলো এখন লাইনের দুই মাথায় জায়গা পায় — প্রোগ্রেসের সাথে ঠেলাঠেলি নেই।"
+    },
+    {
+     "title": "আপডেটের পাতায় বাংলা",
+     "body": "কী নতুন এলো এখন বাংলা আর English দুই ভাষাতেই পড়া যায় — বাংলার ট্যাবটাই আগে খোলা থাকে, আর পড়ার জন্য স্ক্রলের দাগও আছে।"
+    }
+   ]
+  },
   {
    "versionCode": 91,
    "versionName": "1.2.69",
