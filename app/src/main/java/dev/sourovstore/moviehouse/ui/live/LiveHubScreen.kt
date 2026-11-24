@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -65,6 +66,7 @@ fun LiveHubScreen(
     val state = rememberLiveFeed()
     val feed = state.feed
     val now = rememberLiveNow()
+    val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 Sports, 1 Highlights, 2 TV
     var filter by rememberSaveable { mutableStateOf("all") }
     var category by rememberSaveable { mutableStateOf("") }
@@ -108,7 +110,7 @@ fun LiveHubScreen(
 
         when {
             tab == 2 -> {
-                LiveTvSection(Modifier.weight(1f)) { LiveHost.openTv(it) }
+                LiveTvSection(Modifier.weight(1f)) { LiveHost.openTv(context, it) }
             }
             state.loading && feed == null -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
