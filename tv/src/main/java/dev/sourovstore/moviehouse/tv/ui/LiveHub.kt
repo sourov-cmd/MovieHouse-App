@@ -286,17 +286,17 @@ private fun TvTab(
         Spacer(Modifier.height(16.dp))
         if (shown.isEmpty()) {
             CenterMessage("No channels here right now.")
-            return
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(5),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 40.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(shown, key = { it.sid }) { ch ->
-                TvChannelCard(ch) { onChannel(ch, src.channels) }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(bottom = 40.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(shown, key = { it.sid }) { ch ->
+                    TvChannelCard(ch) { onChannel(ch, src.channels) }
+                }
             }
         }
     }
