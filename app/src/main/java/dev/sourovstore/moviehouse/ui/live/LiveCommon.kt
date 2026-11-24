@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import dev.sourovstore.moviehouse.data.liveDateText
 import dev.sourovstore.moviehouse.data.liveStartsInText
 import dev.sourovstore.moviehouse.data.liveTimeText
 import dev.sourovstore.moviehouse.ui.common.IconBell
+import dev.sourovstore.moviehouse.ui.common.LazyListScrollbar
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
@@ -404,12 +406,21 @@ fun ChannelPickerDialog(
         sheetState = sheetState,
         containerColor = MhSurface,
     ) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
+        // Capped by the height the sheet is actually given (owner,
+        // 2026-11-25): lying down in full screen the old fixed shape could
+        // push its Close row off the bottom, exactly as the track sheet
+        // did. The list takes the room that is left, and carries the
+        // scroll line at its right edge so the viewer can see it goes on.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cap = if (maxHeight < 500.dp) maxHeight else 560.dp
+            Column(Modifier.padding(horizontal = 20.dp).heightIn(max = cap)) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text("Multiple streams available — pick a channel", color = MhTextSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(12.dp))
-            LazyColumn(Modifier.heightIn(max = 352.dp)) {
+            val listState = rememberLazyListState()
+            Box(Modifier.weight(1f, fill = false)) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 352.dp)) {
                 itemsIndexed(servers, key = { i, _ -> i }) { i, s ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
@@ -438,10 +449,16 @@ fun ChannelPickerDialog(
                     Spacer(Modifier.height(7.dp))
                 }
             }
+            LazyListScrollbar(
+                listState,
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp),
+            )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("Close", color = MhTextSecondary) }
             }
             Spacer(Modifier.height(6.dp))
+            }
         }
     }
 }
