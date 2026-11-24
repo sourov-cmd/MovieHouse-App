@@ -33,10 +33,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,6 +97,7 @@ import dev.sourovstore.moviehouse.data.liveTimeText
 import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.IconMute
+import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.common.IconShareNodes
 import dev.sourovstore.moviehouse.ui.player.FloatingActions
 import dev.sourovstore.moviehouse.ui.player.CoachGesture
@@ -620,6 +622,15 @@ fun LivePlayerScreen(
         val act = activity
         if (act == null || !WatchWindow.platformWindow(act) || !Pip.enter(act, videoAspect)) {
             mini = true
+        } else {
+            // Back is "into the app", not "out of it" (owner, 2026-11-24,
+            // his 1.2.67 test): a page last expanded from a window over
+            // the launcher has the launcher under it, so the float landed
+            // outside the app and the in-app behaviour never came back.
+            // The film watch page restores home under its window on this
+            // same step (Watch.homeToFront); Live does the same now.
+            // Home's own float never comes through here.
+            LiveHost.homeToFront(act)
         }
     }
 
@@ -1944,10 +1955,9 @@ private fun TvLogoBox(ch: TvChannel, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize().padding(5.dp),
             )
         } else {
-            Text(
-                ch.name.take(1).uppercase(), color = Color(0xFF5A6376),
-                fontSize = 16.sp, fontWeight = FontWeight.Black,
-            )
+            // No logo of its own (or one that failed to load): OUR logo
+            // stands in, never a bare letter (owner, 2026-11-24).
+            MhLogo(28.dp)
         }
     }
 }
@@ -2030,14 +2040,19 @@ private fun SelectTrackDialog(
     // the source app's cyan and navy — the accent is the brand red and the
     // sheet is the app's own surface now, like every other MovieHouse dialog.
     val accent = MhRed
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        // Capped and scrolling (owner, 2026-11-23): the plain column outgrew
-        // the short landscape screen in fullscreen and the OK row fell off
-        // the bottom. The sheet now stops at 470.dp, the track list scrolls
-        // inside it, and CANCEL / OK stay pinned where they can be reached.
+    // A BOTTOM SHEET NOW (owner, 2026-11-24, his 1.2.67 test): like the
+    // channel picker, this leaves the centred dialog behind — it rises
+    // from the bottom instead of covering the screen, the track list
+    // stops at a cap with a row cut mid-way so the viewer can see the
+    // list goes on, and CANCEL / OK stay pinned under it.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MhSurface,
+    ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 470.dp).clip(RoundedCornerShape(14.dp)).background(MhSurface)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+            Modifier.padding(horizontal = 20.dp),
         ) {
             Text("Select Track", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
@@ -2061,7 +2076,7 @@ private fun SelectTrackDialog(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
             if (tab == 0) {
                 TrackRow("None", vKey == "none", radio = true, accent = accent) { vKey = "none" }
                 TrackRow("Auto", vKey == "auto", radio = true, accent = accent) { vKey = "auto" }
@@ -2123,6 +2138,7 @@ private fun SelectTrackDialog(
                     Text("OK", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
