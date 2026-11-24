@@ -53,6 +53,7 @@ object TvIcons {
     val NavLibrary = line("nav-library", "M12,3.5L3.8,7.8h16.4z", "M6.2,10.3v7", "M10,10.3v7", "M14,10.3v7", "M17.8,10.3v7", "M4,20.5h16.5")
     val NavHistory = line("nav-history", "M4.2,13a8,8 0 1,0 2.2,-6.7", "M4.5,4v4h4", "M12,8v4.5l3,2")
     val NavNew = line("nav-new", "M6,16.5V11a6,6 0 0,1 12,0v5.5l1.5,1.5h-15z", "M10,20.5a2,2 0 0,0 4,0")
+    val NavLive = line("nav-live", "M12,12.1v0.1", "M9.4,14.6a3.6,3.6 0 0,1 0,-5.2", "M14.6,9.4a3.6,3.6 0 0,1 0,5.2", "M7,17a7.4,7.4 0 0,1 0,-10", "M17,7a7.4,7.4 0 0,1 0,10")
     val NavSettings = line(
         "nav-settings",
         "M4,7h9", "M17,7h3", "M15,4.8v4.4", "M4,17h3", "M11,17h9", "M9,14.8v4.4", "M4,12h5", "M13,12h7", "M11,9.8v4.4",
