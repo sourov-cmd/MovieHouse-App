@@ -1,7 +1,9 @@
 package dev.sourovstore.moviehouse.ui.live
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +87,35 @@ object LiveHost {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+
+    /**
+     * The app's own task (home) brought to the front, UNDER a window that
+     * is floating — the film watch page's own step (Watch.homeToFront),
+     * taken for Live after the owner's 1.2.67 test: Back from the player
+     * is "into the app", not "out of it". A page last expanded from a
+     * window over the launcher has the LAUNCHER under it, not home, so
+     * without this step the next Back / PiP-icon float lands outside the
+     * app and the in-app behaviour never comes back. Home's own float
+     * does NOT call this — over the launcher is where Home belongs.
+     */
+    internal fun homeToFront(context: Context) {
+        val moved = runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching false
+            val task = am.appTasks.firstOrNull {
+                val info = runCatching { it.taskInfo }.getOrNull() ?: return@firstOrNull false
+                val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.baseActivity else info.baseIntent.component
+                base?.className == dev.sourovstore.moviehouse.MainActivity::class.java.name
+            } ?: return@runCatching false
+            task.moveToFront()
+            true
+        }.getOrDefault(false)
+        if (!moved) runCatching {
+            context.startActivity(
+                Intent(context, dev.sourovstore.moviehouse.MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     fun openSports(context: Context, links: String, title: String, sub: String, logo: String?, startUtc: Long, endUtc: Long) {
