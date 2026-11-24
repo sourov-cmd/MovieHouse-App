@@ -174,6 +174,11 @@ class TvLivePlayback(
         if (p.isPlaying) p.pause() else p.play()
     }
 
+    /** Pause without failover or state games (the screen calls this when the TV goes Home). */
+    fun pause() {
+        player?.pause()
+    }
+
     fun seekBy(deltaMs: Long) {
         if (!vod) return
         val p = player ?: return
