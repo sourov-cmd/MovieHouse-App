@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.sourovstore.moviehouse.data.*
+import dev.sourovstore.moviehouse.ui.live.LiveSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -420,6 +421,11 @@ object PlaybackHost {
             playing = isPlaying
             // Background play on: the first sound of a film brings its notification up.
             if (isPlaying) appContext?.let { BackgroundPlay.onHostPlaying(it) }
+            // ONE SOUND AT A TIME (owner, 2026-11-25, his choice): a film
+            // starting pauses the Live match or channel, the mirror of
+            // LiveSession pausing this host when IT starts. Paused, never
+            // closed — the match keeps its place.
+            if (isPlaying) LiveSession.pauseForFilm()
         }
 
         /**
@@ -1049,6 +1055,20 @@ object PlaybackHost {
      * at a time"). Paused, not closed — the viewer's place is kept and the window stays, so
      * the film carries on from the same second when they press play again.
      */
+    /**
+     * A Live match or channel started playing: the film stops talking
+     * under it (owner, 2026-11-25 — one sound at a time, both ways).
+     * Paused, not closed — the viewer's place is kept, exactly like
+     * [pauseForClip].
+     */
+    fun pauseForLive() {
+        val p = exo ?: return
+        if (p.isPlaying || p.playWhenReady) {
+            p.pause()
+            saveProgress()
+        }
+    }
+
     fun pauseForClip() {
         val p = exo ?: return
         if (p.isPlaying || p.playWhenReady) {
