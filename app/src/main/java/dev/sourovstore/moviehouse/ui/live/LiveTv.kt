@@ -311,7 +311,7 @@ fun LiveTvSection(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(listOf("") + src.cats.map { it.id }, key = { it.ifBlank { "all" } }) { catId ->
+                    items(listOf("") + src.cats.map { it.id }.filter { it.isNotBlank() }, key = { it.ifBlank { "all" } }) { catId ->
                         val selected = category == catId
                         val name = if (catId.isBlank()) "All" else (src.cats.firstOrNull { it.id == catId }?.name ?: catId)
                         val n = if (catId.isBlank()) src.channels.size else (catCounts[catId] ?: 0)
