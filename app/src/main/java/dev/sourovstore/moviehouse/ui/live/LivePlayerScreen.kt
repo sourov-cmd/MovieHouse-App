@@ -1490,30 +1490,57 @@ fun LivePlayerScreen(
         // fully, so the page reports its state home at open and once
         // settled - the flags and the measured sizes. See LiveDiag.
         val diagContext = context
+        fun snap(phase: String) = dev.sourovstore.moviehouse.LiveDiag.report(
+            diagContext,
+            mapOf(
+                "kind" to if (feedEvent != null) "sports" else "tv",
+                "phase" to phase,
+                "mini" to mini,
+                "inPip" to Pip.active,
+                "fs" to fullscreen,
+                "hasEvent" to (feedEvent != null),
+                "preset" to (presetServers != null),
+                "servers" to (servers?.size ?: -1),
+                "sel" to (selectedIdx ?: -1),
+                "status" to status,
+                "pageW" to with(winDensity) { maxWidth.toPx() }.toInt(),
+                "pageH" to with(winDensity) { maxHeight.toPx() }.toInt(),
+                "colH" to pageColH,
+                "vidW" to boxW,
+                "vidH" to boxH,
+                "sibs" to tvChannels.size,
+            ),
+        )
         LaunchedEffect(Unit) {
-            fun snap(phase: String) = dev.sourovstore.moviehouse.LiveDiag.report(
-                diagContext,
-                mapOf(
-                    "kind" to if (feedEvent != null) "sports" else "tv",
-                    "phase" to phase,
-                    "mini" to mini,
-                    "inPip" to Pip.active,
-                    "fs" to fullscreen,
-                    "hasEvent" to (feedEvent != null),
-                    "preset" to (presetServers != null),
-                    "servers" to (servers?.size ?: -1),
-                    "sel" to (selectedIdx ?: -1),
-                    "status" to status,
-                    "pageW" to with(winDensity) { maxWidth.toPx() }.toInt(),
-                    "pageH" to with(winDensity) { maxHeight.toPx() }.toInt(),
-                    "colH" to pageColH,
-                    "vidW" to boxW,
-                    "vidH" to boxH,
-                ),
-            )
             snap("open")
             delay(6000)
             snap("settled")
+            delay(20000)
+            snap("late")
+        }
+        // The moments the first witness could not see (owner, 2026-11-25):
+        // his phone's open and settled reports are healthy, yet the page
+        // still draws black under the picture - so the page also reports
+        // the moment it comes back from the window and the moment it
+        // leaves fullscreen, with the sibling count that gates the grid
+        // below the picture.
+        val diagWasInPip = remember { mutableStateOf(false) }
+        LaunchedEffect(Pip.active) {
+            if (Pip.active) {
+                diagWasInPip.value = true
+            } else if (diagWasInPip.value) {
+                diagWasInPip.value = false
+                snap("pipback")
+            }
+        }
+        val diagWasFs = remember { mutableStateOf(false) }
+        LaunchedEffect(fullscreen) {
+            if (fullscreen) {
+                diagWasFs.value = true
+            } else if (diagWasFs.value) {
+                diagWasFs.value = false
+                snap("fsexit")
+            }
         }
         if (!mini) {
         Column(Modifier.fillMaxSize().padding(top = topInset).onSizeChanged { pageColH = it.height }) {
