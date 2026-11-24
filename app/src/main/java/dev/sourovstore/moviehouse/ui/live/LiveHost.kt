@@ -1,11 +1,15 @@
 package dev.sourovstore.moviehouse.ui.live
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import dev.sourovstore.moviehouse.data.liveServers
+import java.lang.ref.WeakReference
 
 /**
  * THE LIVE PLAYER'S HOME IS THE APP ROOT (owner, 2026-11-23)
@@ -48,12 +52,49 @@ object LiveHost {
     var target by mutableStateOf<LiveTarget?>(null)
         private set
 
-    fun openSports(links: String, title: String, sub: String, logo: String?, startUtc: Long, endUtc: Long) {
-        target = LiveTarget.Sports(links, title, sub, logo, startUtc, endUtc)
+    // THE PLAYER IS ITS OWN ACTIVITY NOW (owner, 2026-11-24 — the PiP
+    // round): like the film watch page (WatchActivity, 1.2.34), the Live
+    // player lives in LiveActivity, in its own task, and Back / Home float
+    // THAT activity into the platform's window — the same window inside
+    // the app and outside it, because there is only the one activity with
+    // the picture. The drawn mini survives only where no platform window
+    // can run. This host stays the in-process door: it holds the target
+    // and the one activity showing it.
+    private var activityRef: WeakReference<LiveActivity>? = null
+
+    internal fun register(a: LiveActivity) {
+        activityRef = WeakReference(a)
     }
 
-    fun openTv(t: TvPlayTarget) {
+    internal fun unregister(a: LiveActivity) {
+        if (activityRef?.get() === a) activityRef = null
+    }
+
+    internal fun activityAlive(): LiveActivity? =
+        activityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+
+    private fun present(context: Context) {
+        val alive = activityAlive()
+        if (alive === context) return // the player itself asked (a TV pick)
+        val intent = Intent(context, LiveActivity::class.java)
+        if (alive != null) {
+            // One player activity, ever: bring its task forward — the new
+            // target is state, and it recomposes onto it.
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        } else {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    fun openSports(context: Context, links: String, title: String, sub: String, logo: String?, startUtc: Long, endUtc: Long) {
+        target = LiveTarget.Sports(links, title, sub, logo, startUtc, endUtc)
+        present(context)
+    }
+
+    fun openTv(context: Context, t: TvPlayTarget) {
         target = LiveTarget.Tv(t)
+        present(context)
     }
 
     fun close() {
@@ -64,6 +105,7 @@ object LiveHost {
 /** The player itself, composed once at the app root by MainActivity. */
 @Composable
 fun LiveHostPlayer(topInset: Dp, bottomInset: Dp) {
+    val context = LocalContext.current
     when (val t = LiveHost.target) {
         null -> Unit
         is LiveTarget.Sports -> {
@@ -96,7 +138,7 @@ fun LiveHostPlayer(topInset: Dp, bottomInset: Dp) {
                 tvCurrentSid = target.channel.sid,
                 tvSourceLabel = target.sourceLabel,
                 tvCatNames = target.catNames,
-                onTvPick = { LiveHost.openTv(it) },
+                onTvPick = { LiveHost.openTv(context, it) },
             )
         }
     }
