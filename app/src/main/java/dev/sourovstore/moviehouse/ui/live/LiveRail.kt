@@ -278,7 +278,13 @@ private fun LiveRailCard(
         // line it was the first thing the card cut off. The label may shrink; the
         // clock itself never ellipsises, and the taller card gives the line its
         // full line height so nothing is clipped top or bottom either.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Centred on the card (owner, 2026-11-25): the line sat at the left
+        // edge of the Home cards; the middle is where the eye lands.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 when (status) {
                     "live" -> "Live"
