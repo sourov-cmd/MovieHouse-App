@@ -99,6 +99,7 @@ import dev.sourovstore.moviehouse.ui.common.IconBrightness
 import dev.sourovstore.moviehouse.ui.common.IconHeart
 import dev.sourovstore.moviehouse.ui.common.IconMute
 import dev.sourovstore.moviehouse.ui.common.MhLogo
+import dev.sourovstore.moviehouse.ui.common.ScrollStateScrollbar
 import dev.sourovstore.moviehouse.ui.common.IconShareNodes
 import dev.sourovstore.moviehouse.ui.player.FloatingActions
 import dev.sourovstore.moviehouse.ui.player.CoachGesture
@@ -229,6 +230,17 @@ fun LivePlayerScreen(
         effEnd > 0 && now > effEnd -> "finished"
         else -> "live"
     }
+    // A RECORDING IS NOT A MATCH (owner, 2026-11-25, his 1.2.69 test): a
+    // Highlights item arrives from the feed's highlights list, and those
+    // entries carry a start time but no end and no status — so statusAt
+    // above calls them "live" forever, the player sought to the END of
+    // the recording on open (the live-edge rule), the header wore a Live
+    // badge over an elapsed clock that had run for months, and scrubbing
+    // back raised Go Live over a video that was never live. A highlight —
+    // and any event already finished — is a recording: it starts at the
+    // beginning, scrubs like one, and wears no live furniture at all.
+    val isVod = status == "finished" ||
+        (feedState.feed?.highlights?.any { it.links == curLinks } == true)
 
     var servers by LiveSession.serversState
     var loadFailed by remember { mutableStateOf(false) }
@@ -353,7 +365,7 @@ fun LivePlayerScreen(
     // 2026-11-23): a DVR stream starts wherever the window begins, which the
     // app then called "Preview Mode" from the first second.
     var liveEdgeDone by remember { mutableStateOf(false) }
-    val previewMode = seekable && behindMs > 10_000
+    val previewMode = seekable && behindMs > 10_000 && !isVod
 
     /** Keep a pinch pan inside the zoomed picture — no empty edges, ever. */
     fun clampPan() {
@@ -469,7 +481,13 @@ fun LivePlayerScreen(
                 // minutes behind — and wear the Preview Mode label from the
                 // first second; now Preview means the viewer really sought
                 // back, and only then.
-                if (seekable && !liveEdgeDone && durationMs > 0) {
+                // A recording never takes this jump (owner, 2026-11-25):
+                // the live edge is a live idea, and a highlight starts at
+                // its beginning. The highlights list is read live here —
+                // the feed can land after this loop starts.
+                val vodNow = status == "finished" ||
+                    (feedState.feed?.highlights?.any { it.links == curLinks } == true)
+                if (seekable && !liveEdgeDone && durationMs > 0 && !vodNow) {
                     liveEdgeDone = true
                     // To the window's END, not the player's default position
                     // (owner's phone test, 2026-11-23): on these streams the
@@ -1002,7 +1020,8 @@ fun LivePlayerScreen(
                     Text(liveClock(scrubPos), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        "-" + liveClock(durationMs - scrubPos) + " behind live",
+                        if (isVod) "of " + liveClock(durationMs)
+                        else "-" + liveClock(durationMs - scrubPos) + " behind live",
                         color = MhTextSecondary, fontSize = 11.sp,
                     )
                 }
@@ -1353,6 +1372,8 @@ fun LivePlayerScreen(
                                 liveClock(if (scrubbing) (scrubFrac * durationMs).toLong() else positionMs),
                                 color = Color(0xFFBEBEBE), fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false,
                             )
+                        } else if (isVod) {
+                            Text("Replay", color = MhTextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false)
                         } else if (status == "live") {
                             if (previewMode) {
                                 Text(
@@ -1365,7 +1386,7 @@ fun LivePlayerScreen(
                         } else {
                             Text("Replay", color = MhTextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false)
                         }
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(10.dp))
                         // The WHITE progress line with its round knob (owner,
                         // 2026-11-22 — white like the source's screenshots).
                         // Its touch strip is the source's own 26dp (owner,
@@ -1391,7 +1412,7 @@ fun LivePlayerScreen(
                             }
                             Box(
                                 Modifier.align(Alignment.CenterStart)
-                                    .offset(x = (maxWidth * displayFrac - 7.dp).coerceAtLeast(0.dp))
+                                    .offset(x = (maxWidth * displayFrac - 7.dp).coerceIn(0.dp, (maxWidth - 13.dp).coerceAtLeast(0.dp)))
                                     .size(13.dp).clip(CircleShape).background(Color.White),
                             )
                             if (seekable) {
@@ -1423,11 +1444,11 @@ fun LivePlayerScreen(
                                 )
                             }
                         }
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             when {
                                 seekable && durationMs > 0 -> liveClock(durationMs)
-                                status == "live" && effStart > 0 -> liveClock(now - effStart)
+                                status == "live" && !isVod && effStart > 0 -> liveClock(now - effStart)
                                 sessionStart > 0 -> liveClock(now - sessionStart)
                                 else -> ""
                             },
@@ -1611,13 +1632,16 @@ fun LivePlayerScreen(
                     TeamFlag(e.teamAFlag, 36.dp, e.teamAName)
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        when (status) {
-                            "live" -> {
+                        when {
+                            // A recording's header (owner, 2026-11-25):
+                            // no Live dot, no elapsed clock — it finished.
+                            isVod -> Text("Event Finished", color = MhTextDim, fontSize = 12.sp)
+                            status == "live" -> {
                                 LiveDotText(13f)
                                 Spacer(Modifier.height(2.dp))
                                 Text(liveClock(now - effStart), color = MhTextSecondary, fontSize = 12.sp)
                             }
-                            "upcoming" -> {
+                            status == "upcoming" -> {
                                 Text(liveTimeText(effStart), color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                                 Text(liveDateText(effStart), color = MhRed, fontSize = 11.5.sp)
                                 Text(liveStartsInText(e, now), color = MhTextSecondary, fontSize = 11.sp)
@@ -2126,105 +2150,124 @@ private fun SelectTrackDialog(
     // the source app's cyan and navy — the accent is the brand red and the
     // sheet is the app's own surface now, like every other MovieHouse dialog.
     val accent = MhRed
-    // A BOTTOM SHEET NOW (owner, 2026-11-24, his 1.2.67 test): like the
-    // channel picker, this leaves the centred dialog behind — it rises
-    // from the bottom instead of covering the screen, the track list
-    // stops at a cap with a row cut mid-way so the viewer can see the
-    // list goes on, and CANCEL / OK stay pinned under it.
+    // A BOTTOM SHEET (owner, 2026-11-24, his 1.2.67 test): like the channel
+    // picker, this rises from the bottom instead of covering the screen.
+    // IT FITS EVERY SCREEN NOW (owner, 2026-11-25, his 1.2.69 test): in
+    // full screen the phone lies down and is only ~360dp tall, and the old
+    // shape — title, tabs, a list capped at a fixed 300dp, the speed row
+    // and the buttons in ONE unscrollable column — ran past the bottom of
+    // the sheet, so CANCEL and OK were cut off and could not be pressed,
+    // while the same sheet in the small (portrait) player fit and showed
+    // them. The column is now capped by the height the sheet is actually
+    // given, the middle (tracks, then speed) takes whatever room is left
+    // and scrolls, and CANCEL / OK are pinned under it — always in view,
+    // on every screen. The middle carries the scroll line at its right
+    // edge (owner, same test): the viewer's proof the list goes on.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MhSurface,
     ) {
-        Column(
-            Modifier.padding(horizontal = 20.dp),
-        ) {
-            Text("Select Track", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth()) {
-                listOf("VIDEO", "AUDIO").forEachIndexed { i, label ->
-                    Column(
-                        Modifier.weight(1f).clickable { tab = i },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            label,
-                            color = if (tab == i) accent else MhTextDim,
-                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Box(
-                            Modifier.fillMaxWidth().height(2.dp)
-                                .background(if (tab == i) accent else Color.White.copy(alpha = 0.10f)),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-            if (tab == 0) {
-                TrackRow("None", vKey == "none", radio = true, accent = accent) { vKey = "none" }
-                TrackRow("Auto", vKey == "auto", radio = true, accent = accent) { vKey = "auto" }
-                for (o in videoOptions) {
-                    TrackRow(o.label, vKey == o.key, radio = false, accent = accent) { vKey = o.key }
-                }
-                if (videoOptions.isEmpty()) {
-                    Text(
-                        "The channel's qualities appear here once it is playing.",
-                        color = MhTextDim, fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-            } else {
-                TrackRow("None", aKey == "none", radio = true, accent = accent) { aKey = "none" }
-                TrackRow("Auto", aKey == "auto", radio = true, accent = accent) { aKey = "auto" }
-                for (o in audioOptions) {
-                    TrackRow(o.label, aKey == o.key, radio = false, accent = accent) { aKey = o.key }
-                }
-                if (audioOptions.isEmpty()) {
-                    Text(
-                        "This channel carries one audio track.",
-                        color = MhTextDim, fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-            }
-            }
-            if (showSpeed) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cap = if (maxHeight < 500.dp) maxHeight else 560.dp
+            Column(
+                Modifier.padding(horizontal = 20.dp).heightIn(max = cap),
+            ) {
+                Text("Select Track", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-                Spacer(Modifier.height(10.dp))
-                Text("Speed", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f), key = { it }) { s2 ->
-                        Box(
-                            Modifier.clip(RoundedCornerShape(50))
-                                .background(if (speed == s2) accent else Color(0xFF0D1424))
-                                .clickable { onSpeed(s2) }
-                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                Row(Modifier.fillMaxWidth()) {
+                    listOf("VIDEO", "AUDIO").forEachIndexed { i, label ->
+                        Column(
+                            Modifier.weight(1f).clickable { tab = i },
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                if (s2 == 1f) "1x" else "${s2}x",
-                                color = if (speed == s2) Color(0xFF06222B) else Color.White,
-                                fontSize = 12.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                label,
+                                color = if (tab == i) accent else MhTextDim,
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                Modifier.fillMaxWidth().height(2.dp)
+                                    .background(if (tab == i) accent else Color.White.copy(alpha = 0.10f)),
                             )
                         }
                     }
                 }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) {
-                    Text("CANCEL", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                val listScroll = rememberScrollState()
+                Box(Modifier.weight(1f, fill = false)) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(listScroll)) {
+                        if (tab == 0) {
+                            TrackRow("None", vKey == "none", radio = true, accent = accent) { vKey = "none" }
+                            TrackRow("Auto", vKey == "auto", radio = true, accent = accent) { vKey = "auto" }
+                            for (o in videoOptions) {
+                                TrackRow(o.label, vKey == o.key, radio = false, accent = accent) { vKey = o.key }
+                            }
+                            if (videoOptions.isEmpty()) {
+                                Text(
+                                    "The channel's qualities appear here once it is playing.",
+                                    color = MhTextDim, fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        } else {
+                            TrackRow("None", aKey == "none", radio = true, accent = accent) { aKey = "none" }
+                            TrackRow("Auto", aKey == "auto", radio = true, accent = accent) { aKey = "auto" }
+                            for (o in audioOptions) {
+                                TrackRow(o.label, aKey == o.key, radio = false, accent = accent) { aKey = o.key }
+                            }
+                            if (audioOptions.isEmpty()) {
+                                Text(
+                                    "This channel carries one audio track.",
+                                    color = MhTextDim, fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        }
+                        if (showSpeed) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                            Spacer(Modifier.height(10.dp))
+                            Text("Speed", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f), key = { it }) { s2 ->
+                                    Box(
+                                        Modifier.clip(RoundedCornerShape(50))
+                                            .background(if (speed == s2) accent else Color(0xFF0D1424))
+                                            .clickable { onSpeed(s2) }
+                                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                                    ) {
+                                        Text(
+                                            if (s2 == 1f) "1x" else "${s2}x",
+                                            color = if (speed == s2) Color(0xFF06222B) else Color.White,
+                                            fontSize = 12.5.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    ScrollStateScrollbar(
+                        listScroll,
+                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp),
+                    )
                 }
-                Spacer(Modifier.width(6.dp))
-                TextButton(onClick = { onApply(vKey, aKey) }) {
-                    Text("OK", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text("CANCEL", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(onClick = { onApply(vKey, aKey) }) {
+                        Text("OK", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
+                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(6.dp))
         }
     }
 }
