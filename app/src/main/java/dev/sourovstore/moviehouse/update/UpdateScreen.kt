@@ -24,6 +24,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.sourovstore.moviehouse.account.MhButton
 import dev.sourovstore.moviehouse.ui.common.MhLogo
+import dev.sourovstore.moviehouse.ui.common.ScrollStateScrollbar
 import dev.sourovstore.moviehouse.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -136,17 +137,20 @@ fun UpdateScreen(topInset: Dp, mandatory: Boolean, onSkip: () -> Unit) {
 
 /* ----------------------------------------------------------------- popup */
 /**
- * THE UPDATE IS A POP-UP, NOT A PAGE (owner, 2026-10-04: "App Update এর সিস্টেমটা পপ-আপ এর
- * মতো করা যায় না, বর্তমানে সম্পূর্ণ পেজ আছে")
- * -----------------------------------------------------------------------------------------
- * Same shape as [dev.sourovstore.moviehouse.account.SetPasswordDialog]: the app stays where it
- * was, blurred behind a dark scrim, and this card sits on top. The card never grows past 86 %
- * of the screen: the heading and the "Update now" button are always in view, and only the
- * "What's new" list scrolls between them, so the button is never pushed off a small phone.
+ * THE UPDATE TAKES THE WHOLE SCREEN NOW (owner, 2026-11-25 — the design of
+ * the reference app's update screen, which he recorded and sent): the
+ * pop-up card is gone. An eyebrow line, the illustration (a person before
+ * the phone, jumping for joy until the update starts, then turning its
+ * gear while it runs — [UpdateIllustration]), the version in display
+ * type, what is installed and what is available, then what is new in
+ * Bangla and English tabs (Bangla first — his words), and one big button
+ * that FILLS with the download as it comes down, the way theirs does.
+ * The whole page scrolls under a scroll line at its right edge.
  *
- * mandatory = true: no "Later", Back does nothing, tapping outside does nothing — the rule
- * "this version can no longer be used" stays unbreakable. While the file downloads, the card
- * cannot be dismissed either, so a stray Back press never throws the download away.
+ * The rules underneath do not change: mandatory means no way back (no
+ * Later, Back does nothing, tapping outside does nothing), and while the
+ * file downloads the page cannot be dismissed either — only Cancel,
+ * which really cancels. The download machinery is [Updater]'s, untouched.
  */
 @Composable
 fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
@@ -160,7 +164,17 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
     LaunchedEffect(Unit) { WhatsNew.load() }
     val doc = WhatsNew.doc
     val release = pickRelease(doc, rel?.versionCode ?: Updater.currentVersion)
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
+    // Bangla first (owner, 2026-11-25): the tab is selected before the
+    // English one, and a release without Bangla points shows its English
+    // ones here rather than an empty tab.
+    var bnTab by remember { mutableStateOf(true) }
+    val shownRelease = if (bnTab && release != null) {
+        release.copy(highlights = visibleHighlightsBn(release))
+    } else {
+        release
+    }
+    val pageScroll = rememberScrollState()
+    val sizeMb = (rel?.sizeBytes ?: 0L) / 1048576.0
 
     Dialog(
         onDismissRequest = { if (canSkip) onSkip() },
@@ -168,95 +182,203 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
             dismissOnBackPress = canSkip,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
         ),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = maxHeight)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MhSurface)
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // ---- head: what this is, in two lines
-            MhLogo(height = 28.dp)
-            Spacer(Modifier.height(14.dp))
-            Text(
-                if (mandatory) "Update required" else "A new version is ready",
-                color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                buildString {
-                    append("MovieHouse ")
-                    append(rel?.versionName ?: "")
-                    if (rel != null && rel.sizeBytes > 0) append(" · ${"%.1f".format(rel.sizeBytes / 1048576.0)} MB")
-                    append(if (mandatory) " is required to keep watching." else " is available.")
-                    append(" It installs from inside the app — it only takes a moment.")
-                },
-                color = MhTextSecondary, fontSize = 12.5.sp, textAlign = TextAlign.Center, lineHeight = 18.sp,
-            )
-
-            // ---- middle: what's new (the only part that scrolls)
-            Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxSize().background(MhBg)) {
             Column(
                 Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxSize()
+                    .verticalScroll(pageScroll)
+                    .padding(horizontal = 22.dp)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 20.dp, bottom = 28.dp),
             ) {
-                Text("What's new", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                WhatsNewList(doc, release, rel?.notes.orEmpty())
+                Text(
+                    if (mandatory) "UPDATE REQUIRED" else "NEW UPDATE",
+                    color = MhRed, fontSize = 12.sp, fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp,
+                )
                 Spacer(Modifier.height(18.dp))
-                SupportRow(WhatsNew.telegram(), WhatsNew.facebook())
-            }
-
-            // ---- foot: the button, always on screen
-            Spacer(Modifier.height(18.dp))
-            when (state) {
-                Updater.State.DOWNLOADING, Updater.State.VERIFYING -> {
-                    LinearProgressIndicator(
-                        progress = { Updater.progress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp),
-                        color = MhRed,
-                        trackColor = MhCard,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        if (state == Updater.State.VERIFYING) "Checking the file…"
-                        else "Downloading… ${(Updater.progress * 100).toInt()}%",
-                        color = MhTextSecondary, fontSize = 12.sp,
-                    )
-                }
-                Updater.State.READY -> {
-                    Text("Opening the installer…", color = MhGreen, fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "If it did not open, or you closed it, press Install.",
-                        color = MhTextDim, fontSize = 11.5.sp, textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    MhButton("Install") { scope.launch { Updater.install(ctx) } }
-                }
-                else -> {
-                    MhButton(if (Updater.error != null) "Try again" else "Update now") {
-                        scope.launch { Updater.downloadAndInstall(ctx) }
-                    }
-                    if (!mandatory) {
-                        Spacer(Modifier.height(12.dp))
+                UpdateIllustration(working = busy, tv = false)
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    "Version ${rel?.versionName ?: ""} " +
+                        if (mandatory) "is required." else "is ready.",
+                    color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                    lineHeight = 34.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (mandatory) {
+                        "MovieHouse ${rel?.versionName ?: ""} is required to keep watching. " +
+                            "The update installs from inside the app — it only takes a moment."
+                    } else {
+                        "MovieHouse ${rel?.versionName ?: ""} is available. " +
+                            "The update installs from inside the app — it only takes a moment."
+                    },
+                    color = MhTextSecondary, fontSize = 13.sp, lineHeight = 19.sp,
+                )
+                Spacer(Modifier.height(18.dp))
+                // Installed / available, the reference screen's own table.
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MhCard)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Installed", color = MhTextDim, fontSize = 12.5.sp)
+                        Spacer(Modifier.weight(1f))
                         Text(
-                            "Later", color = MhTextSecondary, fontSize = 13.sp,
-                            modifier = Modifier.clickable { onSkip() }.padding(horizontal = 16.dp, vertical = 4.dp),
+                            dev.sourovstore.moviehouse.BuildConfig.VERSION_NAME,
+                            color = MhTextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Available", color = MhTextDim, fontSize = 12.5.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            (rel?.versionName ?: "") +
+                                if (rel != null && rel.sizeBytes > 0) " · ${"%.1f".format(sizeMb)} MB" else "",
+                            color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                         )
                     }
                 }
+                Spacer(Modifier.height(24.dp))
+                // What's new, in two languages — Bangla selected first.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("What's new", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    UpdateLangTab("বাংলা", bnTab) { bnTab = true }
+                    Spacer(Modifier.width(6.dp))
+                    UpdateLangTab("English", !bnTab) { bnTab = false }
+                }
+                Spacer(Modifier.height(12.dp))
+                WhatsNewList(doc, shownRelease, rel?.notes.orEmpty())
+                Spacer(Modifier.height(22.dp))
+                SupportRow(WhatsNew.telegram(), WhatsNew.facebook())
+                Spacer(Modifier.height(28.dp))
+                // The one big button, and what rides under it per state.
+                when (state) {
+                    Updater.State.DOWNLOADING -> {
+                        UpdateFillButton(Updater.progress, "Downloading · ${(Updater.progress * 100).toInt()}%")
+                        Spacer(Modifier.height(9.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${"%.1f".format(sizeMb * Updater.progress)} MB of ${"%.1f".format(sizeMb)} MB",
+                                color = MhTextDim, fontSize = 11.5.sp,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "CANCEL", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { Updater.cancelDownload() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Updater.State.VERIFYING -> {
+                        UpdateFillButton(1f, "Checking the file…")
+                    }
+                    Updater.State.READY -> {
+                        Box(
+                            Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .clickable { scope.launch { Updater.install(ctx) } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Install update", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Downloaded · ${"%.1f".format(sizeMb)} MB",
+                                color = MhTextDim, fontSize = 11.5.sp,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "DOWNLOAD AGAIN", color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { scope.launch { Updater.downloadAndInstall(ctx) } }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    else -> {
+                        Box(
+                            Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(12.dp))
+                                .background(MhRed)
+                                .clickable { scope.launch { Updater.downloadAndInstall(ctx) } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (Updater.error != null) "Try again" else "Download update",
+                                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (!mandatory) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "Later", color = MhTextSecondary, fontSize = 13.sp,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { onSkip() }
+                                    .padding(vertical = 4.dp),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                if (Updater.error != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        Updater.error!!, color = MhRed, fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "APK · DIRECT FROM SERVER",
+                    color = MhTextDim, fontSize = 10.5.sp, letterSpacing = 1.5.sp,
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                )
             }
-            if (Updater.error != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(Updater.error!!, color = MhRed, fontSize = 12.sp, textAlign = TextAlign.Center)
-            }
+            ScrollStateScrollbar(
+                pageScroll,
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 12.dp),
+            )
         }
+    }
+}
+
+/** One language tab of the update page: a pill, red when it is the one showing. */
+@Composable
+private fun UpdateLangTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (selected) MhRed else MhCard)
+            .clickable { onClick() }
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+    ) {
+        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The downloading button: a dark red track the brand red fills as the
+ * file comes down, its label riding on top — the reference screen's own
+ * way of showing progress, no separate thin line. */
+@Composable
+private fun UpdateFillButton(progress: Float, label: String) {
+    Box(
+        Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF4A0F0D)),
+    ) {
+        Box(
+            Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight()
+                .background(MhRed),
+        )
+        Text(
+            label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
