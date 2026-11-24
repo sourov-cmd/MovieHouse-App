@@ -309,7 +309,8 @@ fun LivePlayerScreen(
     // handover round): the page's surfaces and the window activity's
     // surface are ONE stack over ONE player, so the picture can move
     // between them without the player ever pointing at a dead surface.
-    val liveAttachedSurface: SurfaceView? get() = LiveSession.attachedSurface
+    val liveAttachedSurface: SurfaceView?
+        get() = LiveSession.attachedSurface
     fun attachLiveSurface(view: SurfaceView) = LiveSession.attachSurface(view)
     fun detachLiveSurface(view: SurfaceView) = LiveSession.detachSurface(view)
     var isPlaying by LiveSession.isPlayingState
