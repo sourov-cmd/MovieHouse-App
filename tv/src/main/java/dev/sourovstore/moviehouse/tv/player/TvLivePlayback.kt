@@ -79,6 +79,7 @@ class TvLivePlayback(
     private val ctx: Context,
     val channels: List<TvLiveChannel>,
     startIndex: Int = 0,
+    private val startServer: Int = 0,
     val vod: Boolean = false,
 ) {
 
@@ -146,7 +147,7 @@ class TvLivePlayback(
             message = "No channels."
             return
         }
-        playChannel(channelIdx)
+        playChannel(channelIdx, startServer)
         ticker = scope.launch {
             while (true) {
                 delay(500)
@@ -184,10 +185,11 @@ class TvLivePlayback(
         player?.seekTo(ms.coerceAtLeast(0))
     }
 
-    private fun playChannel(index: Int) {
+    private fun playChannel(index: Int, server: Int = 0) {
         channelIdx = index
         tried.clear()
-        playServer(0)
+        val ch = channel
+        playServer(if (ch != null && server in ch.servers.indices) server else 0)
     }
 
     private fun playServer(idx: Int) {
