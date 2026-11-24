@@ -102,6 +102,7 @@ import dev.sourovstore.moviehouse.ui.player.CoachGesture
 import dev.sourovstore.moviehouse.ui.player.CoachOverlayContent
 import dev.sourovstore.moviehouse.ui.player.CoachTip
 import dev.sourovstore.moviehouse.ui.player.Pip
+import dev.sourovstore.moviehouse.ui.player.WatchWindow
 import dev.sourovstore.moviehouse.ui.player.rememberCoachProgress
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
@@ -226,14 +227,14 @@ fun LivePlayerScreen(
         else -> "live"
     }
 
-    var servers by remember { mutableStateOf<List<LiveServer>?>(null) }
+    var servers by LiveSession.serversState
     var loadFailed by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
-    val selectedIdxState = remember { mutableStateOf<Int?>(null) }
+    val selectedIdxState = LiveSession.selectedIdxState
     var selectedIdx by selectedIdxState
-    val triedState = remember { mutableStateOf<MutableSet<Int>>(mutableSetOf()) }
+    val triedState = LiveSession.triedState
     var pickerOpen by remember { mutableStateOf(false) }
-    var switching by remember { mutableStateOf(false) }
+    var switching by LiveSession.switchingState
 
     LaunchedEffect(curLinks, status, reloadTick) {
         if (status == "upcoming") {
@@ -255,7 +256,7 @@ fun LivePlayerScreen(
             servers = presetServers
             when {
                 presetServers.isEmpty() -> loadFailed = true
-                else -> selectedIdx = 0
+                else -> LiveSession.pick(0)
             }
             return@LaunchedEffect
         }
@@ -264,7 +265,7 @@ fun LivePlayerScreen(
                 servers = play.servers
                 when {
                     play.servers.isEmpty() -> loadFailed = true
-                    play.servers.size == 1 -> selectedIdx = 0
+                    play.servers.size == 1 -> LiveSession.pick(0)
                     else -> pickerOpen = true
                 }
             }
@@ -273,23 +274,21 @@ fun LivePlayerScreen(
 
     fun pickChannel(i: Int, manual: Boolean) {
         if (manual) triedState.value.remove(i)
-        selectedIdx = i
+        LiveSession.pick(i)
         pickerOpen = false
         switching = false
     }
 
     // ---- resolve the chosen channel's real URL (a resolver recipe when it carries one) ----
-    var resolvedUrl by remember { mutableStateOf<String?>(null) }
-    var readyForSelection by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedIdx, servers) {
-        resolvedUrl = null
-        readyForSelection = false
-        val s = servers?.getOrNull(selectedIdx ?: -1) ?: return@LaunchedEffect
-        resolvedUrl = resolveLiveUrl(s, context)
-    }
+    var resolvedUrl by LiveSession.resolvedUrlState
+    var readyForSelection by LiveSession.readyForSelectionState
+    // Resolving a channel's URL is the session's job now (inside pick):
+    // the page installs resolveLiveUrl as the session's resolver below,
+    // and the window activity installs the same one while IT is alive —
+    // so a failover resolves and rebuilds even with the page closed.
 
     // ---- the player, rebuilt for each channel ----
-    val playerState = remember { mutableStateOf<ExoPlayer?>(null) }
+    val playerState = LiveSession.playerState
     var player by playerState
     fun togglePlay() {
         val p = playerState.value ?: return
@@ -306,38 +305,23 @@ fun LivePlayerScreen(
     // transition the old surface died under the player, the new one was
     // never handed over in time, and the system window opened on a picture
     // that never arrived - the white box with the logo his phone showed.
-    val liveSurfaces = remember { mutableListOf<SurfaceView>() }
-    var liveAttachedSurface by remember { mutableStateOf<SurfaceView?>(null) }
-    fun attachLiveSurface(view: SurfaceView) {
-        liveSurfaces.remove(view)
-        liveSurfaces.add(view)
-        liveAttachedSurface = view
-        playerState.value?.let { runCatching { it.setVideoSurfaceView(view) } }
-    }
-    fun detachLiveSurface(view: SurfaceView) {
-        liveSurfaces.remove(view)
-        if (liveAttachedSurface === view) {
-            liveAttachedSurface = null
-            val back = liveSurfaces.lastOrNull { it.isAttachedToWindow }
-            val p = playerState.value
-            if (back != null && p != null) {
-                liveAttachedSurface = back
-                runCatching { p.setVideoSurfaceView(back) }
-            } else {
-                runCatching { p?.clearVideoSurface() }
-            }
-        }
-    }
-    var isPlaying by remember { mutableStateOf(false) }
-    var buffering by remember { mutableStateOf(false) }
-    var playError by remember { mutableStateOf(false) }
+    // The surface stack lives in LiveSession (owner, 2026-11-24 — the
+    // handover round): the page's surfaces and the window activity's
+    // surface are ONE stack over ONE player, so the picture can move
+    // between them without the player ever pointing at a dead surface.
+    val liveAttachedSurface: SurfaceView? get() = LiveSession.attachedSurface
+    fun attachLiveSurface(view: SurfaceView) = LiveSession.attachSurface(view)
+    fun detachLiveSurface(view: SurfaceView) = LiveSession.detachSurface(view)
+    var isPlaying by LiveSession.isPlayingState
+    var buffering by LiveSession.bufferingState
+    var playError by LiveSession.playErrorState
     var progress by remember { mutableStateOf(0f) }
     // The ADVANCED set (owner, 2026-11-19, sports only): a stream earns seek,
     // Preview mode and speed only when it carries a real DVR window — measured
     // from the player itself, never assumed. No window, no seek: the controls
     // fall back to plain live on their own, and playback is never touched.
-    var seekable by remember { mutableStateOf(false) }
-    var durationMs by remember { mutableStateOf(0L) }
+    var seekable by LiveSession.seekableState
+    var durationMs by LiveSession.durationMsState
 
     /** The floating window's steppers: ten seconds inside the measured
      * window, nowhere else - a plain live edge has nothing to step in. */
@@ -346,9 +330,9 @@ fun LivePlayerScreen(
         if (!seekable || durationMs <= 0) return
         p.seekTo((p.currentPosition + deltaMs).coerceIn(0L, durationMs))
     }
-    var positionMs by remember { mutableStateOf(0L) }
-    var behindMs by remember { mutableStateOf(0L) }
-    var speed by remember { mutableStateOf(1f) }
+    var positionMs by LiveSession.positionMsState
+    var behindMs by LiveSession.behindMsState
+    var speed by LiveSession.speedState
     val speedRef = rememberUpdatedState(speed)
     var zoomScale by remember { mutableStateOf(1f) }
     var panX by remember { mutableStateOf(0f) }
@@ -374,55 +358,24 @@ fun LivePlayerScreen(
     val serversRef = rememberUpdatedState(servers)
     val selectedRef = rememberUpdatedState(selectedIdx)
 
-    fun advanceAfterFailure() {
-        val list = serversRef.value.orEmpty()
-        val cur = selectedRef.value ?: return
-        triedState.value.add(cur)
-        // Forward from the failed one, wrapping to the top only after the
-        // rest have had their turn (owner, 2026-11-23): the old scan started
-        // at index 0 every time, so a failure on the second channel bounced
-        // straight back to the first instead of trying the next one.
-        val next = ((cur + 1 until list.size) + (0 until cur)).firstOrNull { it !in triedState.value }
-        if (next != null) {
-            switching = true
-            selectedIdxState.value = next
-        } else {
-            playError = true
-            buffering = false
-            switching = false
-        }
-    }
+    fun advanceAfterFailure() = LiveSession.advanceAfterFailure()
     val advanceRef = rememberUpdatedState { advanceAfterFailure() }
 
     // Control-set state the player listener itself reads — declared before the
     // player is built: mute, the video's own aspect, and the quality pick.
-    var muted by remember { mutableStateOf(false) }
+    var muted by LiveSession.mutedState
     val mutedRef = rememberUpdatedState(muted)
-    var videoAspect by remember { mutableStateOf(16f / 9f) }
-    var qualityOptions by remember { mutableStateOf<List<QualityOption>>(emptyList()) }
-    var qualityKey by remember { mutableStateOf("auto") }
+    var videoAspect by LiveSession.videoAspectState
+    var qualityOptions by LiveSession.qualityOptionsState
+    var qualityKey by LiveSession.qualityKeyState
     val qualityKeyRef = rememberUpdatedState(qualityKey)
-    var audioOptions by remember { mutableStateOf<List<AudioOption>>(emptyList()) }
-    var audioKey by remember { mutableStateOf("auto") }
+    var audioOptions by LiveSession.audioOptionsState
+    var audioKey by LiveSession.audioKeyState
     val audioKeyRef = rememberUpdatedState(audioKey)
 
     /** Pin one quality (or hand the choice back to Auto) on the playing player. */
-    fun applyQuality(p: ExoPlayer, key: String, options: List<QualityOption>) {
-        val b = p.trackSelectionParameters.buildUpon()
-        when (key) {
-            "auto" -> {
-                b.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            }
-            "none" -> b.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-            else -> {
-                val o = options.firstOrNull { it.key == key } ?: return
-                b.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
-            }
-        }
-        p.trackSelectionParameters = b.build()
-    }
+    fun applyQuality(p: ExoPlayer, key: String, options: List<LiveQualityOption>) =
+        LiveSession.applyQuality(p, key, options)
 
     // ---- connectivity: the glitch screen's eyes (owner, 2026-11-22) ----
     var online by remember { mutableStateOf(liveIsOnline(context)) }
@@ -431,7 +384,7 @@ fun LivePlayerScreen(
     // parameter, and a pointerInput that never restarts would freeze the first
     // value it saw (a TV player opened after a match would answer to pinch).
     val sportsRef = rememberUpdatedState(presetServers == null)
-    var offlineStuck by remember { mutableStateOf(false) }
+    var offlineStuck by LiveSession.offlineStuckState
     DisposableEffect(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm == null) return@DisposableEffect onDispose { }
@@ -450,6 +403,7 @@ fun LivePlayerScreen(
     }
     // Back online after a drop: retry the SAME channel from a clean slate.
     LaunchedEffect(online) {
+        LiveSession.online = online
         if (online && offlineStuck) {
             offlineStuck = false
             triedState.value = mutableSetOf()
@@ -459,162 +413,25 @@ fun LivePlayerScreen(
     }
 
     /** Pin one audio track (or Auto / None) — the AUDIO tab of Select Track. */
-    fun applyAudio(p: ExoPlayer, key: String, options: List<AudioOption>) {
-        val b = p.trackSelectionParameters.buildUpon()
-        when (key) {
-            "auto" -> {
-                b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                b.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-            }
-            "none" -> b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-            else -> {
-                val o = options.firstOrNull { it.key == key } ?: return
-                b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                b.setOverrideForType(TrackSelectionOverride(o.group, o.trackIndex))
-            }
-        }
-        p.trackSelectionParameters = b.build()
-    }
+    fun applyAudio(p: ExoPlayer, key: String, options: List<LiveAudioOption>) =
+        LiveSession.applyAudio(p, key, options)
 
-    DisposableEffect(selectedIdx, resolvedUrl) {
-        val s = servers?.getOrNull(selectedIdx ?: -1)
-        val url = resolvedUrl
-        if (s == null || url == null) {
-            return@DisposableEffect onDispose { }
-        }
-        playError = false
-        buffering = true
+    // THE SESSION OWNS THE PLAYER (owner, 2026-11-24 — the handover
+    // round): the page binds the session to the app, installs the URL
+    // resolver, and from here the session builds and rebuilds the player
+    // itself (pick / failover / the window's own steps all land there).
+    // The page closing no longer releases anything — unless the match
+    // was handed to the platform window, the session ends with the page;
+    // handed over, it lives on in LiveWindowActivity.
+    DisposableEffect(Unit) {
+        LiveSession.bind(context) { s -> resolveLiveUrl(s, context) }
+        onDispose { LiveSession.close() }
+    }
+    // A new channel starts with a clean view: no leftover pinch.
+    LaunchedEffect(selectedIdx) {
         zoomScale = 1f
         panX = 0f
         panY = 0f
-        seekable = false
-        val headers = buildMap {
-            if (s.ua.isNotBlank()) put("User-Agent", s.ua)
-            if (s.referer.isNotBlank()) put("Referer", s.referer)
-        }
-        val dsFactory = DefaultDataSource.Factory(context, httpFactory(headers))
-        val msFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dsFactory)
-        var drm: DefaultDrmSessionManager? = null
-        if (s.hasClearKey) {
-            val d = DefaultDrmSessionManager.Builder()
-                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                .setMultiSession(false)
-                .build(LocalMediaDrmCallback(clearKeyLicenseJson(s.kid, s.key)))
-            drm = d
-            msFactory.setDrmSessionManagerProvider { d }
-        }
-        val p = ExoPlayer.Builder(context).setMediaSourceFactory(msFactory).build()
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) {
-                    playError = false
-                    readyForSelection = true
-                    switching = false
-                }
-            }
-            override fun onIsPlayingChanged(on: Boolean) { isPlaying = on }
-            override fun onPlayerError(error: PlaybackException) {
-                // No internet is not a dead channel (owner, 2026-11-22): never
-                // burn through the channel list on a dropped connection — the
-                // glitch screen shows and the SAME channel retries when the
-                // phone comes back online.
-                if (!onlineRef.value) {
-                    offlineStuck = true
-                    buffering = false
-                    switching = false
-                } else {
-                    advanceRef.value()
-                }
-            }
-            override fun onVideoSizeChanged(size: VideoSize) {
-                if (size.width > 0 && size.height > 0) {
-                    videoAspect = (size.width * size.pixelWidthHeightRatio) / size.height.toFloat()
-                }
-            }
-            override fun onTracksChanged(tracks: Tracks) {
-                // The track lists are the STREAM's own (owner, 2026-11-19 — the
-                // source app's system): Auto, then each rung the channel carries,
-                // labelled the source app's way — "1280 × 720, 2.25 Mbps".
-                val opts = mutableListOf<QualityOption>()
-                val aopts = mutableListOf<AudioOption>()
-                for (g in tracks.groups) {
-                    when (g.type) {
-                        C.TRACK_TYPE_VIDEO -> for (i in 0 until g.length) {
-                            val f = g.getTrackFormat(i)
-                            if (f.height > 0) {
-                                opts += QualityOption(
-                                    "h${f.height}b${f.bitrate}",
-                                    liveTrackLabel(f.width, f.height, f.bitrate),
-                                    g.mediaTrackGroup, i, f.height,
-                                )
-                            }
-                        }
-                        C.TRACK_TYPE_AUDIO -> for (i in 0 until g.length) {
-                            val f = g.getTrackFormat(i)
-                            val name = f.label?.takeIf { it.isNotBlank() }
-                                ?: f.language?.takeIf { it.isNotBlank() }?.uppercase()
-                                ?: "Audio ${aopts.size + 1}"
-                            val label = if (f.bitrate > 0) {
-                                name + ", " + liveMbps(f.bitrate) + " Mbps"
-                            } else {
-                                name
-                            }
-                            aopts += AudioOption("a${aopts.size}", label, g.mediaTrackGroup, i)
-                        }
-                    }
-                }
-                val sorted = opts.sortedByDescending { it.height }
-                qualityOptions = sorted
-                audioOptions = aopts
-                // A manual pick survives a channel switch by matching the height.
-                val key = qualityKeyRef.value
-                if (key != "auto" && key != "none") {
-                    val h = key.removePrefix("h").substringBefore("b").toIntOrNull()
-                    val match = sorted.firstOrNull { it.height == h }
-                    if (match != null) applyQuality(p, match.key, sorted) else qualityKey = "auto"
-                }
-            }
-        }
-        p.addListener(listener)
-        p.setMediaItem(
-            MediaItem.Builder()
-                .setUri(url)
-                // The kind comes from the URL's own shape (owner, 2026-11-23):
-                // everything that was not DASH used to be declared HLS, so a
-                // channel that is a plain FILE — the Beseler Point episodes
-                // are single .mkv files on R2 — was handed to the HLS parser
-                // and could never play, though the file itself is public and
-                // healthy. declaredMime already knows the containers; the
-                // live player just never asked it.
-                .setMimeType(
-                    declaredMime(
-                        when {
-                            s.isDash -> "dash"
-                            url.contains(".mkv", ignoreCase = true) -> "mkv"
-                            url.contains(".webm", ignoreCase = true) -> "webm"
-                            url.contains(".mp4", ignoreCase = true) -> "mp4"
-                            url.contains(".m3u8", ignoreCase = true) -> "hls"
-                            else -> "hls"
-                        },
-                        null,
-                    )
-                )
-                .build(),
-        )
-        p.prepare()
-        p.playWhenReady = true
-        if (mutedRef.value) p.volume = 0f
-        if (speedRef.value != 1f) p.setPlaybackSpeed(speedRef.value)
-        player = p
-        liveAttachedSurface?.let { p.setVideoSurfaceView(it) }
-        val drmRef = drm
-        onDispose {
-            p.removeListener(listener)
-            p.release()
-            drmRef?.release()
-            if (player === p) player = null
-        }
     }
 
     // A channel that buffers before its first frame for too long is a failed channel.
@@ -791,11 +608,24 @@ fun LivePlayerScreen(
     // page underneath (the hub's Back takes the viewer Home with the match
     // still playing — the owner's 1.2.62 complaint was the window DYING on
     // that walk). The mini window's own close button still closes it, stopped.
+    // ONE WINDOW (owner, 2026-11-24): the step down from the small player
+    // floats THIS activity into the platform's window — the very window
+    // Home gives outside the app, because the player is its own activity
+    // now (LiveActivity, the film watch page's shape). If the platform
+    // refuses, or the phone has no platform window at all, the drawn mini
+    // is the fallback — the only place it still exists.
+    fun stepDownToWindow() {
+        val act = activity
+        if (act == null || !WatchWindow.platformWindow(act) || !Pip.enter(act, videoAspect)) {
+            mini = true
+        }
+    }
+
     fun handleBack() {
         when {
             fullscreen -> fullscreen = false
             mini -> exitPlayer()
-            selectedIdx != null && !playError -> mini = true
+            selectedIdx != null && !playError -> stepDownToWindow()
             else -> exitPlayer()
         }
     }
@@ -1429,7 +1259,7 @@ fun LivePlayerScreen(
                             Modifier.padding(horizontal = 5.dp).size(30.dp)
                                 .clickable {
                                     if (fullscreen) fullscreen = false
-                                    mini = true
+                                    stepDownToWindow()
                                 },
                             contentAlignment = Alignment.Center,
                         ) { LiveIconPip(23.dp, Color.White) }
@@ -2055,29 +1885,17 @@ private fun liveCoachTips(sports: Boolean): List<CoachTip> {
     )
 }
 
-/** One selectable video quality: the stream's own rung, pinned by its track. */
-private data class QualityOption(
-    val key: String,
-    val label: String,
-    val group: TrackGroup,
-    val trackIndex: Int,
-    val height: Int,
-)
+// The track option types (LiveQualityOption / LiveAudioOption) live in
+// LiveSession.kt — the session builds the track lists now.
 
-/** One selectable audio track: the stream's own, pinned by its track. */
-private data class AudioOption(
-    val key: String,
-    val label: String,
-    val group: TrackGroup,
-    val trackIndex: Int,
-)
+
 
 /** A bitrate the source app's way: "2.25" from 2_250_000. */
-private fun liveMbps(bitrate: Int): String =
+internal fun liveMbps(bitrate: Int): String =
     String.format(java.util.Locale.US, "%.2f", bitrate / 1_000_000.0)
 
 /** A video track's label the source app's way: "1280 × 720, 2.25 Mbps". */
-private fun liveTrackLabel(width: Int, height: Int, bitrate: Int): String = when {
+internal fun liveTrackLabel(width: Int, height: Int, bitrate: Int): String = when {
     width > 0 && bitrate > 0 -> "$width × $height, ${liveMbps(bitrate)} Mbps"
     width > 0 -> "$width × $height"
     bitrate > 0 -> "${height}p, ${liveMbps(bitrate)} Mbps"
@@ -2193,9 +2011,9 @@ private fun TvGridCell(
  */
 @Composable
 private fun SelectTrackDialog(
-    videoOptions: List<QualityOption>,
+    videoOptions: List<LiveQualityOption>,
     videoKey: String,
-    audioOptions: List<AudioOption>,
+    audioOptions: List<LiveAudioOption>,
     audioKey: String,
     onApply: (String, String) -> Unit,
     speed: Float,
@@ -2396,7 +2214,7 @@ private fun ChannelChip(s: LiveServer, on: Boolean, onClick: () -> Unit) {
  * ask that source's token door with the exact shape its own page uses — the
  * door refuses any other shape — and take the short-lived URL it hands back.
  */
-private suspend fun resolveLiveUrl(s: LiveServer, context: Context): String {
+internal suspend fun resolveLiveUrl(s: LiveServer, context: Context): String {
     if (s.tokenApi.isBlank()) return s.url
     return runCatching {
         val cfg = Json.parseToJsonElement(s.tokenApi).jsonObject
@@ -2486,7 +2304,7 @@ private suspend fun mintViaWebView(context: Context, base: String, key: String):
 }
 
 /** The ClearKey licence answer, built locally from the gateway's kid/key pair (hex -> base64url JWK). */
-private fun clearKeyLicenseJson(kidHex: String, keyHex: String): ByteArray {
+internal fun clearKeyLicenseJson(kidHex: String, keyHex: String): ByteArray {
     fun b64Url(hex: String): String {
         val bytes = ByteArray(hex.length / 2) { i ->
             hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
