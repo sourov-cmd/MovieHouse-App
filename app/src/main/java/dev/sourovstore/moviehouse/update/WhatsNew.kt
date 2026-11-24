@@ -91,6 +91,15 @@ data class WhatsNewRelease(
     val versionName: String = "",
     val date: String = "",
     val highlights: List<WhatsNewItem> = emptyList(),
+    /**
+     * The same points in Bangla (owner, 2026-11-25): the update page
+     * carries Bangla and English tabs, Bangla selected first. Older
+     * releases predate the field and simply have none — the Bangla tab
+     * then shows the English points rather than an empty page. Old app
+     * versions ignore the field entirely (the reader is lenient), so
+     * publishing it changes nothing for them.
+     */
+    val highlightsBn: List<WhatsNewItem> = emptyList(),
 )
 
 
@@ -136,6 +145,13 @@ fun shotUrlFor(doc: WhatsNewDoc?, item: WhatsNewItem): String? {
  */
 fun visibleHighlights(release: WhatsNewRelease?): List<WhatsNewItem> =
     release?.highlights.orEmpty().filter { it.title.isNotBlank() }
+
+/** The Bangla points of a release, with the English ones as the fallback
+ * for a release that predates them — the Bangla tab is never empty while
+ * the release itself has points. */
+fun visibleHighlightsBn(release: WhatsNewRelease?): List<WhatsNewItem> =
+    release?.highlightsBn.orEmpty().filter { it.title.isNotBlank() }
+        .ifEmpty { visibleHighlights(release) }
 
 private val notesJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
