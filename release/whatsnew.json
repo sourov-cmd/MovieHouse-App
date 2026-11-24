@@ -11,6 +11,33 @@
  },
  "releases": [
   {
+   "versionCode": 90,
+   "versionName": "1.2.68",
+   "date": "2026-11-24",
+   "highlights": [
+    {
+     "title": "Every channel wears a badge",
+     "body": "Channels that arrive without a logo now carry the MovieHouse mark, so every card in the grid looks complete."
+    },
+    {
+     "title": "Sheets that show there is more",
+     "body": "The channel picker and the player settings now open as bottom sheets with the next row peeking into view - scroll and the rest follows."
+    },
+    {
+     "title": "Back into the app",
+     "body": "Expand the floating window and you land back inside the app, with the buttons behaving the way they did before it floated out."
+    },
+    {
+     "title": "One tap to every channel",
+     "body": "The full channel list is right there in the sheet while the match keeps playing above it."
+    },
+    {
+     "title": "Polished all round",
+     "body": "Live TV and Live Sports feel smoother from the first tap to the last."
+    }
+   ]
+  },
+  {
    "versionCode": 89,
    "versionName": "1.2.67",
    "date": "2026-11-24",
