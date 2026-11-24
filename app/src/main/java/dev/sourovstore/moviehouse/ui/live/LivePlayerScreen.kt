@@ -345,6 +345,8 @@ fun LivePlayerScreen(
     var pinchActive by remember { mutableStateOf(false) }
     var boxW by remember { mutableStateOf(0) }
     var boxH by remember { mutableStateOf(0) }
+    // The page column's measured height, for the live diag below.
+    var pageColH by remember { mutableStateOf(0) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFrac by remember { mutableStateOf(0f) }
     // Whether this player has already been put on the live edge (owner,
@@ -1483,8 +1485,38 @@ fun LivePlayerScreen(
         // 1.2.64, where the page stood on its own, it was fine). In full
         // screen and in the system window the picture covers the page
         // completely anyway; in the small player the page is the page.
+        // THE PAGE'S OWN WITNESS (owner, 2026-11-24): his phone draws this
+        // page black under the picture while a clean emulator draws it
+        // fully, so the page reports its state home at open and once
+        // settled - the flags and the measured sizes. See LiveDiag.
+        val diagContext = context
+        LaunchedEffect(Unit) {
+            fun snap(phase: String) = dev.sourovstore.moviehouse.LiveDiag.report(
+                diagContext,
+                mapOf(
+                    "kind" to if (feedEvent != null) "sports" else "tv",
+                    "phase" to phase,
+                    "mini" to mini,
+                    "inPip" to Pip.active,
+                    "fs" to fullscreen,
+                    "hasEvent" to (feedEvent != null),
+                    "preset" to (presetServers != null),
+                    "servers" to (servers?.size ?: -1),
+                    "sel" to (selectedIdx ?: -1),
+                    "status" to status,
+                    "pageW" to with(winDensity) { maxWidth.toPx() }.toInt(),
+                    "pageH" to with(winDensity) { maxHeight.toPx() }.toInt(),
+                    "colH" to pageColH,
+                    "vidW" to boxW,
+                    "vidH" to boxH,
+                ),
+            )
+            snap("open")
+            delay(6000)
+            snap("settled")
+        }
         if (!mini) {
-        Column(Modifier.fillMaxSize().padding(top = topInset)) {
+        Column(Modifier.fillMaxSize().padding(top = topInset).onSizeChanged { pageColH = it.height }) {
             // The picture's place in the page, reserved: the picture itself is
             // composed once, over exactly this space, at the end of the root.
             Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
