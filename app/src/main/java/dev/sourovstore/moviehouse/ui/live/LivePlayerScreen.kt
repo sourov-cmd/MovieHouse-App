@@ -846,11 +846,16 @@ fun LivePlayerScreen(
             val fitW = if (videoAspect >= cAspect) 1f else videoAspect / cAspect
             val fitH = if (videoAspect >= cAspect) cAspect / videoAspect else 1f
             val zoomS = maxOf(1f / fitW, 1f / fitH)
-            val (scaleX, scaleY) = when (fitMode) {
-                1 -> zoomS to zoomS
-                2 -> (1f / fitW) to (1f / fitH)
-                else -> 1f to 1f
-            }
+            // THE PICTURE IS FITTED, NOT JUST SCALED (owner, 2026-11-24,
+            // his 1.2.65 test): the surface used to fill the whole stage
+            // with the fit left as a graphics scale of 1 in Fit mode, so
+            // in a tall full-screen stage the video rendered in its own
+            // strip at the TOP and the rest of the stage stood black.
+            // The film player fits the surface itself (FittedPicture);
+            // now Live does the same - the surface gets the fitted size
+            // and sits centred, Zoom scales that fitted picture up to
+            // cover, Stretch takes the whole stage.
+            val fitScale = if (fitMode == 1) zoomS else 1f
             AndroidView(
                 factory = { ctx ->
                     SurfaceView(ctx).also { sv -> attachLiveSurface(sv) }
@@ -859,9 +864,11 @@ fun LivePlayerScreen(
                 update = { sv ->
                     if (liveAttachedSurface !== sv) attachLiveSurface(sv)
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer(
-                    scaleX = scaleX * zoomScale,
-                    scaleY = scaleY * zoomScale,
+                modifier = (if (fitMode == 2) Modifier.fillMaxSize()
+                    else Modifier.align(Alignment.Center).size(maxWidth * fitW, maxHeight * fitH))
+                    .graphicsLayer(
+                    scaleX = fitScale * zoomScale,
+                    scaleY = fitScale * zoomScale,
                     translationX = panX,
                     translationY = panY,
                 ).onGloballyPositioned { c ->
@@ -1624,7 +1631,15 @@ fun LivePlayerScreen(
         val (miniW, miniH) = Pip.windowSizeDp(videoAspect, winConf.screenWidthDp, winConf.screenHeightDp)
         val miniMaxX = with(winDensity) { (maxWidth - miniW.dp - 12.dp).toPx() }.coerceAtLeast(0f)
         val miniMaxY = with(winDensity) { (maxHeight - miniH.dp - bottomInset - 12.dp).toPx() }.coerceAtLeast(0f)
-        if (!fullscreen && !inPip && !mini) {
+        // The page is composed whenever the window is not the little
+        // floating one - NEVER gated on the picture's own flags (owner,
+        // 2026-11-24, his 1.2.65 test: the restructure tied the page to
+        // `!fullscreen && !inPip`, and on his phone the whole page under
+        // the picture came up black - no channels, no cards - while in
+        // 1.2.64, where the page stood on its own, it was fine). In full
+        // screen and in the system window the picture covers the page
+        // completely anyway; in the small player the page is the page.
+        if (!mini) {
         Column(Modifier.fillMaxSize().padding(top = topInset)) {
             // The picture's place in the page, reserved: the picture itself is
             // composed once, over exactly this space, at the end of the root.
@@ -1780,7 +1795,7 @@ fun LivePlayerScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(listOf("") + tvCatCounts.keys.sortedByDescending { tvCatCounts[it] }, key = { it.ifBlank { "all" } }) { cat ->
+                        items(listOf("") + tvCatCounts.keys.filter { it.isNotBlank() }.sortedByDescending { tvCatCounts[it] }, key = { it.ifBlank { "all" } }) { cat ->
                             val selected = tvCat == cat
                             val n = if (cat.isBlank()) tvChannels.size else (tvCatCounts[cat] ?: 0)
                             Row(
@@ -1849,7 +1864,7 @@ fun LivePlayerScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(listOf("") + feedCats.keys.sortedByDescending { feedCats[it] }, key = { it.ifBlank { "all" } }) { cat ->
+                        items(listOf("") + feedCats.keys.filter { it.isNotBlank() }.sortedByDescending { feedCats[it] }, key = { it.ifBlank { "all" } }) { cat ->
                             val selected = moreCat == cat
                             val n = if (cat.isBlank()) feedState.feed?.events?.size ?: 0 else (feedCats[cat] ?: 0)
                             Row(
