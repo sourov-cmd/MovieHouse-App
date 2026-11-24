@@ -94,6 +94,20 @@
             </intent-filter>
         </activity>
         <!--
+             THE LIVE PLAYER IS ITS OWN ACTIVITY AND FLOATS AS ITSELF (2026-11-24).
+             The same shape as the watch page below, for the same reason: one
+             platform window, inside the app and outside it - never a drawn copy.
+        -->
+        <activity
+            android:name=".ui.live.LiveActivity"
+            android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.live"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.MovieHouse.Watch" />
+        <!--
              THE WATCH PAGE IS ITS OWN ACTIVITY AND FLOATS AS ITSELF (1.2.34).
              The reference app's own manifest (aapt2 dump xmltree, 2026-09-29):
              com.transsion.moviedetail.activity.MovieDetailActivity — their title page with its
