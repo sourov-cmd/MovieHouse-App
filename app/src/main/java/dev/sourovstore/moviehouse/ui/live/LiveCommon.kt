@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -380,6 +381,7 @@ fun LiveEventCard(e: LiveEvent, now: Long, onClick: () -> Unit) {
  * never start a channel the viewer did not choose). Names and quality tags are the
  * event's own, from its own links file; the pick is an index into that same list.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChannelPickerDialog(
     title: String,
