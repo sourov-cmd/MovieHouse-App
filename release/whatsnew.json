@@ -11,6 +11,33 @@
  },
  "releases": [
   {
+   "versionCode": 91,
+   "versionName": "1.2.69",
+   "date": "2026-11-25",
+   "highlights": [
+    {
+     "title": "Quiet when you close it",
+     "body": "Close the floating Live window and its sound stops on the spot - nothing plays on in the background."
+    },
+    {
+     "title": "The full page, restored",
+     "body": "Expand the floating window and the whole player page is back - picture, channels and all."
+    },
+    {
+     "title": "A steadier picture",
+     "body": "Live TV and Live Sports hold their frame more smoothly as channels change."
+    },
+    {
+     "title": "Sheets that settle",
+     "body": "The channel and settings sheets glide in and rest at a height that shows there is more to scroll."
+    },
+    {
+     "title": "Polished all round",
+     "body": "Small touches across Live TV and Live Sports make the whole hub feel finished."
+    }
+   ]
+  },
+  {
    "versionCode": 90,
    "versionName": "1.2.68",
    "date": "2026-11-24",
