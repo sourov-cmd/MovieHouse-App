@@ -1457,16 +1457,20 @@ fun LivePlayerScreen(
         }
     }
 
-    // ONE PICTURE, ONE CALL SITE (owner, 2026-11-23): the picture used to be
-    // composed at three call sites - full screen, mini, and the page column -
-    // so every mode switch destroyed its SurfaceView and created a new one,
-    // and the stream loaded again from scratch on every switch: PiP to
-    // player, player to mini, mini to full screen. The picture is now
-    // composed ONCE, over the page; only its modifier changes with the mode,
-    // so the surface - and the playback - survives every switch. In mini
-    // mode the page under it is not drawn at all (the window floats over the
-    // app at the root, LiveHost) and the root draws no background, so the
-    // app beneath stays visible and usable around the window.
+    // THE PICTURE'S CALL SITES (owner, 2026-11-25): until 1.2.64 the picture
+    // was composed at three call sites - full screen, mini, and the page
+    // column. The 1.2.65 round merged them into ONE overlay over the page
+    // so mode switches stopped recreating the SurfaceView - and on the
+    // owner's phone the whole page under that overlay stopped drawing
+    // (header, chips and grid all black), while a clean emulator drew it
+    // fully and every measured state on his phone read healthy. The three
+    // call sites are back, in the 1.2.64 shape his phone drew fine; what
+    // makes the old reload cost go away is that the session owns the
+    // player now (LiveSession): a mode switch re-attaches the surface to
+    // the new call site's view, and the stream itself plays on. In mini
+    // mode the page under the window is not drawn at all (the window
+    // floats over the app at the root, LiveHost) and the root draws no
+    // background, so the app beneath stays visible around the window.
     BoxWithConstraints(Modifier.fillMaxSize().then(if (mini) Modifier else Modifier.background(MhBg))) {
         // The floating window is the OUTSIDE window's size on this phone
         // (Pip.windowSizeDp - the film window's own measure), so a match is
@@ -1544,9 +1548,22 @@ fun LivePlayerScreen(
         }
         if (!mini) {
         Column(Modifier.fillMaxSize().padding(top = topInset).onSizeChanged { pageColH = it.height }) {
-            // The picture's place in the page, reserved: the picture itself is
-            // composed once, over exactly this space, at the end of the root.
-            Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            // The picture stands IN the page (owner, 2026-11-25): the
+            // 1.2.65 restructure composed it once as an overlay sibling
+            // over this column, and on the owner's phone everything under
+            // that overlay stopped drawing - header, chips and grid, all
+            // black - while the same page drew fully in 1.2.64, where the
+            // picture was the column's first child. The session owns the
+            // player now, so a mode switch only re-attaches the surface
+            // to the new VideoArea; the stream is not loaded again. In
+            // fullscreen and in the system window the root's own
+            // VideoArea covers the page, so the column keeps the space
+            // reserved with a spacer of the same shape.
+            if (!fullscreen && !inPip) {
+                VideoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            } else {
+                Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            }
 
             // Channel chips under the picture: switch mid-play without leaving
             // the page. SPORTS ONLY (owner, 2026-11-23): the TV player showed
@@ -1831,34 +1848,42 @@ fun LivePlayerScreen(
             }
         }
         }
-        VideoArea(
-            when {
-                fullscreen || inPip -> Modifier.fillMaxSize()
-                mini -> Modifier
-                    .offset {
-                        IntOffset(
-                            (miniDragX ?: miniMaxX).coerceIn(0f, miniMaxX).roundToInt(),
-                            (miniDragY ?: miniMaxY).coerceIn(0f, miniMaxY).roundToInt(),
-                        )
-                    }
-                    .size(miniW.dp, miniH.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .pointerInput(miniMaxX, miniMaxY) {
-                        detectDragGestures(
-                            onDragStart = {
-                                if (miniDragX == null) miniDragX = miniMaxX
-                                if (miniDragY == null) miniDragY = miniMaxY
-                            },
-                        ) { change, drag ->
-                            change.consume()
-                            miniDragX = ((miniDragX ?: miniMaxX) + drag.x).coerceIn(0f, miniMaxX)
-                            miniDragY = ((miniDragY ?: miniMaxY) + drag.y).coerceIn(0f, miniMaxY)
+        // Fullscreen and the system window: the picture takes the whole
+        // root, over the page (which keeps its space reserved under it).
+        if (fullscreen || inPip) {
+            VideoArea(Modifier.fillMaxSize())
+        }
+        // The drawn mini, only where no platform window can run: it
+        // floats over the app at the root, draggable; the page under it
+        // is not drawn at all, and this box takes no taps outside the
+        // window, so the app beneath stays usable around it.
+        if (mini) {
+            Box(Modifier.fillMaxSize()) {
+                VideoArea(
+                    Modifier
+                        .offset {
+                            IntOffset(
+                                (miniDragX ?: miniMaxX).coerceIn(0f, miniMaxX).roundToInt(),
+                                (miniDragY ?: miniMaxY).coerceIn(0f, miniMaxY).roundToInt(),
+                            )
                         }
-                    }
-                else -> Modifier.align(Alignment.TopStart).padding(top = topInset)
-                    .fillMaxWidth().aspectRatio(16f / 9f)
+                        .size(miniW.dp, miniH.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .pointerInput(miniMaxX, miniMaxY) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    if (miniDragX == null) miniDragX = miniMaxX
+                                    if (miniDragY == null) miniDragY = miniMaxY
+                                },
+                            ) { change, drag ->
+                                change.consume()
+                                miniDragX = ((miniDragX ?: miniMaxX) + drag.x).coerceIn(0f, miniMaxX)
+                                miniDragY = ((miniDragY ?: miniMaxY) + drag.y).coerceIn(0f, miniMaxY)
+                            }
+                        }
+                )
             }
-        )
+        }
         // The gesture coach lives INSIDE the picture (owner, 2026-11-23):
         // it used to overlay the whole screen, so the hand performed over
         // the page around the small player too. Bounded to the picture's own
