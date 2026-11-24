@@ -64,6 +64,19 @@ object Updater {
 
     fun updateAvailable(): Boolean = (latest?.versionCode ?: 0) > currentVersion
 
+    /** The running download's job, so the update page can offer a real
+     * Cancel (owner, 2026-11-25 — the reference app's update screen has
+     * one; a Cancel that does not cancel would be a lie). Set by
+     * [downloadAndInstall] itself while it runs. */
+    @Volatile private var downloadJob: kotlinx.coroutines.Job? = null
+
+    /** Stop the download in flight: the partial file is thrown away and
+     * the page returns to its idle state, ready to start again. */
+    fun cancelDownload() {
+        if (state != State.DOWNLOADING && state != State.VERIFYING) return
+        downloadJob?.cancel()
+    }
+
     /** সার্ভারের দুই সীমার যেটা বড়, সেটাই আসল বাধ্যবাধকতা */
     fun mustUpdate(serverMin: Int): Boolean {
         val min = maxOf(serverMin, latest?.minVersion ?: 0)
@@ -80,6 +93,8 @@ object Updater {
         error = null
         state = State.DOWNLOADING
         progress = 0f
+        val myJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        downloadJob = myJob
         val dir = File(ctx.filesDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }                 // পুরনো ফাইল রাখা হয় না
         val out = File(dir, "MovieHouse-${rel.versionCode}.apk")
@@ -115,13 +130,21 @@ object Updater {
                     true
                 }
             }.getOrElse {
+                if (myJob?.isCancelled == true) {
+                    // Cancelled from the page: not a failure, and no
+                    // error line — the cancelled check after this block
+                    // puts the page back to idle and drops the file.
+                    false
+                } else {
                 error = when (it.message) {
                     "checksum_mismatch" -> "The downloaded file failed its security check. Try again."
                     else -> "Download failed. Check your connection and try again."
                 }
                 false
+                }
             }
         }
+        if (myJob?.isCancelled == true) { state = State.IDLE; out.delete(); return }
         if (!ok) { state = State.FAILED; out.delete(); return }
 
         state = State.READY
