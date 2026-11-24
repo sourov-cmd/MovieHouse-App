@@ -162,7 +162,7 @@ jobs:
       #   * the 18 MB debug APK is kept only for pull requests, for 3 days;
       #   * an upload that fails must not stop the release from being recorded.
       - name: Upload debug APK
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
