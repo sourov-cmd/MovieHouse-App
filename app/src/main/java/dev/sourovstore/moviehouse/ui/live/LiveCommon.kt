@@ -14,12 +14,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -388,19 +391,24 @@ fun ChannelPickerDialog(
     // MovieHouse's own colours throughout (owner, 2026-11-23): the sheet,
     // the rows and the channel marks wear the app's surface, card and brand
     // red — never the source app's navy or its per-channel colours.
-    AlertDialog(
+    // A BOTTOM SHEET NOW, CAPPED AND SCROLLING (owner, 2026-11-24, his
+    // 1.2.67 test): the centred dialog grew over the whole screen on a
+    // many-channel event and nothing told the viewer the list went on.
+    // The sheet rises from the bottom, stops at its cap with a row cut
+    // mid-way — the visible proof there is more — and the list scrolls.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = MhSurface,
-        title = {
-            Column {
-                Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(2.dp))
-                Text("Multiple streams available — pick a channel", color = MhTextSecondary, fontSize = 12.sp)
-            }
-        },
-        text = {
-            Column {
-                servers.forEachIndexed { i, s ->
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text("Multiple streams available — pick a channel", color = MhTextSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(Modifier.heightIn(max = 352.dp)) {
+                itemsIndexed(servers, key = { i, _ -> i }) { i, s ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
                             .background(if (i == current) MhRed.copy(alpha = 0.14f) else MhCard)
@@ -428,11 +436,12 @@ fun ChannelPickerDialog(
                     Spacer(Modifier.height(7.dp))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = MhTextSecondary) }
-        },
-    )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Close", color = MhTextSecondary) }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
 }
 
 /** A centred loading spinner with a line under it — shown wherever a wait is real, never a silent freeze. */
