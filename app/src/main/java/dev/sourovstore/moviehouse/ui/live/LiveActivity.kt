@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -89,6 +90,11 @@ class LiveActivity : ComponentActivity() {
 
     override fun onDestroy() {
         LiveHost.unregister(this)
+        // On some phones dismissing the window destroys the activity
+        // without a "left the window" call first (the film watch page's
+        // note, and the owner's 2026-11-25 test): a finishing activity
+        // ends the session, so no sound outlives the player.
+        if (isFinishing) LiveSession.close()
         super.onDestroy()
     }
 
@@ -104,6 +110,20 @@ class LiveActivity : ComponentActivity() {
         }
         Pip.active = inPip
         if (inPip) Pip.claimWindow(this) else Pip.windowGone(this)
+        if (!inPip) {
+            // Two ways out of the window: expand (this activity comes back
+            // to the front, STARTED) or the close cross (the platform stops
+            // it). The cross ends the session here and now - the film watch
+            // page's own step (WatchActivity), taken after the owner's
+            // 2026-11-25 test: he closed the window and the sound played on
+            // until the whole app was closed, because nothing on this
+            // activity ever closed the session on the way out.
+            val closed = isFinishing || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (closed) {
+                LiveSession.close()
+                finish()
+            }
+        }
     }
 
     /** Home, while a match is playing: float this activity (the duty
