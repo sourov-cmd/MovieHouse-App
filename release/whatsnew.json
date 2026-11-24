@@ -11,6 +11,33 @@
  },
  "releases": [
   {
+   "versionCode": 89,
+   "versionName": "1.2.67",
+   "date": "2026-11-24",
+   "highlights": [
+    {
+     "title": "One window, everywhere",
+     "body": "Shrink a match and it floats in the same window inside the app as outside it - one window, one size, everywhere."
+    },
+    {
+     "title": "Back steps into the window",
+     "body": "Press Back on a match and the picture steps into the floating window while you keep browsing."
+    },
+    {
+     "title": "The player has its own home",
+     "body": "Live TV and Live Sports now live in a player of their own, so nothing underneath is disturbed while you watch."
+    },
+    {
+     "title": "Channels keep playing",
+     "body": "Switch channels, float the window, come back - the match carries on through all of it."
+    },
+    {
+     "title": "Steadier everywhere",
+     "body": "Live TV and Live Sports run smoother from the first tap to the last."
+    }
+   ]
+  },
+  {
    "versionCode": 88,
    "versionName": "1.2.66",
    "date": "2026-11-24",
