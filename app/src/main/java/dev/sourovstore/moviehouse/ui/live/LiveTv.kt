@@ -45,6 +45,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.LiveTvFeed
 import dev.sourovstore.moviehouse.data.TvChannel
+import dev.sourovstore.moviehouse.ui.common.MhLogo
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -457,10 +458,10 @@ private fun TvChannelCard(ch: TvChannel, number: Int, onClick: () -> Unit) {
                     modifier = Modifier.fillMaxSize().padding(5.dp),
                 )
             } else {
-                Text(
-                    ch.name.take(1).uppercase(), color = Color(0xFF5A6376),
-                    fontSize = 17.sp, fontWeight = FontWeight.Black,
-                )
+                // No logo of its own (or one that failed to load): the
+                // stage carries OUR logo, never a bare letter (owner,
+                // 2026-11-24).
+                MhLogo(30.dp)
             }
         }
         Spacer(Modifier.height(7.dp))
