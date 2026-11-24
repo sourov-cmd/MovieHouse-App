@@ -46,7 +46,7 @@ import dev.sourovstore.moviehouse.tv.R
 sealed interface Route {
     /** The top-level pages behind the side menu, in menu order. */
     enum class Section(val label: String) {
-        SEARCH("Search"), HOME("Home"), MOVIES("Movies"), SERIES("Series"), CATEGORIES("Categories"),
+        SEARCH("Search"), HOME("Home"), LIVE("Live"), MOVIES("Movies"), SERIES("Series"), CATEGORIES("Categories"),
         CLIPS("Clips"), MUSIC("Music"), LIBRARY("Library"), MY_LIST("My List"), HISTORY("History"), NEW("New"),
         SETTINGS("Settings"),
     }
@@ -59,6 +59,17 @@ sealed interface Route {
     data class LibBrowse(val slug: String, val title: String) : Route
     data class Detail(val card: Card, val startSeason: Int? = null, val startEpisode: Int? = null, val autoPlay: Boolean = false) : Route
     data class Player(val request: PlayRequest) : Route
+    /** The live player (owner, 2026-11-25): a dial of channels — one event's own
+     *  channels, or one Live TV source's channels — opened from the Live hub.
+     *  [startServer] is the channel picked before play for a sports event (the
+     *  phone's rule: pick first, then play); [vod] marks a highlight recording. */
+    data class LivePlay(
+        val title: String,
+        val channels: List<dev.sourovstore.moviehouse.tv.player.TvLiveChannel>,
+        val at: Int = 0,
+        val startServer: Int = 0,
+        val vod: Boolean = false,
+    ) : Route
     /** A shelf of shorts, played as shorts from the card picked (v1.2). */
     data class ClipFeed(val railId: String, val cards: List<Card>, val at: Int) : Route
     data object Login : Route
@@ -82,6 +93,7 @@ data class PlayRequest(
 private fun iconOf(s: Route.Section): ImageVector = when (s) {
     Route.Section.SEARCH -> TvIcons.NavSearch
     Route.Section.HOME -> TvIcons.NavHome
+    Route.Section.LIVE -> TvIcons.NavLive
     Route.Section.MOVIES -> TvIcons.NavMovies
     Route.Section.SERIES -> TvIcons.NavSeries
     Route.Section.CATEGORIES -> TvIcons.NavCategories
