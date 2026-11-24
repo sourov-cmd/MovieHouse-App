@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -2021,6 +2022,7 @@ private fun TvGridCell(
  * changes until OK; CANCEL throws them away, exactly like the source.
  * Playback speed (sports only) rides at the bottom and applies at once.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectTrackDialog(
     videoOptions: List<LiveQualityOption>,
