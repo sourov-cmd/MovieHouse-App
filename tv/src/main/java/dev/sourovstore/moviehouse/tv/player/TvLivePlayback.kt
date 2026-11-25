@@ -103,6 +103,7 @@ class TvLivePlayback(
     private val tried = HashSet<Int>()
     private var attemptSeq = 0
     private var gotFirstFrame = false
+    private var joinedLive = false
     private var ticker: Job? = null
     private var released = false
 
@@ -112,10 +113,12 @@ class TvLivePlayback(
             when (state) {
                 Player.STATE_BUFFERING -> if (phase != Phase.FAILED) phase = Phase.BUFFERING
                 Player.STATE_READY -> {
-                    if (!vod && p.duration != C.TIME_UNSET && p.isCurrentMediaItemLive) {
-                        // Join at the live edge, the phone's rule: a live window that
-                        // can seek starts wherever the player landed otherwise.
+                    if (!vod && !joinedLive && p.duration != C.TIME_UNSET && p.isCurrentMediaItemLive) {
+                        // Join at the live edge ONCE per attempt — a viewer who
+                        // has scrubbed back into the window (Preview) must not
+                        // be yanked forward again on the next rebuffer.
                         runCatching { p.seekTo(p.duration) }
+                        joinedLive = true
                     }
                     phase = if (p.isPlaying) Phase.PLAYING else Phase.PAUSED
                 }
@@ -183,9 +186,18 @@ class TvLivePlayback(
     }
 
     fun seekBy(deltaMs: Long) {
-        if (!vod) return
         val p = player ?: return
-        p.seekTo((p.currentPosition + deltaMs).coerceIn(0, if (durationMs > 0) durationMs else Long.MAX_VALUE))
+        // A recording seeks freely; a broadcast seeks inside its window
+        // (the phone's Preview rule) — with no window there is nowhere to go.
+        if (!vod && durationMs <= 0) return
+        val max = if (durationMs > 0) durationMs else Long.MAX_VALUE
+        p.seekTo((p.currentPosition + deltaMs).coerceIn(0, max))
+    }
+
+    /** Back to the live edge after scrubbing into the window. */
+    fun goLive() {
+        val p = player ?: return
+        if (durationMs > 0) runCatching { p.seekTo(durationMs) }
     }
 
     fun seekTo(ms: Long) {
@@ -213,6 +225,7 @@ class TvLivePlayback(
         message = ""
         gotFirstFrame = false
         firstFrame = false
+        joinedLive = false
         val attempt = ++attemptSeq
         val server = ch.servers[idx]
         scope.launch {
