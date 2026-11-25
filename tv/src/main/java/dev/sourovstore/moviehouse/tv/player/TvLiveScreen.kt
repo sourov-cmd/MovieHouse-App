@@ -138,7 +138,11 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (pb.phase == TvLivePlayback.Phase.RESOLVING || pb.phase == TvLivePlayback.Phase.BUFFERING) {
+        // The spinner belongs to the wait BEFORE the first frame. A live stream
+        // re-enters BUFFERING whenever it tops up its buffer while the picture is
+        // already moving — gating on the phase alone kept the red arc on screen
+        // over playing video (owner's walk, 2026-11-25).
+        if ((pb.phase == TvLivePlayback.Phase.RESOLVING || pb.phase == TvLivePlayback.Phase.BUFFERING) && !pb.firstFrame) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(56.dp) }
         }
 
@@ -147,9 +151,18 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         }
 
         if (controls && pb.phase != TvLivePlayback.Phase.FAILED) {
-            // Top: what you are watching.
+            // Top: what you are watching — on a scrim, so the words never fight
+            // the channel's own graphics underneath (owner's no-overlap rule).
+            Box(
+                Modifier.align(Alignment.TopStart).fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
+                        ),
+                    ),
+            ) {
             Row(
-                Modifier.align(Alignment.TopStart).fillMaxWidth().padding(40.dp, 28.dp),
+                Modifier.fillMaxWidth().padding(40.dp, 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -164,8 +177,18 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Text(if (route.vod) "REPLAY" else "LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp)
                 }
             }
-            // Bottom: the channel, the clock for a recording, and the remote's map.
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(40.dp, 30.dp)) {
+            }
+            // Bottom: the channel, the clock for a recording, and the remote's map —
+            // on the matching bottom scrim, clear of the channel's own ticker.
+            Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
+                        ),
+                    ),
+            ) {
+            Column(Modifier.fillMaxWidth().padding(40.dp, 30.dp)) {
                 Text(
                     pb.channel?.name ?: "",
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -198,6 +221,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         )
                     }
                 }
+            }
             }
         }
 
