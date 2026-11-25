@@ -51,11 +51,14 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          # android-tv has NO API-34 x86_64 image in the SDK catalog (run
-          # 45573531718 died on "Failed to find package
-          # 'system-images;android-34;android-tv;x86_64'") — Google TV is
-          # the published TV target for API 34.
-          target: google-tv
+          # NO TV system image exists for API 34 x86_64 in the SDK catalog:
+          # run 45573531718 died on 'system-images;android-34;android-tv;x86_64'
+          # and run 45576252791 died the same way on
+          # 'system-images;android-34;google-tv;x86_64'. So the walk uses the
+          # proven phone-emulator image (google_apis, booted twice today for
+          # the phone walk) with the TV-shaped device profile — the TV app
+          # itself is unchanged, only the screen is a TV-shaped emulator.
+          target: google_apis
           arch: x86_64
           profile: tv_1080p
           heap-size: 512M
