@@ -33,12 +33,14 @@ import dev.sourovstore.moviehouse.data.HistorySync
 import dev.sourovstore.moviehouse.data.MyList
 import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.tv.player.PlayerScreen
+import dev.sourovstore.moviehouse.tv.player.TvLiveScreen
 import dev.sourovstore.moviehouse.tv.ui.BrowseScreen
 import dev.sourovstore.moviehouse.tv.ui.CategoriesScreen
 import dev.sourovstore.moviehouse.tv.ui.ClipsScreen
 import dev.sourovstore.moviehouse.tv.ui.HistoryScreen
 import dev.sourovstore.moviehouse.tv.ui.HomeStore
 import dev.sourovstore.moviehouse.tv.ui.LibBrowseScreen
+import dev.sourovstore.moviehouse.tv.ui.LiveHubScreen
 import dev.sourovstore.moviehouse.tv.ui.LibraryScreen
 import dev.sourovstore.moviehouse.tv.ui.NavRailWidth
 import dev.sourovstore.moviehouse.tv.ui.NewScreen
@@ -182,7 +184,7 @@ class TvActivity : ComponentActivity() {
         var navFocused by remember { mutableStateOf(false) }
         LaunchedEffect(routeKey(top)) { navFocused = false }
         LaunchedEffect(exitHintAt) { if (exitHintAt > 0L) { kotlinx.coroutines.delay(2_500); exitHintAt = 0L } }
-        BackHandler(enabled = top !is Route.Player && !whatsNew && askPinFor == null && !showUpdate) {
+        BackHandler(enabled = top !is Route.Player && top !is Route.LivePlay && !whatsNew && askPinFor == null && !showUpdate) {
             // Back on a top-level page other than Home goes to Home first, like every TV app.
             if (top is Route.Main && top.section != Route.Section.HOME && stack.size == 1) {
                 stack[0] = Route.Main(Route.Section.HOME)
@@ -231,7 +233,8 @@ class TvActivity : ComponentActivity() {
                                 } else if (top is Route.Browse) {
                                     BrowseScreen(top.tabId, home = false, label = top.title, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                 } else when (section) {
-                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips, onOpenPlatform = { p -> push(Route.LibBrowse(p.slug, p.name)) })
+                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips, onOpenPlatform = { p -> push(Route.LibBrowse(p.slug, p.name)) }, onOpenLive = { stack[stack.lastIndex] = Route.Main(Route.Section.LIVE) })
+                                    Route.Section.LIVE -> LiveHubScreen(onPlay = { r -> push(r) })
                                     Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.MUSIC -> BrowseScreen(HomeStore.MUSIC_ID, home = false, label = "Music", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
@@ -271,6 +274,7 @@ class TvActivity : ComponentActivity() {
                         onOpen = onOpen,
                     )
                     is Route.Player -> PlayerScreen(top.request, onExit = { pop() })
+                    is Route.LivePlay -> TvLiveScreen(top, onExit = { pop() })
                 }
             }
             askPinFor?.let { t ->
@@ -307,6 +311,7 @@ class TvActivity : ComponentActivity() {
         is Route.LibBrowse -> "libbrowse:" + r.slug
         is Route.Detail -> "detail:" + r.card.mbId + ":" + r.card.id
         is Route.Player -> "player:" + r.request.card.mbId + ":" + r.request.season + ":" + r.request.episode
+        is Route.LivePlay -> "liveplay:" + r.title + ":" + r.at + ":" + r.startServer
     }
 
     companion object { private const val REPEAT_GAP_MS = 70L }
