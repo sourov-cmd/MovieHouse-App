@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# TV emulator walk v3 (owner ordered 2026-11-25: fix the Live row on TV
-# Home, then the FULL TV test — hero + Live hub + grid + player shots).
+# TV emulator walk v5 (owner, 2026-11-25 evening: fix the three TV Live
+# player defects, then PROVE them — plus his own hero hypothesis: maybe
+# the Home hero banner only loads slowly in the emulator, so v5 sits on
+# Home for four minutes taking timed shots instead of assuming).
+# v3 was DUMP-DRIVEN (see below); v4 fixed the focus reader; v5 keeps
+# both and adds: hero timed shots, player controls-visible shots (the
+# owner asked to SEE the control overlay), a MENU dial shot, and late
+# player shots that must show NO spinner over playing video.
 # Runs inside reactivecircus/android-emulator-runner on an AVD.
 # The TV UI is remote-driven, so this walk is DPAD keyevents, not taps:
 #   UP 19  DOWN 20  LEFT 21  RIGHT 22  CENTER 23  BACK 4
@@ -127,14 +133,25 @@ if grep -qi "Start watching" shots/tv05-home.xml 2>/dev/null; then
   key 23 3
 fi
 
-# Home settles: the hero billboard never arrives in this emulator
-# (MovieBox's own API data does not reach CI emulators — run 7 waited
-# 90 s and still saw no "Play"; the phone emulator has the same gap,
-# while the owner's real phone loads it daily). So no hero wait here:
-# the Live shelf (gateway data) is the thing under test, and it renders
-# on arrival.
-sleep 8
+# Home settles — and the hero gets its timed test (owner's hypothesis,
+# 2026-11-25 22:51: maybe the billboard only loads SLOWLY here). Sit on
+# Home without touching the remote and shoot at ~10 s, 60 s, 120 s,
+# 180 s and 240 s, logging each time whether the hero's Play button
+# has appeared in the dump. If it ever arrives, the shots show when.
+shot tv06a-hero-10s; dump tv06a-hero-10s
+grep -qi '"Play"\|text="Play"' shots/tv06a-hero-10s.xml 2>/dev/null && echo "HERO: Play present at 10s" || echo "HERO: no Play at 10s"
+sleep 50
+shot tv06b-hero-60s; dump tv06b-hero-60s
+grep -qi 'text="Play"' shots/tv06b-hero-60s.xml 2>/dev/null && echo "HERO: Play present at 60s" || echo "HERO: no Play at 60s"
+sleep 60
+shot tv06c-hero-120s; dump tv06c-hero-120s
+grep -qi 'text="Play"' shots/tv06c-hero-120s.xml 2>/dev/null && echo "HERO: Play present at 120s" || echo "HERO: no Play at 120s"
+sleep 60
+shot tv06d-hero-180s; dump tv06d-hero-180s
+grep -qi 'text="Play"' shots/tv06d-hero-180s.xml 2>/dev/null && echo "HERO: Play present at 180s" || echo "HERO: no Play at 180s"
+sleep 60
 shot tv06-home-hero; dump tv06-home-hero
+grep -qi 'text="Play"' shots/tv06-home-hero.xml 2>/dev/null && echo "HERO: Play present at 240s" || echo "HERO: no Play at 240s"
 
 # --- Down to the Live shelf ---------------------------------------------
 # Shelf order on Home: Platforms, then the Live shelf (the fix under
@@ -200,10 +217,20 @@ shot tv09-live-tv; dump tv09-live-tv
 key 20 1
 key 20 1
 dump step; echo "grid focus: [$(focus_label shots/step.xml)]"
-key 23 18
-shot tv10-tv-player; dump tv10-tv-player
-sleep 10
+key 23 6
+# Controls-visible shot first (owner: show the player WITH its controls),
+# while the control bar is still up and the channel is resolving/starting.
+shot tv10-tv-player-controls; dump tv10-tv-player-controls
+sleep 12
 shot tv11-tv-player-late
+sleep 15
+# Late shot: the picture must be playing with NO spinner over it (the
+# first-frame gate fix) and the controls gone.
+shot tv11b-tv-player-playing; dump tv11b-tv-player-playing
+# CENTER pauses and brings the controls back — the paused control bar.
+key 23 3
+shot tv11c-tv-player-paused; dump tv11c-tv-player-paused
+key 23 2
 
 # --- Back to the hub, Sports tab, first event ---------------------------
 key 4 4
@@ -227,8 +254,13 @@ if wait_text 'Pick a channel' 4; then echo "channel panel reached"; else echo "W
 shot tv13-event-channels; dump tv13-event-channels
 key 23 18
 shot tv14-match-player; dump tv14-match-player
-sleep 8
+# MENU opens the in-player channel dial — its focused row must be
+# readable too, then BACK closes it.
+key 82 3
+shot tv14b-match-dial; dump tv14b-match-dial
+key 4 2
+sleep 10
 shot tv15-match-player-late
 
-echo "tv walk v3 done"
+echo "tv walk v5 done"
 ls -la shots
