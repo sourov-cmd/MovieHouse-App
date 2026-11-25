@@ -69,6 +69,12 @@ sealed interface Route {
         val at: Int = 0,
         val startServer: Int = 0,
         val vod: Boolean = false,
+        /** True for a sports event (or its highlight): the player's
+         *  "channels" are the one entry's servers, the window can be
+         *  scrubbed, GO LIVE exists. False for Live TV: no chips row,
+         *  no scrub, the progress sits at the live edge (owner,
+         *  2026-11-26). */
+        val sports: Boolean = false,
     ) : Route
     /** A shelf of shorts, played as shorts from the card picked (v1.2). */
     data class ClipFeed(val railId: String, val cards: List<Card>, val at: Int) : Route
