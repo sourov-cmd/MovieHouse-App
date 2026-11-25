@@ -364,9 +364,13 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LiveBarButton(46.dp, { fitMode = (fitMode + 1) % 3; poke() }, { barButtonFocused = it }) { LiveIconResize(26.dp) }
                     Spacer(Modifier.weight(1f))
-                    LiveBarButton(46.dp, { pb.prev(); poke() }, { barButtonFocused = it }) { LiveIconPrev(26.dp) }
+                    LiveBarButton(46.dp, { pb.prev(); poke() }, { barButtonFocused = it }, enabled = pb.channels.size > 1) {
+                        LiveIconPrev(26.dp, if (pb.channels.size > 1) Color.White else Color.White.copy(alpha = 0.35f))
+                    }
                     Spacer(Modifier.width(10.dp))
-                    LiveBarButton(46.dp, { pb.seekBy(-10_000); poke() }, { barButtonFocused = it }) { LiveIconRew(26.dp) }
+                    LiveBarButton(46.dp, { pb.seekBy(-10_000); poke() }, { barButtonFocused = it }, enabled = pb.canSeekBack) {
+                        LiveIconRew(26.dp, if (pb.canSeekBack) Color.White else Color.White.copy(alpha = 0.35f))
+                    }
                     Spacer(Modifier.width(10.dp))
                     LiveBarButton(
                         56.dp,
@@ -377,9 +381,13 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         if (pb.phase == TvLivePlayback.Phase.PAUSED) LiveIconPlay(32.dp) else LiveIconPause(32.dp)
                     }
                     Spacer(Modifier.width(10.dp))
-                    LiveBarButton(46.dp, { pb.next(); poke() }, { barButtonFocused = it }) { LiveIconNext(26.dp) }
+                    LiveBarButton(46.dp, { pb.next(); poke() }, { barButtonFocused = it }, enabled = pb.channels.size > 1) {
+                        LiveIconNext(26.dp, if (pb.channels.size > 1) Color.White else Color.White.copy(alpha = 0.35f))
+                    }
                     Spacer(Modifier.width(10.dp))
-                    LiveBarButton(46.dp, { pb.seekBy(10_000); poke() }, { barButtonFocused = it }) { LiveIconFfwd(26.dp) }
+                    LiveBarButton(46.dp, { pb.seekBy(10_000); poke() }, { barButtonFocused = it }, enabled = pb.canSeekForward) {
+                        LiveIconFfwd(26.dp, if (pb.canSeekForward) Color.White else Color.White.copy(alpha = 0.35f))
+                    }
                     Spacer(Modifier.weight(1f))
                     LiveBarButton(46.dp, { listOpen = true; poke() }, { barButtonFocused = it }) { LiveIconSettings(26.dp) }
                 }
@@ -536,10 +544,12 @@ private fun LiveBarButton(
     onClick: () -> Unit,
     onFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     glyph: @Composable () -> Unit,
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
