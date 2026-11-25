@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -51,6 +52,7 @@ import dev.sourovstore.moviehouse.tv.ui.CenterMessage
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.Route
 import dev.sourovstore.moviehouse.tv.ui.Spinner
+import dev.sourovstore.moviehouse.tv.ui.TvIcons
 import kotlinx.coroutines.delay
 
 /**
@@ -155,6 +157,21 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         }
 
         if (controls && pb.phase != TvLivePlayback.Phase.FAILED) {
+            // Paused gets the universal sign: a big play button in the middle
+            // of the picture, readable from across the room. The live bar was
+            // text-only and the owner asked where the buttons were
+            // (2026-11-25) — the film player's own Play/Pause icons now
+            // appear here too.
+            if (pb.phase == TvLivePlayback.Phase.PAUSED) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(84.dp).background(Color.Black.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.tv.material3.Icon(TvIcons.Play, null, Modifier.size(44.dp))
+                    }
+                }
+            }
             // Top: what you are watching — on a scrim, so the words never fight
             // the channel's own graphics underneath (owner's no-overlap rule).
             Box(
@@ -192,7 +209,20 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         ),
                     ),
             ) {
-            Column(Modifier.fillMaxWidth().padding(40.dp, 30.dp)) {
+            Row(Modifier.fillMaxWidth().padding(40.dp, 30.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The state you can SEE: a real play/pause button face in a
+                // round badge, the film player's icons, mirroring the phase.
+                Box(
+                    Modifier.size(46.dp).background(Color.White.copy(alpha = 0.16f), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.tv.material3.Icon(
+                        if (pb.phase == TvLivePlayback.Phase.PAUSED) TvIcons.Play else TvIcons.Pause,
+                        null, Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
                 Text(
                     pb.channel?.name ?: "",
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -224,6 +254,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                 .height(4.dp).background(Mh.Red, RoundedCornerShape(2.dp)),
                         )
                     }
+                }
                 }
             }
             }
