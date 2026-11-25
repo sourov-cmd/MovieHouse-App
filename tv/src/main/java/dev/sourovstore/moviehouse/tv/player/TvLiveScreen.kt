@@ -92,10 +92,14 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         if (listOpen) runCatching { currentRowReq.requestFocus() }
         else runCatching { rootReq.requestFocus() }
     }
-    LaunchedEffect(controls, lastKeyAt, pb.phase, listOpen) {
-        if (!controls || listOpen || pb.phase != TvLivePlayback.Phase.PLAYING) return@LaunchedEffect
+    // The hide timer hangs off the last poke ALONE. Keying it to the playback
+    // phase (the first version) meant every rebuffer on a slow stream restarted
+    // the five seconds, so on a flaky connection the bar never left the screen
+    // (walk v5: still up 27 s after the last key). Any key brings it back.
+    LaunchedEffect(controls, lastKeyAt, listOpen) {
+        if (!controls || listOpen) return@LaunchedEffect
         delay(5_000)
-        if (pb.phase == TvLivePlayback.Phase.PLAYING && !listOpen) controls = false
+        if (!listOpen) controls = false
     }
 
     BackHandler(enabled = true) {
@@ -184,7 +188,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
                         ),
                     ),
             ) {
@@ -209,7 +213,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Spacer(Modifier.weight(1f))
                     Text(
                         "OK Play/Pause · Up/Down Channel · MENU Channels" + if (route.vod) " · Left/Right Seek" else "",
-                        color = Mh.TextDim, style = MaterialTheme.typography.bodyMedium,
+                        color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 if (route.vod && pb.durationMs > 0) {
