@@ -134,11 +134,16 @@ else
   echo "tv emu login: no secrets in this run, stopping at the login screen"
 fi
 
-# Home, from the top. Warn in the log if we are still on the login screen.
+# After sign-in the app shows a "What's new" screen with one button,
+# "Start watching" — it must be CENTER-pressed to reach Home. Run 5
+# skipped this: its DOWN did nothing on that screen, so the CENTER meant
+# for LIVE dismissed the whatsnew instead and every later step landed one
+# screen behind (Home instead of the Live hub, a Library page instead of
+# the TV grid). Dismiss it first, then drive.
 shot tv05-home; dump tv05-home
 if grep -qi "Sign in to MovieHouse" shots/tv05-home.xml 2>/dev/null; then echo "WARNING: still on the login screen after sign-in"; fi
-key 20 2
-shot tv06-home-rail
+key 23 3
+shot tv06-home-rail; dump tv06-home-rail
 
 # To the nav rail, then LIVE (second entry, right under HOME), then in.
 key 21 1; key 21 1; key 21 1
