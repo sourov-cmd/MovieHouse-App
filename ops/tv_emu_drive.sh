@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# TV emulator walk v6 (owner, 2026-11-25 night: player-only checks — hide timer, pause label, dial BACK).
+# TV emulator walk v11 (owner, 2026-11-25 23:32: check EVERYTHING again
+# from the root, with detail on Live Sports + Live TV). Full pass:
+# login -> Home -> Live Sports hub -> match picker -> match player
+# (pause icon, controls, scrub-back, GO LIVE, dial) -> highlights ->
+# Live TV tab -> channel player (all checks + channel zap) -> Search ->
+# Library -> Categories -> My List -> Settings -> film detail + player.
 # player defects, then PROVE them — plus his own hero hypothesis: maybe
 # the Home hero banner only loads slowly in the emulator, so v5 sits on
 # Home for four minutes taking timed shots instead of assuming).
@@ -185,6 +190,71 @@ fi
 if wait_text 'Sports' 6; then echo "Live hub reached"; else echo "WARNING: Live hub text not seen"; fi
 shot tv08-live-hub; dump tv08-live-hub
 
+# --- Live Sports: into a live event, channel picker, match player -------
+# Step DOWN from the hub header into the event cards until the focused
+# label looks like a match, then CENTER opens the channel picker.
+ev=0
+for i in 1 2 3 4 5 6; do
+  key 20 1
+  dump step
+  lbl=$(focus_label shots/step.xml)
+  echo "event hunt DOWN $i focus: [$lbl]"
+  if echo "$lbl" | grep -qE ' vs |LIVE'; then ev=1; echo "on a live event (step $i)"; break; fi
+done
+shot tv08a-event-focus; dump tv08a-event-focus
+if [ "$ev" = 1 ]; then
+  key 23 4
+  dump step
+  if grep -qi "Pick a channel" shots/step.xml 2>/dev/null; then echo "picker dialog open"; else echo "WARNING: picker dialog not confirmed"; fi
+  shot tv08b-picker; dump tv08b-picker
+  key 23 14
+  # Paused shot first: CENTER pauses — dump must say Paused and the
+  # centre Play badge + control bar are photographed together.
+  key 23 2
+  dump tv08c-check
+  if grep -qi "Paused" shots/tv08c-check.xml 2>/dev/null; then echo "CHECK-S1 PASS: match player paused"; else echo "CHECK-S1 FAIL: match player did not pause"; fi
+  shot tv08c-match-paused; dump tv08c-match-paused
+  key 23 1
+  # Resuming pokes the bar: photograph it while playing (Pause badge).
+  shot tv08d-match-controls; dump tv08d-match-controls
+  # Scrub back into the window; a GO LIVE pill must appear if the
+  # stream carries a window (the CricZ window was ~5 min).
+  key 21 1; key 21 1; key 21 1
+  dump tv08e-check
+  if grep -qi "GO LIVE" shots/tv08e-check.xml 2>/dev/null; then echo "CHECK-S2 PASS: GO LIVE pill in the match player"; else echo "CHECK-S2: no GO LIVE pill in the match player (see dump)"; fi
+  shot tv08e-match-behind; dump tv08e-match-behind
+  key 82 3
+  shot tv08f-match-dial; dump tv08f-match-dial
+  key 4 2
+  key 4 5
+  if wait_text 'Sports' 4; then echo "back at the hub after the match"; else echo "WARNING: hub not confirmed after the match"; key 4 3; fi
+else
+  echo "WARNING: no live event focused — match player section skipped"
+fi
+
+# --- Highlights (best effort): hunt below the events --------------------
+# Highlights sit under the live/upcoming rows. Walk DOWN past the
+# events; when the focused card no longer reads as a live event, open
+# it — a highlight plays as VOD, so its bar carries a progress track
+# with position AND duration.
+for i in 1 2 3 4 5 6 7 8; do
+  key 20 1
+  dump step
+  lbl=$(focus_label shots/step.xml)
+  echo "highlight hunt DOWN $i focus: [$lbl]"
+done
+shot tv08g-highlights; dump tv08g-highlights
+lbl=$(focus_label shots/tv08g-highlights.xml)
+if echo "$lbl" | grep -q 'LIVE'; then
+  echo "CHECK-H1 SKIP: still on a live event after 8 DOWNs"
+else
+  key 23 10
+  dump tv08h-check
+  if grep -qE 'text="[0-9]+:[0-9]{2} / [0-9]+:[0-9]{2}"' shots/tv08h-check.xml 2>/dev/null; then echo "CHECK-H1 PASS: highlight plays as VOD with a progress bar"; else echo "CHECK-H1: no VOD progress bar seen (see dump)"; fi
+  shot tv08h-highlight-player; dump tv08h-highlight-player
+  key 4 3
+fi
+
 # --- Hub: switch to the TV tab ------------------------------------------
 # Step UP until a header chip holds focus, then pick the TV chip.
 for i in 1 2 3 4; do
@@ -244,6 +314,67 @@ shot tv14-after-back
 sleep 8
 # Late shot: playing picture, no spinner, no controls, no dial.
 shot tv15-player-late; dump tv15-player-late
+# Channel zap proof: UP moves to the next channel; the name must change.
+key 19 8
+shot tv18-zap; dump tv18-zap
+key 4 4
 
-echo "tv walk v6 done"
+# --- Back Home, then the rest of the app, section by section ------------
+if wait_text 'Platforms' 4; then echo "Home reached"; else echo "WARNING: Home not confirmed after the player"; key 4 4; fi
+
+nav_to() {
+  # $1 = exact top-nav label. Rise to the bar, then walk RIGHT, then
+  # LEFT, reading the focused label until it matches; CENTER on match.
+  local target="$1" i lbl
+  key 19 1; key 19 1
+  for i in $(seq 1 7); do
+    dump step; lbl=$(focus_label shots/step.xml)
+    echo "nav_to $target RIGHT-walk $i focus: [$lbl]"
+    if [ "$lbl" = "$target" ]; then key 23 4; return 0; fi
+    key 22 1
+  done
+  for i in $(seq 1 14); do
+    dump step; lbl=$(focus_label shots/step.xml)
+    echo "nav_to $target LEFT-walk $i focus: [$lbl]"
+    if [ "$lbl" = "$target" ]; then key 23 4; return 0; fi
+    key 21 1
+  done
+  echo "WARNING: nav_to $target failed"
+  return 1
+}
+
+if nav_to "Search"; then
+  adb shell input text "Mirzapur"
+  sleep 4
+  shot tv20-search; dump tv20-search
+  key 20 2
+  dump step; echo "search result focus: [$(focus_label shots/step.xml)]"
+  key 23 6
+  dump step
+  if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then echo "detail reached from search"; else echo "WARNING: detail not confirmed from search"; fi
+  shot tv25-detail; dump tv25-detail
+  key 23 12
+  shot tv26-film-playing; dump tv26-film-playing
+  key 23 2
+  dump tv27-check
+  if grep -qi "Paused" shots/tv27-check.xml 2>/dev/null; then echo "CHECK-F1 PASS: film player paused"; else echo "CHECK-F1: film player pause not confirmed (see dump)"; fi
+  shot tv27-film-paused; dump tv27-film-paused
+  key 4 3
+  key 4 3
+fi
+if nav_to "Library"; then shot tv21-library; dump tv21-library; fi
+if nav_to "Categories"; then shot tv22-categories; dump tv22-categories; fi
+if nav_to "My List"; then shot tv23-mylist; dump tv23-mylist; fi
+if nav_to "Settings"; then
+  shot tv24-settings; dump tv24-settings
+  for i in 1 2 3 4 5 6 7 8; do
+    key 20 1
+    dump step; lbl=$(focus_label shots/step.xml)
+    echo "settings hunt $i focus: [$lbl]"
+    if echo "$lbl" | grep -qi 'update'; then key 23 5; shot tv28-update; dump tv28-update; echo "update screen photographed"; break; fi
+  done
+fi
+if nav_to "Home"; then shot tv29-home-final; dump tv29-home-final; fi
+
+echo "tv walk v11 done"
 ls -la shots
