@@ -208,12 +208,12 @@ if [ "$ev" = 1 ]; then
   if grep -qi "Pick a channel" shots/step.xml 2>/dev/null; then echo "picker dialog open"; else echo "WARNING: picker dialog not confirmed"; fi
   shot tv08b-picker; dump tv08b-picker
   key 23 14
-  # Paused shot first: CENTER pauses — dump must say Paused and the
-  # centre Play badge + control bar are photographed together.
-  key 23 2
-  dump tv08c-check
+  # Paused shot FIRST, then the dump (the dump takes seconds; v10's
+  # paused photograph missed its moment when the order was reversed).
+  key 23 1
+  shot tv08c-match-paused; dump tv08c-check
   if grep -qi "Paused" shots/tv08c-check.xml 2>/dev/null; then echo "CHECK-S1 PASS: match player paused"; else echo "CHECK-S1 FAIL: match player did not pause"; fi
-  shot tv08c-match-paused; dump tv08c-match-paused
+  dump tv08c-match-paused
   key 23 1
   # Resuming pokes the bar: photograph it while playing (Pause badge).
   shot tv08d-match-controls; dump tv08d-match-controls
@@ -284,11 +284,13 @@ sleep 12
 dump tv11-check
 if grep -qi "MENU Channels" shots/tv11-check.xml 2>/dev/null; then echo "CHECK1 FAIL: controls still visible after 12s"; else echo "CHECK1 PASS: controls hidden after 12s"; fi
 shot tv11-controls-hidden
-# CHECK 2: CENTER must pause — the dump must say Paused.
-key 23 3
+# CHECK 2: CENTER must pause — photograph FIRST, then dump (v10's
+# paused shot missed its moment behind the slow dump).
+key 23 1
+shot tv12-paused
 dump tv12-check
 if grep -qi "Paused" shots/tv12-check.xml 2>/dev/null; then echo "CHECK2 PASS: Paused shown after CENTER"; else echo "CHECK2 FAIL: no Paused after CENTER"; fi
-shot tv12-paused; dump tv12-paused
+dump tv12-paused
 key 23 3
 # CHECK 2b: scrub back into the live window (Left x3 = -30 s). If the
 # stream carries a window, the bar must now show the GO LIVE pill and
@@ -317,10 +319,43 @@ shot tv15-player-late; dump tv15-player-late
 # Channel zap proof: UP moves to the next channel; the name must change.
 key 19 8
 shot tv18-zap; dump tv18-zap
+
+# --- Offline proof 1: the player must fall to the GLITCH screen -------
+# Radios off mid-play: the stream errors, every server has its turn,
+# then the phone's rule — COULD NOT PLAY on the glitch screen, not
+# plain text. Radios back on + OK (Retry) must bring the channel back.
+adb shell svc wifi disable; adb shell svc data disable
+echo "radios off — waiting for the player to exhaust its servers"
+sleep 55
+shot tv30-glitch-player; dump tv30-check
+if grep -qi "COULD NOT PLAY" shots/tv30-check.xml 2>/dev/null; then echo "CHECK-G1 PASS: player glitch screen shown offline"; else echo "CHECK-G1: no player glitch (see tv30 dump)"; fi
+adb shell svc wifi enable; adb shell svc data enable
+sleep 5
+key 23 15
+shot tv31-player-recovered; dump tv31-player-recovered
 key 4 4
 
 # --- Back Home, then the rest of the app, section by section ------------
 if wait_text 'Platforms' 4; then echo "Home reached"; else echo "WARNING: Home not confirmed after the player"; key 4 4; fi
+
+# --- Offline proof 2: a fresh hub entry must glitch, then heal --------
+adb shell svc wifi disable; adb shell svc data disable; sleep 4
+on_live=0
+for i in 1 2 3 4; do
+  key 20 1
+  dump step
+  lbl=$(focus_label shots/step.xml)
+  echo "offline re-entry DOWN $i focus: [$lbl]"
+  if echo "$lbl" | grep -qE 'Live|LIVE| vs '; then on_live=1; break; fi
+done
+key 23 8
+shot tv32-glitch-hub; dump tv32-check
+if grep -qi "NO INTERNET" shots/tv32-check.xml 2>/dev/null; then echo "CHECK-G2 PASS: hub glitch screen shown offline"; else echo "CHECK-G2: no hub glitch (see tv32 dump)"; fi
+adb shell svc wifi enable; adb shell svc data enable
+if wait_text ' vs ' 8; then echo "CHECK-G3 PASS: hub recovered on its own after the radios returned"; else echo "CHECK-G3: hub did not recover in time (see dumps)"; fi
+shot tv33-hub-recovered; dump tv33-hub-recovered
+key 4 4
+if wait_text 'Platforms' 4; then echo "Home again after the offline proofs"; else echo "WARNING: Home not confirmed after the offline proofs"; fi
 
 nav_to() {
   # $1 = exact top-nav label. Rise to the bar, then walk RIGHT, then
