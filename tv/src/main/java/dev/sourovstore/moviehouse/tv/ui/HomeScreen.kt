@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -86,6 +87,10 @@ import kotlinx.coroutines.launch
 object BrowseBack {
     var toTop by mutableIntStateOf(0)
     var atTop by mutableStateOf(true)
+    /** Each browse page's place in its list, kept across visits
+     *  (owner, 2026-11-26: coming back must find the page as it was —
+     *  Home and the tabs alike, not the Live hub alone). */
+    val scroll = mutableMapOf<String, Pair<Int, Int>>()
 }
 
 /** What the top band of a browse page holds: their billboard slide, or a first-shelf title. */
@@ -190,7 +195,14 @@ fun BrowseScreen(
     var focusedShelf by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(heroWanted) { if (heroWanted > 0) heroReq.focusSoon() }
     val firstCardReq = remember { FocusRequester() }
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = BrowseBack.scroll[screen]?.first ?: 0,
+        initialFirstVisibleItemScrollOffset = BrowseBack.scroll[screen]?.second ?: 0,
+    )
+    LaunchedEffect(listState, screen) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { BrowseBack.scroll[screen] = it }
+    }
     val topShelf = if (resume.isNotEmpty()) "resume" else shelves?.firstOrNull()?.id
     if (home) {
         val atTop = heroMode || (slides.isEmpty() && (focusedShelf == null || focusedShelf == topShelf || focusedShelf == "platforms"))
