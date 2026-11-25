@@ -23,9 +23,12 @@ shot() { adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; echo "shot: $1"
 dump() { adb shell uiautomator dump /sdcard/dump.xml >/dev/null 2>&1; adb exec-out cat /sdcard/dump.xml > "shots/$1.xml" 2>/dev/null || true; }
 key() { adb shell input keyevent "$1"; sleep "${2:-1}"; }
 
-# Print the merged label (text + content-desc) of the node that holds
-# focus in the dump file $1. Compose merges a clickable Surface's
-# children into one node, so a focused card's label carries its texts.
+# Print the texts inside the node that holds focus in the dump file
+# $1. v3 read only the focused node's own text attribute — always empty
+# for Compose containers, so the whole walk was blind (run 45605795856:
+# every focus label came back []). v4 takes the focused node's bounds
+# and collects the texts of every node inside those bounds: a focused
+# card's title/category/status, a rail item's label, a chip's label.
 focus_label() {
   python3 - "$1" <<'PY'
 import re, sys
@@ -33,14 +36,32 @@ try:
     xml = open(sys.argv[1], encoding='utf-8', errors='replace').read()
 except Exception:
     sys.exit(0)
+nodes = []
 for m in re.finditer(r'<node[^>]*>', xml):
     tag = m.group(0)
-    if 'focused="true"' not in tag:
-        continue
     t = re.search(r'text="([^"]*)"', tag)
     d = re.search(r'content-desc="([^"]*)"', tag)
-    print(((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip())
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    nodes.append((
+        (t.group(1) if t else '') + ' ' + (d.group(1) if d else ''),
+        tuple(map(int, b.groups())) if b else None,
+        'focused="true"' in tag,
+    ))
+focus = next((n for n in nodes if n[2]), None)
+if not focus or not focus[1]:
     sys.exit(0)
+fx0, fy0, fx1, fy1 = focus[1]
+seen, out = set(), []
+for s, b, _ in nodes:
+    if not b:
+        continue
+    x0, y0, x1, y1 = b
+    if x0 >= fx0 - 4 and y0 >= fy0 - 4 and x1 <= fx1 + 4 and y1 <= fy1 + 4:
+        s = s.strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+print(' | '.join(out))
 PY
 }
 
@@ -106,17 +127,21 @@ if grep -qi "Start watching" shots/tv05-home.xml 2>/dev/null; then
   key 23 3
 fi
 
-# Wait for Home data: the hero's Play button (text "Play") appears only
-# when the billboard/shelf cards have actually arrived — in runs 5-6 the
-# walk rushed on and shot an empty Home. Up to ~90 s.
-if wait_text '"Play"' 18; then echo "hero data arrived"; else echo "hero data did NOT arrive in 90s — continuing anyway"; fi
+# Home settles: the hero billboard never arrives in this emulator
+# (MovieBox's own API data does not reach CI emulators — run 7 waited
+# 90 s and still saw no "Play"; the phone emulator has the same gap,
+# while the owner's real phone loads it daily). So no hero wait here:
+# the Live shelf (gateway data) is the thing under test, and it renders
+# on arrival.
+sleep 8
 shot tv06-home-hero; dump tv06-home-hero
 
 # --- Down to the Live shelf ---------------------------------------------
 # Shelf order on Home: Platforms, then the Live shelf (the fix under
-# test). Focus starts on the hero's Play (or on Platforms when there is
-# no hero). Step DOWN, reading the focused label after each step, until
-# it looks like a Live card; at most 4 steps.
+# test). Step DOWN, reading the focused label after each step, until it
+# looks like a Live card. If the initial focus was already below the
+# Live shelf (first content shelf / My List), DOWN only walks further
+# away — so after 4 misses, step UP twice and re-check on the way.
 on_live=0
 for i in 1 2 3 4; do
   key 20 1
@@ -125,9 +150,34 @@ for i in 1 2 3 4; do
   echo "after DOWN $i focus: [$lbl]"
   if echo "$lbl" | grep -qE 'Live|LIVE| vs '; then on_live=1; echo "on the Live shelf (step $i)"; break; fi
 done
+if [ "$on_live" != 1 ]; then
+  echo "Live shelf not found going down — trying UP"
+  for i in 1 2; do
+    key 19 1
+    dump step
+    lbl=$(focus_label shots/step.xml)
+    echo "after UP $i focus: [$lbl]"
+    if echo "$lbl" | grep -qE 'Live|LIVE| vs '; then on_live=1; echo "on the Live shelf (UP $i)"; break; fi
+  done
+fi
 shot tv07-live-rail; dump tv07-live-rail
 if [ "$on_live" != 1 ]; then echo "WARNING: Live shelf focus not confirmed — opening anyway from here"; fi
 key 23 6
+# A wrong CENTER lands on a title's detail page ("In My List" button):
+# go back to Home and retry the shelf hunt once instead of drifting on.
+dump step
+if grep -qi "In My List" shots/step.xml 2>/dev/null; then
+  echo "landed on a detail page, not the hub — BACK to Home and retry"
+  key 4 4
+  for i in 1 2 3 4; do
+    key 20 1
+    dump step
+    lbl=$(focus_label shots/step.xml)
+    echo "retry DOWN $i focus: [$lbl]"
+    if echo "$lbl" | grep -qE 'Live|LIVE| vs '; then on_live=1; echo "on the Live shelf (retry step $i)"; break; fi
+  done
+  key 23 6
+fi
 if wait_text 'Sports' 6; then echo "Live hub reached"; else echo "WARNING: Live hub text not seen"; fi
 shot tv08-live-hub; dump tv08-live-hub
 
