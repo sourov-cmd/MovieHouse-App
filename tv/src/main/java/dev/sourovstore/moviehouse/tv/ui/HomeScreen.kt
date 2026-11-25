@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,17 +51,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.LiveEvent
+import dev.sourovstore.moviehouse.data.LiveFeed
+import dev.sourovstore.moviehouse.data.liveStatusLine
 import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -109,6 +118,7 @@ fun BrowseScreen(
     onResume: (HomeStore.ResumeItem) -> Unit,
     onClips: (List<Card>, Int) -> Unit = { c, i -> c.getOrNull(i)?.let(onOpen) },
     onOpenPlatform: (dev.sourovstore.moviehouse.data.LibPlatform) -> Unit = {},
+    onOpenLive: () -> Unit = {},
 ) {
     val screen = "browse:$tabId"
     // Their music channel publishes 16:9 video covers (measured on the lab TV, v1.1): those
@@ -260,6 +270,16 @@ fun BrowseScreen(
                             PlatformsRail(
                                 modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedShelf = "platforms" },
                                 onOpen = onOpenPlatform,
+                            )
+                        }
+                        // The Live shelf directly under Platforms (owner's rule, 2026-11-25):
+                        // the phone's Home carries Live banners, so the TV Home carries
+                        // Live too — a user who never opens the side rail still finds it.
+                        if (home) item(key = "live", contentType = "shelf") {
+                            LiveRail(
+                                startInset = start,
+                                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedShelf = "live" },
+                                onOpenLive = onOpenLive,
                             )
                         }
                         if (resume.isNotEmpty()) item(key = "resume", contentType = "shelf") {
@@ -569,3 +589,97 @@ fun HeroButton(
     }
 }
 
+
+/**
+ * The Live shelf on Home (owner's rule, 2026-11-25): live and upcoming matches
+ * from the same gateway feed the Live hub reads, plus a Live TV card. Every
+ * card opens the Live hub — the hub owns the channel picking, exactly as a
+ * tap on the phone's Home banners lands in Live. The shelf is always drawn,
+ * feed or no feed, so Live is discoverable on Home even when the feed is slow.
+ */
+@Composable
+private fun LiveRail(startInset: Dp, modifier: Modifier = Modifier, onOpenLive: () -> Unit) {
+    var feed by remember { mutableStateOf<LiveFeed?>(null) }
+    LaunchedEffect(Unit) { feed = runCatching { Api.liveEvents() }.getOrNull() }
+    val now = System.currentTimeMillis()
+    val f = feed
+    val events = remember(f) {
+        val all = f?.events.orEmpty()
+        val live = all.filter { it.statusAt(now) == "live" }
+        val upcoming = all.filter { it.statusAt(now) == "upcoming" }.sortedBy { it.startUtc }
+        (live + upcoming).take(8)
+    }
+    Column(modifier) {
+        Box(Modifier.padding(start = startInset).height(ShelfHeader), contentAlignment = Alignment.CenterStart) {
+            Text("Live", style = MaterialTheme.typography.titleMedium)
+        }
+        LazyRow(
+            modifier = Modifier.focusRestorer().focusGroup(),
+            contentPadding = PaddingValues(start = startInset - FocusRoom, end = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(events, key = { "home-live:" + it.links + it.eventName }) { e ->
+                LiveEventCard(e, f, now, onOpenLive)
+            }
+            if (events.isEmpty()) {
+                item(key = "home-live:sports") {
+                    LiveEntryCard("Live Sports", "Live matches, upcoming fixtures and highlights", onOpenLive)
+                }
+            }
+            item(key = "home-live:tv") {
+                LiveEntryCard("Live TV", "All your live channels in one place", onOpenLive)
+            }
+        }
+    }
+}
+
+/** One match on the Home Live shelf — the hub's own event card, reused shape for shape. */
+@Composable
+private fun LiveEventCard(e: LiveEvent, feed: LiveFeed?, now: Long, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Card, focusedContainerColor = Mh.Card),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    ) {
+        Column(Modifier.width(300.dp).height(168.dp).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val icon = feed?.cats?.get(e.category)
+                if (!icon.isNullOrBlank()) {
+                    AsyncImage(model = icon, contentDescription = null, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(e.category, color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                Spacer(Modifier.weight(1f))
+                if (e.statusAt(now) == "live") {
+                    Box(Modifier.background(Mh.Red, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(e.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.weight(1f))
+            Text(liveStatusLine(e, now), color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        }
+    }
+}
+
+/** A standing door into the hub: Live Sports when the feed is empty, Live TV always. */
+@Composable
+private fun LiveEntryCard(title: String, sub: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Card, focusedContainerColor = Mh.Card),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    ) {
+        Column(Modifier.width(300.dp).height(168.dp).padding(16.dp)) {
+            Icon(TvIcons.NavLive, contentDescription = null, modifier = Modifier.size(30.dp), tint = Mh.Red)
+            Spacer(Modifier.height(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text(sub, color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
