@@ -233,7 +233,7 @@ class TvActivity : ComponentActivity() {
                                 } else if (top is Route.Browse) {
                                     BrowseScreen(top.tabId, home = false, label = top.title, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                 } else when (section) {
-                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips, onOpenPlatform = { p -> push(Route.LibBrowse(p.slug, p.name)) })
+                                    Route.Section.HOME -> BrowseScreen("home", home = true, label = null, onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips, onOpenPlatform = { p -> push(Route.LibBrowse(p.slug, p.name)) }, onOpenLive = { stack[stack.lastIndex] = Route.Main(Route.Section.LIVE) })
                                     Route.Section.LIVE -> LiveHubScreen(onPlay = { r -> push(r) })
                                     Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
