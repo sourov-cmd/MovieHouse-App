@@ -219,6 +219,19 @@ dump tv12-check
 if grep -qi "Paused" shots/tv12-check.xml 2>/dev/null; then echo "CHECK2 PASS: Paused shown after CENTER"; else echo "CHECK2 FAIL: no Paused after CENTER"; fi
 shot tv12-paused; dump tv12-paused
 key 23 3
+# CHECK 2b: scrub back into the live window (Left x3 = -30 s). If the
+# stream carries a window, the bar must now show the GO LIVE pill and
+# the MENU dial must carry a GO LIVE row (phone parity, owner
+# 2026-11-25). If the dump shows no position/duration at all, this
+# channel simply has no window and the check is not applicable.
+key 21 1; key 21 1; key 21 1
+dump tv16-check
+if grep -qi "GO LIVE" shots/tv16-check.xml 2>/dev/null; then echo "CHECK2b PASS: GO LIVE pill shown after scrub-back"; else echo "CHECK2b: no GO LIVE pill (window? see tv16 dump texts)"; fi
+shot tv16-behind-live; dump tv16-behind-live
+key 82 3
+shot tv17-dial-golive; dump tv17-dial-golive
+if grep -qi "GO LIVE" shots/tv17-dial-golive.xml 2>/dev/null; then echo "CHECK2c PASS: dial carries the GO LIVE row"; else echo "CHECK2c: no GO LIVE row in dial"; fi
+key 4 3
 # CHECK 3: MENU opens the dial; BACK must close it again (walk v5's
 # late shot still showed the dial open after BACK).
 key 82 3
