@@ -96,6 +96,8 @@ class TvLivePlayback(
     var positionMs by mutableLongStateOf(0L); private set
     var durationMs by mutableLongStateOf(0L); private set
     var player by mutableStateOf<ExoPlayer?>(null); private set
+    /** True once the current attempt has actually rendered a frame — the spinner's off-switch. */
+    var firstFrame by mutableStateOf(false); private set
 
     val channel: TvLiveChannel? get() = channels.getOrNull(channelIdx)
     private val tried = HashSet<Int>()
@@ -128,6 +130,7 @@ class TvLivePlayback(
 
         override fun onRenderedFirstFrame() {
             gotFirstFrame = true
+            firstFrame = true
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -209,6 +212,7 @@ class TvLivePlayback(
         phase = Phase.RESOLVING
         message = ""
         gotFirstFrame = false
+        firstFrame = false
         val attempt = ++attemptSeq
         val server = ch.servers[idx]
         scope.launch {
