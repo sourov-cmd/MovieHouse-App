@@ -51,7 +51,11 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: android-tv
+          # android-tv has NO API-34 x86_64 image in the SDK catalog (run
+          # 45573531718 died on "Failed to find package
+          # 'system-images;android-34;android-tv;x86_64'") — Google TV is
+          # the published TV target for API 34.
+          target: google-tv
           arch: x86_64
           profile: tv_1080p
           heap-size: 512M
