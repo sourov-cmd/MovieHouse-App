@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import dev.sourovstore.moviehouse.tv.ui.CenterMessage
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.Route
 import dev.sourovstore.moviehouse.tv.ui.Spinner
+import dev.sourovstore.moviehouse.tv.ui.TvGlitch
 import dev.sourovstore.moviehouse.tv.ui.TvIcons
 import kotlinx.coroutines.delay
 
@@ -128,7 +130,10 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     return@onPreviewKeyEvent false
                 }
                 when (ev.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { pb.toggle(); poke(); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle()
+                        poke(); true
+                    }
                     Key.DirectionUp -> { pb.next(); poke(); true }
                     Key.DirectionDown -> { pb.prev(); poke(); true }
                     Key.DirectionLeft -> { pb.seekBy(-10_000); poke(); true }
@@ -160,7 +165,19 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         }
 
         if (pb.phase == TvLivePlayback.Phase.FAILED) {
-            CenterMessage(pb.message.ifBlank { "This channel is not answering. Press MENU for channels." })
+            // The phone's rule (owner, 2026-11-23): a channel that could
+            // not play gets the GLITCH screen, not plain text — Retry is
+            // the viewer's call (OK), Channels sits beside it (MENU).
+            TvGlitch(
+                Modifier.fillMaxSize(),
+                title = "COULD NOT PLAY",
+                sub = pb.message.ifBlank { "these channels could not play" },
+                hint = "Your connection may be slow, or the channels are down right now. Press OK to retry.",
+                secondaryLabel = "Channels",
+                onSecondary = { listOpen = true },
+                autoRetry = false,
+                onRetry = { pb.retry() },
+            )
         }
 
         if (controls && pb.phase != TvLivePlayback.Phase.FAILED) {
@@ -217,18 +234,6 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     ),
             ) {
             Row(Modifier.fillMaxWidth().padding(40.dp, 30.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The state you can SEE: a real play/pause button face in a
-                // round badge, the film player's icons, mirroring the phase.
-                Box(
-                    Modifier.size(46.dp).background(Color.White.copy(alpha = 0.16f), androidx.compose.foundation.shape.CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.tv.material3.Icon(
-                        if (pb.phase == TvLivePlayback.Phase.PAUSED) TvIcons.Play else TvIcons.Pause,
-                        null, Modifier.size(26.dp),
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                 Text(
                     pb.channel?.name ?: "",
@@ -265,18 +270,53 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "OK Play/Pause · Up/Down Channel · MENU Channels" + if (route.vod || pb.durationMs > 0) " · Left/Right Seek" else "",
+                        "OK Play/Pause · Up/Down Channel · Left/Right Seek · MENU Menu",
                         color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 if (pb.durationMs > 0) {
                     Spacer(Modifier.height(10.dp))
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))) {
+                    // The film player's own seek line: a white track, the
+                    // buffered stretch in brighter white, the played part
+                    // in red — never a lone red stripe (owner, 2026-11-25).
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x55FFFFFF), RoundedCornerShape(4.dp))) {
+                        Box(
+                            Modifier.fillMaxWidth((pb.bufferedMs.toFloat() / pb.durationMs).coerceIn(0f, 1f))
+                                .fillMaxHeight().background(Color(0x88FFFFFF), RoundedCornerShape(4.dp)),
+                        )
                         Box(
                             Modifier.fillMaxWidth((pb.positionMs.toFloat() / pb.durationMs).coerceIn(0f, 1f))
-                                .height(4.dp).background(Mh.Red, RoundedCornerShape(2.dp)),
+                                .fillMaxHeight().background(Mh.Red, RoundedCornerShape(4.dp)),
                         )
                     }
+                }
+                Spacer(Modifier.height(14.dp))
+                // The film player's button row, mirrored: round icon
+                // buttons for the transport, text chips for the menus.
+                // The values shown are the player's real ones; MENU opens
+                // the panel where Quality / Audio / Channels are picked.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BarRound(if (pb.phase == TvLivePlayback.Phase.PAUSED) TvIcons.Play else TvIcons.Pause, 52.dp, 28.dp)
+                    Spacer(Modifier.width(12.dp))
+                    BarRound(TvIcons.Prev, 44.dp, 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    BarChip("-10s")
+                    Spacer(Modifier.width(12.dp))
+                    BarChip("+10s")
+                    Spacer(Modifier.width(12.dp))
+                    BarRound(TvIcons.Next, 44.dp, 22.dp)
+                    Spacer(Modifier.weight(1f))
+                    if (pb.audios.size > 1) {
+                        BarChip("Audio: " + (pb.audios.firstOrNull { it.selected }?.label?.substringBefore(" ·") ?: "Auto"))
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    BarChip(
+                        if (pb.heightCap > 0) "Quality: ${pb.heightCap}p"
+                        else if (pb.playingHeight > 0) "Quality: Auto (${pb.playingHeight}p)"
+                        else "Quality: Auto",
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    BarChip("Channels")
                 }
                 }
             }
@@ -290,7 +330,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Modifier.align(Alignment.CenterEnd).width(430.dp).fillMaxHeight()
                         .background(Mh.Page).padding(24.dp),
                 ) {
-                    Text("Channels", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Menu", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(14.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
@@ -312,6 +352,37 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                 }
                             }
                         }
+                        if (pb.qualityHeights.isNotEmpty()) {
+                            item { SectionLabel("Quality") }
+                            item {
+                                MenuRow(
+                                    label = "Auto",
+                                    note = if (pb.playingHeight > 0) "${pb.playingHeight}p now" else "",
+                                    selected = pb.heightCap == 0,
+                                    onClick = { pb.setQuality(0); listOpen = false },
+                                )
+                            }
+                            items(pb.qualityHeights, key = { "q$it" }) { h ->
+                                MenuRow(
+                                    label = "${h}p",
+                                    note = "",
+                                    selected = pb.heightCap == h,
+                                    onClick = { pb.setQuality(h); listOpen = false },
+                                )
+                            }
+                        }
+                        if (pb.audios.size > 1) {
+                            item { SectionLabel("Audio") }
+                            itemsIndexed(pb.audios, key = { i, a -> "a$i" }) { _, a ->
+                                MenuRow(
+                                    label = a.label,
+                                    note = "",
+                                    selected = a.selected,
+                                    onClick = { pb.setAudio(a); listOpen = false },
+                                )
+                            }
+                        }
+                        item { SectionLabel("Channels") }
                         itemsIndexed(pb.channels, key = { i, c -> i.toString() + c.name }) { i, c ->
                             val current = i == pb.channelIdx
                             Surface(
@@ -338,6 +409,69 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** The film player's round transport button, as a face: the live bar's
+ *  keys (OK / Up / Down) drive the actions; this is their visible form. */
+@Composable
+private fun BarRound(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    box: androidx.compose.ui.unit.Dp,
+    glyph: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        Modifier.size(box).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { androidx.tv.material3.Icon(icon, null, Modifier.size(glyph)) }
+}
+
+/** The film player's menu chip, as a face: shows the player's real
+ *  current value; MENU opens the panel where the pick is made. */
+@Composable
+private fun BarChip(text: String) {
+    Box(
+        Modifier.background(Color(0x33FFFFFF), RoundedCornerShape(26.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) { Text(text, color = Color.White, style = MaterialTheme.typography.bodyLarge) }
+}
+
+/** A section label inside the player's Menu panel. */
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text, color = Mh.TextDim, style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+    )
+}
+
+/** One pickable row in the Menu panel (Quality / Audio), the channel
+ *  rows' own shape, with a tick on the pick that is in force. */
+@Composable
+private fun MenuRow(label: String, note: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Mh.Surface,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label, style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (note.isNotBlank()) {
+                Text(note, color = Mh.TextDim, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(10.dp))
+            }
+            if (selected) androidx.tv.material3.Icon(TvIcons.Check, null, Modifier.size(20.dp))
         }
     }
 }
