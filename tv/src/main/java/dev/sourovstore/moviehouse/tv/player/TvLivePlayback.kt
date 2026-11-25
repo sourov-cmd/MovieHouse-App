@@ -111,10 +111,6 @@ class TvLivePlayback(
      *  Live TV stream takes neither. */
     var canSeekBack by mutableStateOf(false); private set
     var canSeekForward by mutableStateOf(false); private set
-    /** Wall-clock time since this player joined — the Live TV bar's
-     *  right-hand clock (a TV channel has no position to show). */
-    var elapsedMs by mutableLongStateOf(0L); private set
-    private val joinedAtMs = System.currentTimeMillis()
     var player by mutableStateOf<ExoPlayer?>(null); private set
     /** True once the current attempt has actually rendered a frame — the spinner's off-switch. */
     var firstFrame by mutableStateOf(false); private set
@@ -243,7 +239,6 @@ class TvLivePlayback(
         val seekable = vod || (sports && durationMs > 0)
         canSeekBack = seekable && positionMs > 1_000
         canSeekForward = seekable && durationMs > 0 && durationMs - positionMs > 1_000
-        elapsedMs = System.currentTimeMillis() - joinedAtMs
         bufferedMs = p.bufferedPosition.coerceAtLeast(0)
     }
 
