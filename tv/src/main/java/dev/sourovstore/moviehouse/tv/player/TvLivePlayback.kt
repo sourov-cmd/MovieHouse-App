@@ -87,6 +87,10 @@ class TvLivePlayback(
     startIndex: Int = 0,
     private val startServer: Int = 0,
     val vod: Boolean = false,
+    /** Sports event (or highlight): the window can be scrubbed and
+     *  GO LIVE exists. Live TV (false): no scrub, no chips, the
+     *  progress sits at the live edge (owner, 2026-11-26). */
+    val sports: Boolean = false,
 ) {
 
     enum class Phase { RESOLVING, BUFFERING, PLAYING, PAUSED, FAILED }
@@ -107,6 +111,10 @@ class TvLivePlayback(
      *  Live TV stream takes neither. */
     var canSeekBack by mutableStateOf(false); private set
     var canSeekForward by mutableStateOf(false); private set
+    /** Wall-clock time since this player joined — the Live TV bar's
+     *  right-hand clock (a TV channel has no position to show). */
+    var elapsedMs by mutableLongStateOf(0L); private set
+    private val joinedAtMs = System.currentTimeMillis()
     var player by mutableStateOf<ExoPlayer?>(null); private set
     /** True once the current attempt has actually rendered a frame — the spinner's off-switch. */
     var firstFrame by mutableStateOf(false); private set
@@ -232,9 +240,10 @@ class TvLivePlayback(
     private fun syncClock(p: ExoPlayer) {
         positionMs = p.currentPosition.coerceAtLeast(0)
         durationMs = if (p.duration == C.TIME_UNSET) 0 else p.duration.coerceAtLeast(0)
-        val seekable = vod || durationMs > 0
+        val seekable = vod || (sports && durationMs > 0)
         canSeekBack = seekable && positionMs > 1_000
         canSeekForward = seekable && durationMs > 0 && durationMs - positionMs > 1_000
+        elapsedMs = System.currentTimeMillis() - joinedAtMs
         bufferedMs = p.bufferedPosition.coerceAtLeast(0)
     }
 
@@ -257,9 +266,19 @@ class TvLivePlayback(
             p.pause()
             if (phase != Phase.FAILED) phase = Phase.PAUSED
         } else {
+            // A Live TV channel has no timeshift here: resuming goes
+            // back to the live edge, never to where it was paused
+            // (owner, 2026-11-26 — Live TV progress is never behind).
+            if (!sports && !vod) runCatching { p.seekToDefaultPosition() }
             p.play()
             if (phase == Phase.PAUSED) phase = Phase.BUFFERING
         }
+    }
+
+    /** A sports chip pick: play this event channel (server) now. */
+    fun pickServer(index: Int) {
+        if (index == serverIdx) return
+        playChannel(channelIdx, index)
     }
 
     /** Pause without failover or state games (the screen calls this when the TV goes Home). */
@@ -271,7 +290,7 @@ class TvLivePlayback(
         val p = player ?: return
         // A recording seeks freely; a broadcast seeks inside its window
         // (the phone's Preview rule) — with no window there is nowhere to go.
-        if (!vod && durationMs <= 0) return
+        if (!vod && (!sports || durationMs <= 0)) return
         val max = if (durationMs > 0) durationMs else Long.MAX_VALUE
         p.seekTo((p.currentPosition + deltaMs).coerceIn(0, max))
     }
