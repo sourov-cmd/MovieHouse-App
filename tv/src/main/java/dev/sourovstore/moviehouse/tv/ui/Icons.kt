@@ -147,6 +147,7 @@ object TvIcons {
     val Add = icon("add", "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
     val Check = icon("check", "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z")
     val Next = icon("next", "M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z")
+    val Prev = icon("prev", "M18,18L9.5,12L18,6v12zM6,6v12h2V6h-2z")
     val Restart = icon(
         "restart",
         "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z",
