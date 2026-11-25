@@ -111,7 +111,7 @@ class TvLivePlayback(
         override fun onPlaybackStateChanged(state: Int) {
             val p = player ?: return
             when (state) {
-                Player.STATE_BUFFERING -> if (phase != Phase.FAILED) phase = Phase.BUFFERING
+                Player.STATE_BUFFERING -> if (phase != Phase.FAILED && phase != Phase.PAUSED) phase = Phase.BUFFERING
                 Player.STATE_READY -> {
                     if (!vod && !joinedLive && p.duration != C.TIME_UNSET && p.isCurrentMediaItemLive) {
                         // Join at the live edge ONCE per attempt — a viewer who
@@ -177,7 +177,18 @@ class TvLivePlayback(
 
     fun toggle() {
         val p = player ?: return
-        if (p.isPlaying) p.pause() else p.play()
+        // Judge by INTENT (playWhenReady), not by the moment's isPlaying:
+        // mid-rebuffer isPlaying is false while the viewer's intent is
+        // still "playing", and a pause pressed then was silently dropped
+        // (walk v6, CHECK2). Set the phase with the intent too, so the
+        // bar says Paused at once instead of whenever the buffer refills.
+        if (p.playWhenReady) {
+            p.pause()
+            if (phase != Phase.FAILED) phase = Phase.PAUSED
+        } else {
+            p.play()
+            if (phase == Phase.PAUSED) phase = Phase.BUFFERING
+        }
     }
 
     /** Pause without failover or state games (the screen calls this when the TV goes Home). */
