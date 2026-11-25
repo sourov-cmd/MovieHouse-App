@@ -274,6 +274,9 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     }
                 }
             }
+            // How far behind the live edge a sports viewer sits —
+            // drives the PREVIEW badge and the progress row's left end.
+            val behindMs = if (route.sports && !route.vod && pb.durationMs > 0) pb.durationMs - pb.positionMs else 0L
             // Top: what you are watching — on a scrim, so the words never fight
             // the channel's own graphics underneath (owner's no-overlap rule).
             Box(
@@ -293,11 +296,26 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(16.dp))
+                val preview = route.sports && !route.vod && behindMs > 10_000
                 Box(
-                    Modifier.background(if (route.vod) Mh.Surface else Mh.Red, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    Modifier.background(
+                        when {
+                            route.vod -> Mh.Surface
+                            preview -> Color(0xFFF5A623)
+                            else -> Mh.Red
+                        },
+                        RoundedCornerShape(4.dp),
+                    ).padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
-                    Text(if (route.vod) "REPLAY" else "LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                    Text(
+                        when {
+                            route.vod -> "REPLAY"
+                            preview -> "PREVIEW"
+                            else -> "LIVE"
+                        },
+                        color = if (preview) Color.Black else Color.White,
+                        fontWeight = FontWeight.Black, fontSize = 12.sp,
+                    )
                 }
             }
             }
@@ -329,59 +347,10 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
             ) {
             Row(Modifier.fillMaxWidth().padding(40.dp, 30.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                Text(
-                    // A match's bar names the channel being watched (the
-                    // picked server); a TV channel names itself.
-                    if (route.sports) {
-                        pb.channel?.servers?.getOrNull(pb.serverIdx)?.name ?: pb.channel?.name ?: ""
-                    } else {
-                        pb.channel?.name ?: ""
-                    },
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (pb.phase == TvLivePlayback.Phase.PAUSED) "Paused" else "Playing",
-                        color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (pb.durationMs > 0 && (route.sports || route.vod)) {
-                        Spacer(Modifier.width(14.dp))
-                        Text(
-                            liveClock(pb.positionMs) + " / " + liveClock(pb.durationMs),
-                            color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    // Behind the live edge the bar says so, with the way back:
-                    // the phone's Go Live, here as a pill + a dial row.
-                    // Sports only — a Live TV channel is never "behind".
-                    if (route.sports && !route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
-                        Spacer(Modifier.width(14.dp))
-                        Box(
-                            Modifier.background(Mh.Red, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text("GO LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "-" + liveClock(pb.durationMs - pb.positionMs) + " · MENU → Go Live",
-                            color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    if (!route.sports || route.vod || pb.durationMs - pb.positionMs <= 10_000) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            if (route.sports || route.vod) {
-                                "OK Play/Pause · Up/Down Channel · Left/Right Seek · MENU Menu"
-                            } else {
-                                "OK Play/Pause · Up/Down Channel · MENU Menu"
-                            },
-                            color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
+                // The phone's bar carries no name, state or hint
+                // rows (owner, 2026-11-26): the title lives at the
+                // top, the icons say play and pause, and the progress
+                // row says the rest. Two rows only — icons, progress.
                 // The icon row — the PHONE Live player's own (owner,
                 // 2026-11-26): its white glyphs in its order — picture
                 // fit at the left, the transport cluster in the middle
@@ -447,16 +416,28 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 // stream with no window the knob sits pinned at the end,
                 // the phone's own rule for Live TV.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val behindMs = if (route.sports && !route.vod && pb.durationMs > 0) pb.durationMs - pb.positionMs else 0L
                     when {
                         route.vod -> Text(
                             "Replay", color = Mh.TextSecondary, fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodyMedium, softWrap = false,
                         )
-                        behindMs > 1_000 -> Text(
-                            "-" + liveClock(behindMs), color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodyMedium, softWrap = false,
-                        )
+                        behindMs > 1_000 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Preview: the way back rides the row's
+                            // left end (the phone's own place for it),
+                            // in LIVE red; how far behind is amber,
+                            // never red (owner, 2026-11-26).
+                            Box(
+                                Modifier.background(Mh.Red, RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text("GO LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "-" + liveClock(behindMs), color = Color(0xFFF5A623), fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                            )
+                        }
                         else -> Text(
                             "Live", color = Mh.Red, fontWeight = FontWeight.Black,
                             style = MaterialTheme.typography.bodyMedium, softWrap = false,
@@ -486,16 +467,17 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                 .size(13.dp).clip(CircleShape).background(Color.White),
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        when {
-                            !route.sports && !route.vod -> liveClock(pb.elapsedMs)
-                            pb.durationMs > 0 -> liveClock(pb.durationMs)
-                            else -> liveClock(pb.positionMs)
-                        },
-                        color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyMedium, softWrap = false,
-                    )
+                    // The right-hand clock belongs to a seekable
+                    // stream (sports window, replay). A Live TV
+                    // channel has nothing to count (owner, 2026-11-26).
+                    if (route.sports || route.vod) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            if (pb.durationMs > 0) liveClock(pb.durationMs) else liveClock(pb.positionMs),
+                            color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                        )
+                    }
                 }
                 }
             }
