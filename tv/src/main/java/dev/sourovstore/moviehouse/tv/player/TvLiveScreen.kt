@@ -467,13 +467,20 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                 .size(13.dp).clip(CircleShape).background(Color.White),
                         )
                     }
-                    // The right-hand clock belongs to a seekable
-                    // stream (sports window, replay). A Live TV
-                    // channel has nothing to count (owner, 2026-11-26).
+                    // The right-hand clock: a seekable stream
+                    // (sports window, replay) shows its length; a
+                    // Live TV channel counts one thing only — how
+                    // long you have been watching (owner, 2026-11-26).
+                    Spacer(Modifier.width(10.dp))
                     if (route.sports || route.vod) {
-                        Spacer(Modifier.width(10.dp))
                         Text(
                             if (pb.durationMs > 0) liveClock(pb.durationMs) else liveClock(pb.positionMs),
+                            color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                        )
+                    } else {
+                        Text(
+                            liveClock(pb.elapsedMs),
                             color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodyMedium, softWrap = false,
                         )
