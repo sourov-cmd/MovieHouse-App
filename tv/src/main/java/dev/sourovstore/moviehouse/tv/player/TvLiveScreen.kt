@@ -212,9 +212,9 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         )
         LaunchedEffect(fitMode) {
             viewRef?.resizeMode = when (fitMode) {
-                1 -> PlayerView.RESIZE_MODE_FILL
-                2 -> PlayerView.RESIZE_MODE_ZOOM
-                else -> PlayerView.RESIZE_MODE_FIT
+                1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                2 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
         }
 
