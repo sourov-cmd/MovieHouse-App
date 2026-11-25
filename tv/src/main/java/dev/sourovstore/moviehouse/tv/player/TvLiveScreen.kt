@@ -3,6 +3,11 @@ package dev.sourovstore.moviehouse.tv.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +92,13 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
 
     var controls by remember { mutableStateOf(true) }
     var listOpen by remember { mutableStateOf(false) }
+    // Picture fit (the phone Live player's resize glyph): 0 fit, 1 fill,
+    // 2 zoom — applied to the PlayerView below.
+    var fitMode by remember { mutableStateOf(0) }
+    var viewRef by remember { mutableStateOf<PlayerView?>(null) }
+    // True while one of the bar's icon buttons holds the remote's focus:
+    // OK then belongs to that button, not to the root's play/pause.
+    var barButtonFocused by remember { mutableStateOf(false) }
     var lastKeyAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val rootReq = remember { FocusRequester() }
     val currentRowReq = remember { FocusRequester() }
@@ -131,13 +143,17 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 }
                 when (ev.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (barButtonFocused) return@onPreviewKeyEvent false
                         if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle()
                         poke(); true
                     }
                     Key.DirectionUp -> { pb.next(); poke(); true }
                     Key.DirectionDown -> { pb.prev(); poke(); true }
-                    Key.DirectionLeft -> { pb.seekBy(-10_000); poke(); true }
-                    Key.DirectionRight -> { pb.seekBy(10_000); poke(); true }
+                    // Holding Left/Right keeps stepping, and the step
+                    // GROWS the longer the hold (the film player's own
+                    // step rule) — a held remote key repeats on its own.
+                    Key.DirectionLeft -> { pb.seekBy(-liveStep(ev.nativeKeyEvent.repeatCount)); poke(); true }
+                    Key.DirectionRight -> { pb.seekBy(liveStep(ev.nativeKeyEvent.repeatCount)); poke(); true }
                     Key.Menu -> { listOpen = true; poke(); true }
                     Key.MediaPlay, Key.MediaPause, Key.MediaPlayPause -> { pb.toggle(); poke(); true }
                     else -> { poke(); false }
@@ -150,11 +166,19 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     useController = false
                     keepScreenOn = true
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    viewRef = this
                 }
             },
             update = { it.player = pb.player },
             modifier = Modifier.fillMaxSize(),
         )
+        LaunchedEffect(fitMode) {
+            viewRef?.resizeMode = when (fitMode) {
+                1 -> PlayerView.RESIZE_MODE_FILL
+                2 -> PlayerView.RESIZE_MODE_ZOOM
+                else -> PlayerView.RESIZE_MODE_FIT
+            }
+        }
 
         // The spinner belongs to the wait BEFORE the first frame. A live stream
         // re-enters BUFFERING whenever it tops up its buffer while the picture is
@@ -192,7 +216,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         Modifier.size(84.dp).background(Color.Black.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        androidx.tv.material3.Icon(TvIcons.Play, null, Modifier.size(44.dp))
+                        LiveIconPlay(44.dp)
                     }
                 }
             }
@@ -276,49 +300,83 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         )
                     }
                 }
-                if (pb.durationMs > 0) {
-                    Spacer(Modifier.height(10.dp))
-                    // The film player's own seek line: a white track, the
-                    // buffered stretch in brighter white, the played part
-                    // in red — never a lone red stripe (owner, 2026-11-25).
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x55FFFFFF), RoundedCornerShape(4.dp))) {
-                        Box(
-                            Modifier.fillMaxWidth((pb.bufferedMs.toFloat() / pb.durationMs).coerceIn(0f, 1f))
-                                .fillMaxHeight().background(Color(0x88FFFFFF), RoundedCornerShape(4.dp)),
-                        )
-                        Box(
-                            Modifier.fillMaxWidth((pb.positionMs.toFloat() / pb.durationMs).coerceIn(0f, 1f))
-                                .fillMaxHeight().background(Mh.Red, RoundedCornerShape(4.dp)),
-                        )
-                    }
-                }
                 Spacer(Modifier.height(14.dp))
-                // The film player's button row, mirrored: round icon
-                // buttons for the transport, text chips for the menus.
-                // The values shown are the player's real ones; MENU opens
-                // the panel where Quality / Audio / Channels are picked.
+                // The icon row — the PHONE Live player's own (owner,
+                // 2026-11-26): its white glyphs in its order — picture
+                // fit at the left, the transport cluster in the middle
+                // (Prev, Rew, Play/Pause, Next, Ffwd), the settings gear
+                // at the right. PiP and Fullscreen are the phone's own
+                // and stay off TV (platform, not a gap). The gear opens
+                // the Menu panel (Quality / Audio / Channels / Go Live).
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BarRound(if (pb.phase == TvLivePlayback.Phase.PAUSED) TvIcons.Play else TvIcons.Pause, 52.dp, 28.dp)
-                    Spacer(Modifier.width(12.dp))
-                    BarRound(TvIcons.Prev, 44.dp, 22.dp)
-                    Spacer(Modifier.width(12.dp))
-                    BarChip("-10s")
-                    Spacer(Modifier.width(12.dp))
-                    BarChip("+10s")
-                    Spacer(Modifier.width(12.dp))
-                    BarRound(TvIcons.Next, 44.dp, 22.dp)
+                    LiveBarButton(46.dp, { fitMode = (fitMode + 1) % 3; poke() }, { barButtonFocused = it }) { LiveIconResize(26.dp) }
                     Spacer(Modifier.weight(1f))
-                    if (pb.audios.size > 1) {
-                        BarChip("Audio: " + (pb.audios.firstOrNull { it.selected }?.label?.substringBefore(" ·") ?: "Auto"))
-                        Spacer(Modifier.width(12.dp))
+                    LiveBarButton(46.dp, { pb.prev(); poke() }, { barButtonFocused = it }) { LiveIconPrev(26.dp) }
+                    Spacer(Modifier.width(10.dp))
+                    LiveBarButton(46.dp, { pb.seekBy(-10_000); poke() }, { barButtonFocused = it }) { LiveIconRew(26.dp) }
+                    Spacer(Modifier.width(10.dp))
+                    LiveBarButton(
+                        56.dp,
+                        { if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle(); poke() },
+                        { barButtonFocused = it },
+                    ) {
+                        if (pb.phase == TvLivePlayback.Phase.PAUSED) LiveIconPlay(32.dp) else LiveIconPause(32.dp)
                     }
-                    BarChip(
-                        if (pb.heightCap > 0) "Quality: ${pb.heightCap}p"
-                        else if (pb.playingHeight > 0) "Quality: Auto (${pb.playingHeight}p)"
-                        else "Quality: Auto",
+                    Spacer(Modifier.width(10.dp))
+                    LiveBarButton(46.dp, { pb.next(); poke() }, { barButtonFocused = it }) { LiveIconNext(26.dp) }
+                    Spacer(Modifier.width(10.dp))
+                    LiveBarButton(46.dp, { pb.seekBy(10_000); poke() }, { barButtonFocused = it }) { LiveIconFfwd(26.dp) }
+                    Spacer(Modifier.weight(1f))
+                    LiveBarButton(46.dp, { listOpen = true; poke() }, { barButtonFocused = it }) { LiveIconSettings(26.dp) }
+                }
+                Spacer(Modifier.height(10.dp))
+                // The progress line — the PHONE Live player's own
+                // (owner, 2026-11-22, in its code): a WHITE line with a
+                // round white knob, the Live word at its left (or how
+                // far behind, in grey) and the clock at its right. On a
+                // stream with no window the knob sits pinned at the end,
+                // the phone's own rule for Live TV.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val behindMs = if (!route.vod && pb.durationMs > 0) pb.durationMs - pb.positionMs else 0L
+                    when {
+                        route.vod -> Text(
+                            "Replay", color = Mh.TextSecondary, fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                        )
+                        behindMs > 1_000 -> Text(
+                            "-" + liveClock(behindMs), color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                        )
+                        else -> Text(
+                            "Live", color = Mh.Red, fontWeight = FontWeight.Black,
+                            style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    BoxWithConstraints(Modifier.weight(1f).height(20.dp)) {
+                        val frac = if (pb.durationMs > 0) {
+                            (pb.positionMs.toFloat() / pb.durationMs).coerceIn(0f, 1f)
+                        } else {
+                            1f
+                        }
+                        Box(
+                            Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
+                        ) {
+                            Box(Modifier.fillMaxWidth(frac).height(4.dp).background(Color.White))
+                        }
+                        Box(
+                            Modifier.align(Alignment.CenterStart)
+                                .offset(x = (maxWidth * frac - 7.dp).coerceIn(0.dp, (maxWidth - 13.dp).coerceAtLeast(0.dp)))
+                                .size(13.dp).clip(CircleShape).background(Color.White),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (pb.durationMs > 0) liveClock(pb.durationMs) else liveClock(pb.positionMs),
+                        color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium, softWrap = false,
                     )
-                    Spacer(Modifier.width(12.dp))
-                    BarChip("Channels")
                 }
                 }
             }
@@ -415,29 +473,33 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
     }
 }
 
-/** The film player's round transport button, as a face: the live bar's
- *  keys (OK / Up / Down) drive the actions; this is their visible form. */
+/** One icon button of the Live bar: the phone Live player's white
+ *  glyph on nothing — focus alone draws the soft disc TV needs to
+ *  show where the remote is. */
 @Composable
-private fun BarRound(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun LiveBarButton(
     box: androidx.compose.ui.unit.Dp,
-    glyph: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+    onFocus: (Boolean) -> Unit,
+    glyph: @Composable () -> Unit,
 ) {
-    Box(
-        Modifier.size(box).background(Color(0x33FFFFFF), androidx.compose.foundation.shape.CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { androidx.tv.material3.Icon(icon, null, Modifier.size(glyph)) }
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            focusedContainerColor = Color.White.copy(alpha = 0.22f),
+        ),
+        modifier = Modifier.size(box).onFocusChanged { onFocus(it.isFocused) },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { glyph() }
+    }
 }
 
-/** The film player's menu chip, as a face: shows the player's real
- *  current value; MENU opens the panel where the pick is made. */
-@Composable
-private fun BarChip(text: String) {
-    Box(
-        Modifier.background(Color(0x33FFFFFF), RoundedCornerShape(26.dp))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) { Text(text, color = Color.White, style = MaterialTheme.typography.bodyLarge) }
-}
+/** The seek step for a remote key: 10 s, growing the longer the key
+ *  is held (its repeat count), capped at 60 s — the film player's
+ *  own step rule, so a held button cuts through a long window. */
+private fun liveStep(repeat: Int): Long = (10_000L * (1 + repeat / 6)).coerceAtMost(60_000L)
 
 /** A section label inside the player's Menu panel. */
 @Composable
