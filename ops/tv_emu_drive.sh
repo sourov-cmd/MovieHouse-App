@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # TV emulator walk (owner asked 2026-11-25: TV app screenshots from the
 # Homepage onward — until now only the phone app was ever walked).
-# Runs inside reactivecircus/android-emulator-runner on an Android TV AVD.
+# Runs inside reactivecircus/android-emulator-runner on an AVD.
 # The TV UI is remote-driven, so this walk is DPAD keyevents, not taps:
 #   UP 19  DOWN 20  LEFT 21  RIGHT 22  CENTER 23  BACK 4
 # A screenshot lands after every step, so a focus miss is visible in the
@@ -9,12 +9,79 @@
 # Login uses the same repo secrets as the phone walk (MH_EMU_EMAIL /
 # MH_EMU_PASSWORD) — the TV app gates everything behind sign-in
 # (Welcome -> Login -> Main), exactly like a real TV on first boot.
+#
+# LOGIN STAGES (learned the hard way, run 45580052695): the TV login opens
+# on the PHONE-LINK stage (QR code + link code), NOT on the e-mail form —
+# "Use e-mail and password" is one tap behind it. The first version of this
+# script typed the e-mail blind into the phone stage (nowhere), then typed
+# the PASSWORD into the e-mail field, and every later shot was the same
+# stuck e-mail screen ("Enter your e-mail address."). So: switch stages
+# FIRST with a tap on the button, then type each credential into its own
+# field, and check the post-login dump for the login screen still showing.
 set -u
 mkdir -p shots
 
 shot() { adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; echo "shot: $1"; }
 dump() { adb shell uiautomator dump /sdcard/dump.xml >/dev/null 2>&1; adb exec-out cat /sdcard/dump.xml > "shots/$1.xml" 2>/dev/null || true; }
 key() { adb shell input keyevent "$1"; sleep "${2:-1}"; }
+
+# Tap the centre of the first node whose text or content-desc contains $1
+# (case-insensitive). Returns 1 when nothing matches.
+tap_text() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+want = sys.argv[1].lower()
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    t = re.search(r'text="([^"]*)"', tag)
+    d = re.search(r'content-desc="([^"]*)"', tag)
+    label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
+    if want and want in label.lower():
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+        if b:
+            print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+            sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_text '$1' -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
+# Tap the centre of the first editable (text field) node on screen.
+tap_editable() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    if 'EditText' not in tag:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if b:
+        print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+        sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_editable -> $pt"
+  adb shell input tap $pt
+  return 0
+}
 
 APK=$(ls tv/build/outputs/apk/debug/tv-debug.apk 2>/dev/null || ls app/build/outputs/apk/debug/app-debug.apk 2>/dev/null)
 PKG=dev.sourovstore.moviehouse.tv.test
@@ -24,21 +91,30 @@ adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
 sleep 14
 shot tv01-welcome; dump tv01-welcome
 
-# Welcome -> Start (the screen auto-focuses its Start button) -> Login.
+# Welcome -> Start (the screen auto-focuses its Start button) -> the
+# PHONE-LINK login stage. Switch to the e-mail form before typing anything.
 key 23 3
-shot tv02-login-email; dump tv02-login-email
+shot tv02-login-phone; dump tv02-login-phone
+tap_text "Use e-mail and password" || { key 20 1; key 23 1; }
+sleep 3
+shot tv03-login-email; dump tv03-login-email
 
 if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   echo "tv emu login: signing in"
-  # Stage EMAIL: the field takes focus on its own; type, then DOWN moves
-  # to the Continue button (the screen wires fieldFocus.down = submitFocus).
+  # Stage EMAIL: the field takes focus on its own (keyboard opens); tap it
+  # to be sure, type the e-mail, then DOWN moves to Continue
+  # (the screen wires fieldFocus.down = submitFocus).
+  tap_editable || true
+  sleep 1
   adb shell input text "$MH_EMU_EMAIL"
   sleep 1
-  shot tv02b-email-filled
+  shot tv03b-email-filled
   key 20 1
   key 23 5
-  shot tv03-login-password; dump tv03-login-password
+  shot tv04-login-password; dump tv04-login-password
   # Stage PASSWORD: same shape — type, DOWN, CENTER on "Sign in".
+  tap_editable || true
+  sleep 1
   adb shell input text "$MH_EMU_PASSWORD"
   sleep 1
   key 20 1
@@ -47,44 +123,45 @@ else
   echo "tv emu login: no secrets in this run, stopping at the login screen"
 fi
 
-# Home, from the top.
-shot tv04-home; dump tv04-home
+# Home, from the top. Warn in the log if we are still on the login screen.
+shot tv05-home; dump tv05-home
+if grep -qi "Sign in to MovieHouse" shots/tv05-home.xml 2>/dev/null; then echo "WARNING: still on the login screen after sign-in"; fi
 key 20 2
-shot tv05-home-rail
+shot tv06-home-rail
 
 # To the nav rail, then LIVE (second entry, right under HOME), then in.
 key 21 1; key 21 1; key 21 1
 key 20 1
-shot tv06-nav-live; dump tv06-nav-live
+shot tv07-nav-live; dump tv07-nav-live
 key 23 6
-shot tv07-live-sports; dump tv07-live-sports
+shot tv08-live-sports; dump tv08-live-sports
 
 # Hub: up to the chip row, RIGHT to the TV chip, in.
 key 19 1; key 19 1; key 22 1
-shot tv08-tv-chip
+shot tv09-tv-chip
 key 23 6
-shot tv09-live-tv-pro; dump tv09-live-tv-pro
+shot tv10-live-tv-pro; dump tv10-live-tv-pro
 
 # Down past the source/category chips into the channel grid, open the
 # first channel, let it settle, shoot the player twice.
 key 20 1; key 20 1
-shot tv10-grid-focus
+shot tv11-grid-focus
 key 23 18
-shot tv11-tv-player; dump tv11-tv-player
+shot tv12-tv-player; dump tv12-tv-player
 sleep 10
-shot tv12-tv-player-late
+shot tv13-tv-player-late
 
 # Back to the hub, over to the Sports chip, into the first event's own
 # channel panel, and play its first channel.
 key 4 4
 key 19 1; key 19 1; key 21 1; key 23 6
-shot tv13-sports-again; dump tv13-sports-again
+shot tv14-sports-again; dump tv14-sports-again
 key 20 1; key 20 1; key 23 4
-shot tv14-event-channels; dump tv14-event-channels
+shot tv15-event-channels; dump tv15-event-channels
 key 23 18
-shot tv15-match-player
+shot tv16-match-player
 sleep 8
-shot tv16-match-player-late
+shot tv17-match-player-late
 
 echo "tv walk done"
 ls -la shots
