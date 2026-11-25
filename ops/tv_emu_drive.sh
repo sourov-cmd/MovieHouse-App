@@ -295,7 +295,7 @@ key 23 3
 # later check then measured the wrong screen.
 dump tv10-entry
 in_player2=0
-if grep -qi "MENU" shots/tv10-entry.xml 2>/dev/null; then in_player2=1; echo "TV player entered"; else echo "WARNING: TV player not confirmed — player checks skipped"; fi
+if grep -q 'text="Live"' shots/tv10-entry.xml 2>/dev/null; then in_player2=1; echo "TV player entered"; else echo "WARNING: TV player not confirmed — player checks skipped"; fi
 if [ "$in_player2" = 1 ]; then
 # Controls-visible shot (owner: show the player WITH its controls).
 # At 3 s the bar is still up; at 6 s it has already auto-hidden (v7).
