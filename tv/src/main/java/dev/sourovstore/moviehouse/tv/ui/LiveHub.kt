@@ -67,15 +67,27 @@ import kotlinx.coroutines.launch
  * viewer picks the channel first (the owner's rule on the phone, kept here). A TV
  * channel plays at once, and the player keeps the whole source as its dial.
  */
+/** Where the hub was, kept across visits (owner, 2026-11-26: coming
+ *  back must find things as they were, as on the phone). The hub
+ *  leaves composition while a channel plays, so its tab, source,
+ *  category and loaded feeds live here, not in `remember` alone. */
+private object LiveHubMemory {
+    var feed: LiveFeed? = null
+    var tvFeed: LiveTvFeed? = null
+    var tab: Int = 0
+    var source: Int = 0
+    var catId: String = ""
+}
+
 @Composable
 fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
-    var feed by remember { mutableStateOf<LiveFeed?>(null) }
-    var tvFeed by remember { mutableStateOf<LiveTvFeed?>(null) }
+    var feed by remember { mutableStateOf(LiveHubMemory.feed) }
+    var tvFeed by remember { mutableStateOf(LiveHubMemory.tvFeed) }
     var failed by remember { mutableStateOf(false) }
     var tvFailed by remember { mutableStateOf(false) }
-    var tab by remember { mutableStateOf(0) } // 0 = Sports, 1 = TV
-    var source by remember { mutableStateOf(0) } // 0 = Pro, 1 = VIP
-    var catId by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf(LiveHubMemory.tab) } // 0 = Sports, 1 = TV
+    var source by remember { mutableStateOf(LiveHubMemory.source) } // 0 = Pro, 1 = VIP
+    var catId by remember { mutableStateOf(LiveHubMemory.catId) }
     var pickFor by remember { mutableStateOf<LiveEvent?>(null) }
     var pickVod by remember { mutableStateOf(false) }
     var resolving by remember { mutableStateOf(false) }
@@ -95,6 +107,11 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
         }
     }
 
+    LaunchedEffect(feed) { LiveHubMemory.feed = feed }
+    LaunchedEffect(tvFeed) { LiveHubMemory.tvFeed = tvFeed }
+    LaunchedEffect(tab) { LiveHubMemory.tab = tab }
+    LaunchedEffect(source) { LiveHubMemory.source = source }
+    LaunchedEffect(catId) { LiveHubMemory.catId = catId }
     LaunchedEffect(Unit) {
         load()
         while (true) { delay(1_000); now = System.currentTimeMillis() }
@@ -177,6 +194,7 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
                                                 at = 0,
                                                 startServer = i.coerceIn(0, play.servers.lastIndex),
                                                 vod = pickVod,
+                                                sports = true,
                                             )
                                         )
                                     }
