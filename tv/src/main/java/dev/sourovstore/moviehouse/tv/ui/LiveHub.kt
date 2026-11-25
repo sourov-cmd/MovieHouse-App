@@ -169,7 +169,7 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
                             },
                             modifier = (if (i == 0) Modifier.focusRequester(firstReq) else Modifier).fillMaxWidth().padding(vertical = 3.dp),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Surface, focusedContainerColor = Color.White),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Surface, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
                         ) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(ref.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
