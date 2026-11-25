@@ -91,30 +91,41 @@ adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
 sleep 14
 shot tv01-welcome; dump tv01-welcome
 
-# Welcome -> Start (the screen auto-focuses its Start button) -> the
-# PHONE-LINK login stage. Switch to the e-mail form before typing anything.
+# Welcome -> Start (auto-focused) -> PHONE-LINK stage. The "Use e-mail and
+# password" button auto-focuses there (LoginScreen: LaunchedEffect focuses
+# emailFr on the PHONE stage), so DPAD CENTER switches to the e-mail form.
+# TAPS DO NOT ACTIVATE on this TV-shaped AVD (TV profiles have no touch
+# screen): run 4's tap only moved focus, the stage switch lagged one step
+# behind, and the password landed in the e-mail field. So: DPAD only, and
+# verify each stage in the hierarchy dump BEFORE typing anything.
 key 23 3
 shot tv02-login-phone; dump tv02-login-phone
-tap_text "Use e-mail and password" || { key 20 1; key 23 1; }
-sleep 3
+for i in 1 2 3; do
+  key 23 2
+  dump tv02-check
+  if grep -q 'E-mail' shots/tv02-check.xml 2>/dev/null; then echo "e-mail stage reached (try $i)"; break; fi
+  echo "e-mail stage not reached (try $i) — moving focus down and retrying"
+  key 20 1
+done
 shot tv03-login-email; dump tv03-login-email
 
 if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   echo "tv emu login: signing in"
-  # Stage EMAIL: the field takes focus on its own (keyboard opens); tap it
-  # to be sure, type the e-mail, then DOWN moves to Continue
+  # Stage EMAIL: the field auto-focuses (LaunchedEffect on stage change,
+  # keyboard opens). Type, then DOWN moves to Continue
   # (the screen wires fieldFocus.down = submitFocus).
-  tap_editable || true
-  sleep 1
   adb shell input text "$MH_EMU_EMAIL"
   sleep 1
   shot tv03b-email-filled
-  key 20 1
-  key 23 5
+  for i in 1 2; do
+    key 20 1
+    key 23 5
+    dump tv04-check
+    if grep -q 'Password' shots/tv04-check.xml 2>/dev/null; then echo "password stage reached (try $i)"; break; fi
+    echo "password stage not reached (try $i)"
+  done
   shot tv04-login-password; dump tv04-login-password
   # Stage PASSWORD: same shape — type, DOWN, CENTER on "Sign in".
-  tap_editable || true
-  sleep 1
   adb shell input text "$MH_EMU_PASSWORD"
   sleep 1
   key 20 1
