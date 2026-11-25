@@ -118,8 +118,15 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
             .focusRequester(rootReq)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (listOpen) return@onPreviewKeyEvent false
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (listOpen) {
+                    // BACK closes the dial HERE. With a dial row focused, the
+                    // row swallows KEYCODE_BACK before the activity's back
+                    // dispatcher ever sees it, so the BackHandler below never
+                    // fired and the dial stayed open (walk v6, CHECK3).
+                    if (ev.key == Key.Back) { listOpen = false; return@onPreviewKeyEvent true }
+                    return@onPreviewKeyEvent false
+                }
                 when (ev.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { pb.toggle(); poke(); true }
                     Key.DirectionUp -> { pb.next(); poke(); true }
