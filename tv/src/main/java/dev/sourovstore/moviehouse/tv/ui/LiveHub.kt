@@ -253,7 +253,7 @@ private fun SportsTab(feed: LiveFeed, now: Long, onEvent: (LiveEvent, Boolean) -
         }
         if (feed.highlights.isNotEmpty()) {
             item { SectionTitle("Highlights") }
-            item { EventRow(feed.highlights, feed, now) { onEvent(it, true) } }
+            item { EventRow(feed.highlights, feed, now, vod = true) { onEvent(it, true) } }
         }
         if (live.isEmpty() && upcoming.isEmpty() && feed.highlights.isEmpty()) {
             item { CenterMessage("No matches right now. Check back soon.") }
@@ -266,8 +266,17 @@ private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 }
 
+/** A highlight card's bottom line: the day the match was played,
+ *  in the viewer's own time — the only true thing its feed entry
+ *  carries (a start, no end, no length). */
+private fun highlightDateLine(e: LiveEvent): String {
+    if (e.startUtc <= 0L) return "Highlights"
+    val fmt = java.text.SimpleDateFormat("d MMM · HH:mm", java.util.Locale.ENGLISH)
+    return fmt.format(java.util.Date(e.startUtc))
+}
+
 @Composable
-private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, onEvent: (LiveEvent) -> Unit) {
+private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, vod: Boolean = false, onEvent: (LiveEvent) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         items(events, key = { it.links + it.eventName }) { e ->
             Surface(
@@ -285,7 +294,16 @@ private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, onEvent
                         }
                         Text(e.category, color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         Spacer(Modifier.weight(1f))
-                        if (e.statusAt(now) == "live") {
+                        if (vod) {
+                            // A highlight is a recording, never a live
+                            // match: its feed entry carries no end, so
+                            // statusAt() reads it "live" forever with an
+                            // absurd elapsed (walk v19 photo: "Live ·
+                            // 4299:35:32"). Say what it is instead.
+                            Box(Modifier.background(Mh.Surface, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                Text("REPLAY", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            }
+                        } else if (e.statusAt(now) == "live") {
                             Box(Modifier.background(Mh.Red, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
                                 Text("LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
                             }
@@ -294,7 +312,10 @@ private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, onEvent
                     Spacer(Modifier.height(12.dp))
                     Text(e.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.weight(1f))
-                    Text(liveStatusLine(e, now), color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    Text(
+                        if (vod) highlightDateLine(e) else liveStatusLine(e, now),
+                        color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                    )
                 }
             }
         }
