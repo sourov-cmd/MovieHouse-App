@@ -280,22 +280,23 @@ class TvLivePlayback(
                     .setBackBuffer(mem.backBufferMs, true)
                     .build()
             )
-        if (server.hasClearKey) {
-            val drmManager = DefaultDrmSessionManager.Builder()
-                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                .setMultiSession(false)
-                .build(LocalMediaDrmCallback(clearKeyLicenseJson(server.kid, server.key)))
-            builder.setDrmSessionManagerProvider { drmManager }
-        }
         val p = builder.build()
         val item = MediaItem.Builder()
             .setUri(Uri.parse(url))
             .apply { if (server.isDash) setMimeType(MimeTypes.APPLICATION_MPD) }
             .build()
-        val source = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(ctx)
+        // The DRM provider hangs off the media-source factory, not the player
+        // builder — the phone's LiveSession shape (Media3 1.11 has no builder call).
+        val msFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(ctx)
             .setDataSourceFactory(DefaultDataSource.Factory(ctx, http))
-            .createMediaSource(item)
-        p.setMediaSource(source)
+        if (server.hasClearKey) {
+            val drmManager = DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .setMultiSession(false)
+                .build(LocalMediaDrmCallback(clearKeyLicenseJson(server.kid, server.key)))
+            msFactory.setDrmSessionManagerProvider { drmManager }
+        }
+        p.setMediaSource(msFactory.createMediaSource(item))
         p.addListener(listener)
         p.playWhenReady = true
         p.prepare()
