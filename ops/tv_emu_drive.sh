@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TV emulator walk v5 (owner, 2026-11-25 evening: fix the three TV Live
+# TV emulator walk v6 (owner, 2026-11-25 night: player-only checks — hide timer, pause label, dial BACK).
 # player defects, then PROVE them — plus his own hero hypothesis: maybe
 # the Home hero banner only loads slowly in the emulator, so v5 sits on
 # Home for four minutes taking timed shots instead of assuming).
@@ -133,25 +133,12 @@ if grep -qi "Start watching" shots/tv05-home.xml 2>/dev/null; then
   key 23 3
 fi
 
-# Home settles — and the hero gets its timed test (owner's hypothesis,
-# 2026-11-25 22:51: maybe the billboard only loads SLOWLY here). Sit on
-# Home without touching the remote and shoot at ~10 s, 60 s, 120 s,
-# 180 s and 240 s, logging each time whether the hero's Play button
-# has appeared in the dump. If it ever arrives, the shots show when.
-shot tv06a-hero-10s; dump tv06a-hero-10s
-grep -qi '"Play"\|text="Play"' shots/tv06a-hero-10s.xml 2>/dev/null && echo "HERO: Play present at 10s" || echo "HERO: no Play at 10s"
-sleep 50
-shot tv06b-hero-60s; dump tv06b-hero-60s
-grep -qi 'text="Play"' shots/tv06b-hero-60s.xml 2>/dev/null && echo "HERO: Play present at 60s" || echo "HERO: no Play at 60s"
-sleep 60
-shot tv06c-hero-120s; dump tv06c-hero-120s
-grep -qi 'text="Play"' shots/tv06c-hero-120s.xml 2>/dev/null && echo "HERO: Play present at 120s" || echo "HERO: no Play at 120s"
-sleep 60
-shot tv06d-hero-180s; dump tv06d-hero-180s
-grep -qi 'text="Play"' shots/tv06d-hero-180s.xml 2>/dev/null && echo "HERO: Play present at 180s" || echo "HERO: no Play at 180s"
-sleep 60
+# Home settles briefly (the hero question is ANSWERED — walk v5 sat
+# here four minutes, timed shots at 10/60/120/180/240 s, and the
+# billboard's Play button never appeared: not slow loading, the data
+# simply never reaches this emulator).
+sleep 8
 shot tv06-home-hero; dump tv06-home-hero
-grep -qi 'text="Play"' shots/tv06-home-hero.xml 2>/dev/null && echo "HERO: Play present at 240s" || echo "HERO: no Play at 240s"
 
 # --- Down to the Live shelf ---------------------------------------------
 # Shelf order on Home: Platforms, then the Live shelf (the fix under
@@ -218,49 +205,31 @@ key 20 1
 key 20 1
 dump step; echo "grid focus: [$(focus_label shots/step.xml)]"
 key 23 6
-# Controls-visible shot first (owner: show the player WITH its controls),
-# while the control bar is still up and the channel is resolving/starting.
+# Controls-visible shot (owner: show the player WITH its controls).
 shot tv10-tv-player-controls; dump tv10-tv-player-controls
 sleep 12
-shot tv11-tv-player-late
-sleep 15
-# Late shot: the picture must be playing with NO spinner over it (the
-# first-frame gate fix) and the controls gone.
-shot tv11b-tv-player-playing; dump tv11b-tv-player-playing
-# CENTER pauses and brings the controls back — the paused control bar.
+# CHECK 1: twelve seconds after the last key the control bar must be
+# GONE (walk v5 caught it still up at 27 s — the phase-keyed timer).
+dump tv11-check
+if grep -qi "MENU Channels" shots/tv11-check.xml 2>/dev/null; then echo "CHECK1 FAIL: controls still visible after 12s"; else echo "CHECK1 PASS: controls hidden after 12s"; fi
+shot tv11-controls-hidden
+# CHECK 2: CENTER must pause — the dump must say Paused.
 key 23 3
-shot tv11c-tv-player-paused; dump tv11c-tv-player-paused
-key 23 2
-
-# --- Back to the hub, Sports tab, first event ---------------------------
-key 4 4
-for i in 1 2 3 4; do
-  dump step
-  lbl=$(focus_label shots/step.xml)
-  echo "sports hunt $i focus: [$lbl]"
-  case "$lbl" in
-    Sports) key 23 3; break ;;
-    TV) key 21 1; key 23 3; break ;;
-    *) key 19 1 ;;
-  esac
-done
-if wait_text 'Live now|Upcoming|Highlights' 6; then echo "Sports tab reached"; else echo "WARNING: Sports tab not confirmed"; fi
-shot tv12-sports; dump tv12-sports
-
-key 20 1
-dump step; echo "event focus: [$(focus_label shots/step.xml)]"
-key 23 4
-if wait_text 'Pick a channel' 4; then echo "channel panel reached"; else echo "WARNING: channel panel not seen"; fi
-shot tv13-event-channels; dump tv13-event-channels
-key 23 18
-shot tv14-match-player; dump tv14-match-player
-# MENU opens the in-player channel dial — its focused row must be
-# readable too, then BACK closes it.
+dump tv12-check
+if grep -qi "Paused" shots/tv12-check.xml 2>/dev/null; then echo "CHECK2 PASS: Paused shown after CENTER"; else echo "CHECK2 FAIL: no Paused after CENTER"; fi
+shot tv12-paused; dump tv12-paused
+key 23 3
+# CHECK 3: MENU opens the dial; BACK must close it again (walk v5's
+# late shot still showed the dial open after BACK).
 key 82 3
-shot tv14b-match-dial; dump tv14b-match-dial
-key 4 2
-sleep 10
-shot tv15-match-player-late
+shot tv13-dial; dump tv13-dial
+key 4 3
+dump tv14-check
+if grep -qi 'text="Channels"' shots/tv14-check.xml 2>/dev/null; then echo "CHECK3 FAIL: dial still open after BACK"; else echo "CHECK3 PASS: dial closed after BACK"; fi
+shot tv14-after-back
+sleep 8
+# Late shot: playing picture, no spinner, no controls, no dial.
+shot tv15-player-late; dump tv15-player-late
 
-echo "tv walk v5 done"
+echo "tv walk v6 done"
 ls -la shots
