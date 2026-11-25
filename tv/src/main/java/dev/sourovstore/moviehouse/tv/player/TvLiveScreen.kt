@@ -77,7 +77,7 @@ import kotlinx.coroutines.delay
 fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
     val ctx = LocalContext.current
     val pb = remember(route) {
-        TvLivePlayback(ctx.applicationContext, route.channels, route.at, route.startServer, route.vod)
+        TvLivePlayback(ctx.applicationContext, route.channels, route.at, route.startServer, route.vod, route.sports)
     }
     DisposableEffect(pb) {
         pb.start()
@@ -177,7 +177,15 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle()
                         true
                     }
-                    Key.DirectionUp -> if (inBar) false else { pb.next(); true }
+                    Key.DirectionUp -> if (inBar) false else {
+                        if (route.sports) {
+                            val n = (pb.channel?.servers?.size ?: 1).coerceAtLeast(1)
+                            pb.pickServer((pb.serverIdx + 1) % n)
+                        } else {
+                            pb.next()
+                        }
+                        true
+                    }
                     Key.DirectionDown -> when {
                         inBar -> false
                         // Controls already up: Down steps INTO the bar,
@@ -185,7 +193,15 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         // above it. Controls down: Down is a channel
                         // step, as always.
                         wasVisible -> { runCatching { playBtnReq.requestFocus() }; true }
-                        else -> { pb.prev(); true }
+                        else -> {
+                            if (route.sports) {
+                                val n = (pb.channel?.servers?.size ?: 1).coerceAtLeast(1)
+                                pb.pickServer((pb.serverIdx - 1 + n) % n)
+                            } else {
+                                pb.prev()
+                            }
+                            true
+                        }
                     }
                     // Holding Left/Right keeps stepping, and the step
                     // GROWS the longer the hold (the film player's own
@@ -285,18 +301,19 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 }
             }
             }
-            // The channel chips ride under the top bar, as on the
-            // phone's full screen (owner, 2026-11-26): they appear with
-            // the controls and work like the icon buttons do — Up from
-            // the bar reaches them, OK plays the one focused.
-            if (controls && pb.channels.size > 1) {
+            // The channel chips ride under the top bar, exactly as
+            // on the phone's fullscreen player — a SPORTS row: a
+            // match's channels are its servers. A Live TV channel's
+            // own list never rides the picture (owner, 2026-11-26;
+            // the phone's rule since 2026-11-23).
+            if (controls && route.sports && (pb.channel?.servers?.size ?: 0) > 1) {
                 LazyRow(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 96.dp),
                     contentPadding = PaddingValues(horizontal = 40.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(pb.channels, key = { i, c -> i.toString() + c.name }) { i, c ->
-                        LiveChip(c.name, i == pb.channelIdx, { pb.pick(i) }, { chipFocused = it })
+                    itemsIndexed(pb.channel?.servers ?: emptyList(), key = { i, s -> i.toString() + s.name }) { i, s ->
+                        LiveChip(s.name, i == pb.serverIdx, { pb.pickServer(i) }, { chipFocused = it })
                     }
                 }
             }
@@ -313,7 +330,13 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(40.dp, 30.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                 Text(
-                    pb.channel?.name ?: "",
+                    // A match's bar names the channel being watched (the
+                    // picked server); a TV channel names itself.
+                    if (route.sports) {
+                        pb.channel?.servers?.getOrNull(pb.serverIdx)?.name ?: pb.channel?.name ?: ""
+                    } else {
+                        pb.channel?.name ?: ""
+                    },
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -322,7 +345,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         if (pb.phase == TvLivePlayback.Phase.PAUSED) "Paused" else "Playing",
                         color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (pb.durationMs > 0) {
+                    if (pb.durationMs > 0 && (route.sports || route.vod)) {
                         Spacer(Modifier.width(14.dp))
                         Text(
                             liveClock(pb.positionMs) + " / " + liveClock(pb.durationMs),
@@ -331,7 +354,8 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     }
                     // Behind the live edge the bar says so, with the way back:
                     // the phone's Go Live, here as a pill + a dial row.
-                    if (!route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
+                    // Sports only — a Live TV channel is never "behind".
+                    if (route.sports && !route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
                         Spacer(Modifier.width(14.dp))
                         Box(
                             Modifier.background(Mh.Red, RoundedCornerShape(4.dp))
@@ -345,10 +369,14 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                             color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    if (route.vod || pb.durationMs - pb.positionMs <= 10_000) {
+                    if (!route.sports || route.vod || pb.durationMs - pb.positionMs <= 10_000) {
                         Spacer(Modifier.weight(1f))
                         Text(
-                            "OK Play/Pause · Up/Down Channel · Left/Right Seek · MENU Menu",
+                            if (route.sports || route.vod) {
+                                "OK Play/Pause · Up/Down Channel · Left/Right Seek · MENU Menu"
+                            } else {
+                                "OK Play/Pause · Up/Down Channel · MENU Menu"
+                            },
                             color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -364,8 +392,18 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LiveBarButton(46.dp, { fitMode = (fitMode + 1) % 3; poke() }, { barButtonFocused = it }) { LiveIconResize(26.dp) }
                     Spacer(Modifier.weight(1f))
-                    LiveBarButton(46.dp, { pb.prev(); poke() }, { barButtonFocused = it }, enabled = pb.channels.size > 1) {
-                        LiveIconPrev(26.dp, if (pb.channels.size > 1) Color.White else Color.White.copy(alpha = 0.35f))
+                    LiveBarButton(
+                        46.dp,
+                        {
+                            val n = (pb.channel?.servers?.size ?: 1).coerceAtLeast(1)
+                            if (route.sports) pb.pickServer((pb.serverIdx - 1 + n) % n) else pb.prev()
+                            poke()
+                        },
+                        { barButtonFocused = it },
+                        enabled = if (route.sports) (pb.channel?.servers?.size ?: 0) > 1 else pb.channels.size > 1,
+                    ) {
+                        val many = if (route.sports) (pb.channel?.servers?.size ?: 0) > 1 else pb.channels.size > 1
+                        LiveIconPrev(26.dp, if (many) Color.White else Color.White.copy(alpha = 0.35f))
                     }
                     Spacer(Modifier.width(10.dp))
                     LiveBarButton(46.dp, { pb.seekBy(-10_000); poke() }, { barButtonFocused = it }, enabled = pb.canSeekBack) {
@@ -381,8 +419,18 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         if (pb.phase == TvLivePlayback.Phase.PAUSED) LiveIconPlay(32.dp) else LiveIconPause(32.dp)
                     }
                     Spacer(Modifier.width(10.dp))
-                    LiveBarButton(46.dp, { pb.next(); poke() }, { barButtonFocused = it }, enabled = pb.channels.size > 1) {
-                        LiveIconNext(26.dp, if (pb.channels.size > 1) Color.White else Color.White.copy(alpha = 0.35f))
+                    LiveBarButton(
+                        46.dp,
+                        {
+                            val n = (pb.channel?.servers?.size ?: 1).coerceAtLeast(1)
+                            if (route.sports) pb.pickServer((pb.serverIdx + 1) % n) else pb.next()
+                            poke()
+                        },
+                        { barButtonFocused = it },
+                        enabled = if (route.sports) (pb.channel?.servers?.size ?: 0) > 1 else pb.channels.size > 1,
+                    ) {
+                        val many = if (route.sports) (pb.channel?.servers?.size ?: 0) > 1 else pb.channels.size > 1
+                        LiveIconNext(26.dp, if (many) Color.White else Color.White.copy(alpha = 0.35f))
                     }
                     Spacer(Modifier.width(10.dp))
                     LiveBarButton(46.dp, { pb.seekBy(10_000); poke() }, { barButtonFocused = it }, enabled = pb.canSeekForward) {
@@ -399,7 +447,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 // stream with no window the knob sits pinned at the end,
                 // the phone's own rule for Live TV.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val behindMs = if (!route.vod && pb.durationMs > 0) pb.durationMs - pb.positionMs else 0L
+                    val behindMs = if (route.sports && !route.vod && pb.durationMs > 0) pb.durationMs - pb.positionMs else 0L
                     when {
                         route.vod -> Text(
                             "Replay", color = Mh.TextSecondary, fontWeight = FontWeight.Bold,
@@ -416,7 +464,12 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     }
                     Spacer(Modifier.width(10.dp))
                     BoxWithConstraints(Modifier.weight(1f).height(20.dp)) {
-                        val frac = if (pb.durationMs > 0) {
+                        // A Live TV channel is never behind: its knob
+                        // sits at the live edge, always (owner,
+                        // 2026-11-26; the phone's own rule).
+                        val frac = if (!route.sports && !route.vod) {
+                            1f
+                        } else if (pb.durationMs > 0) {
                             (pb.positionMs.toFloat() / pb.durationMs).coerceIn(0f, 1f)
                         } else {
                             1f
@@ -435,7 +488,11 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (pb.durationMs > 0) liveClock(pb.durationMs) else liveClock(pb.positionMs),
+                        when {
+                            !route.sports && !route.vod -> liveClock(pb.elapsedMs)
+                            pb.durationMs > 0 -> liveClock(pb.durationMs)
+                            else -> liveClock(pb.positionMs)
+                        },
                         color = Color(0xFFBEBEBE), fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium, softWrap = false,
                     )
@@ -455,7 +512,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Text("Menu", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(14.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
+                        if (route.sports && !route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
                             item {
                                 Surface(
                                     onClick = { pb.goLive(); listOpen = false },
@@ -505,10 +562,17 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                             }
                         }
                         item { SectionLabel("Channels") }
-                        itemsIndexed(pb.channels, key = { i, c -> i.toString() + c.name }) { i, c ->
-                            val current = i == pb.channelIdx
+                        // A match's channels are its servers; a TV
+                        // player's are the source's channels.
+                        val entries = if (route.sports) {
+                            (pb.channel?.servers ?: emptyList()).mapIndexed { i, s -> Triple(s.name, s.tag, i) }
+                        } else {
+                            pb.channels.mapIndexed { i, c -> Triple(c.name, c.tag, i) }
+                        }
+                        itemsIndexed(entries, key = { i, e -> i.toString() + e.first }) { i, e ->
+                            val current = if (route.sports) i == pb.serverIdx else i == pb.channelIdx
                             Surface(
-                                onClick = { pb.pick(i); listOpen = false },
+                                onClick = { if (route.sports) pb.pickServer(i) else pb.pick(i); listOpen = false },
                                 modifier = if (current) Modifier.focusRequester(currentRowReq) else Modifier,
                                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                                 colors = ClickableSurfaceDefaults.colors(
@@ -520,10 +584,10 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text((i + 1).toString(), color = Mh.TextDim, style = MaterialTheme.typography.bodyMedium)
                                     Spacer(Modifier.width(14.dp))
-                                    Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    if (c.tag.isNotBlank()) {
+                                    Text(e.first, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    if (e.second.isNotBlank()) {
                                         Spacer(Modifier.width(10.dp))
-                                        Text(c.tag, color = Mh.Red, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                                        Text(e.second, color = Mh.Red, fontWeight = FontWeight.Black, fontSize = 12.sp)
                                     }
                                 }
                             }
