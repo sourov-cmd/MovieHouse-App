@@ -204,8 +204,9 @@ shot tv09-live-tv; dump tv09-live-tv
 key 20 1
 key 20 1
 dump step; echo "grid focus: [$(focus_label shots/step.xml)]"
-key 23 6
+key 23 3
 # Controls-visible shot (owner: show the player WITH its controls).
+# At 3 s the bar is still up; at 6 s it has already auto-hidden (v7).
 shot tv10-tv-player-controls; dump tv10-tv-player-controls
 sleep 12
 # CHECK 1: twelve seconds after the last key the control bar must be
