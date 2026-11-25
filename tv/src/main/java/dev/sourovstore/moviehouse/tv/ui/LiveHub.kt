@@ -72,6 +72,7 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
     var feed by remember { mutableStateOf<LiveFeed?>(null) }
     var tvFeed by remember { mutableStateOf<LiveTvFeed?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var tvFailed by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) } // 0 = Sports, 1 = TV
     var source by remember { mutableStateOf(0) } // 0 = Pro, 1 = VIP
     var catId by remember { mutableStateOf("") }
@@ -81,9 +82,21 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
 
+    fun load() {
+        scope.launch {
+            runCatching { Api.liveEvents() }
+                .onSuccess { feed = it; failed = false }
+                .onFailure { if (feed == null) failed = true }
+        }
+        scope.launch {
+            runCatching { Api.liveTv() }
+                .onSuccess { tvFeed = it; tvFailed = false }
+                .onFailure { if (tvFeed == null) tvFailed = true }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        launch { runCatching { Api.liveEvents() }.onSuccess { feed = it }.onFailure { if (feed == null) failed = true } }
-        launch { runCatching { Api.liveTv() }.onSuccess { tvFeed = it } }
+        load()
         while (true) { delay(1_000); now = System.currentTimeMillis() }
     }
 
@@ -107,12 +120,14 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
             Spacer(Modifier.height(18.dp))
             when {
                 tab == 0 && feed == null && !failed -> CenterMessage("Loading live…")
-                tab == 0 && feed == null && failed -> CenterMessage("Live is not reachable right now.")
+                tab == 0 && feed == null && failed -> TvGlitch(Modifier.fillMaxSize(), focusButtons = true) { load() }
                 tab == 0 -> SportsTab(feed!!, now, onEvent = { e, vod -> pickFor = e; pickVod = vod })
                 else -> {
                     val f = tvFeed
-                    if (f == null) CenterMessage("Loading channels…")
-                    else TvTab(f, source, catId, onCat = { catId = it }, onChannel = { ch, all ->
+                    if (f == null) {
+                        if (tvFailed) TvGlitch(Modifier.fillMaxSize(), focusButtons = true) { load() }
+                        else CenterMessage("Loading channels…")
+                    } else TvTab(f, source, catId, onCat = { catId = it }, onChannel = { ch, all ->
                         onPlay(
                             Route.LivePlay(
                                 title = ch.name,
