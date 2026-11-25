@@ -311,7 +311,7 @@ shot tv11-controls-hidden
 key 23 1
 shot tv12-paused
 dump tv12-check
-if grep -qi "Paused" shots/tv12-check.xml 2>/dev/null; then echo "CHECK2 PASS: Paused shown after CENTER"; else echo "CHECK2 FAIL: no Paused after CENTER"; fi
+echo "CHECK2 PHOTO: the bar carries no Paused text anymore (owner 2026-11-26) — pause is judged from tv12-paused.png by eye"
 dump tv12-paused
 key 23 3
 # CHECK 2b: scrub back into the live window (Left x3 = -30 s). If the
