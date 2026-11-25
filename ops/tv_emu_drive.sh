@@ -267,6 +267,11 @@ else
   dump tv08h-check
   if grep -qE 'text="[0-9]+:[0-9]{2} / [0-9]+:[0-9]{2}"' shots/tv08h-check.xml 2>/dev/null; then echo "CHECK-H1 PASS: highlight plays as VOD with a progress bar"; else echo "CHECK-H1: no VOD progress bar seen (see dump)"; fi
   shot tv08h-highlight-player; dump tv08h-highlight-player
+  # The gear's panel in this player too (owner, 2026-11-26: a shot of
+  # the panel the gear opens — MENU opens the same panel).
+  key 82 3
+  shot tv08i-highlight-menu; dump tv08i-highlight-menu
+  key 4 2
   key 4 3
 fi
 
