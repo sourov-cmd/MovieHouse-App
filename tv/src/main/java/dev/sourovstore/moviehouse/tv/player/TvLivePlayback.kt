@@ -101,6 +101,12 @@ class TvLivePlayback(
     var serverIdx by mutableIntStateOf(0); private set
     var positionMs by mutableLongStateOf(0L); private set
     var durationMs by mutableLongStateOf(0L); private set
+    /** Whether the skip keys/buttons can bite right now — the bar
+     *  dims the ones that cannot (owner, 2026-11-26): at the live
+     *  edge there is no forward, in Preview there is; a windowless
+     *  Live TV stream takes neither. */
+    var canSeekBack by mutableStateOf(false); private set
+    var canSeekForward by mutableStateOf(false); private set
     var player by mutableStateOf<ExoPlayer?>(null); private set
     /** True once the current attempt has actually rendered a frame — the spinner's off-switch. */
     var firstFrame by mutableStateOf(false); private set
@@ -226,6 +232,9 @@ class TvLivePlayback(
     private fun syncClock(p: ExoPlayer) {
         positionMs = p.currentPosition.coerceAtLeast(0)
         durationMs = if (p.duration == C.TIME_UNSET) 0 else p.duration.coerceAtLeast(0)
+        val seekable = vod || durationMs > 0
+        canSeekBack = seekable && positionMs > 1_000
+        canSeekForward = seekable && durationMs > 0 && durationMs - positionMs > 1_000
         bufferedMs = p.bufferedPosition.coerceAtLeast(0)
     }
 
