@@ -124,8 +124,8 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { pb.toggle(); poke(); true }
                     Key.DirectionUp -> { pb.next(); poke(); true }
                     Key.DirectionDown -> { pb.prev(); poke(); true }
-                    Key.DirectionLeft -> { if (route.vod) pb.seekBy(-10_000); poke(); true }
-                    Key.DirectionRight -> { if (route.vod) pb.seekBy(10_000); poke(); true }
+                    Key.DirectionLeft -> { pb.seekBy(-10_000); poke(); true }
+                    Key.DirectionRight -> { pb.seekBy(10_000); poke(); true }
                     Key.Menu -> { listOpen = true; poke(); true }
                     Key.MediaPlay, Key.MediaPause, Key.MediaPlayPause -> { pb.toggle(); poke(); true }
                     else -> { poke(); false }
@@ -233,20 +233,36 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         if (pb.phase == TvLivePlayback.Phase.PAUSED) "Paused" else "Playing",
                         color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (route.vod && pb.durationMs > 0) {
+                    if (pb.durationMs > 0) {
                         Spacer(Modifier.width(14.dp))
                         Text(
                             liveClock(pb.positionMs) + " / " + liveClock(pb.durationMs),
                             color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    // Behind the live edge the bar says so, with the way back:
+                    // the phone's Go Live, here as a pill + a dial row.
+                    if (!route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
+                        Spacer(Modifier.width(14.dp))
+                        Box(
+                            Modifier.background(Mh.Red, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("GO LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "-" + liveClock(pb.durationMs - pb.positionMs) + " · MENU → Go Live",
+                            color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "OK Play/Pause · Up/Down Channel · MENU Channels" + if (route.vod) " · Left/Right Seek" else "",
+                        "OK Play/Pause · Up/Down Channel · MENU Channels" + if (route.vod || pb.durationMs > 0) " · Left/Right Seek" else "",
                         color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                if (route.vod && pb.durationMs > 0) {
+                if (pb.durationMs > 0) {
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))) {
                         Box(
@@ -270,6 +286,25 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Text("Channels", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(14.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
+                            item {
+                                Surface(
+                                    onClick = { pb.goLive(); listOpen = false },
+                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                    colors = ClickableSurfaceDefaults.colors(
+                                        containerColor = Mh.Red,
+                                        focusedContainerColor = Color.White,
+                                        focusedContentColor = Color.Black,
+                                    ),
+                                ) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("GO LIVE", fontWeight = FontWeight.Black, style = MaterialTheme.typography.bodyLarge)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("back to the live edge", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
                         itemsIndexed(pb.channels, key = { i, c -> i.toString() + c.name }) { i, c ->
                             val current = i == pb.channelIdx
                             Surface(
