@@ -323,6 +323,15 @@ key 21 1; key 21 1; key 21 1
 dump tv16-check
 if grep -qi "GO LIVE" shots/tv16-check.xml 2>/dev/null; then echo "CHECK2b PASS: GO LIVE pill shown after scrub-back"; else echo "CHECK2b: no GO LIVE pill (window? see tv16 dump texts)"; fi
 shot tv16-behind-live; dump tv16-behind-live
+# Hold-to-seek (owner, 2026-11-26): a long-press on Right must advance
+# MORE than one 10 s step if remote key-repeat reaches the seek. The
+# pair of positions is logged for the report; no threshold is guessed.
+pos_before=$(grep -oE 'text="[0-9]+:[0-9]{2} / ' shots/tv16-behind-live.xml 2>/dev/null | head -1)
+adb shell input keyevent --longpress 22
+sleep 1
+shot tv16b-hold; dump tv16b-hold
+pos_after=$(grep -oE 'text="[0-9]+:[0-9]{2} / ' shots/tv16b-hold.xml 2>/dev/null | head -1)
+echo "hold-seek positions: before [$pos_before] after [$pos_after]"
 key 82 3
 shot tv17-dial-golive; dump tv17-dial-golive
 if grep -qi "GO LIVE" shots/tv17-dial-golive.xml 2>/dev/null; then echo "CHECK2c PASS: dial carries the GO LIVE row"; else echo "CHECK2c: no GO LIVE row in dial"; fi
