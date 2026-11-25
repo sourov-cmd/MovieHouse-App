@@ -203,11 +203,26 @@ for i in 1 2 3 4 5 6; do
 done
 shot tv08a-event-focus; dump tv08a-event-focus
 if [ "$ev" = 1 ]; then
-  key 23 4
-  dump step
-  if grep -qi "Pick a channel" shots/step.xml 2>/dev/null; then echo "picker dialog open"; else echo "WARNING: picker dialog not confirmed"; fi
+  # Some events show "Channels open closer to the start" — CENTER there
+  # opens nothing (v12 drifted fatally on exactly this). Try up to 4
+  # events; only continue when the picker really opened.
+  picked=0
+  for try in 1 2 3 4; do
+    key 23 4
+    dump step
+    if grep -qi "Pick a channel" shots/step.xml 2>/dev/null; then echo "picker dialog open (try $try)"; picked=1; break; fi
+    echo "no picker on this event (try $try) — moving to the next event"
+    key 22 1
+  done
   shot tv08b-picker; dump tv08b-picker
+fi
+in_player=0
+if [ "${picked:-0}" = 1 ]; then
   key 23 14
+  dump step
+  if grep -qi "MENU" shots/step.xml 2>/dev/null; then in_player=1; echo "match player entered"; else echo "WARNING: match player not confirmed after the pick"; fi
+fi
+if [ "$in_player" = 1 ]; then
   # Paused shot FIRST, then the dump (the dump takes seconds; v10's
   # paused photograph missed its moment when the order was reversed).
   key 23 1
@@ -229,7 +244,7 @@ if [ "$ev" = 1 ]; then
   key 4 5
   if wait_text 'Sports' 4; then echo "back at the hub after the match"; else echo "WARNING: hub not confirmed after the match"; key 4 3; fi
 else
-  echo "WARNING: no live event focused — match player section skipped"
+  echo "WARNING: match player section skipped (no event with open channels)"
 fi
 
 # --- Highlights (best effort): hunt below the events --------------------
@@ -275,6 +290,13 @@ key 20 1
 key 20 1
 dump step; echo "grid focus: [$(focus_label shots/step.xml)]"
 key 23 3
+# Verify the player really opened before running the player checks —
+# v12 drifted into the Library when the entry quietly failed, and every
+# later check then measured the wrong screen.
+dump tv10-entry
+in_player2=0
+if grep -qi "MENU" shots/tv10-entry.xml 2>/dev/null; then in_player2=1; echo "TV player entered"; else echo "WARNING: TV player not confirmed — player checks skipped"; fi
+if [ "$in_player2" = 1 ]; then
 # Controls-visible shot (owner: show the player WITH its controls).
 # At 3 s the bar is still up; at 6 s it has already auto-hidden (v7).
 shot tv10-tv-player-controls; dump tv10-tv-player-controls
@@ -334,18 +356,25 @@ sleep 5
 key 23 15
 shot tv31-player-recovered; dump tv31-player-recovered
 key 4 4
+fi
 
 # --- Back Home, then the rest of the app, section by section ------------
 if wait_text 'Platforms' 4; then echo "Home reached"; else echo "WARNING: Home not confirmed after the player"; key 4 4; fi
 
-# --- Offline proof 2: a fresh hub entry must glitch, then heal --------
+# --- Offline proof 2: a COLD app start offline must glitch, then heal --
+# (v12's re-entry version measured a kept-alive hub with the feed
+# already in memory — no reload ever happened. A cold start is the
+# real user scenario: open the app with no internet.)
 adb shell svc wifi disable; adb shell svc data disable; sleep 4
+adb shell am force-stop "$PKG"
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
+sleep 12
 on_live=0
 for i in 1 2 3 4; do
   key 20 1
   dump step
   lbl=$(focus_label shots/step.xml)
-  echo "offline re-entry DOWN $i focus: [$lbl]"
+  echo "offline cold-start DOWN $i focus: [$lbl]"
   if echo "$lbl" | grep -qE 'Live|LIVE| vs '; then on_live=1; break; fi
 done
 key 23 8
