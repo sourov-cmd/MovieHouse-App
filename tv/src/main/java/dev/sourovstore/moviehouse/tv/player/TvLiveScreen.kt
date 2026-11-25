@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,9 +101,12 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
     // True while one of the bar's icon buttons holds the remote's focus:
     // OK then belongs to that button, not to the root's play/pause.
     var barButtonFocused by remember { mutableStateOf(false) }
+    // Same, for the channel chips under the top bar.
+    var chipFocused by remember { mutableStateOf(false) }
     var lastKeyAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val rootReq = remember { FocusRequester() }
     val currentRowReq = remember { FocusRequester() }
+    val playBtnReq = remember { FocusRequester() }
 
     LaunchedEffect(Unit) { runCatching { rootReq.requestFocus() } }
     LaunchedEffect(listOpen) {
@@ -115,11 +120,20 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
     LaunchedEffect(controls, lastKeyAt, listOpen) {
         if (!controls || listOpen) return@LaunchedEffect
         delay(5_000)
-        if (!listOpen) controls = false
+        if (!listOpen) {
+            controls = false
+            // The bar is gone: hand the remote back to the root, so the
+            // next key is a transport key again, not a navigation key.
+            if (barButtonFocused || chipFocused) runCatching { rootReq.requestFocus() }
+        }
     }
 
     BackHandler(enabled = true) {
-        if (listOpen) listOpen = false else onExit()
+        when {
+            listOpen -> listOpen = false
+            barButtonFocused || chipFocused -> runCatching { rootReq.requestFocus() }
+            else -> onExit()
+        }
     }
 
     fun poke() {
@@ -141,22 +155,46 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     if (ev.key == Key.Back) { listOpen = false; return@onPreviewKeyEvent true }
                     return@onPreviewKeyEvent false
                 }
+                // EVERY key is activity: the controls come back, and the
+                // five seconds run from THIS press — while the viewer
+                // keeps working the controls, they never hide (owner,
+                // 2026-11-26).
+                val wasVisible = controls
+                poke()
+                // While the remote is working the bar (a button or a
+                // channel chip holds focus), the arrows MOVE it; they
+                // stop being transport keys until BACK — or the hide
+                // timer — hands focus back to the root.
+                val inBar = barButtonFocused || chipFocused
                 when (ev.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (barButtonFocused) return@onPreviewKeyEvent false
-                        if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle()
-                        poke(); true
+                    Key.Back -> if (inBar) {
+                        runCatching { rootReq.requestFocus() }; true
+                    } else {
+                        false
                     }
-                    Key.DirectionUp -> { pb.next(); poke(); true }
-                    Key.DirectionDown -> { pb.prev(); poke(); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (inBar) return@onPreviewKeyEvent false
+                        if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle()
+                        true
+                    }
+                    Key.DirectionUp -> if (inBar) false else { pb.next(); true }
+                    Key.DirectionDown -> when {
+                        inBar -> false
+                        // Controls already up: Down steps INTO the bar,
+                        // onto Play/Pause; the chips sit one more Up
+                        // above it. Controls down: Down is a channel
+                        // step, as always.
+                        wasVisible -> { runCatching { playBtnReq.requestFocus() }; true }
+                        else -> { pb.prev(); true }
+                    }
                     // Holding Left/Right keeps stepping, and the step
                     // GROWS the longer the hold (the film player's own
                     // step rule) — a held remote key repeats on its own.
-                    Key.DirectionLeft -> { pb.seekBy(-liveStep(ev.nativeKeyEvent.repeatCount)); poke(); true }
-                    Key.DirectionRight -> { pb.seekBy(liveStep(ev.nativeKeyEvent.repeatCount)); poke(); true }
-                    Key.Menu -> { listOpen = true; poke(); true }
-                    Key.MediaPlay, Key.MediaPause, Key.MediaPlayPause -> { pb.toggle(); poke(); true }
-                    else -> { poke(); false }
+                    Key.DirectionLeft -> if (inBar) false else { pb.seekBy(-liveStep(ev.nativeKeyEvent.repeatCount)); true }
+                    Key.DirectionRight -> if (inBar) false else { pb.seekBy(liveStep(ev.nativeKeyEvent.repeatCount)); true }
+                    Key.Menu -> { listOpen = true; true }
+                    Key.MediaPlay, Key.MediaPause, Key.MediaPlayPause -> { pb.toggle(); true }
+                    else -> false
                 }
             },
     ) {
@@ -247,6 +285,21 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 }
             }
             }
+            // The channel chips ride under the top bar, as on the
+            // phone's full screen (owner, 2026-11-26): they appear with
+            // the controls and work like the icon buttons do — Up from
+            // the bar reaches them, OK plays the one focused.
+            if (controls && pb.channels.size > 1) {
+                LazyRow(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 96.dp),
+                    contentPadding = PaddingValues(horizontal = 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(pb.channels, key = { i, c -> i.toString() + c.name }) { i, c ->
+                        LiveChip(c.name, i == pb.channelIdx, { pb.pick(i) }, { chipFocused = it })
+                    }
+                }
+            }
             // Bottom: the channel, the clock for a recording, and the remote's map —
             // on the matching bottom scrim, clear of the channel's own ticker.
             Box(
@@ -319,6 +372,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                         56.dp,
                         { if (pb.phase == TvLivePlayback.Phase.FAILED) pb.retry() else pb.toggle(); poke() },
                         { barButtonFocused = it },
+                        Modifier.focusRequester(playBtnReq),
                     ) {
                         if (pb.phase == TvLivePlayback.Phase.PAUSED) LiveIconPlay(32.dp) else LiveIconPause(32.dp)
                     }
@@ -481,6 +535,7 @@ private fun LiveBarButton(
     box: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
     onFocus: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     glyph: @Composable () -> Unit,
 ) {
     Surface(
@@ -490,9 +545,35 @@ private fun LiveBarButton(
             containerColor = Color.Transparent,
             focusedContainerColor = Color.White.copy(alpha = 0.22f),
         ),
-        modifier = Modifier.size(box).onFocusChanged { onFocus(it.isFocused) },
+        modifier = modifier.size(box).onFocusChanged { onFocus(it.isFocused) },
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { glyph() }
+    }
+}
+
+/** One channel chip of the top row: the phone full screen's chip —
+ *  the playing channel in red, the focused one in white. */
+@Composable
+private fun LiveChip(
+    name: String,
+    current: Boolean,
+    onClick: () -> Unit,
+    onFocus: (Boolean) -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (current) Mh.Red else Color(0xCC22252B),
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+        modifier = Modifier.onFocusChanged { onFocus(it.isFocused) },
+    ) {
+        Text(
+            name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+            maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 
