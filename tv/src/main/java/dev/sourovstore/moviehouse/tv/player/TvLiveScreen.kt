@@ -268,11 +268,13 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                             color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "OK Play/Pause · Up/Down Channel · Left/Right Seek · MENU Menu",
-                        color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                    )
+                    if (route.vod || pb.durationMs - pb.positionMs <= 10_000) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "OK Play/Pause · Up/Down Channel · Left/Right Seek · MENU Menu",
+                            color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
                 if (pb.durationMs > 0) {
                     Spacer(Modifier.height(10.dp))
