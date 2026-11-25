@@ -19,6 +19,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -33,6 +36,9 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import dev.sourovstore.moviehouse.data.LiveServer
 import dev.sourovstore.moviehouse.tv.MemoryProfile
 import dev.sourovstore.moviehouse.tv.TvPrefs
+import dev.sourovstore.moviehouse.ui.player.AudioOption
+import dev.sourovstore.moviehouse.ui.player.readAudioTracks
+import dev.sourovstore.moviehouse.ui.player.snapToRung
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
@@ -99,6 +105,15 @@ class TvLivePlayback(
     /** True once the current attempt has actually rendered a frame — the spinner's off-switch. */
     var firstFrame by mutableStateOf(false); private set
 
+    // The film player's track furniture, mirrored (owner's parity order):
+    // a buffered figure for the seek line, the playing rung, a quality
+    // ceiling the viewer can set, and the stream's own audio tracks.
+    var bufferedMs by mutableLongStateOf(0L); private set
+    var playingHeight by mutableIntStateOf(0); private set
+    var heightCap by mutableIntStateOf(0); private set
+    var qualityHeights by mutableStateOf<List<Int>>(emptyList()); private set
+    var audios by mutableStateOf<List<AudioOption>>(emptyList()); private set
+
     val channel: TvLiveChannel? get() = channels.getOrNull(channelIdx)
     private val tried = HashSet<Int>()
     private var attemptSeq = 0
@@ -129,6 +144,23 @@ class TvLivePlayback(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             phase = if (isPlaying) Phase.PLAYING else if (phase == Phase.PLAYING) Phase.PAUSED else phase
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            audios = readAudioTracks(tracks)
+            val heights = ArrayList<Int>()
+            for (g in tracks.groups) {
+                if (g.type != C.TRACK_TYPE_VIDEO) continue
+                for (i in 0 until g.length) {
+                    val h = g.getTrackFormat(i).height
+                    if (h > 0) heights += snapToRung(g.getTrackFormat(i).width, h)
+                }
+            }
+            qualityHeights = heights.distinct().sortedDescending()
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.height > 0) playingHeight = snapToRung(videoSize.width, videoSize.height)
         }
 
         override fun onRenderedFirstFrame() {
@@ -162,9 +194,39 @@ class TvLivePlayback(
         }
     }
 
+    /** The viewer's Retry on the glitch screen: start the channel over
+     *  from its first server, the phone's rule. */
+    fun retry() {
+        if (channels.isEmpty()) return
+        playChannel(channelIdx, 0)
+    }
+
+    /** 0 = Auto (no ceiling), the film player's setQuality rule. */
+    fun setQuality(height: Int) {
+        heightCap = height
+        val p = player ?: return
+        runCatching {
+            val b = p.trackSelectionParameters.buildUpon()
+            if (height > 0) b.setMaxVideoSize(Int.MAX_VALUE, height) else b.clearVideoSizeConstraints()
+            p.trackSelectionParameters = b.build()
+        }
+    }
+
+    /** In-stream audio track pick, the film player's setAudio rule. */
+    fun setAudio(option: AudioOption) {
+        val p = player ?: return
+        runCatching {
+            val g = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.getOrNull(option.group) ?: return
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, option.track))
+                .build()
+        }
+    }
+
     private fun syncClock(p: ExoPlayer) {
         positionMs = p.currentPosition.coerceAtLeast(0)
         durationMs = if (p.duration == C.TIME_UNSET) 0 else p.duration.coerceAtLeast(0)
+        bufferedMs = p.bufferedPosition.coerceAtLeast(0)
     }
 
     fun pick(index: Int) {
