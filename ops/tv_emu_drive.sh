@@ -192,13 +192,15 @@ try:
     r = json.loads(sys.argv[1])
     print("U_URL=" + shlex.quote(r.get("url") or ""))
     print("U_SIZE=" + str(r.get("sizeBytes") or 0))
+    print("U_SHA=" + shlex.quote(r.get("sha256") or ""))
+    print("U_VC=" + str(r.get("versionCode") or 0))
 except Exception:
     print("U_URL='' U_SIZE=0")
 PY
 )"
-echo "live TV record for the cycle: url=$U_URL size=$U_SIZE"
+echo "live TV record for the cycle: url=$U_URL size=$U_SIZE vc=$U_VC sha=${U_SHA:0:12}..."
 adb shell am force-stop "$PKG"
-adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity" --ez mh_show_update true --es mh_update_url "$U_URL" --el mh_update_size "$U_SIZE"
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity" --ez mh_show_update true --es mh_update_url "$U_URL" --el mh_update_size "$U_SIZE" --es mh_update_sha "$U_SHA"
 sleep 6
 shot tv40-update-a; dump tv40-update-a
 if grep -qi "Start watching" shots/tv40-update-a.xml 2>/dev/null; then
@@ -226,6 +228,7 @@ SYS_INSTALLER=0
 for i in $(seq 1 30); do
   sleep 5
   dump step
+  if grep -qi "Try again" shots/step.xml 2>/dev/null; then echo "tv: download FAILED - update page shows Try again (poll $i)"; break; fi
   if grep -q "packageinstaller" shots/step.xml 2>/dev/null; then echo "tv: system installer open (poll $i)"; SYS_INSTALLER=1; break; fi
   if grep -qi "Allow from this source" shots/step.xml 2>/dev/null; then echo "tv: install permission page - allowing"; tap_text "Allow from this source" || true; sleep 1; key 4 2; sleep 2; continue; fi
   if grep -qi "Install update" shots/step.xml 2>/dev/null; then echo "tv: download finished - pressing Install update"; shot tv46-cycle-downloaded; dump tv46-cycle-downloaded; key 23 3; sleep 3; continue; fi
@@ -237,7 +240,10 @@ sleep 12
 adb shell monkey -p dev.sourovstore.moviehouse.tv -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 8
 shot tv48-cycle-newapp; dump tv48-cycle-newapp
-if grep -qiE "Sign in|MovieHouse|Welcome|Home" shots/tv48-cycle-newapp.xml 2>/dev/null; then echo "CHECK-TVCYCLE PASS: downloaded TV update installed and opened"; else echo "CHECK-TVCYCLE: new TV app not confirmed (see dump)"; fi
+adb logcat -d -t 2000 > shots/tv-logcat.txt 2>/dev/null || true
+INSTALLED_VC=$(adb shell dumpsys package dev.sourovstore.moviehouse.tv 2>/dev/null | grep -m1 "versionCode=" | sed "s/.*versionCode=\([0-9]*\).*/\1/")
+echo "tv cycle verdict: installed production versionCode=$INSTALLED_VC live record versionCode=$U_VC"
+if [ -n "$U_VC" ] && [ "$U_VC" != "0" ] && [ "$INSTALLED_VC" = "$U_VC" ]; then echo "CHECK-TVCYCLE PASS: the downloaded TV update is installed (versionCode $INSTALLED_VC)"; else echo "CHECK-TVCYCLE FAIL: installed=$INSTALLED_VC record=$U_VC"; fi
 key 4 2
 adb shell am force-stop "$PKG"
 adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
@@ -602,22 +608,26 @@ if [ "$SPEED_OK" != "1" ]; then
     sleep 4
     shot tv28c-lib-titles; dump tv28c-lib-titles
     key 20 2
-    dump step; echo "library title focus: [$(focus_label shots/step.xml)]"
-    key 23 6
-    dump step
-    if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then
-      echo "detail reached from library"
-      shot tv25b-detail; dump tv25b-detail
-      key 23 12
-      shot tv26b-film-playing; dump tv26b-film-playing
-      key 23 2
-      dump tv27b-check
-      if grep -qi "Paused" shots/tv27b-check.xml 2>/dev/null; then speed_hunt; else echo "CHECK-F2 skipped: library player did not open"; fi
-      key 4 3
-      key 4 3
-    else
-      echo "WARNING: library detail not reached"
-    fi
+    for attempt in 1 2 3 4 5 6; do
+      if [ "$SPEED_OK" = "1" ]; then break; fi
+      dump step; echo "library attempt $attempt title focus: [$(focus_label shots/step.xml)]"
+      key 23 6
+      dump step
+      if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then
+        echo "detail reached from library (attempt $attempt)"
+        shot tv25b-detail; dump tv25b-detail
+        key 23 12
+        shot tv26b-film-playing; dump tv26b-film-playing
+        key 23 2
+        dump tv27b-check
+        if grep -qi "Paused" shots/tv27b-check.xml 2>/dev/null; then speed_hunt; else echo "CHECK-F2 attempt $attempt: player did not open (dead file?)"; fi
+        key 4 3
+        key 4 3
+      else
+        echo "library attempt $attempt: detail not reached"
+      fi
+      key 22 2
+    done
   fi
 fi
 if rail_to 8; then shot tv21-library; dump tv21-library; fi
