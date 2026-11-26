@@ -394,8 +394,16 @@ class MainActivity : ComponentActivity() {
         Settings.init(applicationContext)
         // DEBUG-only: the emulator walk relaunches with this extra to
         // photograph the real update dialog (see Updater.seedLatestForDebug).
+        // The cycle walk also passes the REAL current release's url, hash
+        // and size, so the dialog's own Download button then downloads,
+        // verifies and installs the file users actually get.
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("mh_show_update", false) == true) {
-            Updater.seedLatestForDebug()
+            Updater.seedLatestForDebug(
+                url = intent.getStringExtra("mh_update_url"),
+                sha256 = intent.getStringExtra("mh_update_sha"),
+                sizeBytes = intent.getLongExtra("mh_update_size", 0),
+                notes = intent.getStringExtra("mh_update_notes"),
+            )
         }
         // The saved recipe, so the first frame of home is already the right home — no
         // flash of the old page while the network answers, and offline keeps the shape.
