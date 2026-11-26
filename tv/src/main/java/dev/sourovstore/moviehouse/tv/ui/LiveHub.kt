@@ -316,7 +316,7 @@ private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, vod: Bo
                 colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Card, focusedContainerColor = Mh.Card),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
             ) {
-                TvEventCard(e, feed, now, vod)
+                TvEventCard(e, now, vod)
             }
         }
     }
@@ -330,9 +330,11 @@ private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, vod: Bo
  * date in red and "Starts in …" before it, "Event Finished" after.
  * A highlight is a recording: REPLAY chip, and the day it was played
  * in the middle — never a fake live clock.
+ * The Home page's Live shelf draws this same card (owner, 2026-11-26:
+ * the main Homepage shows the same card design as the hub).
  */
 @Composable
-private fun TvEventCard(e: LiveEvent, feed: LiveFeed, now: Long, vod: Boolean) {
+fun TvEventCard(e: LiveEvent, now: Long, vod: Boolean) {
     val status = e.statusAt(now)
     Column(Modifier.width(376.dp).height(178.dp).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
