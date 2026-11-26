@@ -676,6 +676,15 @@ fun LivePlayerScreen(
     LaunchedEffect(inPip) {
         if (inPip) {
             wasInPip.value = true
+            // SHEETS DO NOT RIDE INTO THE WINDOW (owner, 2026-11-26, his
+            // 1.2.70 test): the Select Track sheet was open when Home
+            // floated the match, and the window showed the SHEET — its
+            // title, tabs and all — instead of the clean picture the one
+            // window is allowed to carry. A sheet or picker open at the
+            // float closes as the window takes over; both are still
+            // there to open again when the player comes back.
+            settingsOpen = false
+            pickerOpen = false
         } else if (wasInPip.value) {
             wasInPip.value = false
             mini = false
@@ -2198,7 +2207,11 @@ private fun SelectTrackDialog(
                 Spacer(Modifier.height(10.dp))
                 val listScroll = rememberScrollState()
                 Box(Modifier.weight(1f, fill = false)) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(listScroll)) {
+                    // The rows keep a gutter at the right edge (owner,
+                    // 2026-11-26, his 1.2.70 screenshot): the scroll line
+                    // rides that edge, and without the gutter it crossed
+                    // the rows' own radio and tick boxes.
+                    Column(Modifier.fillMaxWidth().padding(end = 12.dp).verticalScroll(listScroll)) {
                         if (tab == 0) {
                             TrackRow("None", vKey == "none", radio = true, accent = accent) { vKey = "none" }
                             TrackRow("Auto", vKey == "auto", radio = true, accent = accent) { vKey = "auto" }
