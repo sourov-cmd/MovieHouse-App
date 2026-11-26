@@ -41,6 +41,7 @@ import dev.sourovstore.moviehouse.tv.ui.HistoryScreen
 import dev.sourovstore.moviehouse.tv.ui.HomeStore
 import dev.sourovstore.moviehouse.tv.ui.LibBrowseScreen
 import dev.sourovstore.moviehouse.tv.ui.LiveHubScreen
+import dev.sourovstore.moviehouse.tv.ui.MusicSection
 import dev.sourovstore.moviehouse.tv.ui.LibraryScreen
 import dev.sourovstore.moviehouse.tv.ui.NavRailWidth
 import dev.sourovstore.moviehouse.tv.ui.NewScreen
