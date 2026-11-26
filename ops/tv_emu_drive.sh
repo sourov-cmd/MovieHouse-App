@@ -163,6 +163,11 @@ if grep -qi "is ready" shots/tv40-update-a.xml 2>/dev/null; then echo "CHECK-U1 
 # UP to the tabs, RIGHT to English, CENTER selects it (Bangla is first).
 key 19 1; key 22 1; key 23 2
 shot tv41-update-en; dump tv41-update-en
+# Prove the scroll: DOWN from the tabs to the Download button.
+key 20 1
+sleep 2
+shot tv44-update-scrolled; dump tv44-update-scrolled
+if grep -qi "Download update" shots/tv44-update-scrolled.xml 2>/dev/null; then echo "CHECK-U2 PASS: Download button reachable by scroll"; else echo "CHECK-U2: button not in dump"; fi
 key 4 2
 adb shell am force-stop "$PKG"
 adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
@@ -573,6 +578,14 @@ if rail_to 1; then shot tv29-home-final; dump tv29-home-final; fi
 # where it was left, not the top.
 if rail_to 2; then
   sleep 3
+  # The film section can leave a player error screen on top; the
+  # scroll pair is worthless on it (v14 shot the error, not the hub).
+  dump step
+  if grep -qi "can not be played" shots/step.xml 2>/dev/null; then
+    echo "error screen over hub - backing out and re-entering"
+    key 4 2; sleep 2
+    rail_to 2; sleep 3
+  fi
   key 20 2; key 20 2; key 22 1; key 22 1; key 22 1
   shot tv42-scroll-left; dump tv42-scroll-left
   key 4 3
