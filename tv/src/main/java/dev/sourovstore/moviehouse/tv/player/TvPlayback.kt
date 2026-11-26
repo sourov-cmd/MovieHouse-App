@@ -100,7 +100,7 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     var captions by mutableStateOf<List<SubtitleTrack>>(emptyList()); private set
     var captionOn by mutableIntStateOf(-1); private set
     var heightCap by mutableIntStateOf(0); private set
-    var speed by mutableFloatStateOf(1f); private set
+    var speed by mutableFloatStateOf(Settings.playbackSpeed); private set
     var sources by mutableStateOf<List<PlaySource>>(emptyList()); private set
     var chosen by mutableStateOf<PlaySource?>(null); private set
 
@@ -152,6 +152,10 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
                     .build()
             )
             .build()
+            // The remembered speed (Settings.playbackSpeed, the phone's
+            // own store) rides from the first frame, not only after a
+            // menu pick — a new TvPlayback per title used to reset it.
+            .also { it.setPlaybackSpeed(speed) }
     }
 
     private val listener = object : Player.Listener {
@@ -416,9 +420,12 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
 
     /** Playback speed (owner, 2026-11-26 — the phone's film player
      *  has it, TV's did not). One player serves the whole session, so
-     *  a pick holds across episodes on its own. */
+     *  a pick holds across episodes on its own; the pick is also
+     *  written to Settings.playbackSpeed (the phone's store), so it
+     *  survives the app closing, exactly like the phone. */
     fun applySpeed(value: Float) {
         speed = value
+        Settings.updatePlaybackSpeed(value)
         runCatching { player.setPlaybackSpeed(value) }
     }
 
