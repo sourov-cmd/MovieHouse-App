@@ -245,7 +245,7 @@ fun BrowseScreen(
                 }
             }
             if (shelves == null) {
-                Box(Modifier.fillMaxWidth().height(listH).background(Mh.Bg)) { ShelfPlaceholder(fit, start) }
+                Box(Modifier.fillMaxWidth().height(listH)) { ShelfPlaceholder(fit, start) }
             } else {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val pivot = remember(density) { with(density) { TvScroll.shelfPivot((ShelfHeader + FocusRoom).toPx()) } }
@@ -254,7 +254,14 @@ fun BrowseScreen(
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pivot) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().height(listH).background(Mh.Bg).clipToBounds()
+                        // No solid block behind the shelves (owner, 2026-11-26):
+                        // a filled strip sliced the hero picture at the band's
+                        // edge — his home photo showed the backdrop's title art
+                        // cut in half where Platforms began. The strip is clear
+                        // now; PageScrims fades the picture out above the first
+                        // shelf, so the banner melts into the page and the
+                        // shelves start below it, whole.
+                        modifier = Modifier.fillMaxWidth().height(listH).clipToBounds()
                             .onFocusChanged { if (it.hasFocus) heroMode = false }
                             // Up from the top shelf: the billboard comes back and Play takes focus.
                             // Its buttons are not drawn while browsing, so the platform's own
@@ -372,7 +379,10 @@ private fun PageArt(art: Pair<String, String?>?, w: Dp, h: Dp) {
                 WholeArt(req)
             }
             // Behind the words on the left, and behind the shelves at the bottom.
-            PageScrims()
+            // The home fade completes higher than a detail page's (owner,
+            // 2026-11-26): the shelves begin under the banner, and the
+            // picture must melt away before them — never be sliced by them.
+            PageScrims(bottomSolidAt = 0.64f)
         }
     }
 }
