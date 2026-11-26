@@ -168,10 +168,15 @@ fun UpdateDialog(mandatory: Boolean, onSkip: () -> Unit) {
     // English one, and a release without Bangla points shows its English
     // ones here rather than an empty tab.
     var bnTab by remember { mutableStateOf(true) }
-    val shownRelease = if (bnTab && release != null) {
-        release.copy(highlights = visibleHighlightsBn(release))
-    } else {
-        release
+    // The Bangla tab also covers a release that came from the notes
+    // alone (no What's New doc entry): without this the tab does
+    // nothing there and the points stay English under it.
+    val notesRelease = remember(rel?.notes) { notesAsRelease(rel?.notes.orEmpty()) }
+    val shownRelease = when {
+        bnTab && release != null -> release.copy(highlights = visibleHighlightsBn(release))
+        bnTab && notesRelease != null -> notesRelease.copy(highlights = visibleHighlightsBn(notesRelease))
+        release != null -> release
+        else -> notesRelease
     }
     val pageScroll = rememberScrollState()
     val sizeMb = (rel?.sizeBytes ?: 0L) / 1048576.0
