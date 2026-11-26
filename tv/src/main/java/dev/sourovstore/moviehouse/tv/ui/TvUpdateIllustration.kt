@@ -85,7 +85,7 @@ fun UpdateIllustration(working: Boolean, tv: Boolean, modifier: Modifier = Modif
     Box(
         modifier
             .fillMaxWidth()
-            .height(300.dp)
+            .height(200.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(Color(0xFF11161F)),
     ) {
