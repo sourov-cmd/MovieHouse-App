@@ -430,7 +430,9 @@ rail_to() {
   local target="$1" i
   key 21 3
   for i in $(seq 1 15); do key 19 1; done
-  for i in $(seq 1 "$target"); do key 20 1; done
+  # One extra DOWN: the first press is swallowed by the rail's expand
+  # (proven in walk v27 — 8 landed on Music, 7 on Clips, 1 on Search).
+  for i in $(seq 1 $((target + 1))); do key 20 1; done
   key 23 4
 }
 
