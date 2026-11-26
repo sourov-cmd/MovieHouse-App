@@ -437,6 +437,13 @@ if nav_to "Search"; then
   dump tv27-check
   if grep -qi "Paused" shots/tv27-check.xml 2>/dev/null; then echo "CHECK-F1 PASS: film player paused"; else echo "CHECK-F1: film player pause not confirmed (see dump)"; fi
   shot tv27-film-paused; dump tv27-film-paused
+  # Film Speed menu (owner, 2026-11-26): walk the button row to Speed.
+  for i in $(seq 1 10); do
+    key 22 1
+    dump step; lbl=$(focus_label shots/step.xml)
+    echo "speed hunt $i focus: [$lbl]"
+    if echo "$lbl" | grep -qi 'Speed'; then key 23 3; shot tv29-film-speed; dump tv29-film-speed; echo "film speed menu photographed"; key 4 1; break; fi
+  done
   key 4 3
   key 4 3
 fi
