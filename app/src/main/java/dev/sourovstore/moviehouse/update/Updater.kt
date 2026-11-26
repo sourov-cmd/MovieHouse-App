@@ -58,8 +58,40 @@ object Updater {
             client.newCall(req).execute().use { json.decodeFromString<LatestRelease>(it.body?.string() ?: "{}") }
         }.getOrNull()
         state = State.IDLE
-        latest = r
+        if (!debugSeeded) latest = r
         r
+    }
+
+    /** DEBUG-only walk seed (mirrors the TV one): plants a pretend
+     * newer release so the update dialog can be photographed in the
+     * emulator — the live server offers nothing newer than the walk
+     * build, so the dialog can never appear there on its own. The
+     * dialog itself is the real one users see; only the release DATA
+     * is a stand-in. Release builds never call this (the launch extra
+     * is read only under BuildConfig.DEBUG in MainActivity), and
+     * [check] refuses to overwrite a seeded release. */
+    @Volatile private var debugSeeded = false
+
+    internal fun seedLatestForDebug() {
+        if (!BuildConfig.DEBUG) return
+        debugSeeded = true
+        val name = runCatching {
+            val parts = BuildConfig.VERSION_NAME.split(".").toMutableList()
+            val last = parts.lastOrNull()?.toIntOrNull()
+            if (last != null) parts[parts.lastIndex] = (last + 1).toString()
+            parts.joinToString(".")
+        }.getOrDefault("next")
+        latest = LatestRelease(
+            ok = true,
+            versionCode = currentVersion + 1,
+            versionName = name,
+            minVersion = 0,
+            url = "https://example.invalid/MovieHouse.apk",
+            sha256 = null,
+            sizeBytes = 9_750_000,
+            notes = """{"highlights":[{"title":"A new Live section","body":"Live Sports and Live TV now live in one place, with channels you can switch while you watch."},{"title":"Picture in picture","body":"Keep the video playing in a small window while you use other apps, and pick it back up any time."}],"highlightsBn":[{"title":"নতুন Live section","body":"Live Sports আর Live TV এখন এক জায়গায় — দেখতে দেখতেই channel বদলাতে পারবেন।"},{"title":"Picture in picture","body":"অন্য app ব্যবহারের সময়ও video ছোট window-তে চলতে থাকবে, চাইলে যেকোনো সময় ফিরে আসা যাবে।"}]}""",
+            mandatory = false,
+        )
     }
 
     fun updateAvailable(): Boolean = (latest?.versionCode ?: 0) > currentVersion
