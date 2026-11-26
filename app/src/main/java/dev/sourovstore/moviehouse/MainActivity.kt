@@ -392,6 +392,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         readIntent(intent)
         Settings.init(applicationContext)
+        // DEBUG-only: the emulator walk relaunches with this extra to
+        // photograph the real update dialog (see Updater.seedLatestForDebug).
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("mh_show_update", false) == true) {
+            Updater.seedLatestForDebug()
+        }
         // The saved recipe, so the first frame of home is already the right home — no
         // flash of the old page while the network answers, and offline keeps the shape.
         MovieBoxClient.init(applicationContext)
