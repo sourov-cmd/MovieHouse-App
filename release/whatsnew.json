@@ -13,57 +13,73 @@
   {
    "versionCode": 92,
    "versionName": "1.2.70",
-   "date": "2026-11-25",
+   "date": "2026-11-26",
    "highlights": [
     {
-     "title": "Highlights play like recordings",
-     "body": "A finished match's highlights now start at the beginning and scrub like any recording — no live badge, and no Go Live over a video that already ended."
+     "title": "Live Sports",
+     "body": "Matches play live, each with its own channels. A countdown on the card shows how long is left before the start."
     },
     {
-     "title": "Settings that always fit",
-     "body": "The player's track sheet keeps its OK and Cancel in view on every screen — tall, wide, and everywhere in between."
+     "title": "Live TV",
+     "body": "Pro and VIP channels in the same Live section, in categories, so the channel you want is quick to find."
     },
     {
-     "title": "A line that shows the way",
-     "body": "Long lists and sheets carry a slim scroll line at the edge, so you can see there is more below, and where you are in it."
+     "title": "A player for live",
+     "body": "A match starts at the live edge. If you pause, it keeps your place a few seconds behind, and the gear holds quality, audio and speed. Channels change without leaving the player."
+    },
+    {
+     "title": "Highlights after the match",
+     "body": "A finished match stays as highlights, and they play and scrub like any other video."
+    },
+    {
+     "title": "One small window for everything",
+     "body": "Films, series and matches all use the same picture-in-picture window. Start a new one and the window is its — the old video and its menus are gone."
     },
     {
      "title": "One sound at a time",
-     "body": "Start a match and the film pauses; start a film and the match pauses. Two pictures never talk over each other, and each one keeps its place."
+     "body": "A new video pauses the one before it. Nothing plays over anything else."
     },
     {
-     "title": "A clearer progress line",
-     "body": "The player's clocks get room to breathe — the position and the duration never crowd the ends of the line again."
+     "title": "A reminder before the match",
+     "body": "Press Notify Me on a match and MovieHouse reminds you before it starts."
     },
     {
-     "title": "Bangla on the update page",
-     "body": "What is new now arrives in Bangla and English — the Bangla tab is selected first, with a scroll line to read it all."
+     "title": "The update page, in Bangla",
+     "body": "The update page has a new look, and What's new is in Bangla and English, Bangla first."
     }
    ],
    "highlightsBn": [
     {
-     "title": "হাইলাইটস এখন রেকর্ডিংয়ের মতো",
-     "body": "শেষ হয়ে যাওয়া ম্যাচের হাইলাইটস এখন শুরু থেকে চলে আর রেকর্ডিংয়ের মতো টেনে দেখা যায় — লাইভ ব্যাজ নেই, শেষ হয়ে যাওয়া ভিডিওতে Go Live-ও নেই।"
+     "title": "Live Sports",
+     "body": "ম্যাচ চলে লাইভ, প্রতিটার নিজের channel নিয়ে। কার্ডের countdown-এ দেখা যায় শুরু হতে কতক্ষণ বাকি।"
     },
     {
-     "title": "সব পর্দায় পুরো সেটিংস",
-     "body": "প্লেয়ারের ট্র্যাক শিটে OK আর Cancel এখন সব পর্দায় দেখা যায় — লম্বা, চওড়া, যেমন পর্দাই হোক।"
+     "title": "Live TV",
+     "body": "Pro আর VIP channel একই Live section-এ, category অনুযায়ী সাজানো — পছন্দের channel খুঁজে পাওয়া সহজ।"
     },
     {
-     "title": "স্ক্রলের দাগ",
-     "body": "লম্বা তালিকা আর শিটের ধারে এখন সরু একটা দাগ থাকে — নিচে আরো আছে কিনা, আর আপনি তালিকার কোথায় আছেন, দেখেই বোঝা যায়।"
+     "title": "লাইভের player",
+     "body": "ম্যাচ শুরু হয় live edge থেকে। Pause করলে জায়গাটা থেকে যায় কয়েক সেকেন্ড পেছনে, আর gear-এ থাকে quality, audio আর speed। Player থেকে না বেরিয়েই channel বদলানো যায়।"
+    },
+    {
+     "title": "ম্যাচের পর highlights",
+     "body": "শেষ হওয়া ম্যাচ highlights হিসেবে থেকে যায়, আর তা অন্য video-র মতোই চালানো আর টানা যায়।"
+    },
+    {
+     "title": "সবকিছুর জন্য একটাই ছোট window",
+     "body": "ছবি, series আর ম্যাচ — সবই একই picture-in-picture window-তে চলে। নতুন একটা চালালে window-টা তারই হয়; আগের video আর তার menu থাকে না।"
     },
     {
      "title": "একসাথে একটাই শব্দ",
-     "body": "ম্যাচ চালালে সিনেমা থেমে থাকে, সিনেমা চালালে ম্যাচ থেমে থাকে — দুটো ছবি কখনো একসাথে কথা বলে না, আর প্রতিটা তার জায়গা ধরে রাখে।"
+     "body": "নতুন video চালালে আগেরটা থেমে যায়। একটার শব্দের উপর আরেকটা বাজে না।"
     },
     {
-     "title": "পরিষ্কার প্রোগ্রেস লাইন",
-     "body": "প্লেয়ারের সময়ের সংখ্যাগুলো এখন লাইনের দুই মাথায় জায়গা পায় — প্রোগ্রেসের সাথে ঠেলাঠেলি নেই।"
+     "title": "ম্যাচের আগে মনে করিয়ে দেওয়া",
+     "body": "ম্যাচে Notify Me চাপলে শুরু হওয়ার আগে MovieHouse মনে করিয়ে দেয়।"
     },
     {
-     "title": "আপডেটের পাতায় বাংলা",
-     "body": "কী নতুন এলো এখন বাংলা আর English দুই ভাষাতেই পড়া যায় — বাংলার ট্যাবটাই আগে খোলা থাকে, আর পড়ার জন্য স্ক্রলের দাগও আছে।"
+     "title": "Update page, বাংলায়",
+     "body": "Update page-এর চেহারা নতুন, আর What's new এখন বাংলা আর English-এ — বাংলা আগে।"
     }
    ]
   },
