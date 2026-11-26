@@ -25,16 +25,29 @@ try:
 except Exception:
     sys.exit(1)
 want = sys.argv[1].lower()
+# Ranked: exact text + clickable first, then substring + clickable,
+# then exact any, then substring any. The old first-substring-match
+# tapped the installer question ("Do you want to install this app?")
+# instead of the Install button - TV walk v18 photo-proved it.
+best = None
 for m in re.finditer(r'<node[^>]*>', xml):
     tag = m.group(0)
     t = re.search(r'text="([^"]*)"', tag)
     d = re.search(r'content-desc="([^"]*)"', tag)
     label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
-    if want and want in label.lower():
-        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
-        if b:
-            print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
-            sys.exit(0)
+    if not want or want not in label.lower():
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    clickable = 'clickable="true"' in tag
+    exact = label.lower().strip() == want
+    rank = (0 if exact and clickable else 1 if clickable else 2 if exact else 3)
+    if best is None or rank < best[0]:
+        best = (rank, (int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+if best:
+    print(best[1], best[2])
+    sys.exit(0)
 sys.exit(1)
 PY
 ) || return 1
@@ -257,6 +270,12 @@ adb shell input keyevent 4
 # Grant the notification permission first, or the system sheet
 # covers the middle of the card on a fresh install (walk v1).
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+# Same for installs: a fresh debug install has never been allowed to
+# install unknown apps, and Android's blocker dialog ends the update
+# cycle at the install step (TV walk v17 photo-proved the gate; real
+# users granted this at their first install).
+adb shell appops set --uid "$PKG" REQUEST_INSTALL_PACKAGES allow 2>/dev/null || adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true
+echo "install appop for $PKG: $(adb shell appops get "$PKG" REQUEST_INSTALL_PACKAGES 2>/dev/null | head -1)"
 # The REAL current release record: the cycle below downloads and
 # installs exactly the file the server offers users today - only the
 # version label is bumped so this build counts as older.
@@ -268,11 +287,12 @@ try:
     print("U_URL=" + shlex.quote(r.get("url") or ""))
     print("U_SHA=" + shlex.quote(r.get("sha256") or ""))
     print("U_SIZE=" + str(r.get("sizeBytes") or 0))
+    print("U_VC=" + str(r.get("versionCode") or 0))
 except Exception:
-    print("U_URL='' U_SHA='' U_SIZE=0")
+    print("U_URL='' U_SHA='' U_SIZE=0 U_VC=0")
 PY
 )"
-echo "live record for the cycle: url=$U_URL size=$U_SIZE"
+echo "live record for the cycle: url=$U_URL size=$U_SIZE vc=$U_VC"
 adb shell am force-stop "$PKG"
 adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" --ez mh_show_update true --es mh_update_url "$U_URL" --es mh_update_sha "$U_SHA" --el mh_update_size "$U_SIZE" >/dev/null 2>&1
 sleep 10
@@ -316,7 +336,9 @@ sleep 12
 adb shell monkey -p dev.sourovstore.moviehouse -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 8
 shot 17-cycle-newapp; dump 17-cycle-newapp
-if grep -qiE "Get Started|Sign in|Welcome|Movies" shots/17-cycle-newapp.xml 2>/dev/null; then echo "CHECK-CYCLE PASS: downloaded update installed and the new app opened"; else echo "CHECK-CYCLE: new app not confirmed (see dump)"; fi
+INSTALLED_VC=$(adb shell dumpsys package dev.sourovstore.moviehouse 2>/dev/null | grep -m1 "versionCode=" | sed "s/.*versionCode=\([0-9]*\).*/\1/")
+echo "mobile cycle verdict: installed production versionCode=$INSTALLED_VC live record versionCode=$U_VC"
+if [ -n "$U_VC" ] && [ "$U_VC" != "0" ] && [ "$INSTALLED_VC" = "$U_VC" ]; then echo "CHECK-CYCLE PASS: the downloaded update is installed (versionCode $INSTALLED_VC)"; else echo "CHECK-CYCLE FAIL: installed=$INSTALLED_VC record=$U_VC"; fi
 adb logcat -d 2>/dev/null | tail -400 > shots/logcat-tail.txt
 echo "drive done"
 ls -lh shots/
