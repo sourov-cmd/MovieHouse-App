@@ -459,22 +459,8 @@ rail_to() {
   key 23 4
 }
 
-if rail_to 0; then
-  adb shell input text "Mirzapur"
-  sleep 4
-  shot tv20-search; dump tv20-search
-  key 20 2
-  dump step; echo "search result focus: [$(focus_label shots/step.xml)]"
-  key 23 6
-  dump step
-  if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then echo "detail reached from search"; else echo "WARNING: detail not confirmed from search"; fi
-  shot tv25-detail; dump tv25-detail
-  key 23 12
-  shot tv26-film-playing; dump tv26-film-playing
-  key 23 2
-  dump tv27-check
-  if grep -qi "Paused" shots/tv27-check.xml 2>/dev/null; then echo "CHECK-F1 PASS: film player paused"; else echo "CHECK-F1: film player pause not confirmed (see dump)"; fi
-  shot tv27-film-paused; dump tv27-film-paused
+SPEED_OK=0
+speed_hunt() {
   # Film Speed menu (owner, 2026-11-26): walk the button row to Speed.
   for i in $(seq 1 10); do
     key 22 1
@@ -491,12 +477,63 @@ if rail_to 0; then
       done
       key 23 2
       shot tv30-speed-label; dump tv30-speed-label
-      if grep -q "Speed: 1.5x" shots/tv30-speed-label.xml 2>/dev/null; then echo "CHECK-F2 PASS: control bar shows Speed: 1.5x"; else echo "CHECK-F2: speed label not confirmed (see dump)"; fi
+      if grep -q "Speed: 1.5x" shots/tv30-speed-label.xml 2>/dev/null; then echo "CHECK-F2 PASS: control bar shows Speed: 1.5x"; SPEED_OK=1; else echo "CHECK-F2: speed label not confirmed (see dump)"; fi
       key 4 1; break
     fi
   done
+}
+
+if rail_to 0; then
+  adb shell input text "Mirzapur"
+  # Results arrive slowly in this emulator (the MovieBox data gap);
+  # wait until the title shows up as a result card as well as in the box.
+  for i in $(seq 1 6); do
+    dump step
+    if [ "$(grep -o 'Mirzapur' shots/step.xml | wc -l)" -ge 2 ]; then echo "search results arrived (try $i)"; break; fi
+    sleep 4
+  done
+  shot tv20-search; dump tv20-search
+  key 20 2
+  dump step; echo "search result focus: [$(focus_label shots/step.xml)]"
+  key 23 6
+  dump step
+  if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then echo "detail reached from search"; else echo "WARNING: detail not confirmed from search"; fi
+  shot tv25-detail; dump tv25-detail
+  key 23 12
+  shot tv26-film-playing; dump tv26-film-playing
+  key 23 2
+  dump tv27-check
+  if grep -qi "Paused" shots/tv27-check.xml 2>/dev/null; then echo "CHECK-F1 PASS: film player paused"; else echo "CHECK-F1: film player pause not confirmed (see dump)"; fi
+  shot tv27-film-paused; dump tv27-film-paused
+  if grep -qi "Paused" shots/tv27-check.xml 2>/dev/null; then speed_hunt; else echo "CHECK-F2 skipped: no film player open"; fi
   key 4 3
   key 4 3
+fi
+# If the search path never reached a player (results never arrived),
+# try the same Speed proof from the Library — its catalogue is served
+# by our own gateway, so it loads here.
+if [ "$SPEED_OK" != "1" ]; then
+  if rail_to 8; then
+    sleep 5
+    shot tv28b-lib; dump tv28b-lib
+    key 20 2
+    dump step; echo "library focus: [$(focus_label shots/step.xml)]"
+    key 23 6
+    dump step
+    if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then
+      echo "detail reached from library"
+      shot tv25b-detail; dump tv25b-detail
+      key 23 12
+      shot tv26b-film-playing; dump tv26b-film-playing
+      key 23 2
+      dump tv27b-check
+      if grep -qi "Paused" shots/tv27b-check.xml 2>/dev/null; then speed_hunt; else echo "CHECK-F2 skipped: library player did not open"; fi
+      key 4 3
+      key 4 3
+    else
+      echo "WARNING: library detail not reached"
+    fi
+  fi
 fi
 if rail_to 8; then shot tv21-library; dump tv21-library; fi
 if rail_to 7; then
