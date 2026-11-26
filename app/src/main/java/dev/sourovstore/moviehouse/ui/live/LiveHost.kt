@@ -76,6 +76,16 @@ object LiveHost {
         activityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
 
     private fun present(context: Context) {
+        // A LIVE START CLOSES A FLOATING FILM WINDOW (owner, 2026-11-26,
+        // his 1.2.70 test): mutual pause stopped the film's SOUND but
+        // left its window floating over the match — two windows at once.
+        // His rule, the big platforms' rule, and this app's own film
+        // rule at Watch.open are one: a new playback replaces the
+        // window. The watch page is told the same way a new film tells
+        // it — quietly, and only when it really is floating; a film
+        // merely paused in its page keeps its place, as agreed.
+        dev.sourovstore.moviehouse.ui.player.Watch.floating()?.finishQuietly()
+        dev.sourovstore.moviehouse.ui.player.WatchWindow.requestClose()
         val alive = activityAlive()
         if (alive === context) return // the player itself asked (a TV pick)
         val intent = Intent(context, LiveActivity::class.java)
