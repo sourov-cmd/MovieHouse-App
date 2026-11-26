@@ -71,7 +71,7 @@ import dev.sourovstore.moviehouse.ui.player.rungLabel
 import dev.sourovstore.moviehouse.tv.ui.focusSoon
 import kotlinx.coroutines.delay
 
-private enum class Menu { NONE, QUALITY, AUDIO, SUBTITLES, PICTURE }
+private enum class Menu { NONE, QUALITY, AUDIO, SUBTITLES, PICTURE, SPEED }
 
 /**
  * THE TV PLAYER — remote first.
@@ -425,6 +425,7 @@ private fun Controls(
                 ) { onMenu(Menu.SUBTITLES) }
                 TextButton(if (pb.heightCap > 0) "Quality: ${rungLabel(pb.heightCap)}" else if (pb.playingHeight > 0) "Auto (${rungLabel(pb.playingHeight)})" else "Quality", Modifier.focusRequester(menuFocus.getValue(Menu.QUALITY)).then(gate)) { onMenu(Menu.QUALITY) }
                 TextButton("Picture: $picture", Modifier.focusRequester(menuFocus.getValue(Menu.PICTURE)).then(gate)) { onMenu(Menu.PICTURE) }
+                TextButton("Speed: ${speedLabel(pb.speed)}", Modifier.focusRequester(menuFocus.getValue(Menu.SPEED)).then(gate)) { onMenu(Menu.SPEED) }
             }
         }
     }
@@ -532,6 +533,9 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
             Row_("Fill", picture == "Fill", "Fills the screen, trims the edges") { onPicture("Fill") },
             Row_("Stretch", picture == "Stretch", "Fills the screen, stretches the picture") { onPicture("Stretch") },
         )
+        Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { s ->
+            Row_(speedLabel(s), pb.speed == s) { pb.setSpeed(s) }
+        }
         Menu.NONE -> emptyList()
     }
     val first = remember(menu) { FocusRequester() }
@@ -556,7 +560,7 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
             .focusGroup(),
     ) {
         Text(
-            when (menu) { Menu.QUALITY -> "Quality"; Menu.AUDIO -> "Audio"; Menu.SUBTITLES -> "Subtitles"; Menu.PICTURE -> "Picture"; else -> "" },
+            when (menu) { Menu.QUALITY -> "Quality"; Menu.AUDIO -> "Audio"; Menu.SUBTITLES -> "Subtitles"; Menu.PICTURE -> "Picture"; Menu.SPEED -> "Speed"; else -> "" },
             style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp),
         )
         // A plain scrolling column, not a lazy list: every row exists, so the chosen one can
@@ -595,3 +599,6 @@ private fun fmt(ms: Long): String {
     val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
+/** "1x" at normal speed, "0.5x" / "1.25x" / "2x" for the rest. */
+private fun speedLabel(s: Float): String = if (s == 1f) "1x" else "${s}x"
