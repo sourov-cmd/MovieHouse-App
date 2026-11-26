@@ -303,13 +303,13 @@ private fun HomePlatformItem(p: LibPlatform, onClick: () -> Unit) {
             ),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
         ) {
-            PlatformMark(p, 84.dp)
+            PlatformMark(p, 68.dp)
         }
         Spacer(Modifier.height(8.dp))
         Text(
             p.name, style = MaterialTheme.typography.bodySmall, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.width(104.dp),
+            modifier = Modifier.width(88.dp),
         )
     }
     LaunchedEffect(key) { if (FocusMemory.takeIfArmed(screen, key)) fr.focusSoon() }
