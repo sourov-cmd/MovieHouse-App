@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,20 +63,35 @@ fun UpdateOverlay(onLater: () -> Unit, mandatory: Boolean = false) {
     val rel = TvUpdater.latest ?: return
     val state = TvUpdater.state
     val busy = state == "downloading"
+    val tabFr = remember { FocusRequester() }
     val actionFr = remember { FocusRequester() }
-    LaunchedEffect(state) { actionFr.focusSoon() }
+    // Focus follows the state — and on entry it lands on the Bangla
+    // tab, not the button: the page is taller than a 1080p screen and
+    // scrolls (like the phone's page), so focusing the button first
+    // would scroll the illustration away before the viewer saw it.
+    val notesRelease0 = remember(rel.notes) { notesAsRelease(rel.notes) }
+    LaunchedEffect(state) {
+        when (state) {
+            "downloading", "ready" -> actionFr.focusSoon()
+            else -> if (notesRelease0 != null) tabFr.focusSoon() else actionFr.focusSoon()
+        }
+    }
 
     // What is new, read from the release's own notes the way the phone
     // reads them: JSON notes carry the points (English + Bangla); plain
     // notes print as text; JSON is never shown raw.
-    val notesRelease = remember(rel.notes) { notesAsRelease(rel.notes) }
+    val notesRelease = notesRelease0
     var bnTab by remember { mutableStateOf(true) }
     val points = if (bnTab) visibleHighlightsBn(notesRelease) else visibleHighlights(notesRelease)
     val notesText = remember(rel.notes) { notesAsText(rel.notes) }
     val sizeMb = rel.sizeBytes / 1048576.0
+    val pageScroll = rememberScrollState()
 
     Box(Modifier.fillMaxSize().background(Mh.Bg), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(920.dp)) {
+        Column(
+            Modifier.width(920.dp)
+                .verticalScroll(pageScroll),
+        ) {
             Text(
                 if (mandatory) "UPDATE REQUIRED" else "NEW UPDATE",
                 color = Mh.Red, fontSize = 13.sp, fontWeight = FontWeight.Black,
@@ -82,7 +99,7 @@ fun UpdateOverlay(onLater: () -> Unit, mandatory: Boolean = false) {
             )
             Spacer(Modifier.height(16.dp))
             UpdateIllustration(working = busy, tv = true)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 "Version ${rel.versionName} " + if (mandatory) "is required." else "is ready.",
                 color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
@@ -128,7 +145,7 @@ fun UpdateOverlay(onLater: () -> Unit, mandatory: Boolean = false) {
                 Text("What's new", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 if (notesRelease != null) {
-                    TvLangTab("বাংলা", bnTab) { bnTab = true }
+                    TvLangTab("বাংলা", bnTab, Modifier.focusRequester(tabFr)) { bnTab = true }
                     Spacer(Modifier.width(8.dp))
                     TvLangTab("English", !bnTab) { bnTab = false }
                 }
@@ -242,9 +259,10 @@ fun UpdateOverlay(onLater: () -> Unit, mandatory: Boolean = false) {
 /** One language tab of the update page: a pill, red when it is the one
  *  showing, white under the remote's focus like every TV action. */
 @Composable
-private fun TvLangTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TvLangTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
+        modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) Mh.Red else Mh.Card, contentColor = Color.White,
