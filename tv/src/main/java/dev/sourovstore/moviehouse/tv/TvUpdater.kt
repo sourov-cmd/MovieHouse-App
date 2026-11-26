@@ -64,7 +64,11 @@ object TvUpdater {
                 .build()
             client.newCall(req).execute().use { json.decodeFromString<TvRelease>(it.body?.string() ?: "{}") }
         }.getOrNull()?.takeIf { it.ok && it.app == "tv" && it.url.startsWith("https://") }
-        latest = r
+        // A debug-seeded release survives the startup check (the walk's
+        // seed is the only release the emulator can ever show; the
+        // startup check would otherwise wipe it with null a few seconds
+        // in, before the page is photographed — v12's CHECK-U1).
+        if (!debugSeeded) latest = r
         r
     }
 
@@ -168,5 +172,6 @@ object TvUpdater {
      *  with a seeded release — the live server has no TV release line
      *  yet, so no real check can ever show it there). TvActivity calls
      *  this only under BuildConfig.DEBUG. */
-    fun seedLatestForDebug(rel: TvRelease) { latest = rel }
+    private var debugSeeded = false
+    fun seedLatestForDebug(rel: TvRelease) { debugSeeded = true; latest = rel }
 }
