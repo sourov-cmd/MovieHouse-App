@@ -550,9 +550,9 @@ fun WholeArt(req: ImageRequest) {
 
 /** The page's scrims: dark behind the words on the left and behind the rows at the bottom. */
 @Composable
-fun PageScrims() {
+fun PageScrims(bottomSolidAt: Float = 0.70f) {
     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Mh.Bg, 0.22f to Mh.Bg.copy(alpha = 0.93f), 0.42f to Mh.Bg.copy(alpha = 0.62f), 0.62f to Mh.Bg.copy(alpha = 0.12f), 0.78f to Color.Transparent)))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.56f to Mh.Bg.copy(alpha = 0.82f), 0.70f to Mh.Bg)))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, (bottomSolidAt - 0.14f) to Mh.Bg.copy(alpha = 0.82f), bottomSolidAt to Mh.Bg)))
 }
 
 /** Left and bottom fades over a picture, into the page colour. Nothing of the picture is cut. */
