@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +100,7 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     var captions by mutableStateOf<List<SubtitleTrack>>(emptyList()); private set
     var captionOn by mutableIntStateOf(-1); private set
     var heightCap by mutableIntStateOf(0); private set
+    var speed by mutableFloatStateOf(1f); private set
     var sources by mutableStateOf<List<PlaySource>>(emptyList()); private set
     var chosen by mutableStateOf<PlaySource?>(null); private set
 
@@ -411,6 +413,14 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
         positionMs = player.currentPosition
     }
     fun seekTo(ms: Long) { player.seekTo(ms.coerceAtLeast(0)); positionMs = ms }
+
+    /** Playback speed (owner, 2026-11-26 — the phone's film player
+     *  has it, TV's did not). One player serves the whole session, so
+     *  a pick holds across episodes on its own. */
+    fun setSpeed(value: Float) {
+        speed = value
+        runCatching { player.setPlaybackSpeed(value) }
+    }
 
     /** 0 = Auto (no ceiling). Re-uses the phone rule: a copy that carries the rung is taken. */
     fun setQuality(height: Int) {
