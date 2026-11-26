@@ -47,6 +47,9 @@ object TvUpdater {
         val sha256: String? = null,
         val notes: String = "",
         val mandatory: Boolean = false,
+        /** The APK's size when the server sends it (the update page's
+         *  table and progress line); 0 = not sent, shown as nothing. */
+        val sizeBytes: Long = 0,
     )
 
     suspend fun check(): TvRelease? = withContext(Dispatchers.IO) {
@@ -86,6 +89,8 @@ object TvUpdater {
                             val n = src.read(buf); if (n <= 0) break
                             s.write(buf, 0, n); digest.update(buf, 0, n); read += n
                             if (total > 0) progress = (read.toFloat() / total).coerceIn(0f, 1f)
+                            // A cancel lands between chunks, not after the file.
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         }
                     }
                     val hex = digest.digest().joinToString("") { "%02x".format(it) }
@@ -93,6 +98,10 @@ object TvUpdater {
                     true
                 }
             }.getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) {
+                    // The viewer's own Cancel: back to idle, no error, no file.
+                    state = "idle"; progress = 0f; error = null; out.delete(); throw it
+                }
                 error = if (it.message == "checksum_mismatch") "The update failed its security check." else "Download failed. Check the connection."
                 false
             }
@@ -123,4 +132,39 @@ object TvUpdater {
             })
         }.onFailure { error = "Allow installs from MovieHouse in the TV's settings, then try again."; state = "failed" }
     }
+
+    // ------------------------------------------------------------------
+    // The update page's own handle on the download (owner, 2026-11-26:
+    // the TV update screen in the phone's design — its Cancel really
+    // cancels, like the phone's). The download runs on this scope, not
+    // the caller's, so leaving the page cannot strand it half-written
+    // and Cancel can always reach it.
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main,
+    )
+    private var downloadJob: kotlinx.coroutines.Job? = null
+
+    fun startDownload(ctx: Context) {
+        if (downloadJob?.isActive == true) return
+        val appCtx = ctx.applicationContext
+        downloadJob = scope.launch { runCatching { downloadAndInstall(appCtx) } }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        if (state == "downloading") { state = "idle"; progress = 0f; error = null }
+    }
+
+    /** The update page's Install button, on the same scope. */
+    fun startInstall(ctx: Context) {
+        val appCtx = ctx.applicationContext
+        scope.launch { runCatching { install(appCtx) } }
+    }
+
+    /** Debug builds only (the emulator walk photographs the update page
+     *  with a seeded release — the live server has no TV release line
+     *  yet, so no real check can ever show it there). TvActivity calls
+     *  this only under BuildConfig.DEBUG. */
+    fun seedLatestForDebug(rel: TvRelease) { latest = rel }
 }
