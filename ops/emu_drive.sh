@@ -288,9 +288,18 @@ shot 13-update-en; dump 13-update-en
 # The dialog's own Download button pulls the live file, the app
 # verifies its hash, the system installer opens, and the freshly
 # installed app is launched at the end.
+# The dialog scrolls: its Download button is composed only once it is
+# scrolled into view (off-screen nodes are absent from the hierarchy,
+# so a blind tap can never land on it — v16 proved this: 36 nodes, the
+# list ends at Telegram/Facebook, no Download node, download never
+# started). Scroll first, then tap.
+for s in 1 2 3; do
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  if grep -q "Download update" /tmp/dump.xml 2>/dev/null; then echo "Download button in view after $s scroll(s)"; break; fi
+  adb shell input swipe 540 1900 540 700 400; sleep 1
+done
 tap_text "Download update" || true
-sleep 3
-shot 14-cycle-start; dump 14-cycle-start
 SYS_INSTALLER=0
 for i in $(seq 1 30); do
   sleep 5
