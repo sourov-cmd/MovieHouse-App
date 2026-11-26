@@ -516,8 +516,18 @@ if [ "$SPEED_OK" != "1" ]; then
   if rail_to 8; then
     sleep 5
     shot tv28b-lib; dump tv28b-lib
+    # Hunt DOWN for a focusable platform (v13's blind DOWN x2 landed
+    # on nothing readable), open it, then a title inside it.
+    for i in $(seq 1 8); do
+      dump step; lbl=$(focus_label shots/step.xml)
+      echo "library hunt $i focus: [$lbl]"
+      if [ -n "$lbl" ]; then key 23 4; break; fi
+      key 20 1
+    done
+    sleep 4
+    shot tv28c-lib-titles; dump tv28c-lib-titles
     key 20 2
-    dump step; echo "library focus: [$(focus_label shots/step.xml)]"
+    dump step; echo "library title focus: [$(focus_label shots/step.xml)]"
     key 23 6
     dump step
     if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then
