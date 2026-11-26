@@ -130,6 +130,19 @@ internal object Watch {
      * floating: then the window simply grows back into its page, at the same second.
      */
     internal fun open(context: Context, screen: Screen, byViewer: Boolean = true, poster: String? = null) {
+        // A FILM START CLOSES A FLOATING LIVE WINDOW (owner, 2026-11-26,
+        // his 1.2.70 test): the mirror of the Live door's step in
+        // LiveHost.present. Mutual pause alone left the match's window
+        // floating over the film — two windows at once, where the big
+        // platforms keep one. Only a window that really is floating is
+        // closed; a Live player merely open in its own task is left to
+        // the pause it already gets.
+        dev.sourovstore.moviehouse.ui.live.LiveHost.activityAlive()
+            ?.takeIf { Pip.activeFor(it) }
+            ?.let {
+                dev.sourovstore.moviehouse.ui.live.LiveHost.close()
+                it.finish()
+            }
         val floating = floating()
         // Which route asked, in the log: a page that grew back without the viewer's tap on the
         // window must be traceable to the caller that opened it (t90 c3, 2026-09-29).
