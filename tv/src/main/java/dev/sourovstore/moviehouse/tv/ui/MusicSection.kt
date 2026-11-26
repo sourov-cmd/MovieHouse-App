@@ -190,7 +190,7 @@ private fun MusicShelfTv(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
                         AsyncImage(
                             model = MbImg.sized(c.poster, 300) ?: c.poster,
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Crop, // not-a-poster: square album art fills its tile — the phone's MusicHome crops the same way
                             modifier = Modifier.size(138.dp).clip(RoundedCornerShape(8.dp)).background(Mh.Surface),
                         )
                         Spacer(Modifier.height(8.dp))
@@ -261,7 +261,7 @@ private fun MusicGenreTv(genre: String, onOpen: (Card) -> Unit, onClose: () -> U
                                     AsyncImage(
                                         model = MbImg.sized(c.poster, 300) ?: c.poster,
                                         contentDescription = null,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Crop, // not-a-poster: square album art fills its tile — the phone's MusicHome crops the same way
                                         modifier = Modifier.size(138.dp).clip(RoundedCornerShape(8.dp)).background(Mh.Surface),
                                     )
                                     Spacer(Modifier.height(8.dp))
@@ -427,7 +427,7 @@ private fun SongRow(number: Int, card: Card, onClick: () -> Unit) {
             AsyncImage(
                 model = MbImg.sized(card.poster, 120) ?: card.poster,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Crop, // not-a-poster: square album art fills its tile — the phone's MusicHome crops the same way
                 modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(Mh.Card),
             )
             Spacer(Modifier.width(14.dp))
