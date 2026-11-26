@@ -70,7 +70,6 @@ import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.LiveEvent
 import dev.sourovstore.moviehouse.data.LiveFeed
-import dev.sourovstore.moviehouse.data.liveStatusLine
 import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -655,7 +654,9 @@ private fun LiveRail(startInset: Dp, modifier: Modifier = Modifier, onOpenLive: 
     }
 }
 
-/** One match on the Home Live shelf — the hub's own event card, reused shape for shape. */
+/** One match on the Home Live shelf — the hub's own event card itself
+ *  (owner, 2026-11-26: the main Homepage shows the same card design as
+ *  the hub), drawn by LiveHub's TvEventCard so the two can never drift. */
 @Composable
 private fun LiveEventCard(e: LiveEvent, feed: LiveFeed?, now: Long, onClick: () -> Unit) {
     Surface(
@@ -664,26 +665,7 @@ private fun LiveEventCard(e: LiveEvent, feed: LiveFeed?, now: Long, onClick: () 
         colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Card, focusedContainerColor = Mh.Card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     ) {
-        Column(Modifier.width(300.dp).height(168.dp).padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val icon = feed?.cats?.get(e.category)
-                if (!icon.isNullOrBlank()) {
-                    AsyncImage(model = icon, contentDescription = null, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(10.dp))
-                }
-                Text(e.category, color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                Spacer(Modifier.weight(1f))
-                if (e.statusAt(now) == "live") {
-                    Box(Modifier.background(Mh.Red, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                        Text("LIVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(e.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.weight(1f))
-            Text(liveStatusLine(e, now), color = Mh.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-        }
+        TvEventCard(e, now, vod = false)
     }
 }
 
@@ -696,7 +678,7 @@ private fun LiveEntryCard(title: String, sub: String, onClick: () -> Unit) {
         colors = ClickableSurfaceDefaults.colors(containerColor = Mh.Card, focusedContainerColor = Mh.Card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     ) {
-        Column(Modifier.width(300.dp).height(168.dp).padding(16.dp)) {
+        Column(Modifier.width(300.dp).height(178.dp).padding(16.dp)) {
             Icon(TvIcons.NavLive, contentDescription = null, modifier = Modifier.size(30.dp), tint = Mh.Red)
             Spacer(Modifier.height(12.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
