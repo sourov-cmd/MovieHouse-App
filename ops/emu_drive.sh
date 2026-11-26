@@ -249,6 +249,19 @@ adb logcat -d -s MHPERF 2>/dev/null | tail -80 > shots/11c-perf.txt
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
 sleep 4
 adb shell input keyevent 4
+# ── Update dialog (debug seed) ─────────────────────────────────────
+# Relaunch with the seed extra so the app's REAL update card can be
+# photographed: the live server offers nothing newer than this build,
+# so the card can never appear in the walk on its own. Only the
+# release DATA is a stand-in; the card is the production one.
+adb shell am force-stop "$PKG"
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" --ez mh_show_update true >/dev/null 2>&1
+sleep 10
+shot 12-update-bn; dump 12-update-bn
+if grep -qiE "is ready|NEW UPDATE" shots/12-update-bn.xml 2>/dev/null; then echo "CHECK-MU1 PASS: mobile update dialog showing"; else echo "CHECK-MU1 FAIL: dialog not in dump"; fi
+tap_text "English" || true
+sleep 2
+shot 13-update-en; dump 13-update-en
 adb logcat -d 2>/dev/null | tail -400 > shots/logcat-tail.txt
 echo "drive done"
 ls -lh shots/
