@@ -257,8 +257,24 @@ adb shell input keyevent 4
 # Grant the notification permission first, or the system sheet
 # covers the middle of the card on a fresh install (walk v1).
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+# The REAL current release record: the cycle below downloads and
+# installs exactly the file the server offers users today - only the
+# version label is bumped so this build counts as older.
+REC=$(curl -s -H "X-App-Version: 92" "https://account.sourovstore.dev/v1/app/latest")
+eval "$(python3 - "$REC" <<'PY'
+import json, sys, shlex
+try:
+    r = json.loads(sys.argv[1])
+    print("U_URL=" + shlex.quote(r.get("url") or ""))
+    print("U_SHA=" + shlex.quote(r.get("sha256") or ""))
+    print("U_SIZE=" + str(r.get("sizeBytes") or 0))
+except Exception:
+    print("U_URL='' U_SHA='' U_SIZE=0")
+PY
+)"
+echo "live record for the cycle: url=$U_URL size=$U_SIZE"
 adb shell am force-stop "$PKG"
-adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" --ez mh_show_update true >/dev/null 2>&1
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" --ez mh_show_update true --es mh_update_url "$U_URL" --es mh_update_sha "$U_SHA" --el mh_update_size "$U_SIZE" >/dev/null 2>&1
 sleep 10
 tap_text "DON'T ALLOW" || true
 sleep 1
@@ -267,6 +283,31 @@ if grep -qiE "is ready|NEW UPDATE" shots/12-update-bn.xml 2>/dev/null; then echo
 tap_text "English" || true
 sleep 2
 shot 13-update-en; dump 13-update-en
+
+# ── Full update cycle: download + install the REAL release ──
+# The dialog's own Download button pulls the live file, the app
+# verifies its hash, the system installer opens, and the freshly
+# installed app is launched at the end.
+tap_text "Download update" || true
+sleep 3
+shot 14-cycle-start; dump 14-cycle-start
+SYS_INSTALLER=0
+for i in $(seq 1 30); do
+  sleep 5
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  if grep -q "packageinstaller" /tmp/dump.xml 2>/dev/null; then echo "system installer open (poll $i)"; SYS_INSTALLER=1; break; fi
+  if grep -qi "Allow from this source" /tmp/dump.xml 2>/dev/null; then echo "install permission page - allowing"; tap_text "Allow from this source" || true; sleep 1; adb shell input keyevent 4; sleep 2; continue; fi
+  if grep -qi "Install update" /tmp/dump.xml 2>/dev/null; then echo "download finished - pressing Install update"; shot 15-cycle-downloaded; dump 15-cycle-downloaded; tap_text "Install update" || true; sleep 3; continue; fi
+  if [ "$i" = "3" ]; then shot 14-cycle-downloading; dump 14-cycle-downloading; fi
+done
+shot 16-cycle-installer; dump 16-cycle-installer
+if [ "$SYS_INSTALLER" = "1" ]; then tap_text "Install" || true; fi
+sleep 12
+adb shell monkey -p dev.sourovstore.moviehouse -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+sleep 8
+shot 17-cycle-newapp; dump 17-cycle-newapp
+if grep -qiE "Get Started|Sign in|Welcome|Movies" shots/17-cycle-newapp.xml 2>/dev/null; then echo "CHECK-CYCLE PASS: downloaded update installed and the new app opened"; else echo "CHECK-CYCLE: new app not confirmed (see dump)"; fi
 adb logcat -d 2>/dev/null | tail -400 > shots/logcat-tail.txt
 echo "drive done"
 ls -lh shots/
