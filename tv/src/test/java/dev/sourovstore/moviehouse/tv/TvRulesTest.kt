@@ -104,8 +104,14 @@ class TvRulesTest {
         assertFalse(dev.sourovstore.moviehouse.tv.ui.coverFills(1f, poster))             // square: drawn whole
         assertFalse(dev.sourovstore.moviehouse.tv.ui.coverFills(0.6f, poster))
         // No poster in any TV page is drawn with ContentScale.Crop any more.
+        // One marked exception: a team flag filling its circle (TvTeamFlag,
+        // "// not-a-poster") — the phone's TeamFlag crops the same way, and
+        // a flag is not a poster.
         File("src/main/java/dev/sourovstore/moviehouse/tv/ui").listFiles()!!.filter { it.name.endsWith(".kt") }.forEach { f ->
-            assertFalse(f.name + " crops a picture", f.readText().contains("ContentScale.Crop"))
+            val cropsAPoster = f.readText().lines()
+                .filter { !it.contains("not-a-poster") }
+                .any { it.contains("ContentScale.Crop") }
+            assertFalse(f.name + " crops a picture", cropsAPoster)
         }
     }
 
