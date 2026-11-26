@@ -226,6 +226,17 @@ class TvLivePlayback(
         }
     }
 
+    /** Playback speed (sports only, the phone gear's Speed row). Kept
+     *  here and re-applied to every new player startPlayback builds,
+     *  so a pick survives a server switch or a zap. */
+    var speed: Float = 1f
+        private set
+
+    fun setSpeed(value: Float) {
+        speed = value
+        runCatching { player?.setPlaybackSpeed(value) }
+    }
+
     /** In-stream audio track pick, the film player's setAudio rule. */
     fun setAudio(option: AudioOption) {
         val p = player ?: return
@@ -416,6 +427,7 @@ class TvLivePlayback(
         }
         p.setMediaSource(msFactory.createMediaSource(item))
         p.addListener(listener)
+        if (speed != 1f) runCatching { p.setPlaybackSpeed(speed) }
         p.playWhenReady = true
         p.prepare()
         player = p
