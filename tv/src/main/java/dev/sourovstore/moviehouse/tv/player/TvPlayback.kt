@@ -417,7 +417,7 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
     /** Playback speed (owner, 2026-11-26 — the phone's film player
      *  has it, TV's did not). One player serves the whole session, so
      *  a pick holds across episodes on its own. */
-    fun setSpeed(value: Float) {
+    fun applySpeed(value: Float) {
         speed = value
         runCatching { player.setPlaybackSpeed(value) }
     }
