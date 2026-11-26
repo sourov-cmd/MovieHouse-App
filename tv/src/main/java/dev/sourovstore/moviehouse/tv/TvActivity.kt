@@ -142,6 +142,22 @@ class TvActivity : ComponentActivity() {
         }
         // A new TV version (v1.2): offered once per app start, on the browse pages only.
         var updateLater by remember { mutableStateOf(false) }
+        // DEBUG ONLY: the emulator walk photographs the update page with a seeded
+        // release (the live server has no TV release line yet, so a real check can
+        // never show the page there). Release builds ignore the extra entirely.
+        LaunchedEffect(Unit) {
+            if (BuildConfig.DEBUG && intent?.getBooleanExtra("mh_show_update", false) == true) {
+                TvUpdater.seedLatestForDebug(
+                    TvUpdater.TvRelease(
+                        ok = true, app = "tv",
+                        versionCode = BuildConfig.VERSION_CODE + 1, versionName = "1.2.13",
+                        url = "https://example.invalid/MovieHouse-TV.apk",
+                        sizeBytes = 7_864_320,
+                        notes = """{"versionCode":16,"versionName":"1.2.13","highlights":[{"title":"Live Sports, rebuilt","body":"Match cards now carry both team flags, the live clock and the red date, exactly like the phone."},{"title":"The update screen, redesigned","body":"This page itself — with the Bangla and English tabs."}],"highlightsBn":[{"title":"Live Sports, নতুন করে সাজানো","body":"ম্যাচের কার্ডে এখন দুই দলের পতাকা, লাইভ ঘড়ি আর লাল তারিখ — ঠিক ফোনের মতো।"},{"title":"আপডেটের পর্দা, নতুন design","body":"এই পাতাটাই — বাংলা আর English tab-সহ।"}]}""",
+                    ),
+                )
+            }
+        }
         // The Midnight PIN, asked once per app session before the 18+ tab opens.
         // Every pick in the menu, so picking the page you are already on still moves focus into it.
         var navPicks by remember { androidx.compose.runtime.mutableIntStateOf(0) }
