@@ -54,16 +54,29 @@ try:
 except Exception:
     sys.exit(1)
 want = sys.argv[1].lower()
+# Ranked: exact text + clickable first, then substring + clickable,
+# then exact any, then substring any. The old first-substring-match
+# tapped the installer question ("Do you want to install this app?")
+# instead of the Install button - walk v18 photo-proved it.
+best = None
 for m in re.finditer(r'<node[^>]*>', xml):
     tag = m.group(0)
     t = re.search(r'text="([^"]*)"', tag)
     d = re.search(r'content-desc="([^"]*)"', tag)
     label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
-    if want and want in label.lower():
-        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
-        if b:
-            print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
-            sys.exit(0)
+    if not want or want not in label.lower():
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    clickable = 'clickable="true"' in tag
+    exact = label.lower().strip() == want
+    rank = (0 if exact and clickable else 1 if clickable else 2 if exact else 3)
+    if best is None or rank < best[0]:
+        best = (rank, (int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+if best:
+    print(best[1], best[2])
+    sys.exit(0)
 sys.exit(1)
 PY
 ) || return 1
