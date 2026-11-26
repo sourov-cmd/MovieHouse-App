@@ -594,10 +594,37 @@ if rail_to 0; then
     sleep 4
   done
   shot tv20-search; dump tv20-search
-  key 20 2
-  dump step; echo "search result focus: [$(focus_label shots/step.xml)]"
-  key 23 6
+  # Select the first result by TAPPING its card. After `input text`
+  # the focus still sits on the search field / on-screen keyboard, so
+  # DPAD + CENTER presses land on keys, not results (walks v13/v17:
+  # detail never opened). The result card is an exact-title node
+  # BELOW the search box - tap the lowest exact match.
   dump step
+  pt=$(python3 - <<'PY'
+import re
+try:
+    xml = open('shots/step.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    xml = ''
+best = None
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    tt = re.search(r'text="([^"]*)"', tag)
+    if not tt or tt.group(1).strip().lower() != 'mirzapur':
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    cx = (int(b.group(1)) + int(b.group(3))) // 2
+    cy = (int(b.group(2)) + int(b.group(4))) // 2
+    if best is None or cy > best[1]:
+        best = (cx, cy)
+if best:
+    print(best[0], best[1])
+PY
+)
+  if [ -n "$pt" ]; then echo "tapping first search result at $pt"; adb shell input tap $pt; sleep 4; else echo "no result card node - falling back to keys"; key 20 2; key 23 6; fi
+  dump step; echo "search result focus: [$(focus_label shots/step.xml)]"
   if grep -qiE 'Play|Resume' shots/step.xml 2>/dev/null; then echo "detail reached from search"; else echo "WARNING: detail not confirmed from search"; fi
   shot tv25-detail; dump tv25-detail
   key 23 12
