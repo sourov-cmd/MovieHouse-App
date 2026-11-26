@@ -534,7 +534,7 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
             Row_("Stretch", picture == "Stretch", "Fills the screen, stretches the picture") { onPicture("Stretch") },
         )
         Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { s ->
-            Row_(speedLabel(s), pb.speed == s) { pb.setSpeed(s) }
+            Row_(speedLabel(s), pb.speed == s) { pb.applySpeed(s) }
         }
         Menu.NONE -> emptyList()
     }
