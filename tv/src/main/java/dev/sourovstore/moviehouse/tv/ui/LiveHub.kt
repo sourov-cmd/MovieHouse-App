@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -83,6 +85,13 @@ private object LiveHubMemory {
     var source: Int = 0
     var catId: String = ""
     var sportsCat: String = ""
+    // The lists' own places, kept with the rest (owner, 2026-11-26: the
+    // exact scroll position too, not only the tab and the filters).
+    // The states live here because the hub leaves composition in play.
+    val sportsListState = LazyListState()
+    val tvGridState = LazyGridState()
+    private val rowStates = mutableMapOf<String, LazyListState>()
+    fun rowState(key: String): LazyListState = rowStates.getOrPut(key) { LazyListState() }
 }
 
 @Composable
@@ -248,7 +257,7 @@ private fun SportsTab(feed: LiveFeed, now: Long, cat: String, onCat: (String) ->
     val finished = feed.events.filter { it.statusAt(now) == "finished" && inCat(it) }.sortedByDescending { it.startUtc }
     val catCounts = feed.events.groupingBy { it.category }.eachCount()
     val cats = catCounts.keys.filter { it.isNotBlank() }.sortedByDescending { catCounts[it] }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(26.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = LiveHubMemory.sportsListState, verticalArrangement = Arrangement.spacedBy(26.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
         if (cats.size > 1) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 8.dp)) {
@@ -259,19 +268,19 @@ private fun SportsTab(feed: LiveFeed, now: Long, cat: String, onCat: (String) ->
         }
         if (live.isNotEmpty()) {
             item { SectionTitle("Live now") }
-            item { EventRow(live, feed, now) { onEvent(it, false) } }
+            item { EventRow(live, feed, now, rowKey = "live") { onEvent(it, false) } }
         }
         if (upcoming.isNotEmpty()) {
             item { SectionTitle("Upcoming") }
-            item { EventRow(upcoming, feed, now) { onEvent(it, false) } }
+            item { EventRow(upcoming, feed, now, rowKey = "upcoming") { onEvent(it, false) } }
         }
         if (finished.isNotEmpty()) {
             item { SectionTitle("Finished") }
-            item { EventRow(finished, feed, now) { onEvent(it, false) } }
+            item { EventRow(finished, feed, now, rowKey = "finished") { onEvent(it, false) } }
         }
         if (feed.highlights.isNotEmpty()) {
             item { SectionTitle("Highlights") }
-            item { EventRow(feed.highlights, feed, now, vod = true) { onEvent(it, true) } }
+            item { EventRow(feed.highlights, feed, now, vod = true, rowKey = "highlights") { onEvent(it, true) } }
         }
         if (live.isEmpty() && upcoming.isEmpty() && finished.isEmpty() && feed.highlights.isEmpty()) {
             item { CenterMessage("No matches right now. Check back soon.") }
@@ -307,8 +316,8 @@ private fun TvTeamFlag(url: String, name: String) {
 }
 
 @Composable
-private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, vod: Boolean = false, onEvent: (LiveEvent) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+private fun EventRow(events: List<LiveEvent>, feed: LiveFeed, now: Long, vod: Boolean = false, rowKey: String, onEvent: (LiveEvent) -> Unit) {
+    LazyRow(state = LiveHubMemory.rowState(rowKey), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         items(events, key = { it.links + it.eventName }) { e ->
             Surface(
                 onClick = { onEvent(e) },
@@ -457,6 +466,7 @@ private fun TvTab(
             CenterMessage("No channels here right now.")
         } else {
             LazyVerticalGrid(
+                state = LiveHubMemory.tvGridState,
                 columns = GridCells.Fixed(5),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
