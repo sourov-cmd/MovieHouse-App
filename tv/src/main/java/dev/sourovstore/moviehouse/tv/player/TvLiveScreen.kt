@@ -94,6 +94,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
 
     var controls by remember { mutableStateOf(true) }
     var listOpen by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(1f) }
     // Picture fit (the phone Live player's resize glyph): 0 fit, 1 fill,
     // 2 zoom — applied to the PlayerView below.
     var fitMode by remember { mutableStateOf(0) }
@@ -245,14 +246,15 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         if (pb.phase == TvLivePlayback.Phase.FAILED) {
             // The phone's rule (owner, 2026-11-23): a channel that could
             // not play gets the GLITCH screen, not plain text — Retry is
-            // the viewer's call (OK), Channels sits beside it (MENU).
+            // the viewer's call (OK). No Channels button any more
+            // (owner, 2026-11-26: the Menu holds settings only, as on
+            // the phone; channels are picked from the hub / the dial
+            // keys, never from a settings panel).
             TvGlitch(
                 Modifier.fillMaxSize(),
                 title = "COULD NOT PLAY",
                 sub = pb.message.ifBlank { "these channels could not play" },
                 hint = "Your connection may be slow, or the channels are down right now. Press OK to retry.",
-                secondaryLabel = "Channels",
-                onSecondary = { listOpen = true },
                 autoRetry = false,
                 onRetry = { pb.retry() },
             )
@@ -357,7 +359,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                 // (Prev, Rew, Play/Pause, Next, Ffwd), the settings gear
                 // at the right. PiP and Fullscreen are the phone's own
                 // and stay off TV (platform, not a gap). The gear opens
-                // the Menu panel (Quality / Audio / Channels / Go Live).
+                // the Menu panel (Quality / Audio / Speed — the phone's gear contents).
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LiveBarButton(46.dp, { fitMode = (fitMode + 1) % 3; poke() }, { barButtonFocused = it }) { LiveIconResize(26.dp) }
                     Spacer(Modifier.weight(1f))
@@ -491,7 +493,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
             }
         }
 
-        // The dial: every channel of this event or source, the current one marked.
+        // The Menu panel: the phone gear's contents, nothing else.
         if (listOpen) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))) {
                 Column(
@@ -501,25 +503,11 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                     Text("Menu", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(14.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (route.sports && !route.vod && pb.durationMs > 0 && pb.durationMs - pb.positionMs > 10_000) {
-                            item {
-                                Surface(
-                                    onClick = { pb.goLive(); listOpen = false },
-                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                    colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = Mh.Red,
-                                        focusedContainerColor = Color.White,
-                                        focusedContentColor = Color.Black,
-                                    ),
-                                ) {
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("GO LIVE", fontWeight = FontWeight.Black, style = MaterialTheme.typography.bodyLarge)
-                                        Spacer(Modifier.width(10.dp))
-                                        Text("back to the live edge", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                            }
-                        }
+                        // The Menu holds exactly what the phone's gear
+                        // holds (owner, 2026-11-26): Quality, Audio, and
+                        // Speed for sports. No GO LIVE row, no Channels —
+                        // GO LIVE lives in the progress row, channels on
+                        // the chips / dial keys / hub.
                         if (pb.qualityHeights.isNotEmpty()) {
                             item { SectionLabel("Quality") }
                             item {
@@ -527,6 +515,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                     label = "Auto",
                                     note = if (pb.playingHeight > 0) "${pb.playingHeight}p now" else "",
                                     selected = pb.heightCap == 0,
+                                    modifier = if (pb.heightCap == 0) Modifier.focusRequester(currentRowReq) else Modifier,
                                     onClick = { pb.setQuality(0); listOpen = false },
                                 )
                             }
@@ -535,6 +524,7 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                     label = "${h}p",
                                     note = "",
                                     selected = pb.heightCap == h,
+                                    modifier = if (pb.heightCap == h) Modifier.focusRequester(currentRowReq) else Modifier,
                                     onClick = { pb.setQuality(h); listOpen = false },
                                 )
                             }
@@ -550,33 +540,28 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
                                 )
                             }
                         }
-                        item { SectionLabel("Channels") }
-                        // A match's channels are its servers; a TV
-                        // player's are the source's channels.
-                        val entries = if (route.sports) {
-                            (pb.channel?.servers ?: emptyList()).mapIndexed { i, s -> Triple(s.name, s.tag, i) }
-                        } else {
-                            pb.channels.mapIndexed { i, c -> Triple(c.name, c.tag, i) }
-                        }
-                        itemsIndexed(entries, key = { i, e -> i.toString() + e.first }) { i, e ->
-                            val current = if (route.sports) i == pb.serverIdx else i == pb.channelIdx
-                            Surface(
-                                onClick = { if (route.sports) pb.pickServer(i) else pb.pick(i); listOpen = false },
-                                modifier = if (current) Modifier.focusRequester(currentRowReq) else Modifier,
-                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                colors = ClickableSurfaceDefaults.colors(
-                                    containerColor = if (current) Mh.Red.copy(alpha = 0.25f) else Mh.Surface,
-                                    focusedContainerColor = Color.White,
-                                    focusedContentColor = Color.Black,
-                                ),
-                            ) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text((i + 1).toString(), color = Mh.TextDim, style = MaterialTheme.typography.bodyMedium)
-                                    Spacer(Modifier.width(14.dp))
-                                    Text(e.first, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    if (e.second.isNotBlank()) {
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(e.second, color = Mh.Red, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                        if (route.sports) {
+                            item { SectionLabel("Speed") }
+                            item {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s2 ->
+                                        Surface(
+                                            onClick = { speed = s2; pb.setSpeed(s2) },
+                                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
+                                            colors = ClickableSurfaceDefaults.colors(
+                                                containerColor = if (speed == s2) Mh.Red else Mh.Surface,
+                                                contentColor = Color.White,
+                                                focusedContainerColor = Color.White,
+                                                focusedContentColor = Color.Black,
+                                            ),
+                                        ) {
+                                            Text(
+                                                if (s2 == 1f) "1x" else "${s2}x",
+                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (speed == s2) FontWeight.Black else FontWeight.Normal,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -657,9 +642,10 @@ private fun SectionLabel(text: String) {
 /** One pickable row in the Menu panel (Quality / Audio), the channel
  *  rows' own shape, with a tick on the pick that is in force. */
 @Composable
-private fun MenuRow(label: String, note: String, selected: Boolean, onClick: () -> Unit) {
+private fun MenuRow(label: String, note: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
+        modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Mh.Surface,
