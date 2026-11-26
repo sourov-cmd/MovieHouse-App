@@ -40,6 +40,38 @@ key() { adb shell input keyevent "$1"; sleep "${2:-1}"; }
 # every focus label came back []). v4 takes the focused node's bounds
 # and collects the texts of every node inside those bounds: a focused
 # card's title/category/status, a rail item's label, a chip's label.
+# Tap the centre of the first node whose text or content-desc
+# contains $1 (case-insensitive) - for the system installer's
+# touch buttons during the update cycle. Returns 1 on no match.
+tap_text() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+want = sys.argv[1].lower()
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    t = re.search(r'text="([^"]*)"', tag)
+    d = re.search(r'content-desc="([^"]*)"', tag)
+    label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
+    if want and want in label.lower():
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+        if b:
+            print((int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+            sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_text '$1' -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
 focus_label() {
   python3 - "$1" <<'PY'
 import re, sys
@@ -150,8 +182,23 @@ shot tv06-home-hero; dump tv06-home-hero
 # the update page here; the debug build seeds one when launched with
 # this extra (TvActivity, BuildConfig.DEBUG only). Cold relaunch so the
 # launch intent is the one read. Focus starts on the Download button.
+# The REAL current TV release record: the cycle below downloads and
+# installs exactly the file the server offers TV users today - only
+# the version label is bumped so this build counts as older.
+REC=$(curl -s "https://account.sourovstore.dev/v1/app/latest?app=tv")
+eval "$(python3 - "$REC" <<'PY'
+import json, sys, shlex
+try:
+    r = json.loads(sys.argv[1])
+    print("U_URL=" + shlex.quote(r.get("url") or ""))
+    print("U_SIZE=" + str(r.get("sizeBytes") or 0))
+except Exception:
+    print("U_URL='' U_SIZE=0")
+PY
+)"
+echo "live TV record for the cycle: url=$U_URL size=$U_SIZE"
 adb shell am force-stop "$PKG"
-adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity" --ez mh_show_update true
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity" --ez mh_show_update true --es mh_update_url "$U_URL" --el mh_update_size "$U_SIZE"
 sleep 6
 shot tv40-update-a; dump tv40-update-a
 if grep -qi "Start watching" shots/tv40-update-a.xml 2>/dev/null; then
@@ -168,6 +215,29 @@ key 20 1
 sleep 2
 shot tv44-update-scrolled; dump tv44-update-scrolled
 if grep -qi "Download update" shots/tv44-update-scrolled.xml 2>/dev/null; then echo "CHECK-U2 PASS: Download button reachable by scroll"; else echo "CHECK-U2: button not in dump"; fi
+# ── Full update cycle (TV): download + install the REAL TV release ──
+# Focus is already on the Download button (the tv44 scroll proof put
+# it there). The page's own button pulls the live file; the system
+# installer opens; the freshly installed TV app is launched at the end.
+key 23 3
+sleep 3
+shot tv45-cycle-start; dump tv45-cycle-start
+SYS_INSTALLER=0
+for i in $(seq 1 30); do
+  sleep 5
+  dump step
+  if grep -q "packageinstaller" shots/step.xml 2>/dev/null; then echo "tv: system installer open (poll $i)"; SYS_INSTALLER=1; break; fi
+  if grep -qi "Allow from this source" shots/step.xml 2>/dev/null; then echo "tv: install permission page - allowing"; tap_text "Allow from this source" || true; sleep 1; key 4 2; sleep 2; continue; fi
+  if grep -qi "Install update" shots/step.xml 2>/dev/null; then echo "tv: download finished - pressing Install update"; shot tv46-cycle-downloaded; dump tv46-cycle-downloaded; key 23 3; sleep 3; continue; fi
+  if [ "$i" = "3" ]; then shot tv45-cycle-downloading; dump tv45-cycle-downloading; fi
+done
+shot tv47-cycle-installer; dump tv47-cycle-installer
+if [ "$SYS_INSTALLER" = "1" ]; then tap_text "Install" || true; fi
+sleep 12
+adb shell monkey -p dev.sourovstore.moviehouse.tv -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+sleep 8
+shot tv48-cycle-newapp; dump tv48-cycle-newapp
+if grep -qiE "Sign in|MovieHouse|Welcome|Home" shots/tv48-cycle-newapp.xml 2>/dev/null; then echo "CHECK-TVCYCLE PASS: downloaded TV update installed and opened"; else echo "CHECK-TVCYCLE: new TV app not confirmed (see dump)"; fi
 key 4 2
 adb shell am force-stop "$PKG"
 adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
