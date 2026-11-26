@@ -7,6 +7,11 @@ name: Emulator check (screenshots)
 # to his phone until these screenshots have been looked at.
 on:
   workflow_dispatch:
+    inputs:
+      build_debug:
+        description: "Build the debug APK instead of the signed release (walk-only seeds)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -35,6 +40,7 @@ jobs:
           packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
 
       - name: Decode release keystore
+        if: ${{ !inputs.build_debug }}
         id: keystore
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -48,7 +54,7 @@ jobs:
           fi
 
       - name: Build signed release APK
-        if: steps.keystore.outputs.have_keystore == 'true'
+        if: steps.keystore.outputs.have_keystore == 'true' && !inputs.build_debug
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -56,7 +62,7 @@ jobs:
         run: gradle :app:assembleRelease --stacktrace
 
       - name: Build debug APK (no keystore)
-        if: steps.keystore.outputs.have_keystore != 'true'
+        if: steps.keystore.outputs.have_keystore != 'true' || inputs.build_debug
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Stage the APK
