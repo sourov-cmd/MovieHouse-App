@@ -153,6 +153,7 @@ class TvActivity : ComponentActivity() {
                         versionCode = BuildConfig.VERSION_CODE + 1, versionName = "1.2.13",
                         url = intent?.getStringExtra("mh_update_url") ?: "https://example.invalid/MovieHouse-TV.apk",
                         sizeBytes = intent?.getLongExtra("mh_update_size", 0)?.takeIf { it > 0 } ?: 7_864_320,
+                        sha256 = intent?.getStringExtra("mh_update_sha"),
                         notes = intent?.getStringExtra("mh_update_notes") ?: """{"versionCode":16,"versionName":"1.2.13","highlights":[{"title":"Live Sports, rebuilt","body":"Match cards now carry both team flags, the live clock and the red date, exactly like the phone."},{"title":"The update screen, redesigned","body":"This page itself — with the Bangla and English tabs."}],"highlightsBn":[{"title":"Live Sports, নতুন করে সাজানো","body":"ম্যাচের কার্ডে এখন দুই দলের পতাকা, লাইভ ঘড়ি আর লাল তারিখ — ঠিক ফোনের মতো।"},{"title":"আপডেটের পর্দা, নতুন design","body":"এই পাতাটাই — বাংলা আর English tab-সহ।"}]}""",
                     ),
                 )
