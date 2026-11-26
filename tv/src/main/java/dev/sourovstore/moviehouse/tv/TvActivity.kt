@@ -237,7 +237,7 @@ class TvActivity : ComponentActivity() {
                                     Route.Section.LIVE -> LiveHubScreen(onPlay = { r -> push(r) })
                                     Route.Section.MOVIES -> BrowseScreen("movie", home = false, label = "Movies", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.SERIES -> BrowseScreen("tv", home = false, label = "Series", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
-                                    Route.Section.MUSIC -> BrowseScreen(HomeStore.MUSIC_ID, home = false, label = "Music", onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
+                                    Route.Section.MUSIC -> MusicSection(onOpen = onOpen, onPlay = onPlayCard, onResume = onResume, onClips = onClips)
                                     Route.Section.CATEGORIES -> CategoriesScreen(
                                         onOpenTab = { openTab(it) },
                                         onMidnight = { t -> if (TvPrefs.midnightUnlocked) openTab(t) else askPinFor = t },
