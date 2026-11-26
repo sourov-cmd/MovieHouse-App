@@ -421,7 +421,20 @@ nav_to() {
   return 1
 }
 
-if nav_to "Search"; then
+rail_to() {
+  # $1 = rail index in Route.Section menu order (0 Search, 1 Home, 2 Live,
+  # 3 Movies, 4 Series, 5 Categories, 6 Clips, 7 Music, 8 Library,
+  # 9 My List, 10 History, 11 New, 12 Settings). The rail carries icons
+  # only — no text in the dump and no focus label to read — so navigation
+  # counts: LEFT onto the rail, UP to its top, DOWN to the item, CENTER.
+  local target="$1" i
+  key 21 3
+  for i in $(seq 1 15); do key 19 1; done
+  for i in $(seq 1 "$target"); do key 20 1; done
+  key 23 4
+}
+
+if rail_to 0; then
   adb shell input text "Mirzapur"
   sleep 4
   shot tv20-search; dump tv20-search
@@ -447,18 +460,18 @@ if nav_to "Search"; then
   key 4 3
   key 4 3
 fi
-if nav_to "Library"; then shot tv21-library; dump tv21-library; fi
-if nav_to "Music"; then
-  shot tv30-music; dump tv30-music
+if rail_to 8; then shot tv21-library; dump tv21-library; fi
+if rail_to 7; then
+  shot tv34-music; dump tv34-music
   # The section's own search: focus starts on its Search chip.
   key 23 3
-  shot tv31-music-search; dump tv31-music-search
-  if grep -qi "Search music" shots/tv31-music-search.xml 2>/dev/null; then echo "CHECK-M1 PASS: music search opened"; else echo "CHECK-M1: music search not confirmed (see dump)"; fi
+  shot tv35-music-search; dump tv35-music-search
+  if grep -qi "Search music" shots/tv35-music-search.xml 2>/dev/null; then echo "CHECK-M1 PASS: music search opened"; else echo "CHECK-M1: music search not confirmed (see dump)"; fi
   key 4 2
 fi
-if nav_to "Categories"; then shot tv22-categories; dump tv22-categories; fi
-if nav_to "My List"; then shot tv23-mylist; dump tv23-mylist; fi
-if nav_to "Settings"; then
+if rail_to 5; then shot tv22-categories; dump tv22-categories; fi
+if rail_to 9; then shot tv23-mylist; dump tv23-mylist; fi
+if rail_to 12; then
   shot tv24-settings; dump tv24-settings
   for i in 1 2 3 4 5 6 7 8; do
     key 20 1
@@ -467,7 +480,7 @@ if nav_to "Settings"; then
     if echo "$lbl" | grep -qi 'update'; then key 23 5; shot tv28-update; dump tv28-update; echo "update screen photographed"; break; fi
   done
 fi
-if nav_to "Home"; then shot tv29-home-final; dump tv29-home-final; fi
+if rail_to 1; then shot tv29-home-final; dump tv29-home-final; fi
 
 echo "tv walk v11 done"
 ls -la shots
