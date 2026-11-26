@@ -298,7 +298,7 @@ private fun TvTeamFlag(url: String, name: String) {
         } else {
             AsyncImage(
                 model = url, contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Crop, // not-a-poster: a flag fills its circle — the phone's TeamFlag crops the same way
                 onError = { failed = true },
                 modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape),
             )
