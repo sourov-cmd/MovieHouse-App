@@ -145,6 +145,29 @@ fi
 sleep 8
 shot tv06-home-hero; dump tv06-home-hero
 
+# --- The update page (seeded, debug only) -------------------------------
+# The live server has no TV release line, so a real check can never show
+# the update page here; the debug build seeds one when launched with
+# this extra (TvActivity, BuildConfig.DEBUG only). Cold relaunch so the
+# launch intent is the one read. Focus starts on the Download button.
+adb shell am force-stop "$PKG"
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity" --ez mh_show_update true
+sleep 6
+shot tv40-update-a; dump tv40-update-a
+if grep -qi "Start watching" shots/tv40-update-a.xml 2>/dev/null; then
+  echo "whatsnew over the update page - dismissing"
+  key 23 3
+  shot tv40-update-a; dump tv40-update-a
+fi
+if grep -qi "is ready" shots/tv40-update-a.xml 2>/dev/null; then echo "CHECK-U1 PASS: update page showing"; else echo "CHECK-U1: update page not confirmed (see dump)"; fi
+# UP to the tabs, RIGHT to English, CENTER selects it (Bangla is first).
+key 19 1; key 22 1; key 23 2
+shot tv41-update-en; dump tv41-update-en
+key 4 2
+adb shell am force-stop "$PKG"
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.tv.TvActivity"
+sleep 6
+
 # --- Down to the Live shelf ---------------------------------------------
 # Shelf order on Home: Platforms, then the Live shelf (the fix under
 # test). Step DOWN, reading the focused label after each step, until it
@@ -457,7 +480,20 @@ if rail_to 0; then
     key 22 1
     dump step; lbl=$(focus_label shots/step.xml)
     echo "speed hunt $i focus: [$lbl]"
-    if echo "$lbl" | grep -qi 'Speed'; then key 23 3; shot tv29-film-speed; dump tv29-film-speed; echo "film speed menu photographed"; key 4 1; break; fi
+    if echo "$lbl" | grep -qi 'Speed'; then
+      key 23 3; shot tv29-film-speed; dump tv29-film-speed; echo "film speed menu photographed"
+      # Pick 1.5x (owner, 2026-11-26: the pick persists like the phone's).
+      for j in $(seq 1 6); do
+        dump step; lbl2=$(focus_label shots/step.xml)
+        echo "speed row $j focus: [$lbl2]"
+        if echo "$lbl2" | grep -q '1.5'; then key 23 2; echo "speed 1.5x picked"; break; fi
+        key 20 1
+      done
+      key 23 2
+      shot tv30-speed-label; dump tv30-speed-label
+      if grep -q "Speed: 1.5x" shots/tv30-speed-label.xml 2>/dev/null; then echo "CHECK-F2 PASS: control bar shows Speed: 1.5x"; else echo "CHECK-F2: speed label not confirmed (see dump)"; fi
+      key 4 1; break
+    fi
   done
   key 4 3
   key 4 3
@@ -483,6 +519,21 @@ if rail_to 12; then
   done
 fi
 if rail_to 1; then shot tv29-home-final; dump tv29-home-final; fi
+
+# --- Live hub scroll memory (owner, 2026-11-26) --------------------------
+# Into the hub, down the Sports list and along a row - a place worth
+# keeping - then out and back in: the return shot must show the list
+# where it was left, not the top.
+if rail_to 2; then
+  sleep 3
+  key 20 2; key 20 2; key 22 1; key 22 1; key 22 1
+  shot tv42-scroll-left; dump tv42-scroll-left
+  key 4 3
+  if rail_to 2; then
+    sleep 3
+    shot tv43-scroll-returned; dump tv43-scroll-returned
+  fi
+fi
 
 echo "tv walk v11 done"
 ls -la shots
