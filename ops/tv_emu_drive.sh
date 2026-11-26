@@ -448,6 +448,14 @@ if nav_to "Search"; then
   key 4 3
 fi
 if nav_to "Library"; then shot tv21-library; dump tv21-library; fi
+if nav_to "Music"; then
+  shot tv30-music; dump tv30-music
+  # The section's own search: focus starts on its Search chip.
+  key 23 3
+  shot tv31-music-search; dump tv31-music-search
+  if grep -qi "Search music" shots/tv31-music-search.xml 2>/dev/null; then echo "CHECK-M1 PASS: music search opened"; else echo "CHECK-M1: music search not confirmed (see dump)"; fi
+  key 4 2
+fi
 if nav_to "Categories"; then shot tv22-categories; dump tv22-categories; fi
 if nav_to "My List"; then shot tv23-mylist; dump tv23-mylist; fi
 if nav_to "Settings"; then
