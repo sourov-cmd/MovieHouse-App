@@ -72,7 +72,12 @@ object Updater {
      * [check] refuses to overwrite a seeded release. */
     @Volatile private var debugSeeded = false
 
-    internal fun seedLatestForDebug() {
+    internal fun seedLatestForDebug(
+        url: String? = null,
+        sha256: String? = null,
+        sizeBytes: Long = 0,
+        notes: String? = null,
+    ) {
         if (!BuildConfig.DEBUG) return
         debugSeeded = true
         val name = runCatching {
@@ -86,10 +91,10 @@ object Updater {
             versionCode = currentVersion + 1,
             versionName = name,
             minVersion = 0,
-            url = "https://example.invalid/MovieHouse.apk",
-            sha256 = null,
-            sizeBytes = 9_750_000,
-            notes = """{"highlights":[{"title":"A new Live section","body":"Live Sports and Live TV now live in one place, with channels you can switch while you watch."},{"title":"Picture in picture","body":"Keep the video playing in a small window while you use other apps, and pick it back up any time."}],"highlightsBn":[{"title":"নতুন Live section","body":"Live Sports আর Live TV এখন এক জায়গায় — দেখতে দেখতেই channel বদলাতে পারবেন।"},{"title":"Picture in picture","body":"অন্য app ব্যবহারের সময়ও video ছোট window-তে চলতে থাকবে, চাইলে যেকোনো সময় ফিরে আসা যাবে।"}]}""",
+            url = url ?: "https://example.invalid/MovieHouse.apk",
+            sha256 = sha256,
+            sizeBytes = if (sizeBytes > 0) sizeBytes else 9_750_000,
+            notes = notes ?: """{"highlights":[{"title":"A new Live section","body":"Live Sports and Live TV now live in one place, with channels you can switch while you watch."},{"title":"Picture in picture","body":"Keep the video playing in a small window while you use other apps, and pick it back up any time."}],"highlightsBn":[{"title":"নতুন Live section","body":"Live Sports আর Live TV এখন এক জায়গায় — দেখতে দেখতেই channel বদলাতে পারবেন।"},{"title":"Picture in picture","body":"অন্য app ব্যবহারের সময়ও video ছোট window-তে চলতে থাকবে, চাইলে যেকোনো সময় ফিরে আসা যাবে।"}]}""",
             mandatory = false,
         )
     }
