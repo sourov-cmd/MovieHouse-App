@@ -221,6 +221,13 @@ if grep -qi "Download update" shots/tv44-update-scrolled.xml 2>/dev/null; then e
 # Focus is already on the Download button (the tv44 scroll proof put
 # it there). The page's own button pulls the live file; the system
 # installer opens; the freshly installed TV app is launched at the end.
+# Grant the install permission up front: a fresh debug install has
+# never been allowed to install unknown apps, and Android's blocker
+# dialog (Cancel / Settings only) otherwise ends the cycle here -
+# walk v17 photo-proved that gate. Real users granted this at their
+# first install, so the cycle must start from the same state.
+adb shell appops set --uid "$PKG" REQUEST_INSTALL_PACKAGES allow 2>/dev/null || adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true
+echo "install appop for $PKG: $(adb shell appops get "$PKG" REQUEST_INSTALL_PACKAGES 2>/dev/null | head -1)"
 key 23 3
 sleep 3
 shot tv45-cycle-start; dump tv45-cycle-start
