@@ -254,9 +254,14 @@ adb shell input keyevent 4
 # photographed: the live server offers nothing newer than this build,
 # so the card can never appear in the walk on its own. Only the
 # release DATA is a stand-in; the card is the production one.
+# Grant the notification permission first, or the system sheet
+# covers the middle of the card on a fresh install (walk v1).
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb shell am force-stop "$PKG"
 adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" --ez mh_show_update true >/dev/null 2>&1
 sleep 10
+tap_text "DON'T ALLOW" || true
+sleep 1
 shot 12-update-bn; dump 12-update-bn
 if grep -qiE "is ready|NEW UPDATE" shots/12-update-bn.xml 2>/dev/null; then echo "CHECK-MU1 PASS: mobile update dialog showing"; else echo "CHECK-MU1 FAIL: dialog not in dump"; fi
 tap_text "English" || true
