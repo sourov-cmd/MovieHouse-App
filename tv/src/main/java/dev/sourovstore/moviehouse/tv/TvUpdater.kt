@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import dev.sourovstore.moviehouse.data.AppIdentity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
