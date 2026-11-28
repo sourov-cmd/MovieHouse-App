@@ -306,6 +306,30 @@ fun PlayerScreen(
      * edition's copy and to label the audio pill honestly. Null for an untagged title.
      */
     val titleEdition = remember(titleHint) { editionOfTitle(titleHint) }
+    /*
+     * THE NAME FOLLOWS WHAT IS PLAYING, NOT WHAT WAS OPENED (owner's video, 2026-11-27)
+     * ---------------------------------------------------------------------------------
+     * He opened "Nine to Six [Hindi]", picked Original Audio, then English: the sound
+     * obeyed every time, and the fullscreen title and Audio pill went on saying Hindi —
+     * because every place that names the language fell back to [titleEdition], the
+     * edition of the title this screen was OPENED with, remembered once and never
+     * updated. So the playing edition is a state of its own: it starts from the copy
+     * actually in hand (the handoff copy carries the small screen's pick), an audio
+     * tap sets it from the row that was tapped, and the effect below follows any
+     * other copy change — a failover, a better copy arriving — whose own label names
+     * a language. A copy whose label names none leaves it alone, so a server change
+     * inside one edition never moves the name.
+     */
+    var playingEdition by remember(type, id, season, episode) {
+        mutableStateOf<String?>(editionLanguage(chosen?.label) ?: titleEdition)
+    }
+    /** The url a language tap chose, so the follower never argues with a tap. */
+    var tapChosenUrl by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
+    LaunchedEffect(chosen?.url) {
+        val url = chosen?.url ?: return@LaunchedEffect
+        if (url == tapChosenUrl) return@LaunchedEffect
+        editionLanguage(chosen?.label)?.let { playingEdition = it }
+    }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
     var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
@@ -1391,12 +1415,22 @@ fun PlayerScreen(
     // then any edition the catalogue lists that no server here carried.
     val audioRows = buildAudioMenu(
         audios, sources, shapes, chosen?.url,
-        editionName = editionLanguage(chosen?.label) ?: titleEdition,
+        editionName = playingEdition,
         editions = editions,
         // Whatever copy is carrying it, the language on screen is the one marked
         // (owner, 2026-09-27) — see AudioMenu.playingLanguage.
-        playingLanguage = editionLanguage(chosen?.label) ?: titleEdition,
+        playingLanguage = playingEdition,
     )
+
+    /*
+     * The pill's words. An explicit Original pick is a fact the viewer just stated,
+     * so the pill says so; audioMenuPill on its own drops an "Original" edition name
+     * and falls back to the running file's track tag, which is exactly how the pill
+     * kept saying Hindi over the original audio in the owner's 2026-11-27 video.
+     */
+    fun pillText(): String =
+        if (playingEdition.equals("Original", true)) "Audio · Original"
+        else audioMenuPill(audioRows, audios, playingEdition)
 
     // What the viewer is actually being shown, written down so it can be checked against
     // MovieBox's own answer instead of argued about (owner, 2026-09-26).
@@ -1405,7 +1439,7 @@ fun PlayerScreen(
         Perf.list("menu.audio", audioRows.map { it.label + " | inStream=" + it.inStream + " | sel=" + it.selected + " | " + it.provider })
         Perf.list("menu.quality", qualityRows.map { it.label + " | inStream=" + it.inStream + " | sel=" + it.selected })
         Perf.mark(
-            "pills audio=“" + audioMenuPill(audioRows, audios, editionLanguage(chosen?.label) ?: titleEdition) +
+            "pills audio=“" + pillText() +
                 "” quality=“" + qualityPillLabel(qualityRows, qualityCap, playingRung) +
                 "” chosenLabel=“" + chosen?.label.orEmpty() + "” titleEdition=“" + titleEdition.orEmpty() + "”"
         )
@@ -1993,7 +2027,7 @@ fun PlayerScreen(
                     Column(Modifier.weight(1f)) {
                         // The playing copy's name, not the opened row's: switch the
                         // edition and the name follows (see PlaybackRules.headerTitle).
-                        Text(headerTitle(titleHint, editionLanguage(chosen?.label) ?: titleEdition), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(headerTitle(titleHint, playingEdition), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         if (type == "tv" && episode != null) {
                             val name = episodeList.firstOrNull { it.number == episode }?.name.orEmpty()
                             Text(
@@ -2091,12 +2125,7 @@ fun PlayerScreen(
                         }
                         Pill(speedPillLabel(speed)) { sheet = Sheet.SPEED }
                         if (audioMenuWorthShowing(audioRows)) {
-                            Pill(
-                                audioMenuPill(
-                                    audioRows, audios,
-                                    editionLanguage(chosen?.label) ?: titleEdition,
-                                )
-                            ) { sheet = Sheet.AUDIO }
+                            Pill(pillText()) { sheet = Sheet.AUDIO }
                         }
                         Pill(
                             qualityPillLabel(qualityRows, qualityCap, playingRung)
@@ -2255,6 +2284,7 @@ fun PlayerScreen(
                                             // Inside this file: a track change, instant, nothing reloads.
                                             audioForce = row.group to row.track
                                             audioPick = row.langCode
+                                            editionLanguage(row.label)?.let { playingEdition = it }
                                             Settings.updateAudioLanguage(row.langCode ?: "")
                                             flash = row.label.substringBefore(" · ")
                                             flashSide = 0
@@ -2279,6 +2309,8 @@ fun PlayerScreen(
                                                 audioAsked = row.langCode
                                                 Settings.updateAudioLanguage(row.langCode ?: "")
                                                 chosen = target
+                                                tapChosenUrl = target.url
+                                                editionLanguage(row.label)?.let { playingEdition = it }
                                                 mirrorIndex = -1
                                                 attempt = 0
                                                 containerAttempt = 0
@@ -2319,6 +2351,8 @@ fun PlayerScreen(
                                                     pass = 0
                                                     failed = false
                                                     chosen = best
+                                                    tapChosenUrl = best.url
+                                                    editionLanguage(row.label)?.let { playingEdition = it }
                                                 }
                                             }
                                         }
