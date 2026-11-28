@@ -610,7 +610,16 @@ object PlaybackHost {
      * so the same small picture, the same Back-into-a-window and the same free trip to the
      * full screen all apply.
      */
-    @Volatile var offlineId: String? = null
+    /*
+     * A snapshot state, not a plain field (offline switch fix, 2026-11-29). The
+     * download page draws its picture only while `offlineId == downloadId`, a read
+     * made during composition. As a plain field the page never re-read it: switching
+     * downloads started the new film (its sound played) and left the page sitting on
+     * its loading spinner until an unrelated change — entering PiP and coming back —
+     * forced a recomposition and the picture appeared. Every other flag that page
+     * reads (ready, mini, …) is a state; this one now is too.
+     */
+    var offlineId by mutableStateOf<String?>(null)
         private set
     private var offlineRequest: androidx.media3.exoplayer.offline.DownloadRequest? = null
 
