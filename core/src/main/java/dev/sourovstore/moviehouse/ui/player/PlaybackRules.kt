@@ -108,6 +108,7 @@ fun bestOfEdition(
     wantLanguage: String?,
     wantRung: Int = 0,
     openingEstimateBps: Long = 0,
+    capRung: Int = 0,
 ): PlaySource? {
     val want = editionLanguage(wantLanguage)
     val pool = if (want == null || want.equals("Original", true)) list
@@ -116,6 +117,31 @@ fun bestOfEdition(
     if (wantRung > 0) {
         val sameRung = pool.filterNot { it.brokenUpstream }.filter { carriesRung(it, wantRung) }
         bestCopy(sameRung, wantRung)?.let { return it }
+    }
+    /*
+     * THE SETTINGS CEILING REACHES THE COPY PICK (settings audit, 2026-11-29)
+     * ----------------------------------------------------------------------------
+     * "Streaming quality" and "Data saver" were enforced only as a track-selector
+     * ceiling (PlayerScreen's effect, PlaybackHost.applyQualityCap). That governs a
+     * ladder inside one stream — but a whole-file copy IS its rung: the pick below
+     * chose by language and line speed alone, so a viewer on Low, or on Data saver
+     * over mobile data, could be handed the 1080p file outright and the setting was
+     * honoured everywhere except the one place it cost the most bytes. So when a
+     * ceiling is in force and no explicit rung is being kept, the pick is made
+     * inside the copies that can honour it: adaptive copies (the selector caps
+     * them) and files at or under the ceiling. When nothing can honour it, the
+     * smallest picture there is plays — the ceiling is bent as little as possible
+     * and the film is never refused.
+     */
+    if (capRung > 0 && wantRung <= 0) {
+        val within = pool.filter { s -> isAdaptive(s) || (rungsOf(s).maxOrNull() ?: 0) <= capRung }
+        if (within.isNotEmpty()) {
+            if (openingEstimateBps > 0) openingFile(within, openingEstimateBps)?.let { return it }
+            return bestOf(within) ?: bestOf(pool) ?: bestOf(list)
+        }
+        pool.filterNot { it.brokenUpstream }
+            .minByOrNull { rungsOf(it).maxOrNull() ?: Int.MAX_VALUE }
+            ?.let { return it }
     }
     // An opening pick (no rung being kept) on a title that only exists as whole files:
     // the line decides which file, inside the same playability tier as ever. See below.
