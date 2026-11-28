@@ -971,6 +971,16 @@ object PlaybackHost {
     }
 
     /**
+     * The same ceiling as a rung for the COPY pick (settings audit, 2026-11-29):
+     * [applyQualityCap] caps the tracks inside a stream, but a whole-file copy is
+     * chosen by [bestOfEdition], which never knew the ceiling existed — see the
+     * note there. 0 when the viewer set no ceiling ("Auto" / "Highest available",
+     * and Data saver away from mobile data).
+     */
+    private fun settingsCapRung(): Int =
+        settingsHeightCap(appContext?.let { screenPictureHeight(it) } ?: 0)
+
+    /**
      * "PREFERRED AUDIO" NOW REACHES THE SMALL SCREEN TOO (round 5, settings audit). It was
      * read by the full screen player only (PlayerScreen's audioPick), while every film
      * STARTS on this player — so a viewer who chose e.g. Bangla heard the file's default
@@ -1336,7 +1346,7 @@ object PlaybackHost {
         Perf.mark("host.resolve.begin edition=$edition warm=${warm.size}")
         if (warm.isNotEmpty()) {
             sources = warm
-            bestOfEdition(warm, edition, wantRung, openingEstimate())?.let { use(it) }
+            bestOfEdition(warm, edition, wantRung, openingEstimate(), capRung = settingsCapRung())?.let { use(it) }
         }
         // A MovieHouse Library title (id >= 2,000,000,000, see Lib): the gateway's answer and the
         // device's own opening of its embeds, and nothing asked of MovieBox by name.
@@ -1378,7 +1388,7 @@ object PlaybackHost {
                 .onSuccess {
                     if (it.sources.isNotEmpty()) {
                         sources = it.sources
-                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition, wantRung, openingEstimate()))
+                        if (it.sources.any { s -> s.ok == true }) use(bestOfEdition(it.sources, edition, wantRung, openingEstimate(), capRung = settingsCapRung()))
                     }
                 }
         }
@@ -1387,7 +1397,7 @@ object PlaybackHost {
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(want.type, want.id, want.season, want.episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, edition, wantRung, openingEstimate())
+                    val best = bestOfEdition(full.sources, edition, wantRung, openingEstimate(), capRung = settingsCapRung())
                     if (best != null && (chosen == null || !ready)) use(best)
                 }
             }
@@ -1419,7 +1429,7 @@ object PlaybackHost {
                 )
             )
             sources = shaped
-            val first = bestOfEdition(shaped, edition, wantRung, openingEstimate())
+            val first = bestOfEdition(shaped, edition, wantRung, openingEstimate(), capRung = settingsCapRung())
                 ?: shaped.firstOrNull { it.ok != false }
                 ?: shaped.firstOrNull { it.usable }
             if (first != null && (chosen == null || !ready)) use(first)
@@ -1489,14 +1499,14 @@ object PlaybackHost {
         val files = raw.filter { it.type != "embed" }.sortedByDescending { it.height ?: 0 }
         if (files.isNotEmpty()) {
             sources = files
-            if (chosen == null || !ready) use(bestOfEdition(files, edition, wantRung, openingEstimate()) ?: files.first())
+            if (chosen == null || !ready) use(bestOfEdition(files, edition, wantRung, openingEstimate(), capRung = settingsCapRung()) ?: files.first())
         }
         val all = dev.sourovstore.moviehouse.data.LibEmbed.resolveAll(raw)
         Perf.list("host.lib.resolved", all.map { "${it.id} | ${it.type} | ${it.height}p | ok=${it.ok}" })
         if (all.isNotEmpty()) {
             PlayCache.put(want.type, want.id, want.season, want.episode, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
             sources = all
-            if (chosen == null || !ready) use(bestOfEdition(all, edition, wantRung, openingEstimate()) ?: all.first())
+            if (chosen == null || !ready) use(bestOfEdition(all, edition, wantRung, openingEstimate(), capRung = settingsCapRung()) ?: all.first())
         }
         if (chosen == null) { failed = true; status = "No server has this yet" }
     }
