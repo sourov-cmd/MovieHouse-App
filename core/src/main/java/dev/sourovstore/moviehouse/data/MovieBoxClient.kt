@@ -436,6 +436,13 @@ object MovieBoxClient {
         knownDetailPath: String? = null,
         expectMin: Int? = null,
         originalTitle: String? = null,
+        /**
+         * Only this one subject's copies are wanted — an edition switch inside a
+         * player that already holds every other edition's copies from its opening
+         * resolve. The editions walk is skipped (see resolveViaAppApi), so the
+         * switch costs one subject's ask instead of the whole title's.
+         */
+        singleSubject: Boolean = false,
     ): List<PlaySource> {
         /*
          * ONE ANSWER PER TITLE, NOT THREE (owner, 2026-09-26)
@@ -462,6 +469,7 @@ object MovieBoxClient {
         val key = listOf(
             type, knownSubjectId.orEmpty(), title.trim().lowercase(), year.orEmpty(),
             season?.toString().orEmpty(), episode?.toString().orEmpty(), startIndex.toString(),
+            if (singleSubject) "one" else "all",
         ).joinToString("|")
         recent[key]?.let { (at, rows) ->
             if (System.currentTimeMillis() - at < RESOLVE_TTL && rows.isNotEmpty()) {
@@ -475,6 +483,7 @@ object MovieBoxClient {
                     resolveOnce(
                         type, title, year, season, episode, startIndex,
                         knownSubjectId, knownDetailPath, expectMin, originalTitle,
+                        singleSubject,
                     ).also { if (it.isNotEmpty()) recent[key] = System.currentTimeMillis() to it }
                 } finally {
                     synchronized(inflight) { inflight.remove(key) }
@@ -513,6 +522,7 @@ object MovieBoxClient {
         expectMin: Int? = null,
         /** TMDB's original-language title, which is often the name MovieBox files under. */
         originalTitle: String? = null,
+        singleSubject: Boolean = false,
     ): List<PlaySource> = withContext(Dispatchers.IO) {
         val r = recipe() ?: return@withContext emptyList()
         if (!r.enabled) return@withContext emptyList()
@@ -549,7 +559,7 @@ object MovieBoxClient {
             val viaApp = runCatching {
                 resolveViaAppApi(
                     mob, type, title, year, season, episode, startIndex, knownSubjectId,
-                    expectMin, originalTitle,
+                    expectMin, originalTitle, singleSubject,
                 )
             }.getOrElse { emptyList() }
             Perf.mark("mb.app n=${viaApp.size}")
@@ -643,6 +653,7 @@ object MovieBoxClient {
         cfg: MovieBoxMobile.Cfg, type: String, title: String, year: String?,
         season: Int?, episode: Int?, startIndex: Int, knownSubjectId: String?,
         expectMin: Int? = null, originalTitle: String? = null,
+        singleSubject: Boolean = false,
     ): List<PlaySource> {
         val started = System.currentTimeMillis()
         val out = mutableListOf<PlaySource>()
@@ -692,8 +703,22 @@ object MovieBoxClient {
             val ed = runCatching { MovieBoxMobile.editions(cfg, primary) }
                 .getOrElse { MovieBoxMobile.Editions(emptyList(), null) }
             val dubs = ed.dubs
-            for (d in dubs) {
-                if (targets.none { it.first == d.subjectId }) targets.add(d.subjectId to d.name)
+            /*
+             * A SWITCH ASKS FOR ONE SUBJECT, NOT THE WHOLE TITLE AGAIN (2026-11-29)
+             * ---------------------------------------------------------------------
+             * The owner's video: picking Original Audio in the player re-ran this
+             * whole walk — every edition's play-info and files fetched again, the
+             * "Finding the best server" wait — although the player already held
+             * every other edition's copies from its opening resolve and merges
+             * this answer into them. So a caller that names one subject it wants
+             * (singleSubject) gets that subject alone. The detail read above still
+             * happens: it carries this subject's own edition name (the label the
+             * copies are filed under) and the length the decoy gate needs.
+             */
+            if (!singleSubject) {
+                for (d in dubs) {
+                    if (targets.none { it.first == d.subjectId }) targets.add(d.subjectId to d.name)
+                }
             }
             // The label MovieBox itself gives the edition beats one guessed from a title.
             dubs.firstOrNull { it.subjectId == primary }?.let { targets[0] = primary to it.name }
