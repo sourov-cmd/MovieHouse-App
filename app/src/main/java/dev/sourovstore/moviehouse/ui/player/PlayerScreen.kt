@@ -2340,6 +2340,7 @@ fun PlayerScreen(
                                                         TitleFacts.get(type, id)?.year,
                                                         season, episode,
                                                         startIndex = 1, knownSubjectId = sid,
+                                                        singleSubject = true,
                                                     )
                                                 }.getOrNull().orEmpty()
                                                 val best = bestOf(found)
