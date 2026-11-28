@@ -625,7 +625,7 @@ fun PlayerScreen(
             // on 2026-08-22, 79 that the edge recorded as dead served real video from an
             // ordinary network. Starting on the first usable one and letting failover walk
             // the rest is always better than refusing to start.
-            chosen = bestOfEdition(sources, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context)) ?: sources.firstOrNull { it.usable }
+            chosen = bestOfEdition(sources, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context), capRung = qualityCap) ?: sources.firstOrNull { it.usable }
             status = ""
         }
         // A MovieHouse Library title (see Lib): the gateway's files and its embeds opened on
@@ -640,7 +640,7 @@ fun PlayerScreen(
                 if (all.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, PlayResponse(sources = all, resolvedAt = System.currentTimeMillis(), ttlMs = 40 * 60_000L))
                     sources = all
-                    chosen = bestOfEdition(all, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context)) ?: all.first()
+                    chosen = bestOfEdition(all, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context), capRung = qualityCap) ?: all.first()
                     failed = false; status = ""
                 } else {
                     failed = true; status = "No server has this yet"
@@ -742,7 +742,7 @@ fun PlayerScreen(
                     // never touches `chosen`: a film that has started is not yanked.
                     val quick = it.sources
                     sources = quick
-                    val pick = bestOfEdition(quick, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context))
+                    val pick = bestOfEdition(quick, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context), capRung = qualityCap)
                         ?: quick.firstOrNull { s -> s.ok != false }
                         ?: quick.firstOrNull { s -> s.usable }
                     if (pick != null) { chosen = pick; status = "" }
@@ -765,7 +765,7 @@ fun PlayerScreen(
                 if (full.sources.isNotEmpty()) {
                     PlayCache.put(type, id, season, episode, full)
                     sources = full.sources
-                    val best = bestOfEdition(full.sources, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context))
+                    val best = bestOfEdition(full.sources, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context), capRung = qualityCap)
                         ?: full.sources.firstOrNull { it.ok != false }
                         ?: full.sources.firstOrNull { it.usable }
                     // Upgrade to the genuinely best server only while nothing has started
@@ -820,7 +820,7 @@ fun PlayerScreen(
                     sources = raced
                 }
             }
-            val pick = bestOfEdition(merged, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context))
+            val pick = bestOfEdition(merged, titleEdition, openingEstimateBps = LineSpeed.estimateBps(context), capRung = qualityCap)
                 ?: merged.firstOrNull { s -> s.ok != false }
                 ?: merged.firstOrNull { s -> s.usable }
             // A film already running is never yanked out from under the viewer; the
@@ -1974,7 +1974,7 @@ fun PlayerScreen(
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White)
                             .clickable {
                                 failed = false; pass = 0; attempt = 0; mirrorIndex = -1; containerAttempt = 0
-                                chosen = bestOfEdition(sources, titleEdition)
+                                chosen = bestOfEdition(sources, titleEdition, capRung = qualityCap)
                                 status = "Finding the best server"
                             }
                             .padding(horizontal = 22.dp, vertical = 8.dp)
