@@ -15,6 +15,18 @@ package dev.sourovstore.moviehouse.data
  *    (back because it skipped too far, or forward because the song was still on), where they
  *    settled becomes this show's opening length from then on. Episode 2 onwards then skips
  *    exactly as far as they wanted.
+ *
+ * THE LEARNED NUMBER IS THE INTRO'S END, NOT A JUMP LENGTH (2026-11-29)
+ * ----------------------------------------------------------------------------
+ * What a correction actually measures is the position the viewer settled on — the
+ * end of the opening, an absolute point in the episode. Storing it as a distance
+ * from wherever the button happened to be pressed made the landing depend on the
+ * press: press at 0:10 and the same show landed 20 s earlier than a press at 0:30.
+ * The stored value is now that absolute end, a press lands ON it from anywhere
+ * before it, and on a taught show the button lives only until that end. Values
+ * learned before this change were distances from an early press, so they read as
+ * an end a little short of the truth; one corrected press per such show teaches
+ * the real end, and from then on it is exact.
  */
 object IntroSkip {
     const val EPISODE_WINDOW_MS = 5 * 60_000L
@@ -23,34 +35,41 @@ object IntroSkip {
     const val FILM_JUMP_MS = 60_000L
     const val MIN_LEARN_MS = 15_000L
     const val MAX_LEARN_MS = 180_000L
+    /** The latest point an intro can end and still be learned (the offer window). */
+    const val MAX_END_MS = 5 * 60_000L
     const val LEARN_FOR_MS = 20_000L
 
-    fun offer(type: String, positionMs: Long, durationMs: Long, done: Boolean): Boolean {
+    fun offer(type: String, positionMs: Long, durationMs: Long, done: Boolean, learnedMs: Long = 0L): Boolean {
         if (done || positionMs < 3_000) return false
-        val window = if (type == "tv") EPISODE_WINDOW_MS else FILM_WINDOW_MS
         // Nothing to skip in something shorter than ten minutes (a trailer, a clip).
         if (durationMs in 1 until 10 * 60_000L) return false
+        // A taught show: the button lives only until its intro's known end.
+        if (learnedMs in MIN_LEARN_MS..MAX_END_MS) return positionMs < learnedMs
+        val window = if (type == "tv") EPISODE_WINDOW_MS else FILM_WINDOW_MS
         return positionMs < window
     }
 
-    /** Where a press lands: this show's learned length when there is one, else the typical one. */
+    /** Where a press lands: a taught show's intro end itself, else the typical jump from here. */
     fun target(type: String, positionMs: Long, learnedMs: Long, durationMs: Long): Long {
-        val jump = if (learnedMs in MIN_LEARN_MS..MAX_LEARN_MS) learnedMs
-        else if (type == "tv") EPISODE_JUMP_MS else FILM_JUMP_MS
+        if (learnedMs in MIN_LEARN_MS..MAX_END_MS && learnedMs > positionMs + 3_000L) {
+            return if (durationMs > 0) learnedMs.coerceAtMost(durationMs - 5_000L) else learnedMs
+        }
+        val jump = if (type == "tv") EPISODE_JUMP_MS else FILM_JUMP_MS
         val to = positionMs + jump
         return if (durationMs > 0) to.coerceAtMost(durationMs - 5_000L).coerceAtLeast(positionMs) else to
     }
 
     /**
      * One look, once a second after a press: [prevMs] a second ago, [nowMs] now. A move bigger
-     * than normal playback is the viewer correcting the jump; the new length is returned (from
-     * where they pressed to where they settled), or null when nothing was corrected.
+     * than normal playback is the viewer correcting the jump; where they settled — the intro's
+     * end, an absolute position — is returned, or null when nothing was corrected. A settle is
+     * believed when the viewer really travelled from the press to reach it (15 s to 3 min) and
+     * it lands inside the offer window.
      */
     fun correction(tapMs: Long, prevMs: Long, nowMs: Long, speed: Float = 1f): Long? {
         val expected = prevMs + (1000 * speed).toLong()
         if (kotlin.math.abs(nowMs - expected) <= 3_000L) return null
-        val len = nowMs - tapMs
-        return if (len in MIN_LEARN_MS..MAX_LEARN_MS) len else null
+        return if (nowMs - tapMs in MIN_LEARN_MS..MAX_LEARN_MS && nowMs in MIN_LEARN_MS..MAX_END_MS) nowMs else null
     }
 
     /** Which show a length belongs to: the MovieBox id when there is one, else type + id. */
