@@ -283,6 +283,10 @@ fun PlayerScreen(
     var introDone by remember(type, id, season, episode) { mutableStateOf(false) }
     var introTapAt by remember(type, id, season, episode) { mutableLongStateOf(-1L) }
     val introKey = remember(type, id, mbId) { IntroSkip.showKey(type, id, mbId) }
+    /** This show's learned intro end, read when the episode opens (IntroSkip). */
+    val learnedIntroMs = remember(introKey, season, episode) {
+        context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE).getLong(introKey, 0L)
+    }
     var locked by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
@@ -1854,7 +1858,7 @@ fun PlayerScreen(
             }
         }
 
-        if (IntroSkip.offer(type, position, duration, introDone) && sheet == Sheet.NONE) {
+        if (IntroSkip.offer(type, position, duration, introDone, learnedIntroMs) && sheet == Sheet.NONE) {
             Box(Modifier.fillMaxSize().padding(end = 24.dp, bottom = if (controls) 110.dp else 40.dp), Alignment.BottomEnd) {
                 Box(
                     Modifier.clip(RoundedCornerShape(6.dp))
