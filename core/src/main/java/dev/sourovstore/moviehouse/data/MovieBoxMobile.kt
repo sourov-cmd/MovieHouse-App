@@ -931,6 +931,38 @@ object MovieBoxMobile {
         }
 
     /**
+     * Search on the TV service: `GET search/result`, the TV app's own search.
+     *
+     * The phone door's search has refused every host since 2026-11-29 (measured per
+     * host, 14 asks, 0 answers), while this one answers: measured live 2026-12-01,
+     * "nine to six" returns 18 rows including both editions with hasResource true,
+     * and each row carries the same fields [searchItems] rows carry (subjectId,
+     * title, subjectType, cover, releaseDate), so the rows feed the same consumers.
+     *
+     * Two shape differences from the phone door: it is a GET, and the answer's rows
+     * sit flat under `data.items` rather than grouped under `results[].subjects`.
+     * The signing rule is the one [searchSuggest] documents: sign the RAW keyword,
+     * send it percent-encoded — signing the encoded form is refused 407.
+     */
+    suspend fun searchItemsTv(
+        cfg: Cfg, keyword: String, perPage: Int = 20, page: Int = 1,
+    ): JSONArray =
+        withContext(Dispatchers.IO) {
+            val out = JSONArray()
+            if (!cfg.usable || keyword.isBlank() || !ensureToken(cfg)) return@withContext out
+            val base = cfg.path("searchResult", "/wefeed-tv-bff/search/result")
+            val pg = page.coerceAtLeast(1)
+            val pp = perPage.coerceIn(1, PER_PAGE_MAX)
+            val encoded = java.net.URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
+            val wire = "$base?keyword=$encoded&page=$pg&perPage=$pp"
+            val signed = "$base?keyword=$keyword&page=$pg&perPage=$pp"
+            val r = rotate(cfg, wire, "GET", null, signPath = signed) ?: return@withContext out
+            val items = r.second.optJSONObject("data")?.optJSONArray("items") ?: return@withContext out
+            for (i in 0 until items.length()) items.optJSONObject(i)?.let { out.put(it) }
+            out
+        }
+
+    /**
      * WHAT TO TYPE NEXT — their own suggestion list (owner, 2026-09-16)
      * -------------------------------------------------------------------------
      * *"এখান টাইপের সাথে সাথে যেগুলো মিলে সেই অনুযায়ী সাজেস্ট করে না প্রায় পুরোটা টাইটেলই লেখা লাগে"*
@@ -1725,6 +1757,45 @@ object MovieBoxMobile {
     }
 
     /**
+     * Every language edition of one subject, asked of the TV service.
+     *
+     * The phone door's detail read carries the editions (`dubs`), and when that door
+     * refuses — as it has since 2026-11-29, their own app failing the same way — the
+     * editions vanished with it and only the opened subject could play. The TV app
+     * publishes the same list on its own path, `subject/dub-info`: measured live
+     * 2026-12-01, Nine to Six answers three editions (Original, English, Hindi) and
+     * each carries its own subjectId, exactly the shape [dubsFrom] reads, except the
+     * rows sit under `items` rather than `dubs`. Each edition is then resolved
+     * through this same TV config, so a dub found here plays from here.
+     */
+    suspend fun tvDubs(cfg: Cfg, subjectId: String): List<Dub> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || subjectId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+        val p = cfg.path("dubInfo", "/wefeed-tv-bff/subject/dub-info") + "?subjectId=$subjectId"
+        val arr = rotate(cfg, p, "GET", null)?.second?.optJSONObject("data")?.optJSONArray("items")
+            ?: return@withContext emptyList()
+        val out = mutableListOf<Dub>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val sid = o.optString("subjectId")
+            if (sid.isBlank() || !seen.add(sid)) continue
+            out.add(
+                Dub(
+                    subjectId = sid,
+                    name = readableDub(
+                        o.optString("lanName").ifBlank { o.optString("lanCode") }.ifBlank { "Original" },
+                        o.optString("lanCode"),
+                    ),
+                    code = o.optString("lanCode"),
+                    original = o.optBoolean("original", false),
+                )
+            )
+        }
+        // The original audio first, then the dubs in MovieBox's own order.
+        out.sortedByDescending { it.original }
+    }
+
+    /**
      * Which resource each episode is served from, noted as it is resolved.
      *
      * Captions are keyed on the resource and not only on the subject, so without this the
@@ -1824,6 +1895,53 @@ object MovieBoxMobile {
         }
         if (found.isNotEmpty()) captionCache[key] = found
         found
+    }
+
+    /**
+     * The captions of one file, asked of the TV service.
+     *
+     * The phone door's caption call is keyed on subject AND resource; the TV
+     * service's `subject/ext-captions` wants the resource alone and answers
+     * `data.captions` rows of {language, languageCode, url} — measured live
+     * 2026-12-01: the resource play-info named for Nine to Six S1E1 returns a real
+     * signed English `.srt`. Asked only when the phone door's own call came back
+     * empty, so a title the phone door serves keeps its phone-door captions —
+     * which are the wider set where both exist. Like [captions], the ask is
+     * repeated while the answer is empty: the TV host drops a share of connections
+     * outright (measured the same day), and one dropped ask must not read as
+     * "this title has no subtitles".
+     */
+    suspend fun tvCaptions(
+        cfg: Cfg, resourceId: String, attempts: Int = CAPTION_ATTEMPTS,
+    ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
+        if (!cfg.usable || resourceId.isBlank() || !ensureToken(cfg)) return@withContext emptyList()
+        val p = cfg.path("extCaptions", "/wefeed-tv-bff/subject/ext-captions") +
+            "?resourceId=$resourceId"
+        var found: List<SubtitleTrack> = emptyList()
+        for (attempt in 0 until attempts.coerceAtLeast(1)) {
+            val arr = rotate(cfg, p, "GET", null)?.second
+                ?.optJSONObject("data")?.optJSONArray("captions")
+            found = tvTracksOf(arr)
+            if (found.isNotEmpty()) break
+        }
+        found
+    }
+
+    /** The TV service's caption rows as tracks, placeholder and duplicates removed. */
+    fun tvTracksOf(arr: JSONArray?): List<SubtitleTrack> {
+        val out = mutableListOf<SubtitleTrack>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until (arr?.length() ?: 0)) {
+            val c = arr!!.optJSONObject(i) ?: continue
+            val url = c.optString("url")
+            if (url.isBlank() || !url.startsWith("http")) continue
+            if (placeholderCaption(url, 0L)) continue
+            if (!seen.add(url.substringBefore('?'))) continue
+            val code = c.optString("languageCode").ifBlank { "und" }
+            val name = c.optString("language").ifBlank { code.uppercase() }
+            out.add(SubtitleTrack(language = code, label = name, url = url, src = url))
+        }
+        return out
     }
 
     /** How many times a caption answer is asked for before it is believed to be empty. */
