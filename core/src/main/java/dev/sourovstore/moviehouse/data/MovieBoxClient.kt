@@ -551,7 +551,7 @@ object MovieBoxClient {
         val tvJob = if (tv != null && !tvSid.isNullOrBlank()) {
             resolveScope.async {
                 runCatching {
-                    resolveViaTvApi(tv, type, title, season, episode, startIndex, tvSid, expectMin)
+                    resolveViaTvApi(tv, type, title, season, episode, startIndex, tvSid, expectMin, singleSubject)
                 }.getOrElse { emptyList() }
             }
         } else null
@@ -559,7 +559,7 @@ object MovieBoxClient {
             val viaApp = runCatching {
                 resolveViaAppApi(
                     mob, type, title, year, season, episode, startIndex, knownSubjectId,
-                    expectMin, originalTitle, singleSubject,
+                    expectMin, originalTitle, singleSubject, tv,
                 )
             }.getOrElse { emptyList() }
             Perf.mark("mb.app n=${viaApp.size}")
@@ -598,24 +598,54 @@ object MovieBoxClient {
     /**
      * The same subject, asked of MovieBox's TV service.
      *
-     * No searching and no edition walk: this runs only when the phone door already
-     * failed, and it asks for precisely the subject we know. Everything the phone path
-     * gates on is still gated on inside [MovieBoxMobile.sources] — episode numbers,
-     * declared length, the decoy list — because it is the same function with a different
-     * config.
+     * Everything the phone path gates on is still gated on inside
+     * [MovieBoxMobile.sources] — episode numbers, declared length, the decoy list —
+     * because it is the same function with a different config.
+     *
+     * Since 2026-12-01 the walk covers the title's EDITIONS as well as the opened
+     * subject: the phone door's detail read, which used to name the editions, has
+     * refused since 2026-11-29, so a title resolved here alone played in one
+     * language with no audio menu. The TV service publishes the same list on
+     * `subject/dub-info` (measured live 2026-12-01: Nine to Six answers Original,
+     * English and Hindi, each its own subject), so the editions are asked here and
+     * each is resolved through this same door. When the phone door is healthy the
+     * app door's answer carries an adaptive copy and this job is cancelled before
+     * it is awaited, so a fully served title pays nothing for the walk. A
+     * single-subject ask (the player's audio sheet re-asking for one edition)
+     * skips the walk, exactly as on the app path.
      */
     private suspend fun resolveViaTvApi(
         cfg: MovieBoxMobile.Cfg, type: String, title: String, season: Int?, episode: Int?,
         startIndex: Int, subjectId: String, expectMin: Int?,
+        singleSubject: Boolean = false,
     ): List<PlaySource> {
         val started = System.currentTimeMillis()
         val isSeries = type == "tv"
         val se = if (isSeries) (season ?: seasonFromTitle(title) ?: 1) else 0
         val ep = if (isSeries) (episode ?: 1) else 0
-        val label = langTag(title) ?: "Original"
-        val found = runCatching {
-            MovieBoxMobile.sources(cfg, subjectId, se, ep, label, startIndex, expectMin)
-        }.getOrElse { emptyList() }
+        val targets = mutableListOf(subjectId to (langTag(title) ?: "Original"))
+        if (!singleSubject) {
+            val dubs = runCatching { MovieBoxMobile.tvDubs(cfg, subjectId) }
+                .getOrElse { emptyList() }
+            if (dubs.size > 1) {
+                targets.clear()
+                for (d in dubs) targets.add(d.subjectId to d.name)
+                if (targets.none { it.first == subjectId }) {
+                    targets.add(0, subjectId to (langTag(title) ?: "Original"))
+                }
+            }
+        }
+        val found = coroutineScope {
+            val calls = targets.map { (sid, label) ->
+                async {
+                    runCatching { MovieBoxMobile.sources(cfg, sid, se, ep, label, startIndex, expectMin) }
+                        .getOrElse { emptyList() }
+                }
+            }
+            val all = mutableListOf<PlaySource>()
+            calls.forEach { all.addAll(it.await()) }
+            all
+        }
         if (found.isEmpty() && isSeries) noteSeasons(cfg, subjectId, se)
         diag(
             if (found.isEmpty()) "play" else "ok", "tv", subjectId, title, season, episode,
@@ -654,6 +684,7 @@ object MovieBoxClient {
         season: Int?, episode: Int?, startIndex: Int, knownSubjectId: String?,
         expectMin: Int? = null, originalTitle: String? = null,
         singleSubject: Boolean = false,
+        tvCfg: MovieBoxMobile.Cfg? = null,
     ): List<PlaySource> {
         val started = System.currentTimeMillis()
         val out = mutableListOf<PlaySource>()
@@ -662,7 +693,14 @@ object MovieBoxClient {
         if (!knownSubjectId.isNullOrBlank()) {
             targets.add(knownSubjectId to (langTag(title) ?: "Original"))
         } else if (title.isNotBlank()) {
-            val items = MovieBoxMobile.searchItems(cfg, cleanTitle(title))
+            var items = MovieBoxMobile.searchItems(cfg, cleanTitle(title))
+            // The TV service's own search, when the phone door's search refuses:
+            // the subject still has to be found before anything can be resolved,
+            // and the TV door answers the same rows (measured live 2026-12-01).
+            if (items.length() == 0 && tvCfg != null) {
+                items = runCatching { MovieBoxMobile.searchItemsTv(tvCfg, cleanTitle(title)) }
+                    .getOrElse { items }
+            }
             if (items.length() == 0) {
                 diag("search", "app", null, title, season, episode, 0, started, "no rows")
                 return out
@@ -960,8 +998,15 @@ object MovieBoxClient {
         val cfg = recipe()?.takeIf { it.enabled }?.mobile ?: return@withContext emptyList()
         val rid = MovieBoxMobile.resourceId(key.subjectId, key.se, key.ep)
             ?: return@withContext emptyList()
-        runCatching { MovieBoxMobile.captions(cfg, key.subjectId, rid, key.se, key.ep) }
+        val viaApp = runCatching { MovieBoxMobile.captions(cfg, key.subjectId, rid, key.se, key.ep) }
             .getOrElse { emptyList() }
+        if (viaApp.isNotEmpty()) return@withContext viaApp
+        // The TV service's captions for the same resource, when the phone door's
+        // call comes back empty — its resource list is the one that has been
+        // refusing, and the resource id noted on the way past may well be one
+        // this door's own play-info handed out. Measured live 2026-12-01.
+        val tv = recipe()?.takeIf { it.enabled }?.tv ?: return@withContext emptyList()
+        runCatching { MovieBoxMobile.tvCaptions(tv, rid) }.getOrElse { emptyList() }
     }
 
     /**
@@ -975,7 +1020,13 @@ object MovieBoxClient {
             val cfg = recipe()?.takeIf { it.enabled }?.mobile ?: return@withContext emptyList()
             val rid = resourceId.ifBlank { MovieBoxMobile.resourceId(subjectId, se, ep).orEmpty() }
             if (rid.isBlank()) return@withContext emptyList()
-            runCatching { MovieBoxMobile.captions(cfg, subjectId, rid, se, ep) }.getOrElse { emptyList() }
+            val viaApp = runCatching { MovieBoxMobile.captions(cfg, subjectId, rid, se, ep) }
+                .getOrElse { emptyList() }
+            if (viaApp.isNotEmpty()) return@withContext viaApp
+            // Same TV-door stand-in as [captionsFor]: the download sheet's file
+            // may itself have come from the TV door, whose captions live there.
+            val tv = recipe()?.takeIf { it.enabled }?.tv ?: return@withContext emptyList()
+            runCatching { MovieBoxMobile.tvCaptions(tv, rid) }.getOrElse { emptyList() }
         }
 
     /**
@@ -1044,6 +1095,22 @@ object MovieBoxClient {
                     out.addAll(hitsFrom(appItems))
                     return@runCatching
                 }
+                // The TV service's own search, before the web path: the phone
+                // door's search has refused every host since 2026-11-29, while the
+                // TV door answers the same rows (measured live 2026-12-01). It
+                // stands in only for an unnarrowed search — its tab narrowing is
+                // unmeasured, and a "Music" page filled with everything would look
+                // like working search and not be.
+                val tv = r.tv
+                if (tv != null && tab == "All") {
+                    val tvItems = runCatching {
+                        MovieBoxMobile.searchItemsTv(tv, query, perPage, page)
+                    }.getOrNull()
+                    if (tvItems != null && tvItems.length() > 0) {
+                        out.addAll(hitsFrom(tvItems))
+                        return@runCatching
+                    }
+                }
                 // Their older web path knows nothing of tabs or pages, so it stands in only
                 // for the first page of an unnarrowed search — otherwise a "page 3 of Music"
                 // would come back as page 1 of everything, which looks like working search
@@ -1078,7 +1145,13 @@ object MovieBoxClient {
             val r = recipe() ?: return@withContext emptyList()
             val mob = r.mobile ?: return@withContext emptyList()
             if (!r.enabled || query.isBlank()) return@withContext emptyList()
-            runCatching { MovieBoxMobile.searchSuggest(mob, query, limit) }.getOrElse { emptyList() }
+            val viaApp = runCatching { MovieBoxMobile.searchSuggest(mob, query, limit) }
+                .getOrElse { emptyList() }
+            if (viaApp.isNotEmpty()) return@withContext viaApp
+            // The TV service publishes suggestions on its own path too, and the
+            // phone door's has refused with the rest of that door since 2026-11-29.
+            val tv = r.tv ?: return@withContext emptyList()
+            runCatching { MovieBoxMobile.searchSuggest(tv, query, limit) }.getOrElse { emptyList() }
         }
 
     /** One shape of search row, whichever MovieBox tier answered. */
