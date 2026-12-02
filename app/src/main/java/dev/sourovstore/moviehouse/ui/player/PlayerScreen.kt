@@ -2575,7 +2575,7 @@ fun PlayerScreen(
                             Text(
                                 SubtitleColors.hexOf(r, g, b),
                                 color = MhTextSecondary, fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, top = 2.dp),
+                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
                             )
                         }
                         SheetSectionLabel("Background and weight")
