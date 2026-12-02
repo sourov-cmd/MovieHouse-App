@@ -83,8 +83,11 @@ internal val HudGlass = Color(0xFF0E0F12).copy(alpha = 0.74f)
  * a film watched in the dark. One colour, shared by the full screen and the small
  * picture, so the film looks the same wherever it is playing.
  */
-// NightWash itself moved to core (ui.player.MediaBuild) in the design round so the TV
-// draws the identical wash; this file's comment above still describes it.
+// NightWash's ARGB value lives in core (ui.player.MediaBuild); this is the phone's
+// own Color built from it (core has no compose-ui artifact, so it cannot hold one).
+internal val NightWash = Color(NightWashArgb)
+
+// The TV draws the identical wash from the same core ARGB value.
 /** A hairline of light round the glass, the way the big players edge their pills. */
 internal val HudEdge = Color.White.copy(alpha = 0.10f)
 /** An empty track. */

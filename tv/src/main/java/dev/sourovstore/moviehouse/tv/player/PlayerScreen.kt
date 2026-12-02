@@ -75,7 +75,7 @@ import dev.sourovstore.moviehouse.data.SubtitleCache
 import dev.sourovstore.moviehouse.data.SubtitleColors
 import dev.sourovstore.moviehouse.data.SubtitleDelays
 import dev.sourovstore.moviehouse.data.SubtitlePicks
-import dev.sourovstore.moviehouse.ui.player.NightWash
+import dev.sourovstore.moviehouse.ui.player.NightWashArgb
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.MhButton
 import dev.sourovstore.moviehouse.tv.ui.PlayRequest
@@ -436,8 +436,9 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
         )
 
         // Night Mode (design round): the shared warm wash over the picture, under the
-        // controls and captions — the same Settings switch the phone flips.
-        if (Settings.nightMode) Box(Modifier.fillMaxSize().background(NightWash))
+        // controls and captions — the same Settings switch the phone flips. (The ARGB
+        // value lives in core; the TV turns it into a Color here.)
+        if (Settings.nightMode) Box(Modifier.fillMaxSize().background(Color(NightWashArgb)))
 
         if (pb.phase == TvPlayback.Phase.RESOLVING || pb.phase == TvPlayback.Phase.BUFFERING) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(56.dp) }

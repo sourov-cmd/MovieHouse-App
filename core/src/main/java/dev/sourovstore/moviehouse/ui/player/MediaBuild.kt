@@ -30,9 +30,10 @@ const val PLAYER_UA =
  * The warm wash of Night Mode (owner design round, 2026-12-02): one colour, defined
  * once here in core, drawn over the picture — and under every control and caption —
  * by the phone's small and full players and by the TV, so the film looks the same
- * wherever it is playing.
+ * wherever it is playing. Core has no compose-ui artifact, so this is the raw ARGB
+ * value (0xFFFF9E2C at 13% alpha = 33/255) and each UI site turns it into a Color.
  */
-val NightWash = androidx.compose.ui.graphics.Color(0xFFFF9E2C).copy(alpha = 0.13f)
+const val NightWashArgb: Long = 0x21FF9E2C
 
 fun declaredMime(type: String?, mime: String?): String? {
     if (!mime.isNullOrBlank()) return mime
