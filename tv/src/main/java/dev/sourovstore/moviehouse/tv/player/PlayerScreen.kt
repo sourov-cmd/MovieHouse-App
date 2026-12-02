@@ -62,7 +62,20 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.Settings
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.data.Card
+import dev.sourovstore.moviehouse.data.IntroSkip
+import dev.sourovstore.moviehouse.data.Lib
+import dev.sourovstore.moviehouse.data.LocalSubs
+import dev.sourovstore.moviehouse.data.MovieBoxClient
+import dev.sourovstore.moviehouse.data.SubtitleCache
 import dev.sourovstore.moviehouse.data.SubtitleColors
+import dev.sourovstore.moviehouse.data.SubtitleDelays
+import dev.sourovstore.moviehouse.data.SubtitlePicks
+import dev.sourovstore.moviehouse.ui.player.NightWash
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.MhButton
 import dev.sourovstore.moviehouse.tv.ui.PlayRequest
@@ -70,9 +83,11 @@ import dev.sourovstore.moviehouse.tv.ui.Spinner
 import dev.sourovstore.moviehouse.tv.ui.TvIcons
 import dev.sourovstore.moviehouse.ui.player.rungLabel
 import dev.sourovstore.moviehouse.tv.ui.focusSoon
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-private enum class Menu { NONE, QUALITY, AUDIO, SUBTITLES, PICTURE, SPEED }
+private enum class Menu { NONE, QUALITY, AUDIO, SUBTITLES, STYLE, PICTURE, SPEED, MORE }
 
 /**
  * THE TV PLAYER — remote first.
@@ -86,7 +101,7 @@ private enum class Menu { NONE, QUALITY, AUDIO, SUBTITLES, PICTURE, SPEED }
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
+fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -> Unit = {}) {
     val ctx = LocalContext.current
     val pb = remember(request) { TvPlayback(ctx.applicationContext, request) }
     DisposableEffect(pb) {
@@ -123,6 +138,51 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
         seekFlashAt = 0L; seekRun = 0L
     }
     fun flashSeek(by: Long) { pb.seekBy(by); seekRun += by; seekFlashAt = System.currentTimeMillis() }
+    // Subtitle timing (design round, 2026-12-02): the TV reads the same store the phone
+    // writes — SubtitleDelays, keyed per episode — so a shift found on either screen is
+    // the same shift on the other, and it survives leaving the film.
+    val delayKey = remember(pb.season, pb.episode) {
+        SubtitlePicks.key(request.card.type, request.card.id, pb.season, pb.episode)
+    }
+    var subDelayMs by remember(delayKey) { mutableLongStateOf(SubtitleDelays.get(ctx, delayKey)) }
+    LaunchedEffect(subDelayMs) { SubtitleDelays.put(ctx, delayKey, subDelayMs) }
+    var delayCues by remember { mutableStateOf<List<LocalSubs.TimedCue>>(emptyList()) }
+    var delayCuesFor by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(pb.captionOn, subDelayMs) {
+        if (subDelayMs == 0L || pb.captionOn < 0) { delayCues = emptyList(); delayCuesFor = -1; return@LaunchedEffect }
+        val track = pb.captions.getOrNull(pb.captionOn) ?: return@LaunchedEffect
+        val uri = runCatching { SubtitleCache.ensure(ctx, track) }.getOrNull() ?: return@LaunchedEffect
+        val text = withContext(Dispatchers.IO) {
+            runCatching { java.io.File(uri.path ?: "").readText() }.getOrNull()
+        } ?: return@LaunchedEffect
+        delayCues = runCatching { LocalSubs.parseVtt(text) }.getOrDefault(emptyList())
+        delayCuesFor = pb.captionOn
+    }
+    var delayActive by remember { mutableStateOf(false) }
+    LaunchedEffect(subDelayMs, delayCuesFor, pb.captionOn, delayCues) {
+        delayActive = subDelayMs != 0L && delayCuesFor == pb.captionOn && pb.captionOn >= 0 && delayCues.isNotEmpty()
+    }
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    // While a shift is set, the caption file's own cues are drawn at (position - shift) —
+    // the phone's mechanism exactly, from the same parser. With no shift, the player's
+    // own cue feed below runs untouched, as it always has.
+    LaunchedEffect(delayActive) {
+        if (!delayActive) return@LaunchedEffect
+        try {
+            while (true) {
+                val showing = LocalSubs.textAt(delayCues, pb.positionMs - subDelayMs)
+                playerView?.subtitleView?.setCues(
+                    if (showing.isBlank()) emptyList()
+                    else dev.sourovstore.moviehouse.ui.player.CueClean.cues(
+                        listOf(androidx.media3.common.text.Cue.Builder().setText(showing).build())
+                    )
+                )
+                delay(100)
+            }
+        } finally {
+            playerView?.subtitleView?.setCues(emptyList())
+        }
+    }
     var picture by remember { mutableStateOf(dev.sourovstore.moviehouse.tv.TvPrefs.picture(ctx)) }
     var rootOnly by remember { mutableStateOf(false) }
     val rootFocus = remember { FocusRequester() }
@@ -147,14 +207,99 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
     }
     LaunchedEffect(controls) { if (controls) playFocus.focusSoon() else rootFocus.focusSoon() }
 
+    // Sleep timer (design round, 2026-12-02): the TV's player screen is the only TV
+    // screen, so the state lives here (the phone shares it through its host because
+    // two phone screens share one player). A deadline pauses; "at the end" is spent
+    // by the ENDED effect below instead of advancing or leaving.
+    var sleepDeadline by remember { mutableLongStateOf(0L) }
+    var sleepMins by remember { mutableIntStateOf(0) }
+    var sleepAtEnd by remember { mutableStateOf(false) }
+    LaunchedEffect(sleepDeadline) {
+        if (sleepDeadline <= 0L) return@LaunchedEffect
+        val wait = sleepDeadline - System.currentTimeMillis()
+        if (wait > 0) delay(wait)
+        if (sleepDeadline > 0L) { sleepDeadline = 0L; sleepMins = 0; pb.pause() }
+    }
+
+    // Skip Intro (design round, 2026-12-02): the same core rules and the same learned
+    // store ("intro_skip") the phone keeps, so an opening learned on either screen is
+    // known on the other. A press arms the learner exactly as on the phone.
+    var introDone by remember(pb.season, pb.episode) { mutableStateOf(false) }
+    var introTapAt by remember(pb.season, pb.episode) { mutableLongStateOf(-1L) }
+    var introLandedAt by remember(pb.season, pb.episode) { mutableLongStateOf(-1L) }
+    val introKey = remember(request) { IntroSkip.showKey(request.card.type, request.card.id, request.card.mbId) }
+    val learnedIntroMs = remember(introKey, pb.season, pb.episode) {
+        ctx.getSharedPreferences("intro_skip", android.content.Context.MODE_PRIVATE).getLong(introKey, 0L)
+    }
+    LaunchedEffect(introTapAt) {
+        val tap = introTapAt
+        val landed = introLandedAt
+        if (tap < 0 || landed < 0) return@LaunchedEffect
+        val learner = IntroSkip.IntroLearner(tap, landed)
+        val until = System.currentTimeMillis() + IntroSkip.LEARN_FOR_MS
+        while (System.currentTimeMillis() < until) {
+            delay(1000)
+            val len = learner.sample(pb.player.currentPosition, pb.player.playbackParameters.speed)
+            if (len != null) {
+                ctx.getSharedPreferences("intro_skip", android.content.Context.MODE_PRIVATE)
+                    .edit().putLong(introKey, len).apply()
+                break
+            }
+        }
+    }
+
+    // A short pill naming the pick just made in a menu (design round): the TV's own
+    // message pill language, so a Quality or Sound change is confirmed on the picture
+    // itself after the menu closes.
+    var pickFlash by remember { mutableStateOf("") }
+    var pickFlashAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(pickFlashAt) {
+        if (pickFlashAt <= 0L) return@LaunchedEffect
+        delay(1_600)
+        pickFlash = ""
+    }
+
+    // The end panel (design round, 2026-12-02): when a film or episode runs out and
+    // nothing auto-advances, the screen now STAYS — Watch again and More Like This,
+    // the phone's end card in the TV's focus idiom — instead of leaving after a
+    // second and a half as it used to. Its list is fetched only at the end, with
+    // the phone's three-tier fetch, so a film still playing costs nothing.
+    var endMore by remember(pb.season, pb.episode) { mutableStateOf<List<Card>>(emptyList()) }
+    var sleptAtEnd by remember(pb.season, pb.episode) { mutableStateOf(false) }
+    val endedNow = pb.phase == TvPlayback.Phase.ENDED
+    LaunchedEffect(endedNow) {
+        if (!endedNow || endMore.isNotEmpty()) return@LaunchedEffect
+        val d = runCatching { Api.title(request.card.type, request.card.id) }.getOrNull()
+        var list = ((d?.recommendations ?: emptyList()) + (d?.similar ?: emptyList())).distinctBy { it.id }
+        if (list.isEmpty() && Lib.isLib(request.card.id)) {
+            list = runCatching { Api.libMore(request.card.id) }.getOrNull().orEmpty()
+        }
+        if (list.isEmpty() && !request.card.mbId.isNullOrBlank() && d != null) {
+            val hits = runCatching {
+                MovieBoxClient.moreLikeThis(
+                    subjectId = request.card.mbId, type = request.card.type, genres = d.genres,
+                    country = d.countries.firstOrNull(), title = request.card.title,
+                )
+            }.getOrNull().orEmpty()
+            if (hits.isNotEmpty()) {
+                list = MovieBoxCards.cards(hits, emptySet(), false, collapseEditions = true)
+            }
+        }
+        endMore = list
+            .filter { it.id != request.card.id && !Settings.hidden(it.adult, it.mature, it.unrated) }
+            .take(12)
+    }
+
     val next = pb.nextEpisode()
     val remaining = pb.durationMs - pb.positionMs
-    val showUpNext = next != null && !upNextDismissed && pb.durationMs > 120_000 &&
-        (pb.phase == TvPlayback.Phase.ENDED || (remaining in 1..15_000 && pb.phase == TvPlayback.Phase.PLAYING))
+    val showUpNext = next != null && !upNextDismissed && !sleepAtEnd && pb.durationMs > 120_000 &&
+        (pb.phase == TvPlayback.Phase.ENDED || (remaining in 1..10_000 && pb.phase == TvPlayback.Phase.PLAYING))
+    val showEndPanel = endedNow && !sleptAtEnd &&
+        !(next != null && Settings.autoplayNext && !upNextDismissed)
     LaunchedEffect(pb.phase) {
         if (pb.phase == TvPlayback.Phase.ENDED) {
-            if (next != null && Settings.autoplayNext && !upNextDismissed) { delay(5_000); if (!upNextDismissed) pb.playEpisode(next.first, next.second) }
-            else if (next == null) { delay(1_500); onExit() }
+            if (sleepAtEnd) { sleepAtEnd = false; sleptAtEnd = true }
+            else if (next != null && Settings.autoplayNext && !upNextDismissed) { delay(5_000); if (!upNextDismissed) pb.playEpisode(next.first, next.second) }
         }
     }
 
@@ -240,10 +385,14 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
                         setBottomPaddingFraction(0.06f)
                     }
                     player = pb.player
+                    playerView = this
                     // PlayerView draws every cue it is given; the uploader's caption adverts are taken
                     // out after it (listeners run in the order they were added, so this one has the last word).
                     val clean = object : androidx.media3.common.Player.Listener {
                         override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                            // A timing shift draws from the caption file itself (above);
+                            // while it is active it has the last word, not this feed.
+                            if (delayActive) return
                             subtitleView?.setCues(dev.sourovstore.moviehouse.ui.player.CueClean.cues(cueGroup.cues))
                         }
                     }
@@ -282,8 +431,13 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
             onRelease = {
                 (it.tag as? androidx.media3.common.Player.Listener)?.let { l -> pb.player.removeListener(l) }
                 it.player = null
+                playerView = null
             },
         )
+
+        // Night Mode (design round): the shared warm wash over the picture, under the
+        // controls and captions — the same Settings switch the phone flips.
+        if (Settings.nightMode) Box(Modifier.fillMaxSize().background(NightWash))
 
         if (pb.phase == TvPlayback.Phase.RESOLVING || pb.phase == TvPlayback.Phase.BUFFERING) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(56.dp) }
@@ -323,10 +477,41 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
         if (!controls && pb.phase != TvPlayback.Phase.FAILED && (seeking || pb.phase == TvPlayback.Phase.PAUSED)) {
             SeekOverlay(pb, if (seeking) seekRun else 0L, Modifier.align(Alignment.BottomCenter))
         }
-        if (showUpNext && next != null && menu == Menu.NONE) {
+        if (showUpNext && next != null && menu == Menu.NONE && !showEndPanel) {
             UpNextCard(next, Modifier.align(Alignment.BottomEnd).padding(48.dp),
                 onPlay = { pb.playEpisode(next.first, next.second) },
                 onDismiss = { upNextDismissed = true })
+        }
+        if (showEndPanel && menu == Menu.NONE) {
+            EndPanel(
+                more = endMore,
+                hasNext = next != null,
+                onWatchAgain = { pb.player.seekTo(0); pb.player.play() },
+                onNext = { next?.let { n -> pb.playEpisode(n.first, n.second) } },
+                onOpen = onOpenTitle,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(48.dp),
+            )
+        }
+        if (pickFlash.isNotBlank() && menu == Menu.NONE) {
+            Box(Modifier.fillMaxSize().padding(bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    pickFlash, style = MaterialTheme.typography.titleSmall, color = Color.White,
+                    modifier = Modifier.background(Color(0xAA000000), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+        if (IntroSkip.offer(request.card.type, pb.positionMs, pb.durationMs, introDone, learnedIntroMs) &&
+            menu == Menu.NONE && !showUpNext
+        ) {
+            SkipIntroButton(Modifier.align(Alignment.BottomEnd).padding(48.dp)) {
+                val prefs = ctx.getSharedPreferences("intro_skip", android.content.Context.MODE_PRIVATE)
+                val to = IntroSkip.target(request.card.type, pb.player.currentPosition, prefs.getLong(introKey, 0L), pb.player.duration)
+                introTapAt = pb.player.currentPosition
+                introLandedAt = to
+                introDone = true
+                pb.player.seekTo(to)
+            }
         }
         if (menu != Menu.NONE) {
             /*
@@ -343,6 +528,18 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
             SideMenu(
                 pb, menu, picture, Modifier.align(Alignment.CenterEnd),
                 onPicture = { m -> picture = m; dev.sourovstore.moviehouse.tv.TvPrefs.setPicture(ctx, m) },
+                subDelayMs = subDelayMs,
+                onDelay = { v -> subDelayMs = v.coerceIn(-30_000L, 30_000L) },
+                sleepMins = sleepMins,
+                sleepAtEnd = sleepAtEnd,
+                onSleep = { v ->
+                    when {
+                        v == 0 -> { sleepDeadline = 0L; sleepMins = 0; sleepAtEnd = false }
+                        v == -1 -> { sleepDeadline = 0L; sleepMins = 0; sleepAtEnd = true }
+                        else -> { sleepMins = v; sleepAtEnd = false; sleepDeadline = System.currentTimeMillis() + v * 60_000L }
+                    }
+                },
+                onPick = { label -> pickFlash = label; pickFlashAt = System.currentTimeMillis() },
             ) { menu = Menu.NONE; controls = true }
         }
     }
@@ -443,9 +640,14 @@ private fun Controls(
                     pb.captions.getOrNull(pb.captionOn)?.let { "Subtitles: " + shortTrack(it.label, it.language) } ?: "Subtitles",
                     Modifier.focusRequester(menuFocus.getValue(Menu.SUBTITLES)).then(gate),
                 ) { onMenu(Menu.SUBTITLES) }
+                if (pb.captions.isNotEmpty()) TextButton(
+                    "Style",
+                    Modifier.focusRequester(menuFocus.getValue(Menu.STYLE)).then(gate),
+                ) { onMenu(Menu.STYLE) }
                 TextButton(if (pb.heightCap > 0) "Quality: ${rungLabel(pb.heightCap)}" else if (pb.playingHeight > 0) "Auto (${rungLabel(pb.playingHeight)})" else "Quality", Modifier.focusRequester(menuFocus.getValue(Menu.QUALITY)).then(gate)) { onMenu(Menu.QUALITY) }
                 TextButton("Picture: $picture", Modifier.focusRequester(menuFocus.getValue(Menu.PICTURE)).then(gate)) { onMenu(Menu.PICTURE) }
                 TextButton("Speed: ${speedLabel(pb.speed)}", Modifier.focusRequester(menuFocus.getValue(Menu.SPEED)).then(gate)) { onMenu(Menu.SPEED) }
+                TextButton("More", Modifier.focusRequester(menuFocus.getValue(Menu.MORE)).then(gate)) { onMenu(Menu.MORE) }
             }
         }
     }
@@ -529,9 +731,87 @@ private fun UpNextCard(next: Pair<Int, Int>, modifier: Modifier, onPlay: () -> U
     LaunchedEffect(Unit) { f.focusSoon() }
 }
 
+/**
+ * The end panel: Watch again (+ Next episode when there is one) over a More Like
+ * This row of posters, each opening that title's own page, as the phone's end card
+ * does. It takes focus as it appears, like the UpNext card.
+ */
 @Composable
-private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modifier, onPicture: (String) -> Unit, onClose: () -> Unit) {
-    data class Row_(val label: String, val on: Boolean, val note: String? = null, val act: () -> Unit)
+private fun EndPanel(
+    more: List<Card>, hasNext: Boolean,
+    onWatchAgain: () -> Unit, onNext: () -> Unit, onOpen: (Card) -> Unit,
+    modifier: Modifier,
+) {
+    val f = remember { FocusRequester() }
+    Column(
+        modifier.background(Color(0xCC000000), RoundedCornerShape(16.dp)).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MhButton("Watch again", primary = true, modifier = Modifier.focusRequester(f), onClick = onWatchAgain)
+            if (hasNext) MhButton("Next episode", TvIcons.Next, onClick = onNext)
+        }
+        if (more.isNotEmpty()) {
+            Text("More like this", style = MaterialTheme.typography.titleMedium)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                more.forEach { c ->
+                    Surface(
+                        onClick = { onOpen(c) },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = Color.Transparent, contentColor = Color.White,
+                            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+                        ),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    ) {
+                        Column(Modifier.width(92.dp).padding(4.dp)) {
+                            AsyncImage(
+                                c.poster, null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(84.dp, 126.dp).background(Color(0xFF1A1D24), RoundedCornerShape(6.dp)),
+                            )
+                            Text(
+                                c.title, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { f.focusSoon() }
+}
+
+/** The Skip Intro button, in the UpNext card's focus idiom: it takes focus as it appears. */
+@Composable
+private fun SkipIntroButton(modifier: Modifier, onSkip: () -> Unit) {
+    val f = remember { FocusRequester() }
+    Surface(
+        onClick = onSkip,
+        modifier = modifier.focusRequester(f),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.92f), contentColor = Color.Black,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Text(
+            "Skip intro", style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+        )
+    }
+    LaunchedEffect(Unit) { f.focusSoon() }
+}
+
+@Composable
+private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modifier, onPicture: (String) -> Unit, subDelayMs: Long, onDelay: (Long) -> Unit, sleepMins: Int, sleepAtEnd: Boolean, onSleep: (Int) -> Unit, onPick: (String) -> Unit, onClose: () -> Unit) {
+    // stay = the row acts without closing the menu (the delay steppers: a shift is
+    // found by nudging, hearing the result, and nudging again).
+    data class Row_(val label: String, val on: Boolean, val note: String? = null, val stay: Boolean = false, val act: () -> Unit)
     val rows: List<Row_> = when (menu) {
         Menu.QUALITY -> buildList {
             add(Row_("Auto", pb.heightCap == 0) { pb.setQuality(0) })
@@ -547,6 +827,29 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
         Menu.SUBTITLES -> buildList {
             add(Row_("Off", pb.captionOn < 0) { pb.setCaption(-1) })
             pb.captions.forEachIndexed { i, t -> add(Row_(t.label.ifBlank { t.language }, pb.captionOn == i) { pb.setCaption(i) }) }
+            if (pb.captionOn >= 0) {
+                add(Row_("Delay: " + delayLabel(subDelayMs), subDelayMs != 0L, "Shift the words against the picture; kept for this episode", stay = true) {})
+                add(Row_("Delay -0.5s", false, stay = true) { onDelay(subDelayMs - 500) })
+                add(Row_("Delay +0.5s", false, stay = true) { onDelay(subDelayMs + 500) })
+                if (subDelayMs != 0L) add(Row_("Reset delay", false, stay = true) { onDelay(0) })
+            }
+        }
+        Menu.STYLE -> buildList {
+            // The same Settings the phone's Appearance page writes; the player's own
+            // caption view above re-reads them on every recomposition.
+            add(Row_("Size: Small", Settings.subtitleSize == "Small") { Settings.updateSubtitleSize("Small") })
+            add(Row_("Size: Medium", Settings.subtitleSize == "Medium") { Settings.updateSubtitleSize("Medium") })
+            add(Row_("Size: Large", Settings.subtitleSize == "Large") { Settings.updateSubtitleSize("Large") })
+            SubtitleColors.PRESETS.forEach { (name, _) ->
+                add(Row_("Colour: $name", Settings.subtitleColor == name) { Settings.updateSubtitleColor(name) })
+            }
+            if (!SubtitleColors.isPreset(Settings.subtitleColor)) {
+                add(Row_("Colour: Custom", true, "Mixed on your phone; the TV uses it as it is") {})
+            }
+            add(Row_("Background box: On", Settings.subtitleBg) { Settings.updateSubtitleBg(true) })
+            add(Row_("Background box: Off", !Settings.subtitleBg) { Settings.updateSubtitleBg(false) })
+            add(Row_("Bold: On", Settings.subtitleBold) { Settings.updateSubtitleBold(true) })
+            add(Row_("Bold: Off", !Settings.subtitleBold) { Settings.updateSubtitleBold(false) })
         }
         Menu.PICTURE -> listOf(
             Row_("Fit", picture == "Fit", "The whole picture, black bars if the shapes differ") { onPicture("Fit") },
@@ -555,6 +858,22 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
         )
         Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { s ->
             Row_(speedLabel(s), pb.speed == s) { pb.applySpeed(s) }
+        }
+        Menu.MORE -> buildList {
+            add(Row_("Sleep: Off", sleepMins == 0 && !sleepAtEnd) { onSleep(0) })
+            listOf(15, 30, 60).forEach { m -> add(Row_("Sleep: $m min", sleepMins == m) { onSleep(m) }) }
+            add(Row_(if (pb.season != null) "Sleep: End of this episode" else "Sleep: End of this movie", sleepAtEnd) { onSleep(-1) })
+            add(Row_("Night mode: On", Settings.nightMode, "A warm tint over the picture for dark rooms") { Settings.updateNightMode(true) })
+            add(Row_("Night mode: Off", !Settings.nightMode) { Settings.updateNightMode(false) })
+            val eqNames = pb.eqPresetNames()
+            if (eqNames.isEmpty()) {
+                add(Row_("Sound: As recorded", true, "This TV offers no sound presets") {})
+            } else {
+                add(Row_("Sound: As recorded", Settings.eqPreset < 0) { Settings.updateEqPreset(-1); pb.applyEq() })
+                eqNames.forEachIndexed { i, name ->
+                    add(Row_("Sound: $name", Settings.eqPreset == i) { Settings.updateEqPreset(i); pb.applyEq() })
+                }
+            }
         }
         Menu.NONE -> emptyList()
     }
@@ -580,7 +899,7 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
             .focusGroup(),
     ) {
         Text(
-            when (menu) { Menu.QUALITY -> "Quality"; Menu.AUDIO -> "Audio"; Menu.SUBTITLES -> "Subtitles"; Menu.PICTURE -> "Picture"; Menu.SPEED -> "Speed"; else -> "" },
+            when (menu) { Menu.QUALITY -> "Quality"; Menu.AUDIO -> "Audio"; Menu.SUBTITLES -> "Subtitles"; Menu.STYLE -> "Subtitle style"; Menu.PICTURE -> "Picture"; Menu.SPEED -> "Speed"; Menu.MORE -> "More"; else -> "" },
             style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 16.dp),
         )
         // A plain scrolling column, not a lazy list: every row exists, so the chosen one can
@@ -588,7 +907,7 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             rows.forEachIndexed { i, r ->
                 Surface(
-                    onClick = { r.act(); onClose() },
+                    onClick = { r.act(); if (!r.stay) { onPick(r.label); onClose() } },
                     modifier = Modifier.fillMaxWidth().then(if (i == firstIndex) Modifier.focusRequester(first) else Modifier),
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                     colors = ClickableSurfaceDefaults.colors(
@@ -612,6 +931,15 @@ private fun SideMenu(pb: TvPlayback, menu: Menu, picture: String, modifier: Modi
         }
     }
     LaunchedEffect(menu) { first.focusSoon() }
+}
+
+/** "+1.5s" / "-2s" / "0s" for the subtitle delay rows; shifts move in half seconds. */
+private fun delayLabel(ms: Long): String {
+    if (ms == 0L) return "0s"
+    val a = kotlin.math.abs(ms)
+    val whole = a / 1000
+    val t = if (a % 1000 == 0L) "$whole" else "$whole.5"
+    return (if (ms < 0) "-" else "+") + t + "s"
 }
 
 private fun fmt(ms: Long): String {

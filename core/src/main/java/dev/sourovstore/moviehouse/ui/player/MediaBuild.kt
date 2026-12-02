@@ -26,6 +26,14 @@ import kotlin.math.abs
 const val PLAYER_UA =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
+/**
+ * The warm wash of Night Mode (owner design round, 2026-12-02): one colour, defined
+ * once here in core, drawn over the picture — and under every control and caption —
+ * by the phone's small and full players and by the TV, so the film looks the same
+ * wherever it is playing.
+ */
+val NightWash = androidx.compose.ui.graphics.Color(0xFFFF9E2C).copy(alpha = 0.13f)
+
 fun declaredMime(type: String?, mime: String?): String? {
     if (!mime.isNullOrBlank()) return mime
     return when ((type ?: "").lowercase()) {

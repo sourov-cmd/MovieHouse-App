@@ -31,6 +31,7 @@ import dev.sourovstore.moviehouse.data.NoFile
 import dev.sourovstore.moviehouse.data.MbRegistry
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.PlaySource
+import android.media.audiofx.Equalizer
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.SubtitleCache
@@ -162,7 +163,7 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_BUFFERING -> if (phase != Phase.RESOLVING) phase = Phase.BUFFERING
-                Player.STATE_READY -> { phase = if (player.playWhenReady) Phase.PLAYING else Phase.PAUSED; durationMs = player.duration.coerceAtLeast(0) }
+                Player.STATE_READY -> { phase = if (player.playWhenReady) Phase.PLAYING else Phase.PAUSED; durationMs = player.duration.coerceAtLeast(0); applyEq() }
                 Player.STATE_ENDED -> { saveProgress(force = true); phase = Phase.ENDED }
                 else -> Unit
             }
@@ -542,9 +543,41 @@ class TvPlayback(private val ctx: Context, val request: PlayRequest) {
         saveProgress(force = true)
         ticker?.cancel()
         scope.cancel()
+        runCatching { eq?.release() }
+        eq = null
         player.removeListener(listener)
         player.release()
     }
+
+    /**
+     * The equaliser riding on this player's sound (design round, 2026-12-02), the
+     * phone's contract mirrored: [applyEq] (re)builds it from Settings' picked preset
+     * when a film becomes ready and whenever the More menu changes the pick. Best
+     * effort by design — a TV whose audio path refuses an effect simply plays
+     * without one, never fails for it.
+     */
+    private var eq: Equalizer? = null
+
+    fun applyEq() {
+        runCatching { eq?.release() }
+        eq = null
+        val preset = Settings.eqPreset
+        if (preset < 0) return
+        eq = runCatching {
+            Equalizer(0, player.audioSessionId).apply {
+                enabled = true
+                usePreset(preset.toShort())
+            }
+        }.getOrNull()
+    }
+
+    /** The TV's own equaliser preset names, for the More menu; empty when refused. */
+    fun eqPresetNames(): List<String> = runCatching {
+        val probe = Equalizer(0, player.audioSessionId)
+        val names = (0 until probe.numberOfPresets).map { probe.getPresetName(it.toShort()) }
+        probe.release()
+        names
+    }.getOrDefault(emptyList())
 
     companion object { private const val TAG = "MHTV.play" }
 }

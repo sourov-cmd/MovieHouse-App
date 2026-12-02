@@ -291,7 +291,7 @@ class TvActivity : ComponentActivity() {
                         },
                         onOpen = onOpen,
                     )
-                    is Route.Player -> PlayerScreen(top.request, onExit = { pop() })
+                    is Route.Player -> PlayerScreen(top.request, onExit = { pop() }, onOpenTitle = onOpen)
                     is Route.LivePlay -> TvLiveScreen(top, onExit = { pop() })
                 }
             }
