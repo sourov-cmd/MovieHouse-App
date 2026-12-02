@@ -369,6 +369,7 @@ class WatchActivity : ComponentActivity() {
                         topInset = topInset,
                         bottomInset = bottomInset,
                         onBack = { back() },
+                        onFeedback = { stack.add(Screen.Feedback) },
                         onViewDownloads = { showDownloads() },
                         onOpen = { c -> openTitle(c) },
                         onPlay = { d, s2, e ->
@@ -453,6 +454,12 @@ class WatchActivity : ComponentActivity() {
                             onBack = { back() },
                         )
                     }
+
+                    is Screen.Feedback -> dev.sourovstore.moviehouse.ui.profile.FeedbackScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { back() },
+                    )
 
                     else -> LaunchedEffect(Unit) { finish() }
                 }

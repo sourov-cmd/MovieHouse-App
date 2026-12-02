@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -62,7 +63,7 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
         return
     }
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Dashboard", "Live", "Active", "Users", "Mail", "Sources", "Requests", "Downloads", "Controls", "Security", "Audit")
+    val tabs = listOf("Dashboard", "Live", "Active", "Users", "Mail", "Sources", "Requests", "Downloads", "Controls", "Security", "Audit", "Feedback")
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(MhBg)) {
@@ -105,7 +106,8 @@ fun AdminScreen(topInset: Dp, bottomInset: Dp, onBack: () -> Unit) {
                 7 -> DownloadsTab(bottomInset)
                 8 -> ControlsTab(bottomInset)
                 9 -> SecurityTab(bottomInset)
-                else -> AuditTab(bottomInset)
+                10 -> AuditTab(bottomInset)
+                else -> FeedbackTab(bottomInset)
             }
         }
     }
@@ -975,6 +977,129 @@ private val HM = SimpleDateFormat("HH:mm", Locale.ENGLISH)
 private fun hm(ms: Long): String = if (ms <= 0) "—" else HM.format(Date(ms))
 
 /* -------------------------------------------------------------- downloads */
+
+/**
+ * The viewers' own words (2026-12-02): every feedback note, newest first — who
+ * sent it, its category and stars, the words themselves, the phone and app it
+ * came from, and its screenshot when there is one. Read-only: feedback is for
+ * reading and acting on in the product, not for answering in the panel.
+ */
+@Composable
+private fun FeedbackTab(bottomInset: Dp) {
+    var rows by remember { mutableStateOf<List<FeedbackItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        loading = true
+        scope.launch {
+            val r = AdminApi.feedback()
+            rows = r?.items ?: emptyList()
+            failed = r == null
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    if (loading) { Loading(); return }
+    if (failed) {
+        Column(Modifier.fillMaxSize().padding(24.dp)) {
+            Text("Could not load feedback.", color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("Try again", color = MhRed, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { load() })
+        }
+        return
+    }
+    if (rows.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp)) {
+            Text("No feedback yet.", color = MhTextDim, fontSize = 13.sp)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = bottomInset + 16.dp),
+    ) {
+        items(rows) { f ->
+            var shot by remember(f.id) { mutableStateOf<ByteArray?>(null) }
+            var shotBusy by remember(f.id) { mutableStateOf(false) }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(MhSurface)
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(MhRed)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text(f.category, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (f.rating > 0) {
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            "★".repeat(f.rating) + "☆".repeat(5 - f.rating),
+                            color = Color(0xFFF5C518), fontSize = 12.sp,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        f.ts.replace("T", " ").take(16),
+                        color = MhTextDim, fontSize = 10.5.sp,
+                    )
+                }
+                if (!f.email.isNullOrBlank()) {
+                    Spacer(Modifier.height(7.dp))
+                    Text(f.email, color = Color.White, fontSize = 12.5.sp)
+                }
+                if (f.message.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(f.message, color = Color(0xFFD8D8D8), fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    listOfNotNull(
+                        f.model?.takeIf { it.isNotBlank() },
+                        if (f.android > 0) "Android API " + f.android else null,
+                        f.appVersion?.takeIf { it.isNotBlank() }?.let { "App " + it },
+                    ).joinToString(" · "),
+                    color = MhTextDim, fontSize = 11.sp,
+                )
+                if (f.hasImage) {
+                    Spacer(Modifier.height(9.dp))
+                    if (shot == null) {
+                        Text(
+                            if (shotBusy) "Loading screenshot…" else "View screenshot",
+                            color = MhRed, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable(enabled = !shotBusy) {
+                                shotBusy = true
+                                scope.launch {
+                                    shot = AdminApi.feedbackImage(f.id)
+                                    shotBusy = false
+                                }
+                            },
+                        )
+                    } else {
+                        val bmp = remember(shot) {
+                            shot?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                        }
+                        if (bmp != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Feedback screenshot",
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)),
+                            )
+                        } else {
+                            Text("That screenshot could not be read.", color = MhTextDim, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun DownloadsTab(bottomInset: Dp) {

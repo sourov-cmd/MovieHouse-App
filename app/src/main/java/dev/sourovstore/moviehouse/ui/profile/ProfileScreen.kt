@@ -87,6 +87,7 @@ fun ProfileScreen(
     bottomInset: Dp,
     onSettings: () -> Unit,
     onNotifications: () -> Unit,
+    onFeedback: () -> Unit = {},
     onHistory: () -> Unit = {},
     onAdmin: () -> Unit = {},
     onMyList: () -> Unit = {},
@@ -247,6 +248,7 @@ fun ProfileScreen(
         item { SectionTitle("Share & help") }
         item {
             Group {
+                Line("Feedback", onFeedback, note = "Tell us how it went") { IconThumbUp(19.dp, Color.White) }
                 Line("Share MovieHouse", { shareApp(context) }) { IconShare(19.dp, Color.White) }
                 Line("Telegram", { openLink(context, links.telegram) }, note = links.handle(links.telegram)) { Glyph("telegram", 19.dp) }
                 Line("YouTube", { openLink(context, links.youtube) }, note = links.handle(links.youtube).substringAfterLast('/')) { Glyph("youtube", 19.dp) }

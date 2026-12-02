@@ -165,6 +165,19 @@ object AdminApi {
     suspend fun users(query: String, limit: Int = 100, offset: Int = 0): UserList? =
         runCatching { json.decodeFromString<UserList>(call("/v1/admin/users?limit=$limit&offset=$offset&q=" + java.net.URLEncoder.encode(query, "UTF-8"))) }.getOrNull()
     suspend fun downloads(): DownloadList? = runCatching { json.decodeFromString<DownloadList>(call("/v1/admin/downloads?limit=50")) }.getOrNull()
+
+    /** The viewers' feedback (2026-12-02): the notes, newest first, screenshots apart. */
+    suspend fun feedback(): FeedbackList? = runCatching { json.decodeFromString<FeedbackList>(call("/v1/admin/feedback?limit=100")) }.getOrNull()
+
+    /** One note's screenshot, decoded from the panel API's base64. */
+    suspend fun feedbackImage(id: String): ByteArray? = runCatching {
+        val s = call("/v1/admin/feedback/image?id=" + java.net.URLEncoder.encode(id, "UTF-8"))
+        val b64 = json.parseToJsonElement(s).let {
+            (it as? kotlinx.serialization.json.JsonObject)
+                ?.get("image") as? kotlinx.serialization.json.JsonPrimitive
+        }?.content ?: return null
+        android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+    }.getOrNull()
     suspend fun audit(): AuditList? = runCatching { json.decodeFromString<AuditList>(call("/v1/admin/audit?limit=60")) }.getOrNull()
     suspend fun security(): SecurityView? = runCatching { json.decodeFromString<SecurityView>(call("/v1/admin/security")) }.getOrNull()
     suspend fun userDetail(id: String): UserDetail? = runCatching { json.decodeFromString<UserDetail>(call("/v1/admin/users/$id")) }.getOrNull()
@@ -333,6 +346,22 @@ object AdminApi {
     @SerialName("size_bytes") val sizeBytes: Long? = null,
 )
 @Serializable data class DownloadList(val ok: Boolean = false, val downloads: List<AdminDownload> = emptyList())
+
+/** One viewer's feedback note, as the account service stored it (2026-12-02). */
+@Serializable data class FeedbackItem(
+    val id: String = "",
+    val ts: String = "",
+    val email: String? = null,
+    val category: String = "",
+    val rating: Int = 0,
+    val message: String = "",
+    val appVersion: String? = null,
+    val versionCode: Int = 0,
+    val model: String? = null,
+    val android: Int = 0,
+    val hasImage: Boolean = false,
+)
+@Serializable data class FeedbackList(val ok: Boolean = false, val items: List<FeedbackItem> = emptyList())
 
 @Serializable data class UserEntitlement(
     val plan: String = "free",

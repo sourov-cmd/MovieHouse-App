@@ -1003,6 +1003,7 @@ class MainActivity : ComponentActivity() {
                                 bottomInset = bottomInset,
                                 onSettings = { push(Screen.SettingsPage) },
                                 onNotifications = { push(Screen.Notifications) },
+                                onFeedback = { push(Screen.Feedback) },
                                 onHistory = { push(Screen.History) },
                                 onAdmin = { push(Screen.Admin) },
                                 onMyList = { push(Screen.MyListPage) },
@@ -1055,6 +1056,12 @@ class MainActivity : ComponentActivity() {
                             ?: feed?.rows?.firstOrNull { it.id == "airing" }?.items ?: emptyList(),
                         onBack = { pop() },
                         onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) }
+                    )
+
+                    Screen.Feedback -> dev.sourovstore.moviehouse.ui.profile.FeedbackScreen(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                        onBack = { pop() },
                     )
 
                     Screen.SettingsPage -> SettingsScreen(

@@ -50,6 +50,9 @@ internal sealed interface Screen {
     data object SettingsPage : Screen
     data object History : Screen
 
+    /** The viewer's own words to the team (owner design round, 2026-12-02 — see FeedbackScreen). */
+    data object Feedback : Screen
+
     /** The account's own list (owner, 2026-09-29 — see MyList). */
     data object MyListPage : Screen
 
@@ -125,7 +128,7 @@ internal sealed interface Screen {
         val ALL: List<Screen>
             get() = listOf(
                 Intro, Welcome, Auth, WhatsNewPage, Admin, SetPassword, Shell, Notifications,
-                SettingsPage, History, MyListPage, PlatformsPage, TvSignIn(), LibraryBrowse("chorki", "Chorki"),
+                SettingsPage, History, Feedback, MyListPage, PlatformsPage, TvSignIn(), LibraryBrowse("chorki", "Chorki"),
                 Legal(dev.sourovstore.moviehouse.data.SiteDocs.Page.PRIVACY),
                 LiveHub, LiveWatch("pro/x.txt", "A vs B", "Cricket"),
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
