@@ -12,14 +12,15 @@ import org.junit.Test
 
 /** Up next: when the card shows, what it offers, and the picture-fit names. */
 class UpNextTest {
-    @Test fun `card shows only in the last fifteen seconds of a real episode`() {
+    @Test fun `card shows only in the last ten seconds of a real episode`() {
+        // Ten seconds, not fifteen: the owner's word in the 2026-12-02 design round.
         val d = 45 * 60_000L
-        assertFalse(UpNext.due(d - 16_000, d))
-        assertTrue(UpNext.due(d - 15_000, d))
+        assertFalse(UpNext.due(d - 11_000, d))
+        assertTrue(UpNext.due(d - 10_000, d))
         assertTrue(UpNext.due(d - 1, d))
         assertFalse("a trailer never gets one", UpNext.due(50_000, 60_000))
         assertFalse("nothing before the first frame", UpNext.due(0, d))
-        assertEquals(15, UpNext.secondsLeft(d - 15_000, d))
+        assertEquals(10, UpNext.secondsLeft(d - 15_000, d))
         assertEquals(8, UpNext.secondsLeft(d - 7_200, d))
         assertEquals(0, UpNext.secondsLeft(d, d))
     }
