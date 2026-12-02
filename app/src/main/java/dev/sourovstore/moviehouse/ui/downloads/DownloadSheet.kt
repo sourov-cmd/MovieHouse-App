@@ -533,7 +533,12 @@ fun DownloadSheet(
                         selectedRung = selectedRung,
                         rows = rows,
                         isMovie = isMovie,
-                        movieTitle = editionTitle,
+                        // NO TITLE INSIDE THE SHEET (owner, 2026-12-02, Muse's recommendation
+                        // accepted): the title lives on the page; repeating it here truncated
+                        // long titles on the movie's single row and made the sheet read as a
+                        // separate pasted card. Like the reference app, the sheet starts with
+                        // its controls, and a movie's row is labelled by its edition instead.
+                        movieTitle = currentEditionName,
                         selectedKeys = selectedKeys,
                         episodeRuntimeMin = episodeRuntimeMin,
                         resolving = resolving,

@@ -178,8 +178,16 @@ internal fun PickSheet(
             .clickable { onClose() },
         contentAlignment = Alignment.BottomCenter,
     ) {
+        /*
+         * ONE FIXED MEASURE FOR EVERY SHEET (owner, 2026-12-02): the reference sheet rises to
+         * the same line every time; this panel used to wrap its content, so five options made
+         * a short sheet and ten made a tall one — "এক এক সময় এক এক মাপে". The panel now fills
+         * the whole docked area under the player, exactly like the Download sheet, and the
+         * option list scrolls inside whatever room that leaves.
+         */
         Column(
             Modifier.fillMaxWidth()
+                .fillMaxHeight()
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .background(Color(0xFF17171A))
                 .clickable(enabled = false) { }
@@ -203,6 +211,7 @@ internal fun PickSheet(
             // cannot push this panel up over the video any more.
             Column(
                 Modifier
+                    .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
