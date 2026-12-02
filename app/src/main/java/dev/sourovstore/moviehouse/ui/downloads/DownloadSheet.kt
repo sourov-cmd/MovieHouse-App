@@ -360,6 +360,12 @@ fun DownloadSheet(
                          * the row spinning silently. Every ask is bounded, and the result — even
                          * an empty one — is always written down, so a row ends up with numbers
                          * or with an honest "Not available", never with a permanent spinner.
+                         *
+                         * (2026-12-02: the per-row "checking size…" text itself is no longer
+                         * drawn — the list carries one sheet-level progress line instead. The
+                         * bound and the always-write rule stay exactly as they are: the rows'
+                         * numbers and that line's completion both depend on every ask
+                         * settling, one way or the other.)
                          */
                         val got = withTimeoutOrNull(25_000) {
                             runCatching {
@@ -744,27 +750,52 @@ internal fun DownloadSheetBody(
         Spacer(Modifier.height(14.dp))
 
         // ---- Episode list (or the single movie row), the part that fills the sheet
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                loading -> LoadingBadge()
-                failure != null -> Text(
-                    failure, color = MhTextSec, fontSize = 13.sp, lineHeight = 19.sp,
-                    modifier = Modifier.align(Alignment.TopStart)
-                )
-                else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                    rows.forEach { e ->
-                        val key = e.se to e.ep
-                        EpisodeRow(
-                            entry = e,
-                            isMovie = isMovie,
-                            movieTitle = movieTitle,
-                            multiSeason = multiSeason,
-                            fallbackDurationSec = (episodeRuntimeMin[e.ep] ?: 0) * 60,
-                            selected = key in selectedKeys,
-                            asking = key in resolving,
-                            unavailable = key in missing,
-                            onToggle = { onToggle(e) },
-                        )
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            /*
+             * ONE CALM SIGNAL FOR THE WHOLE LIST (owner design round, 2026-12-02)
+             * -------------------------------------------------------------------------
+             * His recording of the old sheet: every row carried its own "checking size…",
+             * and as the per-episode answers landed at different moments the rows swapped
+             * their second lines one by one — text flipping, and rows jumping as a line
+             * appeared where there had been none. The asks themselves are NOT touched here
+             * (same episodes, same order, same bounds — the download engine is correct and
+             * stays exactly as it was); only what is DRAWN changed. While any row of the
+             * view on screen still waits for its answer, this one slim line above the list
+             * fills with the share of rows already answered, and a row itself shows its
+             * real numbers or nothing at all — never a per-row spinner text.
+             */
+            if (!loading && failure == null && rows.isNotEmpty() && resolving.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(2.dp).background(RowBg)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth((rows.size - resolving.size).toFloat() / rows.size)
+                            .fillMaxHeight()
+                            .background(Accent),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    loading -> LoadingBadge()
+                    failure != null -> Text(
+                        failure, color = MhTextSec, fontSize = 13.sp, lineHeight = 19.sp,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    )
+                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        rows.forEach { e ->
+                            val key = e.se to e.ep
+                            EpisodeRow(
+                                entry = e,
+                                isMovie = isMovie,
+                                movieTitle = movieTitle,
+                                multiSeason = multiSeason,
+                                fallbackDurationSec = (episodeRuntimeMin[e.ep] ?: 0) * 60,
+                                selected = key in selectedKeys,
+                                unavailable = key in missing,
+                                onToggle = { onToggle(e) },
+                            )
+                        }
                     }
                 }
             }
@@ -930,7 +961,6 @@ private fun EpisodeRow(
     multiSeason: Boolean = false,
     fallbackDurationSec: Int,
     selected: Boolean,
-    asking: Boolean = false,
     unavailable: Boolean = false,
     onToggle: () -> Unit,
 ) {
@@ -962,6 +992,12 @@ private fun EpisodeRow(
             // the file's own measured one) and the copy's length. A row still being asked about
             // shows nothing, the way their list is blank until it is filled; a row the origin turns
             // out to have no copy of at this rung says exactly that. See [rowLine].
+            //
+            // The line's slot is ONE FIXED HEIGHT whether the numbers have landed or not
+            // (owner design round, 2026-12-02): the old row drew no line at all until it could
+            // draw "checking size…", then swapped that for the numbers — so every answer that
+            // landed grew or shrank its row and the list jumped under the viewer's thumb.
+            // Now the slot is always there and only its text changes.
             val line = rowLine(
                 bytes = entry.bytes,
                 durationSec = entry.durationSec,
@@ -969,8 +1005,10 @@ private fun EpisodeRow(
                 height = entry.height,
                 unavailable = unavailable,
             )
-            if (line.isNotBlank()) Text(line, color = MhTextSec, fontSize = 12.sp)
-            else if (asking) Text("checking size…", color = MhDim, fontSize = 12.sp)
+            Text(
+                line, color = MhTextSec, fontSize = 12.sp, maxLines = 1,
+                modifier = Modifier.height(16.dp),
+            )
         }
     }
 }
