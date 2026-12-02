@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.ui.player
 
 import android.content.Context
+import android.media.audiofx.Equalizer
 import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
@@ -118,6 +119,53 @@ object PlaybackHost {
      */
     var ended by mutableStateOf(false)
         private set
+    /**
+     * The sleep timer (owner design round, 2026-12-02), held here rather than in either
+     * player screen because BOTH screens offer it — the full screen's More page and the
+     * small picture's Settings sheet — and a timer set on one must be the timer the
+     * other sees. A clock deadline ([sleepDeadline], epoch ms, 0 = none), the minutes
+     * it was set with ([sleepMins], for the sheets' picked row), or armed to stop at
+     * this title's end ([sleepAtEnd]). A timer is for tonight, never a preference, so
+     * none of this is written to Settings.
+     */
+    var sleepDeadline by mutableLongStateOf(0L)
+    var sleepMins by mutableIntStateOf(0)
+    var sleepAtEnd by mutableStateOf(false)
+
+    /**
+     * The equaliser riding on this player's sound (2026-12-02), owned here for the
+     * same reason as the timer: both player screens offer the pick, and an audio
+     * session can carry only one. [applyEq] (re)builds it from Settings' picked
+     * preset; it is called when a film becomes ready (a live session at last) and
+     * whenever a sheet changes the pick. Best effort by design — a handset whose
+     * audio path refuses an effect simply plays without one, never fails for it.
+     */
+    private var eq: Equalizer? = null
+
+    fun applyEq() {
+        runCatching { eq?.release() }
+        eq = null
+        val preset = Settings.eqPreset
+        val px = exo ?: return
+        if (preset < 0) return
+        eq = runCatching {
+            Equalizer(0, px.audioSessionId).apply {
+                enabled = true
+                usePreset(preset.toShort())
+            }
+        }.getOrNull()
+    }
+
+    /** The phone's own equaliser preset names, for the pick sheets; empty when refused. */
+    fun eqPresetNames(): List<String> {
+        val px = exo ?: return emptyList()
+        return runCatching {
+            val probe = Equalizer(0, px.audioSessionId)
+            val names = (0 until probe.numberOfPresets).map { probe.getPresetName(it.toShort()) }
+            probe.release()
+            names
+        }.getOrDefault(emptyList())
+    }
     /**
      * False until the player really is playing. It used to start life as `true`, which is
      * how Home pressed during the wait before the first frame opened a floating window over
@@ -371,12 +419,20 @@ object PlaybackHost {
             } + " pos=" + (exo?.currentPosition ?: -1) + " buf=" + (exo?.bufferedPosition ?: -1))
             ready = state == Player.STATE_READY
             ended = state == Player.STATE_ENDED
+            // A live audio session at last: (re)apply the equaliser's picked preset.
+            if (state == Player.STATE_READY) applyEq()
             // "Delete finished downloads" (Settings): a download watched to its end frees its space.
             if (state == Player.STATE_ENDED) offlineId?.let { id -> appContext?.let { deleteWatchedDownload(it, id) } }
             // A series moves on by itself on the page's picture and in the floating window
             // too, not only on the full screen (which runs its own copy while it holds the
-            // player, hence !lent). See UpNext.
-            if (state == Player.STATE_ENDED && !lent && !handedOver && offlineId == null) {
+            // player, hence !lent). See UpNext. The sleep timer's end-of-title arm stands
+            // in front of all of it: armed means this title's end is where playback stops.
+            if (state == Player.STATE_ENDED && sleepAtEnd && !lent) {
+                // Not lent: this listener owns the end. (While the player is lent to the
+                // full screen, ITS listener owns the arm — both fire on the same event,
+                // and the arm must be spent exactly once, by the owner.)
+                sleepAtEnd = false
+            } else if (state == Player.STATE_ENDED && !lent && !handedOver && offlineId == null) {
                 appContext?.let { UpNext.onHostEnded(it) }
             }
             if (state == Player.STATE_BUFFERING && started && !handedOver && !lent) {

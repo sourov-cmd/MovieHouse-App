@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.ui.common.IconCheck
 import dev.sourovstore.moviehouse.ui.common.IconFit
 import dev.sourovstore.moviehouse.ui.common.TriangleDir
 import dev.sourovstore.moviehouse.ui.common.TriangleGlyph
@@ -75,6 +76,14 @@ import kotlin.math.sin
 
 /** The dark glass every read-out sits on. */
 internal val HudGlass = Color(0xFF0E0F12).copy(alpha = 0.74f)
+
+/**
+ * Night mode's wash (owner design round, 2026-12-02): a warm veil laid over the
+ * picture — and under every control and caption — that takes the blue glare out of
+ * a film watched in the dark. One colour, shared by the full screen and the small
+ * picture, so the film looks the same wherever it is playing.
+ */
+internal val NightWash = Color(0xFFFF9E2C).copy(alpha = 0.13f)
 /** A hairline of light round the glass, the way the big players edge their pills. */
 internal val HudEdge = Color.White.copy(alpha = 0.10f)
 /** An empty track. */
@@ -339,6 +348,31 @@ fun ScrubPreview(targetMs: Long, deltaMs: Long, durationMs: Long) {
                 HudBar((targetMs.toFloat() / durationMs).coerceIn(0f, 1f), Modifier.width(190.dp), height = 3.dp)
             }
         }
+    }
+}
+
+/**
+ * A change the viewer just made, announced at the picture's edge — a quality, a
+ * language, a speed (owner design round, 2026-12-02). His recording showed these as
+ * plain white text on a flat black blob while the volume gauge beside them was
+ * already glass; they are glass now too, the same [HudGlass] and hairline as every
+ * other read-out in this file. A short text — a pick being confirmed — carries a
+ * tick; a long one (a hint) is text alone, because a tick would promise a thing it
+ * does not mean.
+ */
+@Composable
+fun FlashToast(text: String) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(HudGlass)
+            .border(1.dp, HudEdge, RoundedCornerShape(50))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (text.length <= 30) {
+            IconCheck(15.dp, HudFill)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, color = HudFill, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

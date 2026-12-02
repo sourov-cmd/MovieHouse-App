@@ -75,4 +75,49 @@ object IntroSkip {
     /** Which show a length belongs to: the MovieBox id when there is one, else type + id. */
     fun showKey(type: String, id: Int, mbId: String?): String =
         if (!mbId.isNullOrBlank()) "mb:$mbId" else "$type:$id"
+
+    /**
+     * The learner as a state machine, fed one position sample per second after a
+     * press (owner design round, 2026-12-02). The single-shot [correction] it
+     * replaces had two faults the owner felt as "Skip Intro does not work
+     * properly": the watcher started 600 ms after the press with its first
+     * sample already past the landing, so the commonest correction — an
+     * immediate one — was measured against the wrong position and missed; and
+     * it learned from the FIRST sample that deviated, which during a drag-seek
+     * is wherever the drag happens to be that second, not where the viewer
+     * settled. This one starts from the landing position itself, treats every
+     * deviation as a new candidate, and learns only after the position has run
+     * at playback speed for two whole samples — the viewer has let go of the
+     * bar and is watching again. The bounds are [correction]'s own: a settle
+     * 15 s to 3 min past the press, landing inside the offer window.
+     */
+    class IntroLearner(private val tapMs: Long, landedMs: Long) {
+        private var prevMs = landedMs
+        private var candidateMs = -1L
+        private var calmSamples = 0
+
+        /**
+         * One second's sample: where the picture is now, and the speed it is
+         * running at. Returns the intro end to keep — once, when the viewer has
+         * settled after a correction — or null while there is nothing to learn.
+         */
+        fun sample(nowMs: Long, speed: Float = 1f): Long? {
+            val expected = prevMs + (1000 * speed).toLong()
+            prevMs = nowMs
+            if (kotlin.math.abs(nowMs - expected) > 3_000L) {
+                candidateMs = nowMs
+                calmSamples = 0
+                return null
+            }
+            if (candidateMs < 0) return null
+            calmSamples += 1
+            if (calmSamples < 2) return null
+            val settled = candidateMs
+            candidateMs = -1L
+            calmSamples = 0
+            return if (settled - tapMs in MIN_LEARN_MS..MAX_LEARN_MS &&
+                settled in MIN_LEARN_MS..MAX_END_MS
+            ) settled else null
+        }
+    }
 }

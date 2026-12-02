@@ -46,6 +46,40 @@ class IntroSkipTest {
         assertNull(IntroSkip.correction(30_000, 117_000, 40 * 60_000L))
     }
 
+    @Test fun learnerWaitsForTheSettle() {
+        // pressed at 30 s, the jump landed at 115 s (30 + 85)
+        val l = IntroSkip.IntroLearner(30_000, 115_000)
+        // one calm second of ordinary playback: nothing to learn
+        assertNull(l.sample(116_000))
+        // the viewer drags back; the first deviating sample is mid-drag (95 s)...
+        assertNull(l.sample(95_000))
+        // ...and lets go at 87 s: another deviation, the real landing
+        assertNull(l.sample(87_000))
+        // one calm second is not a settle yet
+        assertNull(l.sample(88_000))
+        // two calm seconds: the settle is believed — 87 s, where they let go
+        assertEquals(87_000L, l.sample(89_000))
+    }
+
+    @Test fun learnerSeesAnImmediateCorrection() {
+        val l = IntroSkip.IntroLearner(30_000, 115_000)
+        // corrected within the very first second — the old watcher, starting
+        // 600 ms late with the landing already past, never saw this at all
+        assertNull(l.sample(100_000))
+        assertNull(l.sample(101_000))
+        assertEquals(100_000L, l.sample(102_000))
+    }
+
+    @Test fun learnerIgnoresOrdinaryPlaybackAndSillyLandings() {
+        val l = IntroSkip.IntroLearner(30_000, 115_000)
+        repeat(5) { i -> assertNull(l.sample(116_000L + i * 1000)) }
+        val m = IntroSkip.IntroLearner(30_000, 115_000)
+        // a landing 5 s after the press is inside the minimum: not an intro end
+        assertNull(m.sample(35_000))
+        assertNull(m.sample(36_000))
+        assertNull(m.sample(37_000))
+    }
+
     @Test fun keys() {
         assertEquals("mb:9", IntroSkip.showKey("tv", -3, "9"))
         assertEquals("tv:7", IntroSkip.showKey("tv", 7, null))

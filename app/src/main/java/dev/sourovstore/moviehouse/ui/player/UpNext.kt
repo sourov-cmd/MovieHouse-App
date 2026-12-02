@@ -18,9 +18,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import dev.sourovstore.moviehouse.data.Card
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.common.IconPlay
+import dev.sourovstore.moviehouse.ui.common.PosterCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 
 /*
@@ -41,7 +45,8 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
  * Closing the card means "not this time": that episode then simply ends.
  */
 object UpNext {
-    const val LEAD_MS = 15_000L
+    /** Ten seconds, the owner's call in the design round (2026-12-02; it was 15). */
+    const val LEAD_MS = 10_000L
     /** Trailers and shorts are over before a card could be read. */
     const val MIN_RUNTIME_MS = 120_000L
 
@@ -140,5 +145,88 @@ fun UpNextCard(
             Modifier.padding(start = 2.dp).size(if (compact) 26.dp else 32.dp).clickable { onDismiss() },
             contentAlignment = Alignment.Center,
         ) { IconClose(if (compact) 13.dp else 16.dp, Color.White.copy(alpha = 0.8f)) }
+    }
+}
+
+/*
+ * THE END CARD (owner design round, 2026-12-02)
+ * ---------------------------------------------------------------------------------------
+ * When a film runs out — or a series' last episode, or an episode whose Next the
+ * viewer turned away — the picture used to stop on its last frame and offer nothing
+ * at all. Now the end is a doorway: watch it again, go to the next episode when
+ * there is one, or pick from More Like This (the same list the title's own page
+ * builds). The card never rides into the PiP window or under an open sheet, and
+ * closing it leaves the last frame exactly as it was.
+ */
+@Composable
+fun EndCard(
+    more: List<Card>,
+    nextLabel: String?,
+    onReplay: () -> Unit,
+    onNext: (() -> Unit)?,
+    onOpen: (Card) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))) {
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(18.dp).size(34.dp)
+                .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.10f))
+                .clickable { onClose() },
+            contentAlignment = Alignment.Center,
+        ) { IconClose(16.dp, Color.White) }
+        Column(
+            Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                EndCardButton("Watch again", accent = false) { onReplay() }
+                if (onNext != null && nextLabel != null) {
+                    EndCardButton(nextLabel, accent = true) { onNext() }
+                }
+            }
+            if (more.isNotEmpty()) {
+                Spacer(Modifier.height(26.dp))
+                Text(
+                    "More Like This",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(more) { c ->
+                        Column(Modifier.width(92.dp)) {
+                            PosterCard(c, width = 92.dp, onOpen = onOpen)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                c.title,
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EndCardButton(label: String, accent: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (accent) MhRed else Color.White.copy(alpha = 0.14f))
+            .clickable { onClick() }
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

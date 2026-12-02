@@ -147,6 +147,13 @@ fun FittedPicture(
 fun InlineStage(
     onExpand: (positionMs: Long) -> Unit,
     onBack: (() -> Unit)? = null,
+    /**
+     * The small picture's own Settings (owner design round, 2026-12-02): a gear at
+     * the top-right, beside where Cast will sit, opening the watch page's Settings
+     * sheet — speed, sleep timer, equaliser, night mode, background play. Null on a
+     * page that has no such sheet (the downloads' watch page, for now).
+     */
+    onSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -174,6 +181,9 @@ fun InlineStage(
         // The slot keeps the page's 16:9 shape (that is where the page's own layout is), and
         // the film is drawn at ITS shape inside it — see FittedPicture.
         FittedPicture(PlaybackHost.aspect, Modifier.fillMaxSize(), reportsPipSource = true)
+
+        // Night mode's warm wash, the same one the full screen wears (2026-12-02).
+        if (Settings.nightMode) Box(Modifier.matchParentSize().background(NightWash))
 
         val steps = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
         val volume = remember {
@@ -334,6 +344,14 @@ fun InlineStage(
                             contentAlignment = Alignment.Center,
                         ) { IconBack(18.dp) }
                     }
+                }
+                if (onSettings != null) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp)
+                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.42f))
+                            .clickable { onSettings() },
+                        contentAlignment = Alignment.Center,
+                    ) { IconGear(17.dp) }
                 }
                 InlineControlBar(
                     playing = playing,

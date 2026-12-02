@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -85,7 +86,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, SUBTITLE_STYLE, EPISODES }
+private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, SUBTITLE_STYLE, EPISODES, MORE, SLEEP, EQ }
 
 
 /**
@@ -290,6 +291,16 @@ fun PlayerScreen(
     // Skip intro (IntroSkip): pressed or passed once per episode; a press arms the learner.
     var introDone by remember(type, id, season, episode) { mutableStateOf(false) }
     var introTapAt by remember(type, id, season, episode) { mutableLongStateOf(-1L) }
+    /** Where that press landed: the learner measures corrections from the landing itself. */
+    var introLandedAt by remember(type, id, season, episode) { mutableLongStateOf(-1L) }
+    // The end card's facts (see EndCard in UpNext.kt): whether this film or episode
+    // has run out without anything moving on, and the More Like This list fetched
+    // at that moment — never before, so a film that is still playing costs nothing.
+    var ended by remember(type, id, season, episode) { mutableStateOf(false) }
+    var endMore by remember(type, id, season, episode) { mutableStateOf<List<Card>>(emptyList()) }
+    // The sleep timer (More page, 2026-12-02) keeps its state in PlaybackHost, not
+    // here: the small picture's Settings sheet offers the same timer, and there
+    // must be only one.
     val introKey = remember(type, id, mbId) { IntroSkip.showKey(type, id, mbId) }
     /** This show's learned intro end, read when the episode opens (IntroSkip). */
     val learnedIntroMs = remember(introKey, season, episode) {
@@ -1128,17 +1139,32 @@ fun PlayerScreen(
                         scope.launch { Api.report(u, true, ms, "first-frame") }
                     }
                 }
-                if (state == Player.STATE_ENDED && Settings.autoplayNext) {
+                if (state == Player.STATE_ENDED) {
                     val nx = upNextNow
-                    if (nx != null && UpNext.dismissed != upNextKey) {
-                        // Leaving this episode: its card must not linger over the next one's
-                        // first seconds while the old clock is still on screen.
-                        UpNext.dismissed = upNextKey; upNextTick += 1
-                        onEpisodeNow(nx.first, nx.second)
+                    when {
+                        // The sleep timer's end-of-title arm (2026-12-02): stop here —
+                        // no next episode, no end card. The viewer asked for sleep.
+                        PlaybackHost.sleepAtEnd -> PlaybackHost.sleepAtEnd = false
+                        Settings.autoplayNext && nx != null && UpNext.dismissed != upNextKey -> {
+                            // Leaving this episode: its card must not linger over the next one's
+                            // first seconds while the old clock is still on screen.
+                            UpNext.dismissed = upNextKey; upNextTick += 1
+                            onEpisodeNow(nx.first, nx.second)
+                        }
+                        else -> {
+                            // Nowhere to move on to — or the viewer turned the move away.
+                            // The end card offers the way on instead (2026-12-02).
+                            ended = true
+                        }
                     }
                 }
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                // Playing again — a replay, a seek back into the film — puts the
+                // end card away.
+                if (isPlaying) ended = false
+            }
             override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
                 if (size.width > 0 && size.height > 0) {
                     videoAspect = size.width * size.pixelWidthHeightRatio / size.height
@@ -1163,12 +1189,20 @@ fun PlayerScreen(
                 if (UpNext.isTailError(error.errorCode, player.currentPosition, player.duration)) {
                     Perf.mark("full.tail at=" + player.currentPosition + "/" + player.duration + "ms -> ended")
                     buffering = false
+                    if (PlaybackHost.sleepAtEnd) {
+                        // The tail error IS this title's end, and the sleep timer is
+                        // armed for exactly that: stop, and move on to nothing.
+                        PlaybackHost.sleepAtEnd = false
+                        return
+                    }
                     val nx = upNextNow
                     if (Settings.autoplayNext && nx != null &&
                         UpNext.dismissed != upNextKey
                     ) {
                         UpNext.dismissed = upNextKey; upNextTick += 1
                         onEpisodeNow(nx.first, nx.second)
+                    } else {
+                        ended = true
                     }
                     return
                 }
@@ -1328,24 +1362,75 @@ fun PlayerScreen(
     LaunchedEffect(subNote) { if (subNote != null) { delay(2600); subNote = null } }
 
     // After "Skip intro": a move within 20 s is the viewer saying how long this show's
-    // opening really is (IntroSkip.correction) - kept for its next episodes.
+    // opening really is — kept for its next episodes. The watching is IntroSkip's
+    // learner (2026-12-02): it measures from the landing itself, so an immediate
+    // correction is seen, and it believes only a settle, never a mid-drag position.
     LaunchedEffect(introTapAt) {
         val tap = introTapAt
-        if (tap < 0) return@LaunchedEffect
-        delay(600)
-        var prev = player.currentPosition
+        val landed = introLandedAt
+        if (tap < 0 || landed < 0) return@LaunchedEffect
+        val learner = IntroSkip.IntroLearner(tap, landed)
         val until = System.currentTimeMillis() + IntroSkip.LEARN_FOR_MS
         while (System.currentTimeMillis() < until) {
             delay(1000)
-            val now = player.currentPosition
-            val len = IntroSkip.correction(tap, prev, now, player.playbackParameters.speed)
+            val len = learner.sample(player.currentPosition, player.playbackParameters.speed)
             if (len != null) {
                 context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE).edit().putLong(introKey, len).apply()
                 Perf.mark("intro.learned $introKey=${len}ms")
                 break
             }
-            prev = now
         }
+    }
+
+    // The end card's list, fetched only when the end actually comes: the same More
+    // Like This the title's own page builds (see DetailScreen) — the catalogue's
+    // recommendations first, its genre kin as the top-up; a library title asks its
+    // own index; a title only the origin carries asks the origin by genre.
+    LaunchedEffect(ended) {
+        if (!ended || endMore.isNotEmpty()) return@LaunchedEffect
+        val d = runCatching { Api.title(type, id) }.getOrNull()
+        var list = ((d?.recommendations ?: emptyList()) + (d?.similar ?: emptyList()))
+            .distinctBy { it.id }
+        if (list.isEmpty() && Lib.isLib(id)) {
+            list = runCatching { Api.libMore(id) }.getOrNull().orEmpty()
+        }
+        if (list.isEmpty() && !mbId.isNullOrBlank() && d != null) {
+            val hits = runCatching {
+                MovieBoxClient.moreLikeThis(
+                    subjectId = mbId, type = type, genres = d.genres,
+                    country = d.countries.firstOrNull(), title = titleHint,
+                )
+            }.getOrNull().orEmpty()
+            if (hits.isNotEmpty()) {
+                list = MovieBoxCards.cards(hits, emptySet(), false, collapseEditions = true)
+            }
+        }
+        endMore = list
+            .filter { it.id != id && !Settings.hidden(it.adult, it.mature, it.unrated) }
+            .take(12)
+    }
+
+    // The sleep timer's clock: at the deadline the picture pauses where it is and
+    // says so. Changing or clearing the deadline restarts or cancels this watch.
+    LaunchedEffect(PlaybackHost.sleepDeadline) {
+        if (PlaybackHost.sleepDeadline <= 0L) return@LaunchedEffect
+        val wait = PlaybackHost.sleepDeadline - System.currentTimeMillis()
+        if (wait > 0L) delay(wait)
+        if (PlaybackHost.sleepDeadline > 0L) {
+            player.pause()
+            flash = "Sleep timer — paused"
+            flashSide = 0
+            flashSeq += 1
+            PlaybackHost.sleepDeadline = 0L
+            PlaybackHost.sleepMins = 0
+        }
+    }
+
+    // The equaliser: the host owns the one on this sound (PlaybackHost.applyEq) and
+    // re-applies it at every Ready; a pick made here is handed to it. Best effort by
+    // design — a handset whose audio path refuses an effect plays without one.
+    LaunchedEffect(Settings.eqPreset) {
+        PlaybackHost.applyEq()
     }
 
     // A timing shift: read the caption file's cues once and draw the one due at
@@ -1706,6 +1791,9 @@ fun PlayerScreen(
             sheet == Sheet.SUBTITLE_GET -> sheet = Sheet.SUBTITLES
             // The caption Appearance page sits behind the same list, the same way.
             sheet == Sheet.SUBTITLE_STYLE -> sheet = Sheet.SUBTITLES
+            // The More page's own sub-pages step back to it, not out of the player.
+            sheet == Sheet.SLEEP -> sheet = Sheet.MORE
+            sheet == Sheet.EQ -> sheet = Sheet.MORE
             sheet != Sheet.NONE -> sheet = Sheet.NONE
             locked -> locked = false
             else -> { handOver(); onBack() }
@@ -1866,6 +1954,13 @@ fun PlayerScreen(
             )
         }
 
+        // Night mode (2026-12-02): a warm wash over the picture and under everything
+        // else — captions, controls, sheets all sit above it untouched. The small
+        // picture wears the same wash from the same setting (Stages).
+        if (Settings.nightMode) {
+            Box(Modifier.fillMaxSize().background(NightWash))
+        }
+
         if (cueText.isNotEmpty()) {
             Box(Modifier.fillMaxSize().padding(bottom = if (controls) 96.dp else 34.dp), Alignment.BottomCenter) {
                 // The viewer's own caption look (Appearance page, 2026-12-02): their colour,
@@ -1896,6 +1991,7 @@ fun PlayerScreen(
                             val prefs = context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE)
                             val to = IntroSkip.target(type, player.currentPosition, prefs.getLong(introKey, 0L), player.duration)
                             introTapAt = player.currentPosition
+                            introLandedAt = to
                             introDone = true
                             player.seekTo(to)
                             position = to
@@ -1934,20 +2030,14 @@ fun PlayerScreen(
         }
 
         flash?.let { f ->
+            // Glass now, in the gauges' own language (owner design round, 2026-12-02):
+            // this was plain white text on a flat black blob — the cheap-looking
+            // read-out his recording called out — while the volume gauge beside it
+            // was already glass. [FlashToast] is that glass, shared with the gauges.
             Box(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().padding(horizontal = 52.dp),
                 contentAlignment = if (flashSide < 0) Alignment.CenterStart else Alignment.CenterEnd
-            ) {
-                Text(
-                    f,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 52.dp)
-                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
-                )
-            }
+            ) { FlashToast(f) }
         }
 
         gauge?.let { (label, v) ->
@@ -1955,8 +2045,10 @@ fun PlayerScreen(
         }
         fitNote?.let { (name, what) ->
             Box(Modifier.fillMaxSize().padding(top = 22.dp), Alignment.TopCenter) {
+                // The same glass as every other read-out (2026-12-02), not a flat blob.
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+                    Modifier.clip(RoundedCornerShape(50)).background(HudGlass)
+                        .border(1.dp, HudEdge, RoundedCornerShape(50))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1972,7 +2064,7 @@ fun PlayerScreen(
             val k = UpNext.key(type, id, season, episode)
             if (nx != null && upNextTick >= 0 && UpNext.dismissed != k && Settings.autoplayNext &&
                 UpNext.due(position, duration) && sheet == Sheet.NONE && coachStep < 0 &&
-                !Pip.activeFor(activity)
+                !PlaybackHost.sleepAtEnd && !Pip.activeFor(activity)
             ) {
                 val (heading, title) = UpNext.label(season, nx.first, nx.second)
                 Box(Modifier.fillMaxSize(), Alignment.BottomEnd) {
@@ -2169,15 +2261,104 @@ fun PlayerScreen(
                                 c.vipLabel?.let { "$n · $it" } ?: n
                             } ?: "Servers"
                         ) { sheet = Sheet.SERVERS }
+                        Pill("More") { sheet = Sheet.MORE }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
             }
         }
 
+        // The end card, over the controls and under any sheet (see EndCard).
+        if (ended && sheet == Sheet.NONE && coachStep < 0 && !Pip.activeFor(activity)) {
+            val nxEnd = upNextSpot
+            EndCard(
+                more = endMore,
+                nextLabel = nxEnd?.let { UpNext.label(season, it.first, it.second).let { (h, t) -> "$h · $t" } },
+                onReplay = { ended = false; player.seekTo(0); player.play() },
+                onNext = nxEnd?.let { nxp ->
+                    {
+                        UpNext.dismissed = UpNext.key(type, id, season, episode)
+                        upNextTick += 1
+                        ended = false
+                        handOver(); onEpisode(nxp.first, nxp.second)
+                    }
+                },
+                onOpen = { ended = false; onOpenTitle(it) },
+                onClose = { ended = false },
+            )
+        }
+
         if (sheet != Sheet.NONE) {
             SheetPanel(onClose = { sheet = Sheet.NONE }) {
                 when (sheet) {
+                    Sheet.MORE -> {
+                        SheetPageTitle("More") { sheet = Sheet.NONE }
+                        SheetActionRow(
+                            "Sleep timer",
+                            when {
+                                PlaybackHost.sleepAtEnd -> if (type == "tv") "At the end of this episode" else "At the end of this movie"
+                                PlaybackHost.sleepDeadline > 0L -> "Off in about " +
+                                    ((PlaybackHost.sleepDeadline - System.currentTimeMillis()) / 60000L).coerceAtLeast(1L) + " min"
+                                else -> "Off"
+                            },
+                            { IconHistory(18.dp, Color.White) },
+                        ) { sheet = Sheet.SLEEP }
+                        SheetActionRow(
+                            "Equaliser",
+                            if (Settings.eqPreset >= 0) "On" else "Off",
+                            { IconMusic(18.dp, Color.White) },
+                        ) { sheet = Sheet.EQ }
+                        SheetToggleRow("Night mode", Settings.nightMode) {
+                            Settings.updateNightMode(!Settings.nightMode)
+                        }
+                        SheetToggleRow("Ambient glow", Settings.ambient) {
+                            Settings.updateAmbient(!Settings.ambient)
+                        }
+                        SheetToggleRow("Background play", Settings.background) {
+                            val v = !Settings.background
+                            Settings.updateBackground(v)
+                            BackgroundPlay.onSwitch(context, v)
+                        }
+                        Text(
+                            "Night mode, ambient glow and the equaliser stay as you leave them. Ambient glow colours the page around the small picture. The sleep timer is for this viewing only.",
+                            color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, lineHeight = 17.sp,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    Sheet.SLEEP -> {
+                        SheetPageTitle("Sleep timer") { sheet = Sheet.MORE }
+                        SheetRadioRow("Off", !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline <= 0L) {
+                            PlaybackHost.sleepDeadline = 0L; PlaybackHost.sleepMins = 0; PlaybackHost.sleepAtEnd = false
+                        }
+                        listOf(15, 30, 60).forEach { mins ->
+                            SheetRadioRow("$mins minutes", !PlaybackHost.sleepAtEnd && PlaybackHost.sleepMins == mins && PlaybackHost.sleepDeadline > 0L) {
+                                PlaybackHost.sleepMins = mins
+                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + mins * 60000L
+                                PlaybackHost.sleepAtEnd = false
+                            }
+                        }
+                        SheetRadioRow(
+                            if (type == "tv") "At the end of this episode" else "At the end of this movie",
+                            PlaybackHost.sleepAtEnd,
+                        ) {
+                            PlaybackHost.sleepAtEnd = true; PlaybackHost.sleepDeadline = 0L; PlaybackHost.sleepMins = 0
+                        }
+                    }
+                    Sheet.EQ -> {
+                        SheetPageTitle("Equaliser") { sheet = Sheet.MORE }
+                        val eqNames = remember { PlaybackHost.eqPresetNames() }
+                        SheetRadioRow("Off", Settings.eqPreset < 0) { Settings.updateEqPreset(-1) }
+                        eqNames.forEachIndexed { i, name ->
+                            SheetRadioRow(name, Settings.eqPreset == i) { Settings.updateEqPreset(i) }
+                        }
+                        if (eqNames.isEmpty()) {
+                            Text(
+                                "This phone is not offering its equaliser right now. The film plays as it is.",
+                                color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, lineHeight = 17.sp,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                    }
                     Sheet.SERVERS -> {
                         SheetTitle("Servers, best first")
                         LazyColumn(Modifier.heightIn(max = 300.dp)) {
@@ -2912,6 +3093,26 @@ internal fun SheetSectionLabel(t: String) {
 
 /** An on/off row: the label, and a pill switch in the accent when on. */
 @Composable
+/** One radio row of a sheet page: the label, and a check in the brand red when picked. */
+@Composable
+internal fun SheetRadioRow(label: String, chosen: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (chosen) Color.White else Color.White.copy(alpha = 0.75f),
+            fontSize = 14.sp,
+            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        if (chosen) IconCheck(18.dp, MhRed)
+    }
+}
+
 internal fun SheetToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
