@@ -274,10 +274,13 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
         if (list.isEmpty() && Lib.isLib(request.card.id)) {
             list = runCatching { Api.libMore(request.card.id) }.getOrNull().orEmpty()
         }
-        if (list.isEmpty() && !request.card.mbId.isNullOrBlank() && d != null) {
+        // (mbId is a public property from core's Card, so the compiler will not smart-cast
+        // request.card.mbId after the null check — capture it in a local first.)
+        val mbId = request.card.mbId
+        if (list.isEmpty() && !mbId.isNullOrBlank() && d != null) {
             val hits = runCatching {
                 MovieBoxClient.moreLikeThis(
-                    subjectId = request.card.mbId, type = request.card.type, genres = d.genres,
+                    subjectId = mbId, type = request.card.type, genres = d.genres,
                     country = d.countries.firstOrNull(), title = request.card.title,
                 )
             }.getOrNull().orEmpty()
