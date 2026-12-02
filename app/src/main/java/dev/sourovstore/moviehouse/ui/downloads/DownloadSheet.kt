@@ -26,8 +26,6 @@ import dev.sourovstore.moviehouse.ui.common.IconDownload
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
 import dev.sourovstore.moviehouse.data.EditionTitle
 import dev.sourovstore.moviehouse.data.MbRegistry
@@ -438,9 +436,9 @@ fun DownloadSheet(
     }
 
     /*
-     * NEVER INSIDE THE PiP WINDOW (found in the lab, 2026-09-30). The sheet is a Dialog, i.e. its
-     * own window on the watch page's activity; when that page shrank into picture-in-picture the
-     * dialog shrank with it and the floating window showed the Download sheet instead of the
+     * NEVER INSIDE THE PiP WINDOW (found in the lab, 2026-09-30). The sheet is drawn in the
+     * watch page itself; when that page shrank into picture-in-picture the sheet shrank with
+     * it and the floating window showed the Download sheet instead of the
      * film. While the page floats the sheet is simply not drawn; its choices are kept, and it
      * is back as it was when the window is opened full size again.
      */
@@ -451,20 +449,38 @@ fun DownloadSheet(
     }
     if (floatingPage) return
 
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    // Docked: the sheet begins exactly where the video ends and reaches the bottom
-                    // of the screen. The list inside it scrolls; the picture is never covered.
-                    .padding(top = dockTop)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .background(SheetBg)
-                    .padding(horizontal = 18.dp)
-                    .padding(top = 16.dp, bottom = 12.dp)
-            ) {
+    /*
+     * IN THE PAGE, NOT IN A DIALOG (owner, 2026-12-02)
+     * -------------------------------------------------------------------------
+     * His recording of our own app: opening Download darkened the whole screen, the playing
+     * video included — while in the reference app the sheet leaves the player completely
+     * untouched, and it arrives the same way whether it holds one option or many. The dim was
+     * the Dialog's own: a Dialog is a separate window, and its scrim covers everything behind
+     * it, the picture included. The language picker on this same page is not a Dialog — its
+     * scrim starts where the player ends — which is why the picture stayed bright there.
+     *
+     * So the sheet is drawn in the page, exactly like the pickers: the scrim exists only below
+     * the player's bottom edge, a tap on it closes, and the panel's place and size come from
+     * [dockTop] alone — never from how much content the sheet happens to hold.
+     */
+    androidx.activity.compose.BackHandler {
+        if (picker != null) picker = null else close()
+    }
+    Box(
+        Modifier.fillMaxSize().padding(top = dockTop).background(Color.Black.copy(alpha = 0.55f))
+            .clickable { close() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .background(SheetBg)
+                .clickable(enabled = false) { }
+                .padding(horizontal = 18.dp)
+                .padding(top = 16.dp, bottom = 12.dp)
+        ) {
                 when (picker) {
                     Picker.SUBTITLES -> SubtitlePickList(
                         options = subOptions.orEmpty().map { langBase(it.language) to subtitleLanguageName(it.language) },
@@ -573,7 +589,6 @@ fun DownloadSheet(
                         },
                     )
                 }
-            }
         }
     }
 }

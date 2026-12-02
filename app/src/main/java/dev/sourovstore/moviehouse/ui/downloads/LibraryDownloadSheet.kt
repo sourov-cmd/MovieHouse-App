@@ -23,8 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.PlaySource
@@ -86,14 +84,26 @@ fun LibraryDownloadSheet(
         loading = false
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth().fillMaxHeight().padding(top = dockTop)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .background(Color(0xFF141519))
-                    .padding(horizontal = 18.dp).padding(top = 16.dp, bottom = 12.dp)
-            ) {
+    /*
+     * IN THE PAGE, NOT IN A DIALOG (owner, 2026-12-02) — the same change as the catalogue
+     * DownloadSheet, for the same measured reason: a Dialog's own dim covers the whole screen,
+     * the playing video included, while the reference app's sheet leaves the player completely
+     * untouched. The scrim here exists only below the player's bottom edge ([dockTop]); a tap
+     * on it closes, and the panel's place and size never depend on how many files it holds.
+     */
+    androidx.activity.compose.BackHandler { onClose() }
+    Box(
+        Modifier.fillMaxSize().padding(top = dockTop).background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onClose() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().fillMaxHeight()
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .background(Color(0xFF141519))
+                .clickable(enabled = false) { }
+                .padding(horizontal = 18.dp).padding(top = 16.dp, bottom = 12.dp)
+        ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Download", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -162,7 +172,6 @@ fun LibraryDownloadSheet(
                         Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp)
                     }
                 }
-            }
         }
     }
 }
