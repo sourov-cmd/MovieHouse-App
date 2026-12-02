@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, EPISODES }
+private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, SUBTITLE_STYLE, EPISODES }
 
 
 /**
@@ -253,8 +253,16 @@ fun PlayerScreen(
      * subDelayMs > 0 shows captions later, < 0 earlier; kept for this film while it is open.
      * With a shift, captions are drawn from the file's own cues at (position − shift), so the
      * film never reloads for it.
+     *
+     * KEPT PER EPISODE (owner design round, 2026-12-02): the shift is read back from
+     * [SubtitleDelays] when the episode opens and written the moment it changes, so
+     * closing the film no longer throws the viewer's correction away. Picking a new
+     * file from the phone still resets it below — a different file, a different timing.
      */
-    var subDelayMs by remember(type, id, season, episode) { mutableLongStateOf(0L) }
+    var subDelayMs by remember(type, id, season, episode) {
+        mutableLongStateOf(SubtitleDelays.get(context, picksKey))
+    }
+    LaunchedEffect(subDelayMs) { SubtitleDelays.put(context, picksKey, subDelayMs) }
 
     var seasonNow by remember(type, id) { mutableStateOf(season) }
     /**
@@ -1696,6 +1704,8 @@ fun PlayerScreen(
         when {
             // The caption search sits behind the subtitle list, so back goes there first.
             sheet == Sheet.SUBTITLE_GET -> sheet = Sheet.SUBTITLES
+            // The caption Appearance page sits behind the same list, the same way.
+            sheet == Sheet.SUBTITLE_STYLE -> sheet = Sheet.SUBTITLES
             sheet != Sheet.NONE -> sheet = Sheet.NONE
             locked -> locked = false
             else -> { handOver(); onBack() }
@@ -1858,14 +1868,20 @@ fun PlayerScreen(
 
         if (cueText.isNotEmpty()) {
             Box(Modifier.fillMaxSize().padding(bottom = if (controls) 96.dp else 34.dp), Alignment.BottomCenter) {
+                // The viewer's own caption look (Appearance page, 2026-12-02): their colour,
+                // their weight, and the background box only while they keep it on. One
+                // reading of Settings via [cueStyle], shared with the small picture.
+                val style = cueStyle()
                 Text(
                     cueText,
-                    color = Color.White,
-                    fontSize = if (Settings.subtitleSize == "Large") 20.sp else if (Settings.subtitleSize == "Small") 14.sp else 17.sp,
-                    fontWeight = FontWeight.Medium,
+                    color = style.color,
+                    fontSize = fullscreenCueSp(Settings.subtitleSize).sp,
+                    fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.55f))
+                    modifier = (if (style.bg) {
+                        Modifier.clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    } else Modifier)
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
@@ -2426,8 +2442,17 @@ fun PlayerScreen(
                         }
                         // Their app keeps a whole caption search behind this list and saves the
                         // file onto the phone; the owner asked for the same on 2026-09-18.
-                        SheetRow("Download subtitle", false) { sheet = Sheet.SUBTITLE_GET }
-                        SheetRow("Add from phone (.srt, .vtt, .ass)", false) {
+                        // These three DO things or GO somewhere, so they are action rows —
+                        // an icon in a ring and a chevron — never plain rows that could be
+                        // mistaken for one more language to tick (owner design round, 2026-12-02).
+                        Spacer(Modifier.height(6.dp))
+                        SheetActionRow("Appearance", "Colour, size and background", { IconEye(18.dp, Color.White) }) {
+                            sheet = Sheet.SUBTITLE_STYLE
+                        }
+                        SheetActionRow("Download subtitle", "Search and save one for this title", { IconDownload(18.dp, Color.White) }) {
+                            sheet = Sheet.SUBTITLE_GET
+                        }
+                        SheetActionRow("Add from phone (.srt, .vtt, .ass)", "Use a subtitle file you already have", { IconPlus(18.dp, Color.White) }) {
                             sheet = Sheet.NONE
                             // Paused first: leaving for the file picker must not float the film
                             // into a PiP window (onUserLeaveHint floats only a playing film).
@@ -2462,6 +2487,108 @@ fun PlayerScreen(
                                 }
                             }
                         }
+                    }
+                    Sheet.SUBTITLE_STYLE -> {
+                        SheetPageTitle("Appearance") { sheet = Sheet.SUBTITLES }
+                        /*
+                         * LIVE PREVIEW (owner, 2026-12-02): a stand-in frame, and on it a
+                         * caption drawn exactly as the film draws it. Every control on this
+                         * page writes Settings the moment it is touched, and Settings is
+                         * state — so this line, and the real captions behind the panel,
+                         * change while the viewer is still deciding. Nothing here is a
+                         * draft that needs an Apply button.
+                         */
+                        val style = cueStyle()
+                        Box(
+                            Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF20303F), Color(0xFF07090C))
+                                    )
+                                ),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Text(
+                                "This is how your subtitles look",
+                                color = style.color,
+                                fontSize = fullscreenCueSp(Settings.subtitleSize).sp,
+                                fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(bottom = 12.dp)
+                                    .then(
+                                        if (style.bg) Modifier.clip(RoundedCornerShape(4.dp))
+                                            .background(Color.Black.copy(alpha = 0.55f))
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                        SheetSectionLabel("Size")
+                        for (s in listOf("Small", "Medium", "Large")) {
+                            SheetRow(s, Settings.subtitleSize == s) { Settings.updateSubtitleSize(s) }
+                        }
+                        SheetSectionLabel("Colour")
+                        val current = Settings.subtitleColor
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            for ((name, _) in SubtitleColors.PRESETS) {
+                                val (r, g, b) = SubtitleColors.rgbOf(name)
+                                Swatch(Color(r, g, b), current == name) { Settings.updateSubtitleColor(name) }
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            // The viewer's own mix: a wheel of hues. Tapping it keeps the
+                            // colour already on screen as the starting mix, so going custom
+                            // never jumps the captions to some other colour first.
+                            val custom = !SubtitleColors.isPreset(current)
+                            val (cr, cg, cb) = SubtitleColors.rgbOf(current)
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape)
+                                    .background(if (custom) MbAccent else Color.Transparent)
+                                    .clickable {
+                                        if (!custom) Settings.updateSubtitleColor(SubtitleColors.hexOf(cr, cg, cb))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier.size(26.dp).clip(CircleShape)
+                                        .background(
+                                            Brush.sweepGradient(
+                                                listOf(
+                                                    Color.Red, Color.Yellow, Color.Green,
+                                                    Color.Cyan, Color.Blue, Color.Magenta, Color.Red,
+                                                )
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(Modifier.size(11.dp).clip(CircleShape).background(Color(cr, cg, cb)))
+                                }
+                            }
+                        }
+                        if (!SubtitleColors.isPreset(current)) {
+                            val (r, g, b) = SubtitleColors.rgbOf(current)
+                            ColourSlider("R", r) { Settings.updateSubtitleColor(SubtitleColors.hexOf(it, g, b)) }
+                            ColourSlider("G", g) { Settings.updateSubtitleColor(SubtitleColors.hexOf(r, it, b)) }
+                            ColourSlider("B", b) { Settings.updateSubtitleColor(SubtitleColors.hexOf(r, g, it)) }
+                            Text(
+                                SubtitleColors.hexOf(r, g, b),
+                                color = MhTextSecondary, fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, top = 2.dp),
+                            )
+                        }
+                        SheetSectionLabel("Background and weight")
+                        SheetToggleRow("Background box", Settings.subtitleBg) {
+                            Settings.updateSubtitleBg(!Settings.subtitleBg)
+                        }
+                        SheetToggleRow("Bold text", Settings.subtitleBold) {
+                            Settings.updateSubtitleBold(!Settings.subtitleBold)
+                        }
+                        Text(
+                            "Kept for every film, on the big picture and the small one alike.",
+                            color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                     Sheet.SUBTITLE_GET -> {
                         // Their app searches the moment the page opens and again on every chip.
@@ -2718,6 +2845,131 @@ internal fun SheetTitle(t: String) {
         Text(t, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+    }
+}
+
+/**
+ * A sub-page's title: a back arrow, the name, the hairline (owner design round,
+ * 2026-12-02). Pages inside a sheet step back one level, the way folders do —
+ * the arrow here and the system Back button land in the same place.
+ */
+@Composable
+internal fun SheetPageTitle(t: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).clickable { onBack() },
+                contentAlignment = Alignment.Center,
+            ) { IconBack(17.dp) }
+            Spacer(Modifier.width(8.dp))
+            Text(t, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+    }
+}
+
+/**
+ * An ACTION row of a sheet (owner design round, 2026-12-02): it goes somewhere or
+ * does something, rather than being one choice among many. An icon in a ring, the
+ * label, a one-line hint of what it does, and a chevron — never the plain text and
+ * tick of a choice row, so the two can never be mistaken for each other.
+ */
+@Composable
+internal fun SheetActionRow(
+    label: String,
+    hint: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Color.White.copy(alpha = 0.92f), fontSize = 15.sp, maxLines = 1)
+            Text(hint, color = MhTextSecondary, fontSize = 11.sp, maxLines = 1)
+        }
+        IconChevron(16.dp, MhTextSecondary)
+    }
+}
+
+/** A small dim heading between groups on a sheet page. */
+@Composable
+internal fun SheetSectionLabel(t: String) {
+    Text(
+        t, color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp),
+    )
+}
+
+/** An on/off row: the label, and a pill switch in the accent when on. */
+@Composable
+internal fun SheetToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label, color = Color.White.copy(alpha = 0.92f), fontSize = 15.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.width(42.dp).height(24.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (on) MbAccent else Color.White.copy(alpha = 0.18f))
+                .padding(3.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(Color.White))
+        }
+    }
+}
+
+/** One colour of the Appearance page: a filled disc, ringed in the accent while it is the pick. */
+@Composable
+private fun Swatch(color: Color, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(CircleShape)
+            .background(if (on) MbAccent else Color.Transparent)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(26.dp).clip(CircleShape).background(color))
+    }
+}
+
+/** One channel of the custom colour mix: a letter, a slider, the number. */
+@Composable
+private fun ColourSlider(label: String, value: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.width(16.dp))
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toInt().coerceIn(0, 255)) },
+            valueRange = 0f..255f,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = MbAccent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            value.toString(), color = Color.White, fontSize = 12.sp,
+            textAlign = TextAlign.End, modifier = Modifier.width(28.dp),
+        )
     }
 }
 

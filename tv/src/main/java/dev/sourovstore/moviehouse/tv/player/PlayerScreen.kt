@@ -62,6 +62,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.SubtitleColors
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.MhButton
 import dev.sourovstore.moviehouse.tv.ui.PlayRequest
@@ -255,6 +256,25 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
             // as on the big apps; they sat behind the buttons (lab TV, 2026-10-02).
             update = {
                 it.resizeMode = resizeOf(picture)
+                // The viewer's caption look reaches the TV too (owner design round,
+                // 2026-12-02): the same Settings the phone's Appearance page writes —
+                // colour, background box, bold, size — applied to the player's own
+                // caption view on every recomposition, so a change made on either
+                // screen is the same change on the other.
+                it.subtitleView?.apply {
+                    val (r, g, b) = SubtitleColors.rgbOf(Settings.subtitleColor)
+                    setStyle(CaptionStyleCompat(
+                        android.graphics.Color.rgb(r, g, b),
+                        if (Settings.subtitleBg) android.graphics.Color.argb(140, 0, 0, 0)
+                        else android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                        android.graphics.Color.BLACK,
+                        if (Settings.subtitleBold) android.graphics.Typeface.DEFAULT_BOLD else null,
+                    ))
+                    setFractionalTextSize(when (Settings.subtitleSize) {
+                        "Small" -> 0.045f; "Large" -> 0.07f; else -> 0.056f
+                    })
+                }
                 // Moved, not padded: WebVTT cues carry their own line and ignore the padding.
                 val lift = if (controls) 0.16f else if (seekFlashAt > 0L || pb.phase == TvPlayback.Phase.PAUSED) 0.12f else 0f
                 it.subtitleView?.let { sv -> sv.translationY = -it.height * lift }

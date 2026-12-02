@@ -879,24 +879,32 @@ internal fun inlineCueSp(setting: String): Int = when (setting) {
     else -> 12
 }
 
-/** The app player's current caption, bottom-centred, white with a shadow, at [sizeSp]. */
+/** The app player's current caption, bottom-centred, at [sizeSp], in the viewer's own look. */
 @Composable
 private fun HostCue(sizeSp: Int, modifier: Modifier) {
     val cue = PlaybackHost.cueText
     if (cue.isEmpty()) return
+    // The same caption look as the full screen (Appearance page, 2026-12-02), read from
+    // the same place: [cueStyle]. The shadow stays — on the small picture it is what
+    // keeps a caption readable when the viewer has the background box off.
+    val style = cueStyle()
     Box(modifier, Alignment.BottomCenter) {
         Text(
             cue,
-            color = Color.White,
+            color = style.color,
             fontSize = sizeSp.sp,
             lineHeight = (sizeSp + 3).sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 3,
             style = androidx.compose.ui.text.TextStyle(
                 shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 2f), 6f),
             ),
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = (if (style.bg) {
+                Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            } else Modifier.padding(horizontal = 12.dp)),
         )
     }
 }

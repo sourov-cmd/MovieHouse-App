@@ -60,6 +60,9 @@ object Settings {
         // worth one second of loading to anybody.
         subtitleLanguage = sp.getString(K_SUBS, "Off") ?: "Off"
         subtitleSize = sp.getString(K_SUBSIZE, "Medium") ?: "Medium"
+        subtitleColor = sp.getString(K_SUBCOLOR, "White") ?: "White"
+        subtitleBg = sp.getBoolean(K_SUBBG, true)
+        subtitleBold = sp.getBoolean(K_SUBBOLD, false)
         background = sp.getBoolean(K_BG, false)
         pip = sp.getBoolean(K_PIP, true)
         notifyNewEpisodes = sp.getBoolean(K_NEWEP, true)
@@ -95,6 +98,9 @@ object Settings {
     private const val K_FILLSCREEN2 = "fill_screen_v2"
     private const val K_SUBS = "subtitle_language"
     private const val K_SUBSIZE = "subtitle_size"
+    private const val K_SUBCOLOR = "subtitle_color"
+    private const val K_SUBBG = "subtitle_bg"
+    private const val K_SUBBOLD = "subtitle_bold"
     private const val K_BG = "background_play"
     private const val K_PIP = "pip"
     private const val K_PIPW = "pip_w_dp"
@@ -184,6 +190,18 @@ object Settings {
     var fillScreen by mutableStateOf(false); private set
     var subtitleLanguage by mutableStateOf("Off"); private set
     var subtitleSize by mutableStateOf("Medium"); private set
+    /**
+     * How the captions LOOK, chosen in the player's subtitle Appearance page (owner
+     * design round, 2026-12-02: preset colours PLUS a custom colour, a background box
+     * and a bold switch, all with a live preview — and, like every setting here, kept:
+     * what the viewer turns on is remembered, never reset by leaving the film).
+     * [subtitleColor] holds a preset name from [SubtitleColors.PRESETS] or a custom
+     * "#RRGGBB". The background box defaults ON because the full screen has always
+     * drawn one; the switch lets the viewer take it off.
+     */
+    var subtitleColor by mutableStateOf("White"); private set
+    var subtitleBg by mutableStateOf(true); private set
+    var subtitleBold by mutableStateOf(false); private set
     var background by mutableStateOf(false); private set
     var pip by mutableStateOf(true); private set
     var notifyNewEpisodes by mutableStateOf(true); private set
@@ -240,6 +258,9 @@ object Settings {
     fun updateFillScreen(v: Boolean) { fillScreen = v; put(K_FILLSCREEN2, v) }
     fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
     fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
+    fun updateSubtitleColor(v: String) { subtitleColor = v; put(K_SUBCOLOR, v) }
+    fun updateSubtitleBg(v: Boolean) { subtitleBg = v; put(K_SUBBG, v) }
+    fun updateSubtitleBold(v: Boolean) { subtitleBold = v; put(K_SUBBOLD, v) }
     fun updateBackground(v: Boolean) { background = v; put(K_BG, v) }
     fun updatePip(v: Boolean) { pip = v; put(K_PIP, v) }
 
