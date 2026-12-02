@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.HistoryEntry
 import dev.sourovstore.moviehouse.ui.common.IconShare
+import dev.sourovstore.moviehouse.ui.common.IconThumbUp
 import dev.sourovstore.moviehouse.data.Site
 import dev.sourovstore.moviehouse.data.SiteDocs
 import dev.sourovstore.moviehouse.ui.common.Glyph
