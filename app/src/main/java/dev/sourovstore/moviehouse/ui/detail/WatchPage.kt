@@ -243,6 +243,67 @@ internal fun PickSheet(
 }
 
 /**
+ * The docked shell with room for real rows instead of a pick list: [PickSheet]'s exact
+ * geometry — the scrim starts at [dockTop] so the playing picture is never covered or
+ * dimmed, and the panel fills the whole docked area at ONE fixed measure — carrying
+ * whatever content the caller lays out (the Settings sheet's pages, 2026-12-02). A
+ * sub-page passes [onBack] and gets a back arrow beside the title; the close cross
+ * always closes the whole sheet.
+ */
+@Composable
+internal fun DockSheet(
+    title: String,
+    onClose: () -> Unit,
+    dockTop: Dp = 0.dp,
+    onBack: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(
+        Modifier.fillMaxSize().padding(top = dockTop).background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onClose() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(Color(0xFF17171A))
+                .clickable(enabled = false) { }
+                .padding(bottom = 26.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    Box(
+                        Modifier.size(30.dp).clickable { onBack() },
+                        contentAlignment = Alignment.Center,
+                    ) { IconBack(16.dp, Color(0xFFBDBDBD)) }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.size(30.dp).clickable { onClose() },
+                    contentAlignment = Alignment.Center,
+                ) { IconClose(15.dp, Color(0xFFBDBDBD)) }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
  * **Resources**: what the library actually holds for this title, and nothing else.
  *
  * There are no per-episode stills or episode names at the origin (`season-info` answers
@@ -334,7 +395,7 @@ internal fun ResourcesBlock(
 }
 
 /** Which sheet the watch page has open. */
-internal enum class WatchSheet { AUDIO, SEASON }
+internal enum class WatchSheet { AUDIO, SEASON, SETTINGS }
 
 @Composable
 private fun EpisodeChip(label: String, on: Boolean, onClick: () -> Unit) {

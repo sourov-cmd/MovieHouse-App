@@ -32,8 +32,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
+import dev.sourovstore.moviehouse.ui.player.BackgroundPlay
 import dev.sourovstore.moviehouse.ui.player.InlineStage
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
+import dev.sourovstore.moviehouse.ui.player.SPEED_STEPS
+import dev.sourovstore.moviehouse.ui.player.speedRowLabel
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.player.pageMayAutoPlay
 import dev.sourovstore.moviehouse.ui.player.adoptsRunningStream
@@ -83,6 +86,8 @@ fun DetailScreen(
      */
     mbCard: Card? = null,
     onBack: () -> Unit,
+    /** The rationed feedback asking's door (2026-12-02): opens the Feedback screen. */
+    onFeedback: () -> Unit = {},
     /** "View downloads": the host activity takes the viewer to the shelf (see WatchActivity.showDownloads). */
     onViewDownloads: () -> Unit = { DownloadNav.openShelf = true },
     onOpen: (Card) -> Unit,
@@ -153,6 +158,42 @@ fun DetailScreen(
      */
     /** Which of their sheets is open: the audio edition, or the season. */
     var sheet by remember(type, id) { mutableStateOf<WatchSheet?>(null) }
+    /** The small picture's Settings sheet page: 0 main, 1 speed, 2 sleep, 3 equaliser. */
+    var settingsPage by remember(type, id) { mutableStateOf(0) }
+    // The rationed feedback asking (2026-12-02): leaving this page after a real
+    // watch — three minutes with the picture playing — is the one moment the app
+    // asks. The first time, then at most once a month (Settings.feedbackPromptAt);
+    // the asking itself stamps the time, so even closing the ask starts the month.
+    var stageSince by remember(type, id) { mutableLongStateOf(0L) }
+    var feedbackAsk by remember(type, id) { mutableStateOf(false) }
+    LaunchedEffect(PlaybackHost.playing) {
+        if (PlaybackHost.playing && stageSince == 0L) stageSince = System.currentTimeMillis()
+    }
+    val leavePage: () -> Unit = {
+        val last = Settings.feedbackPromptAt
+        val due = last == 0L || System.currentTimeMillis() - last > 30L * 24 * 3600 * 1000
+        if (due && stageSince > 0L && System.currentTimeMillis() - stageSince > 3 * 60 * 1000L) {
+            Settings.updateFeedbackPromptAt(System.currentTimeMillis())
+            feedbackAsk = true
+        } else {
+            onBack()
+        }
+    }
+    val sheetContext = androidx.compose.ui.platform.LocalContext.current
+    // The sleep timer's clock, watched here too (its state is PlaybackHost's, shared
+    // with the full screen): at the deadline the page's picture pauses where it is.
+    // Whichever screen is alive when the deadline lands does the pausing and clears
+    // it, so the other screen's watch simply finds nothing left to do.
+    LaunchedEffect(PlaybackHost.sleepDeadline) {
+        if (PlaybackHost.sleepDeadline <= 0L) return@LaunchedEffect
+        val wait = PlaybackHost.sleepDeadline - System.currentTimeMillis()
+        if (wait > 0L) kotlinx.coroutines.delay(wait)
+        if (PlaybackHost.sleepDeadline > 0L) {
+            PlaybackHost.player(sheetContext).pause()
+            PlaybackHost.sleepDeadline = 0L
+            PlaybackHost.sleepMins = 0
+        }
+    }
     var trailer by remember(type, id) { mutableStateOf<String?>(null) }
     /** Everything the old page shouted — description, cast, crew, trailers — behind `Info ›`. */
     var infoOpen by remember(type, id) { mutableStateOf(false) }
@@ -405,7 +446,7 @@ fun DetailScreen(
             if (error == null) CircularProgressIndicator(color = MhRed)
             else Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
         }
-        Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
+        Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(leavePage) }
         return
     }
 
@@ -771,6 +812,38 @@ fun DetailScreen(
     }
 
     Box(Modifier.fillMaxSize().background(WatchSurface)) {
+        // Ambient glow (2026-12-02): the title's own poster colours washed softly
+        // onto the page around the picture — its BlurHash, the same preview its
+        // cards draw — bleeding a little way past the picture and fading into the
+        // surface before the words begin. A title that published no hash draws
+        // nothing, exactly as its card draws no preview. (The stage's own flat
+        // background steps aside while this is on, below.)
+        if (Settings.ambient && !comingSoon) {
+            blurPainter(mbCard?.blur)?.let { wash ->
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .height(playerBottomDp.dp + 170.dp)
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = wash,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        alpha = 0.45f,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.55f to Color.Transparent,
+                                    1f to WatchSurface,
+                                )
+                            )
+                        )
+                    )
+                }
+            }
+        }
         Column(Modifier.fillMaxSize()) {
             // The picture, pinned. Everything else scrolls under it.
             if (comingSoon) {
@@ -778,7 +851,10 @@ fun DetailScreen(
             } else {
                 Box(
                     Modifier
-                        .background(dev.sourovstore.moviehouse.ui.theme.MhPage)
+                        .background(
+                            if (Settings.ambient) Color.Transparent
+                            else dev.sourovstore.moviehouse.ui.theme.MhPage
+                        )
                         .padding(top = topInset)
                         .onGloballyPositioned { c ->
                             val b = c.boundsInWindow().bottom
@@ -820,7 +896,8 @@ fun DetailScreen(
                             )
                             onFullscreen(d, snNow, epNow)
                         },
-                        onBack = onBack,
+                        onBack = leavePage,
+                        onSettings = { settingsPage = 0; sheet = WatchSheet.SETTINGS },
                     )
                     }
                 }
@@ -1016,7 +1093,7 @@ fun DetailScreen(
         }
         // On a Coming Soon page there is no player to put a back arrow over.
         if (comingSoon) {
-            Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(onBack) }
+            Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(leavePage) }
         }
 
         // Always in reach, the way the reference app has it.
@@ -1079,11 +1156,195 @@ fun DetailScreen(
                     dockTop = sheetDockTop,
                 )
             }
+            WatchSheet.SETTINGS -> {
+                // The small picture's own Settings (owner design round, 2026-12-02):
+                // the comfort options, driven through the same shared state the full
+                // screen uses — PlaybackHost for the timer and the equaliser, Settings
+                // for everything kept — so a pick made here is the pick the full
+                // screen finds, never a second copy of it. Quality, Audio and
+                // Subtitles keep their homes in the full player's menus, one expand
+                // away: their pick machinery is the full player's own, and a second,
+                // divergent copy of it on this page is how the two screens would
+                // start disagreeing about what is playing.
+                when (settingsPage) {
+                    1 -> DockSheet(
+                        title = "Playback speed",
+                        onClose = { sheet = null },
+                        onBack = { settingsPage = 0 },
+                        dockTop = sheetDockTop,
+                    ) {
+                        SPEED_STEPS.forEach { v ->
+                            WatchRadioRow(speedRowLabel(v), Settings.playbackSpeed == v) {
+                                Settings.updatePlaybackSpeed(v)
+                                PlaybackHost.player(sheetContext).setPlaybackSpeed(v)
+                                settingsPage = 0
+                            }
+                        }
+                    }
+                    2 -> DockSheet(
+                        title = "Sleep timer",
+                        onClose = { sheet = null },
+                        onBack = { settingsPage = 0 },
+                        dockTop = sheetDockTop,
+                    ) {
+                        WatchRadioRow("Off", !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline <= 0L) {
+                            PlaybackHost.sleepDeadline = 0L; PlaybackHost.sleepMins = 0; PlaybackHost.sleepAtEnd = false
+                            settingsPage = 0
+                        }
+                        listOf(15, 30, 60).forEach { mins ->
+                            WatchRadioRow(
+                                "$mins minutes",
+                                !PlaybackHost.sleepAtEnd && PlaybackHost.sleepMins == mins && PlaybackHost.sleepDeadline > 0L,
+                            ) {
+                                PlaybackHost.sleepMins = mins
+                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + mins * 60000L
+                                PlaybackHost.sleepAtEnd = false
+                                settingsPage = 0
+                            }
+                        }
+                        WatchRadioRow(
+                            if (isTv) "At the end of this episode" else "At the end of this movie",
+                            PlaybackHost.sleepAtEnd,
+                        ) {
+                            PlaybackHost.sleepAtEnd = true; PlaybackHost.sleepDeadline = 0L; PlaybackHost.sleepMins = 0
+                            settingsPage = 0
+                        }
+                    }
+                    3 -> DockSheet(
+                        title = "Equaliser",
+                        onClose = { sheet = null },
+                        onBack = { settingsPage = 0 },
+                        dockTop = sheetDockTop,
+                    ) {
+                        val names = remember { PlaybackHost.eqPresetNames() }
+                        WatchRadioRow("Off", Settings.eqPreset < 0) {
+                            Settings.updateEqPreset(-1); PlaybackHost.applyEq(); settingsPage = 0
+                        }
+                        names.forEachIndexed { i, name ->
+                            WatchRadioRow(name, Settings.eqPreset == i) {
+                                Settings.updateEqPreset(i); PlaybackHost.applyEq(); settingsPage = 0
+                            }
+                        }
+                        if (names.isEmpty()) {
+                            Text(
+                                "This phone is not offering its equaliser right now. The film plays as it is.",
+                                color = MhTextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                    }
+                    else -> DockSheet(
+                        title = "Settings",
+                        onClose = { sheet = null },
+                        dockTop = sheetDockTop,
+                    ) {
+                        WatchSettingsRow("Playback speed", speedRowLabel(Settings.playbackSpeed)) { settingsPage = 1 }
+                        WatchSettingsRow(
+                            "Sleep timer",
+                            when {
+                                PlaybackHost.sleepAtEnd -> if (isTv) "End of episode" else "End of movie"
+                                PlaybackHost.sleepDeadline > 0L -> "About " +
+                                    ((PlaybackHost.sleepDeadline - System.currentTimeMillis()) / 60000L).coerceAtLeast(1L) + " min left"
+                                else -> "Off"
+                            },
+                        ) { settingsPage = 2 }
+                        WatchSettingsRow("Equaliser", if (Settings.eqPreset >= 0) "On" else "Off") { settingsPage = 3 }
+                        WatchToggleRow("Night mode", Settings.nightMode) {
+                            Settings.updateNightMode(!Settings.nightMode)
+                        }
+                        WatchToggleRow("Ambient glow", Settings.ambient) {
+                            Settings.updateAmbient(!Settings.ambient)
+                        }
+                        WatchToggleRow("Background play", Settings.background) {
+                            val v = !Settings.background
+                            Settings.updateBackground(v)
+                            BackgroundPlay.onSwitch(sheetContext, v)
+                        }
+                    }
+                }
+            }
             null -> {}
         }
 
         trailer?.let { url ->
             TrailerPlayer(youtubeUrl = url, onClose = { trailer = null })
+        }
+
+        // The rationed ask itself (see leavePage): an invitation, never a wall —
+        // "Not now" and a tap outside both simply finish the leaving.
+        if (feedbackAsk) {
+            AlertDialog(
+                onDismissRequest = { feedbackAsk = false; onBack() },
+                containerColor = Color(0xFF1C1D22),
+                title = { Text("How was it?", color = Color.White, fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "Tell us how MovieHouse is doing — what worked, what did not. It goes straight to the team.",
+                        color = MhTextSecondary, fontSize = 14.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { feedbackAsk = false; onFeedback() }) {
+                        Text("Give feedback", color = MhRed, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { feedbackAsk = false; onBack() }) {
+                        Text("Not now", color = Color.White)
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** A Settings sheet row that opens a sub-page: the name, its current value, a caret. */
+@Composable
+private fun WatchSettingsRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(value, color = MhTextSecondary, fontSize = 13.sp)
+        Spacer(Modifier.width(6.dp))
+        IconChevron(15.dp, MhTextSecondary)
+    }
+}
+
+/** A Settings sub-page's radio row: the label, and a check in the brand red when picked. */
+@Composable
+private fun WatchRadioRow(label: String, chosen: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (chosen) Color.White else Color(0xFFD8D8D8),
+            fontSize = 15.sp,
+            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        if (chosen) IconCheck(18.dp, MhRed)
+    }
+}
+
+/** A Settings sheet's switch row, drawn the same way the full screen draws its own. */
+@Composable
+private fun WatchToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.width(42.dp).height(24.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (on) MbAccent else Color.White.copy(alpha = 0.18f))
+                .padding(3.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(Color.White))
         }
     }
 }
