@@ -1533,6 +1533,19 @@ fun PlayerScreen(
     }
 
     /*
+     * SHEETS DO NOT RIDE INTO THE WINDOW (owner, 2026-12-02)
+     * -------------------------------------------------------------------------
+     * His report: an option open in the player when PiP starts stays on top of the floating
+     * window and covers it. The Live player has closed its sheets at the float since
+     * 2026-11-26; this player never got the same rule — its sheet is drawn whenever
+     * `sheet != Sheet.NONE`, with no regard for the window. The float closes the sheet; it
+     * is still there to open again when the player comes back.
+     */
+    LaunchedEffect(Pip.active) {
+        if (Pip.active && sheet != Sheet.NONE) sheet = Sheet.NONE
+    }
+
+    /*
      * THE PICTURE CAP — AND THE CAP NOBODY ASKED FOR (owner, 2026-09-18)
      * -------------------------------------------------------------------------
      * *“এখানে দেখেন সার্ভারে দেখাচ্ছে 1080p যেটা দিয়ে চালু হয়েছে সেটা ছিলো 1080p কিন্তু আমাদের
