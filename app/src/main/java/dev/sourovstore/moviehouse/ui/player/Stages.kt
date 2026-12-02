@@ -346,12 +346,24 @@ fun InlineStage(
                     }
                 }
                 if (onSettings != null) {
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp)
-                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.42f))
-                            .clickable { onSettings() },
-                        contentAlignment = Alignment.Center,
-                    ) { IconGear(17.dp) }
+                    // The small player's top-right corner (the owner's word, 2026-12-02):
+                    // Cast and Settings, side by side, and nothing else.
+                    Row(
+                        Modifier.align(Alignment.TopEnd).padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.42f)),
+                            contentAlignment = Alignment.Center,
+                        ) { CastButton(size = 30.dp) }
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .clickable { onSettings() },
+                            contentAlignment = Alignment.Center,
+                        ) { IconGear(17.dp) }
+                    }
                 }
                 InlineControlBar(
                     playing = playing,

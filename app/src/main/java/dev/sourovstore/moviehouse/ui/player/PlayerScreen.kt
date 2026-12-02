@@ -236,6 +236,10 @@ fun PlayerScreen(
     // Their panel opens on the title exactly as their app names it, tag included
     // ("Awarapan 2 [Hindi]"), because that is the query their list is built from.
     var subQuery by remember(type, id) { mutableStateOf(titleHint.trim()) }
+    // Cast shows this title's name on the big screen; the bridge reads it at connect.
+    LaunchedEffect(titleHint, playingEdition) {
+        CastBridge.displayTitle = headerTitle(titleHint, playingEdition)
+    }
     var subFound by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     var subSearching by remember { mutableStateOf(false) }
     var subLang by remember { mutableStateOf(OpenSubs.defaultLang(Settings.subtitleLanguage)) }
@@ -2171,6 +2175,14 @@ fun PlayerScreen(
                         fitNote = fitLabel(fit)
                         fitNoteSeq += 1
                     }) { IconFit(19.dp) }
+                    // Cast (2026-12-02): the same title on the big screen across the
+                    // room — the corner the owner reserved for Cast + PiP.
+                    Box(
+                        Modifier.padding(start = 6.dp).size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) { CastButton(size = 22.dp) }
                     // The floating window, which the Settings switch has promised since
                     // 1.1.x and nothing implemented until now — see Pip.
                     if (Settings.pip && Pip.supported(context)) {
