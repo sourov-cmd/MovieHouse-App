@@ -29,6 +29,7 @@ import dev.sourovstore.moviehouse.account.MhButton
 import dev.sourovstore.moviehouse.account.MhField
 import dev.sourovstore.moviehouse.account.MhPasswordField
 import dev.sourovstore.moviehouse.data.Api
+import dev.sourovstore.moviehouse.ui.common.IconStar
 import dev.sourovstore.moviehouse.data.MbImg
 import dev.sourovstore.moviehouse.data.TitleRequest
 import dev.sourovstore.moviehouse.ui.theme.*
@@ -1038,10 +1039,14 @@ private fun FeedbackTab(bottomInset: Dp) {
                     }
                     if (f.rating > 0) {
                         Spacer(Modifier.width(9.dp))
-                        Text(
-                            "★".repeat(f.rating) + "☆".repeat(5 - f.rating),
-                            color = Color(0xFFF5C518), fontSize = 12.sp,
-                        )
+                        Row {
+                            for (i in 1..5) {
+                                IconStar(
+                                    11.dp,
+                                    if (i <= f.rating) Color(0xFFF5C518) else Color(0xFF55565C),
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
