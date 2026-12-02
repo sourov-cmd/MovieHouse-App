@@ -236,10 +236,6 @@ fun PlayerScreen(
     // Their panel opens on the title exactly as their app names it, tag included
     // ("Awarapan 2 [Hindi]"), because that is the query their list is built from.
     var subQuery by remember(type, id) { mutableStateOf(titleHint.trim()) }
-    // Cast shows this title's name on the big screen; the bridge reads it at connect.
-    LaunchedEffect(titleHint, playingEdition) {
-        CastBridge.displayTitle = headerTitle(titleHint, playingEdition)
-    }
     var subFound by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     var subSearching by remember { mutableStateOf(false) }
     var subLang by remember { mutableStateOf(OpenSubs.defaultLang(Settings.subtitleLanguage)) }
@@ -356,6 +352,11 @@ fun PlayerScreen(
         val url = chosen?.url ?: return@LaunchedEffect
         if (url == tapChosenUrl) return@LaunchedEffect
         editionLanguage(chosen?.label)?.let { playingEdition = it }
+    }
+    // Cast shows this title's name on the big screen; the bridge reads it at connect.
+    // (Here, below playingEdition's own declaration — it cannot be read above it.)
+    LaunchedEffect(titleHint, playingEdition) {
+        CastBridge.displayTitle = headerTitle(titleHint, playingEdition)
     }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.

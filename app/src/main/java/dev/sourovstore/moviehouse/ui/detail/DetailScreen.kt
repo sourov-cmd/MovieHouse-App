@@ -231,8 +231,9 @@ fun DetailScreen(
      */
     val comingSoon = mbCard?.comingSoon == true
     // Cast shows this title's name and art on the big screen; the bridge reads them.
-    LaunchedEffect(d.title, mbCard?.backdrop, mbCard?.poster) {
-        CastBridge.displayTitle = d.title
+    // (mbCard is the card in hand here — the loaded detail `d` arrives further down.)
+    LaunchedEffect(mbCard?.title, mbCard?.backdrop, mbCard?.poster) {
+        CastBridge.displayTitle = mbCard?.title ?: ""
         CastBridge.displayPoster = mbCard?.backdrop ?: mbCard?.posterHi ?: mbCard?.poster
     }
 

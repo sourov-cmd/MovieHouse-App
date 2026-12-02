@@ -4,7 +4,7 @@ import android.content.Context
 import com.google.android.gms.cast.framework.CastOptions
 import com.google.android.gms.cast.framework.OptionsProvider
 import com.google.android.gms.cast.framework.SessionProvider
-import com.google.android.gms.cast.framework.media.CastMediaControlIntent
+import com.google.android.gms.cast.CastMediaControlIntent
 
 /**
  * Cast setup (2026-12-02, the owner's word): the app casts to Google's Default Media
