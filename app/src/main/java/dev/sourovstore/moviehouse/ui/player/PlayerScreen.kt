@@ -3091,8 +3091,6 @@ internal fun SheetSectionLabel(t: String) {
     )
 }
 
-/** An on/off row: the label, and a pill switch in the accent when on. */
-@Composable
 /** One radio row of a sheet page: the label, and a check in the brand red when picked. */
 @Composable
 internal fun SheetRadioRow(label: String, chosen: Boolean, onClick: () -> Unit) {
@@ -3113,6 +3111,8 @@ internal fun SheetRadioRow(label: String, chosen: Boolean, onClick: () -> Unit) 
     }
 }
 
+/** An on/off row: the label, and a pill switch in the accent when on. */
+@Composable
 internal fun SheetToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
