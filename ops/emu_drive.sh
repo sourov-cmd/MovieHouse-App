@@ -262,6 +262,35 @@ adb logcat -d -s MHPERF 2>/dev/null | tail -80 > shots/11c-perf.txt
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
 sleep 4
 adb shell input keyevent 4
+# ── Film play probe (owner's phone crash, 2026-12-02) ────────────
+# His phone dies within a second of pressing Play on ANY movie/series
+# title (Library or MovieBox alike), while every walk so far only ever
+# exercised the Live players — the film Play path was never pressed in
+# CI. Go Home, open the Movies grid, open the first title, press Play
+# on its page, and check the process after each step; a death leaves
+# the FATAL EXCEPTION stack in shots/ for diagnosis.
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+sleep 5
+tap_text "Movies" || true
+sleep 4
+shot 11d-movies-grid; dump 11d-movies-grid
+tap_first_below 350 || tap_xy 270 800
+sleep 6
+shot 11e-title-page; dump 11e-title-page
+alive || crashdump 11e-crash
+# Press Play: the page's own play control first (text/content-desc),
+# else the centre of the stage area at the top of the page.
+tap_text "Play" || tap_xy 540 450
+sleep 5
+shot 11f-play-pressed; dump 11f-play-pressed
+alive || crashdump 11f-play-crash
+sleep 10
+shot 11g-play-settled; dump 11g-play-settled
+alive || crashdump 11g-play-crash
+adb logcat -d 2>/dev/null | tail -300 > shots/11g-logcat.txt
+adb shell input keyevent 4; sleep 2
+adb shell input keyevent 4; sleep 2
+
 # ── Update dialog (debug seed) ─────────────────────────────────────
 # Relaunch with the seed extra so the app's REAL update card can be
 # photographed: the live server offers nothing newer than this build,
