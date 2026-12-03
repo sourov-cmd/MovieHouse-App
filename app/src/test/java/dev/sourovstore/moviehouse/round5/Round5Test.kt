@@ -131,9 +131,14 @@ class Round5Test {
 
     // ---- 3. Settings that now reach the small player -----------------------------------
 
-    @Test fun subtitleSizeHasThreeStepsEverywhere() {
-        assertTrue(inlineCueSp("Small") < inlineCueSp("Medium") && inlineCueSp("Medium") < inlineCueSp("Large"))
-        assertTrue(windowCueSp("Small") < windowCueSp("Medium") && windowCueSp("Medium") < windowCueSp("Large"))
+    @Test fun subtitleSizeHasFiveStepsEverywhere() {
+        val steps = listOf("Smallest", "Small", "Medium", "Large", "Largest")
+        val inline = steps.map { inlineCueSp(it) }
+        val window = steps.map { windowCueSp(it) }
+        val full = steps.map { fullscreenCueSp(it) }
+        assertEquals(inline, inline.sorted())
+        assertEquals(window, window.sorted())
+        assertEquals(full, full.sorted())
         assertEquals(10, windowCueSp("Medium"))   // the old fixed size stays the default
     }
 

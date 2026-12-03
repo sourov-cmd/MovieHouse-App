@@ -73,6 +73,14 @@ object Settings {
         eqPreset = sp.getInt(K_EQPRESET, -1)
         eqCustom = sp.getString(K_EQCUSTOM, "") ?: ""
         ambient = sp.getBoolean(K_AMBIENT, false)
+        subtitleEdge = sp.getString(K_SUBEDGE, "Outline") ?: "Outline"
+        subtitleEdgeColor = sp.getString(K_SUBEDGECOLOR, "#000000") ?: "#000000"
+        subtitlePosition = sp.getString(K_SUBPOS, "Bottom") ?: "Bottom"
+        subtitleFont = sp.getString(K_SUBFONT, "Default") ?: "Default"
+        // The fullscreen bars take the glow's old value the first time: a viewer
+        // who had Ambient on keeps the picture they had, now split in two.
+        ambientBars = if (sp.contains(K_AMBIENTBARS)) sp.getBoolean(K_AMBIENTBARS, false) else ambient
+        stats = sp.getBoolean(K_STATS, false)
         feedbackPromptAt = sp.getLong(K_FBPROMPT, 0L)
         background = sp.getBoolean(K_BG, false)
         pip = sp.getBoolean(K_PIP, true)
@@ -117,6 +125,12 @@ object Settings {
     private const val K_SUBBGOP = "subtitle_bg_opacity"
     private const val K_SUBWINCOLOR = "subtitle_window_color"
     private const val K_SUBWINOP = "subtitle_window_opacity"
+    private const val K_SUBEDGE = "subtitle_edge"
+    private const val K_SUBEDGECOLOR = "subtitle_edge_color"
+    private const val K_SUBPOS = "subtitle_position"
+    private const val K_SUBFONT = "subtitle_font"
+    private const val K_AMBIENTBARS = "ambient_bars"
+    private const val K_STATS = "stats_overlay"
     private const val K_NIGHT = "night_mode"
     private const val K_EQPRESET = "eq_preset"
     private const val K_EQCUSTOM = "eq_custom_bands"
@@ -234,6 +248,27 @@ object Settings {
     /** Window band opacity, percent. */
     var subtitleWindowOpacity by mutableStateOf(50); private set
     /**
+     * The caption edge (owner, fix round 3): how the letters stand off the
+     * picture — None, Outline, Drop shadow, Raised, Depressed or Glow.
+     * Outline is the default because that is what captions have always worn.
+     */
+    var subtitleEdge by mutableStateOf("Outline"); private set
+    /** The edge's own colour (preset name or hex); black until chosen. */
+    var subtitleEdgeColor by mutableStateOf("#000000"); private set
+    /** Where the captions sit: Bottom, Raised, or High. Bottom is the default. */
+    var subtitlePosition by mutableStateOf("Bottom"); private set
+    /** The caption face: Default, Sans, Serif or Monospace. */
+    var subtitleFont by mutableStateOf("Default"); private set
+    /**
+     * The FULLSCREEN letterbox fill (owner, fix round 3): the same blurred
+     * poster wash, but on the bars above and below the picture — a separate
+     * switch from the watch page's glow, because the two live in different
+     * places and the viewer may want one without the other.
+     */
+    var ambientBars by mutableStateOf(false); private set
+    /** "Stats for nerds": the small readout over the fullscreen picture. */
+    var stats by mutableStateOf(false); private set
+    /**
      * The player's comfort extras (owner design round, 2026-12-02), kept like every
      * setting here: [nightMode] warms the picture with a soft wash after dark, on the
      * full screen and the small picture alike; [eqPreset] is the equaliser pick: the
@@ -321,6 +356,33 @@ object Settings {
     fun updateSubtitleBgOpacity(v: Int) { subtitleBgOpacity = v; put(K_SUBBGOP, v) }
     fun updateSubtitleWindowColor(v: String) { subtitleWindowColor = v; put(K_SUBWINCOLOR, v) }
     fun updateSubtitleWindowOpacity(v: Int) { subtitleWindowOpacity = v; put(K_SUBWINOP, v) }
+    fun updateSubtitleEdge(v: String) { subtitleEdge = v; put(K_SUBEDGE, v) }
+    fun updateSubtitleEdgeColor(v: String) { subtitleEdgeColor = v; put(K_SUBEDGECOLOR, v) }
+    fun updateSubtitlePosition(v: String) { subtitlePosition = v; put(K_SUBPOS, v) }
+    fun updateSubtitleFont(v: String) { subtitleFont = v; put(K_SUBFONT, v) }
+    fun updateAmbientBars(v: Boolean) { ambientBars = v; put(K_AMBIENTBARS, v) }
+    fun updateStats(v: Boolean) { stats = v; put(K_STATS, v) }
+
+    /**
+     * Put the whole caption look back to how it shipped (owner, fix round 3):
+     * every style field to its default, in one place, so the Appearance page's
+     * "Reset all subtitle styling" cannot leave one behind.
+     */
+    fun resetSubtitleStyle() {
+        updateSubtitleSize("Medium")
+        updateSubtitleColor("White")
+        updateSubtitleBg(true)
+        updateSubtitleBold(false)
+        updateSubtitleBgColor("#000000")
+        updateSubtitleTextOpacity(100)
+        updateSubtitleBgOpacity(55)
+        updateSubtitleWindowColor("None")
+        updateSubtitleWindowOpacity(50)
+        updateSubtitleEdge("Outline")
+        updateSubtitleEdgeColor("#000000")
+        updateSubtitlePosition("Bottom")
+        updateSubtitleFont("Default")
+    }
     fun updateNightMode(v: Boolean) { nightMode = v; put(K_NIGHT, v) }
     fun updateEqPreset(v: Int) { eqPreset = v; sp.edit().putInt(K_EQPRESET, v).apply() }
     fun updateEqCustom(v: String) { eqCustom = v; sp.edit().putString(K_EQCUSTOM, v).apply() }

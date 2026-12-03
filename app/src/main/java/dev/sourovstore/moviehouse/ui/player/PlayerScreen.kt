@@ -63,11 +63,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
@@ -1870,7 +1875,7 @@ fun PlayerScreen(
             // fetched tiny and stretched until it melts into colour, washes the
             // whole stage and the picture plays over it. The small picture's page
             // wears the same glow from the same switch.
-            if (Settings.ambient && !posterHint.isNullOrBlank()) {
+            if (Settings.ambientBars && !posterHint.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
                     contentDescription = null,
@@ -2015,11 +2020,18 @@ fun PlayerScreen(
         }
 
         if (cueText.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().padding(end = panelPad, bottom = if (controls) 96.dp else 34.dp), Alignment.BottomCenter) {
-                // The viewer's own caption look (Appearance page, 2026-12-02): their colour,
-                // their weight, and the background box only while they keep it on. One
-                // reading of Settings via [cueStyle], shared with the small picture.
-                val style = cueStyle()
+            // The viewer's own caption look (Appearance page, 2026-12-02): their colour,
+            // their weight, edge, face and height, and the background box only while
+            // they keep it on. One reading of Settings via [cueStyle], shared with
+            // the small picture.
+            val style = cueStyle()
+            Box(
+                Modifier.fillMaxSize().padding(
+                    end = panelPad,
+                    bottom = ((if (controls) 96 else 34) + cueLiftDp(style.position)).dp,
+                ),
+                Alignment.BottomCenter,
+            ) {
                 if (style.window != null) {
                     Box(Modifier.fillMaxWidth().height(72.dp).background(style.window))
                 }
@@ -2027,8 +2039,10 @@ fun PlayerScreen(
                     cueText,
                     color = style.color,
                     fontSize = fullscreenCueSp(Settings.subtitleSize).sp,
+                    fontFamily = cueFontFamily(style.font),
                     fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
+                    style = androidx.compose.ui.text.TextStyle(shadow = edgeShadow(style.edge, style.edgeColor)),
                     modifier = (if (style.bg) {
                         Modifier.clip(RoundedCornerShape(4.dp))
                             .background(style.bgColor)
@@ -2036,6 +2050,56 @@ fun PlayerScreen(
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
+        }
+
+        // "Stats for nerds" (owner, fix round 3): the small readout over the
+        // picture — resolution and bitrates off the player itself, and how far
+        // ahead it has buffered — refreshed twice a second while it is on.
+        if (Settings.stats && !locked) {
+            var statsTick by remember { mutableStateOf(0) }
+            LaunchedEffect(Settings.stats) {
+                while (Settings.stats) { kotlinx.coroutines.delay(500); statsTick += 1 }
+            }
+            key(statsTick) {
+                val vf = player.videoFormat
+                val af = player.audioFormat
+                val bufferedS = ((player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000f)
+                Box(Modifier.fillMaxSize().padding(end = panelPad, top = 64.dp, start = 16.dp), Alignment.TopStart) {
+                    Column(
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.62f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            "Video ${vf?.width ?: 0}×${vf?.height ?: 0} · ${vf?.bitrate?.let { "${it / 1000} kbps" } ?: "—"}",
+                            color = Color.White, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        )
+                        Text(
+                            "Audio ${af?.sampleRate?.let { "${it / 1000} kHz" } ?: "—"} · ${af?.bitrate?.let { "${it / 1000} kbps" } ?: "—"}",
+                            color = Color.White, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        )
+                        Text(
+                            "Buffered ${"%.1f".format(bufferedS)}s · ${speedPillLabel(speed)}",
+                            color = Color.White, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+        }
+
+        // The watermark (owner, fix round 3): the app's own glyph, faint, at the
+        // picture's bottom-right above the bar — it follows the shrunken picture
+        // like every other preview, and it is always on, the way the big apps
+        // carry theirs.
+        Box(
+            Modifier.fillMaxSize().padding(end = panelPad + 14.dp, bottom = if (controls) 64.dp else 18.dp),
+            Alignment.BottomEnd,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.mh_glyph),
+                contentDescription = null,
+                alpha = 0.45f,
+                modifier = Modifier.size(30.dp),
+            )
         }
 
         if (!speedHeld && speed != 1f && controls) {
@@ -2428,16 +2492,29 @@ fun PlayerScreen(
                             when { Settings.eqPreset == -2 -> "Custom"; Settings.eqPreset >= 0 -> "On"; else -> "Off" },
                             { Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                         ) { sheet = Sheet.EQ }
-                        SheetToggleRow("Night mode", Settings.nightMode) {
-                            Settings.updateNightMode(!Settings.nightMode)
-                        }
-                        SheetToggleRow("Ambient glow", Settings.ambient) {
-                            Settings.updateAmbient(!Settings.ambient)
-                        }
                         SheetToggleRow("Background play", Settings.background) {
                             val v = !Settings.background
                             Settings.updateBackground(v)
                             BackgroundPlay.onSwitch(context, v)
+                        }
+                        // Display (owner, fix round 3, mirroring the Flow screenshot):
+                        // the picture's own comforts live together here, separate from
+                        // playback. Ambient is two switches now — "mode" fills the
+                        // fullscreen bars, "glow" washes the small picture — because
+                        // the two live in different places and the viewer may want one
+                        // without the other.
+                        SheetSectionLabel("Display")
+                        SheetToggleRow("Night mode", Settings.nightMode) {
+                            Settings.updateNightMode(!Settings.nightMode)
+                        }
+                        SheetToggleRow("Ambient mode", Settings.ambientBars) {
+                            Settings.updateAmbientBars(!Settings.ambientBars)
+                        }
+                        SheetToggleRow("Ambient glow", Settings.ambient) {
+                            Settings.updateAmbient(!Settings.ambient)
+                        }
+                        SheetToggleRow("Stats for nerds", Settings.stats) {
+                            Settings.updateStats(!Settings.stats)
                         }
                         Text(
                             "Night mode, ambient glow and the equaliser stay as you leave them. Ambient glow colours the page around the small picture. The sleep timer is for this viewing only.",
@@ -2523,8 +2600,12 @@ fun PlayerScreen(
                     Sheet.EQ -> {
                         SheetPageTitle("Equaliser") { sheet = Sheet.MAIN }
                         val eqNames = remember { PlaybackHost.eqPresetNames() }
-                        val bandData = remember { PlaybackHost.eqBandData() }
-                        var levels by remember { mutableStateOf(bandData?.levels ?: emptyList()) }
+                        var bandData by remember { mutableStateOf(PlaybackHost.eqBandData()) }
+                        // Probe again every time the page opens (owner, fix round 3):
+                        // a probe taken once while the player was not ready yet used
+                        // to leave the Custom row missing for the whole visit.
+                        LaunchedEffect(sheet) { bandData = PlaybackHost.eqBandData() }
+                        var levels by remember(bandData) { mutableStateOf(bandData?.levels ?: emptyList()) }
                         SheetRadioRow("Off", Settings.eqPreset == -1) { Settings.updateEqPreset(-1) }
                         eqNames.forEachIndexed { i, name ->
                             SheetRadioRow(name, Settings.eqPreset == i) { Settings.updateEqPreset(i) }
@@ -2536,17 +2617,23 @@ fun PlayerScreen(
                             }
                             if (Settings.eqPreset == -2) {
                                 Spacer(Modifier.height(4.dp))
-                                bandData.freqsHz.forEachIndexed { b, hz ->
-                                    EqBandSlider(
-                                        label = eqFreqLabel(hz),
-                                        levelMb = levels.getOrElse(b) { 0 },
-                                        minMb = bandData.minMb, maxMb = bandData.maxMb,
-                                    ) { v ->
-                                        val next = levels.toMutableList()
-                                        while (next.size <= b) next.add(0)
-                                        next[b] = v
-                                        levels = next
-                                        PlaybackHost.setCustomBand(b, v, next)
+                                // The mix as vertical faders (owner, fix round 3):
+                                // a row of tall sliders you pull with a thumb, the way
+                                // a mixer's channel strip works — the horizontal rows
+                                // read as a list, not as an instrument.
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    bandData.freqsHz.forEachIndexed { b, hz ->
+                                        EqFader(
+                                            label = eqFreqLabel(hz),
+                                            levelMb = levels.getOrElse(b) { 0 },
+                                            minMb = bandData.minMb, maxMb = bandData.maxMb,
+                                        ) { v ->
+                                            val next = levels.toMutableList()
+                                            while (next.size <= b) next.add(0)
+                                            next[b] = v
+                                            levels = next
+                                            PlaybackHost.setCustomBand(b, v, next)
+                                        }
                                     }
                                 }
                                 Text(
@@ -2919,8 +3006,10 @@ fun PlayerScreen(
                                 "This is how your subtitles look",
                                 color = style.color,
                                 fontSize = fullscreenCueSp(Settings.subtitleSize).sp,
+                                fontFamily = cueFontFamily(style.font),
                                 fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
+                                style = androidx.compose.ui.text.TextStyle(shadow = edgeShadow(style.edge, style.edgeColor)),
                                 modifier = Modifier.padding(bottom = 12.dp)
                                     .then(
                                         if (style.bg) Modifier.clip(RoundedCornerShape(4.dp))
@@ -2931,11 +3020,11 @@ fun PlayerScreen(
                             )
                         }
                         SheetSectionLabel("Size")
-                        for (s in listOf("Small", "Medium", "Large")) {
+                        for (s in listOf("Smallest", "Small", "Medium", "Large", "Largest")) {
                             SheetRow(s, Settings.subtitleSize == s) { Settings.updateSubtitleSize(s) }
                         }
                         SheetSectionLabel("Colour")
-                        ColourPickGroup(Settings.subtitleColor) { Settings.updateSubtitleColor(it) }
+                        ColourPickGroup(Settings.subtitleColor, defaultValue = "White", wheel = true) { Settings.updateSubtitleColor(it) }
                         SheetSectionLabel("Background and weight")
                         SheetToggleRow("Background box", Settings.subtitleBg) {
                             Settings.updateSubtitleBg(!Settings.subtitleBg)
@@ -2945,7 +3034,7 @@ fun PlayerScreen(
                         }
                         SheetSectionLabel("Background colour")
                         if (Settings.subtitleBg) {
-                            ColourPickGroup(Settings.subtitleBgColor) { Settings.updateSubtitleBgColor(it) }
+                            ColourPickGroup(Settings.subtitleBgColor, defaultValue = "#000000") { Settings.updateSubtitleBgColor(it) }
                         } else {
                             Text(
                                 "Turn the background box on to colour it",
@@ -2970,7 +3059,34 @@ fun PlayerScreen(
                                 Text("No band behind the captions", color = MhTextSecondary, fontSize = 12.sp)
                             }
                         }
-                        if (!winNone) ColourPickGroup(Settings.subtitleWindowColor) { Settings.updateSubtitleWindowColor(it) }
+                        // The picker is ALWAYS here now (owner, fix round 3: it used to
+                        // vanish the moment "None" was picked, and "None" was the only
+                        // chip on the page — there was no way back to a colour at all).
+                        // Picking a swatch leaves "None" by itself; the chip above is
+                        // the way back.
+                        ColourPickGroup(Settings.subtitleWindowColor, defaultValue = "None") { Settings.updateSubtitleWindowColor(it) }
+                        SheetSectionLabel("Edge style")
+                        for (e in listOf("None", "Outline", "Drop shadow", "Raised", "Depressed", "Glow")) {
+                            SheetRow(e, Settings.subtitleEdge == e) { Settings.updateSubtitleEdge(e) }
+                        }
+                        SheetSectionLabel("Edge colour")
+                        if (Settings.subtitleEdge == "None") {
+                            Text(
+                                "Pick an edge style above to colour it",
+                                color = MhTextSecondary, fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                            )
+                        } else {
+                            ColourPickGroup(Settings.subtitleEdgeColor, defaultValue = "#000000") { Settings.updateSubtitleEdgeColor(it) }
+                        }
+                        SheetSectionLabel("Position")
+                        for (p in listOf("Bottom", "Raised", "High")) {
+                            SheetRow(p, Settings.subtitlePosition == p) { Settings.updateSubtitlePosition(p) }
+                        }
+                        SheetSectionLabel("Font")
+                        for (f in listOf("Default", "Sans", "Serif", "Monospace")) {
+                            SheetRow(f, Settings.subtitleFont == f) { Settings.updateSubtitleFont(f) }
+                        }
                         SheetSectionLabel("Opacity")
                         OpacitySlider("Text", Settings.subtitleTextOpacity) { Settings.updateSubtitleTextOpacity(it) }
                         OpacitySlider("Background", Settings.subtitleBgOpacity) { Settings.updateSubtitleBgOpacity(it) }
@@ -2979,6 +3095,15 @@ fun PlayerScreen(
                             "Kept for every film, on the big picture and the small one alike.",
                             color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                         )
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { Settings.resetSubtitleStyle() }
+                                .padding(horizontal = 6.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text("Reset all subtitle styling", color = MbAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     Sheet.SUBTITLE_GET -> {
                         // Their app searches the moment the page opens and again on every chip.
@@ -3399,7 +3524,7 @@ private fun Swatch(color: Color, on: Boolean, onClick: () -> Unit) {
 }
 
 /** "60 Hz" / "1 kHz" label for one equaliser band's centre frequency. */
-private fun eqFreqLabel(hz: Int): String = when {
+internal fun eqFreqLabel(hz: Int): String = when {
     hz >= 1000 -> {
         val whole = hz / 1000
         if (hz % 1000 == 0) "$whole kHz" else "$whole.${hz % 1000 / 100} kHz"
@@ -3442,8 +3567,10 @@ private fun EqBandSlider(label: String, levelMb: Int, minMb: Int, maxMb: Int, on
  * two shapes the text colour has always been stored in.
  */
 @Composable
-private fun ColourPickGroup(current: String, onPick: (String) -> Unit) {
-    val custom = !SubtitleColors.isPreset(current)
+private fun ColourPickGroup(current: String, onPick: (String) -> Unit, defaultValue: String? = null, wheel: Boolean = false) {
+    // "None" is a choice, not a colour to mix: it must never open the RGB
+    // sliders (the Window page's old trap — see the page itself).
+    val custom = !SubtitleColors.isPreset(current) && current != "None"
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3479,16 +3606,146 @@ private fun ColourPickGroup(current: String, onPick: (String) -> Unit) {
             }
         }
     }
+    if (wheel) {
+        ColourWheel(current, onPick)
+    }
     if (custom) {
         val (r, g, b) = SubtitleColors.rgbOf(current)
         ColourSlider("R", r) { onPick(SubtitleColors.hexOf(it, g, b)) }
         ColourSlider("G", g) { onPick(SubtitleColors.hexOf(r, it, b)) }
         ColourSlider("B", b) { onPick(SubtitleColors.hexOf(r, g, it)) }
-        Text(
-            SubtitleColors.hexOf(r, g, b),
-            color = MhTextSecondary, fontSize = 11.sp,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
+        // Type the hex straight in (owner, fix round 3): #RRGGBB, applied on Done.
+        var hexText by remember(current) { mutableStateOf(SubtitleColors.hexOf(r, g, b)) }
+        BasicTextField(
+            value = hexText,
+            onValueChange = { hexText = it.take(7) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                val v = hexText.trim().uppercase()
+                if (v.matches(Regex("#[0-9A-F]{6}"))) onPick(v)
+                else hexText = SubtitleColors.hexOf(r, g, b)
+            }),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp)
+                .clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A2A))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         )
+    }
+    if (defaultValue != null && current != defaultValue) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp)) {
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))
+                    .clickable { onPick(defaultValue) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) { Text("Default", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+/**
+ * The colour wheel (owner, fix round 3): a ring of hues, dragged with a thumb
+ * (and a brightness slider under it). The hue follows the finger around the
+ * ring; saturation and value stay as the current colour has them, so dragging
+ * never jumps the captions to some other shade first.
+ */
+@Composable
+private fun ColourWheel(current: String, onPick: (String) -> Unit) {
+    val (r, g, b) = SubtitleColors.rgbOf(current)
+    val hsv = FloatArray(3)
+    android.graphics.Color.RGBToHSV(r, g, b, hsv)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(150.dp).clip(CircleShape)
+                .background(
+                    Brush.sweepGradient(
+                        listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                    )
+                )
+                .pointerInput(current) {
+                    detectDragGestures(onDragStart = { off ->
+                        val h = hueAt(off, size)
+                        val out = FloatArray(3).apply { this[0] = h; this[1] = hsv[1]; this[2] = hsv[2] }
+                        val c = android.graphics.Color.HSVToColor(out)
+                        onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
+                    }, onDrag = { change, _ ->
+                        val h = hueAt(change.position, size)
+                        val out = FloatArray(3).apply { this[0] = h; this[1] = hsv[1]; this[2] = hsv[2] }
+                        val c = android.graphics.Color.HSVToColor(out)
+                        onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
+                    })
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            // The marker rides the ring at the current hue.
+            val rad = Math.toRadians(hsv[0].toDouble())
+            Box(
+                Modifier.offset((kotlin.math.cos(rad) * 62).dp, (kotlin.math.sin(rad) * 62).dp)
+                    .size(16.dp).clip(CircleShape)
+                    .background(Color(r, g, b))
+                    .border(2.dp, Color.White, CircleShape)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Brightness", color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.width(72.dp))
+            Slider(
+                value = hsv[2],
+                onValueChange = { v ->
+                    val out = FloatArray(3).apply { this[0] = hsv[0]; this[1] = hsv[1]; this[2] = v }
+                    val c = android.graphics.Color.HSVToColor(out)
+                    onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
+                },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = MbAccent,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            Text("${(hsv[2] * 100).toInt()}%", color = MhTextSecondary, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
+        }
+    }
+}
+
+/** The hue, in degrees, of a touch on the wheel, measured from its centre. */
+private fun hueAt(offset: androidx.compose.ui.geometry.Offset, size: androidx.compose.ui.unit.IntSize): Float {
+    val dx = offset.x - size.width / 2f
+    val dy = offset.y - size.height / 2f
+    var deg = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    if (deg < 0) deg += 360f
+    return deg
+}
+
+/**
+ * One equaliser band as a vertical fader (owner, fix round 3): a tall slider
+ * pulled with a thumb, the frequency under it and the gain above it.
+ */
+@Composable
+internal fun EqFader(label: String, levelMb: Int, minMb: Int, maxMb: Int, onChange: (Int) -> Unit) {
+    val db = levelMb / 100
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            if (db > 0) "+$db dB" else "$db dB",
+            color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.size(48.dp, 120.dp), contentAlignment = Alignment.Center) {
+            Slider(
+                value = levelMb.toFloat(),
+                onValueChange = { onChange(it.toInt().coerceIn(minMb, maxMb)) },
+                valueRange = minMb.toFloat()..maxMb.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = MbAccent,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                ),
+                modifier = Modifier.rotate(-90f).width(120.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = MhTextSecondary, fontSize = 11.sp)
     }
 }
 

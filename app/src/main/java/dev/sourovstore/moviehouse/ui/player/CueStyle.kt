@@ -1,6 +1,8 @@
 package dev.sourovstore.moviehouse.ui.player
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.font.FontFamily
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.SubtitleColors
 
@@ -21,6 +23,14 @@ data class CueStyle(
     val bgColor: Color,
     /** The window band behind the captions, opacity folded in; null = no band. */
     val window: Color?,
+    /** The edge style name ("Outline", "Glow", ...); see [edgeShadow]. */
+    val edge: String,
+    /** The edge's colour, full strength (opacity is the edge's own). */
+    val edgeColor: Color,
+    /** Where the captions sit ("Bottom", "Raised", "High"); see [cueLiftDp]. */
+    val position: String,
+    /** The caption face ("Default", "Sans", "Serif", "Monospace"). */
+    val font: String,
 )
 
 fun cueStyle(): CueStyle {
@@ -30,18 +40,52 @@ fun cueStyle(): CueStyle {
         val (wr, wg, wb) = SubtitleColors.rgbOf(Settings.subtitleWindowColor)
         Color(wr, wg, wb).copy(alpha = Settings.subtitleWindowOpacity / 100f)
     }
+    val (er, eg, eb) = SubtitleColors.rgbOf(Settings.subtitleEdgeColor)
     return CueStyle(
         color = Color(r, g, b).copy(alpha = Settings.subtitleTextOpacity / 100f),
         bold = Settings.subtitleBold,
         bg = Settings.subtitleBg,
         bgColor = Color(br, bgc, bb).copy(alpha = Settings.subtitleBgOpacity / 100f),
         window = win,
+        edge = Settings.subtitleEdge,
+        edgeColor = Color(er, eg, eb),
+        position = Settings.subtitlePosition,
+        font = Settings.subtitleFont,
     )
+}
+
+/** The Compose shadow for one edge style, in the edge's own colour; null = none. */
+fun edgeShadow(edge: String, color: Color): Shadow? = when (edge) {
+    "None" -> null
+    "Drop shadow" -> Shadow(color, androidx.compose.ui.geometry.Offset(0f, 3f), 4f)
+    "Raised" -> Shadow(color, androidx.compose.ui.geometry.Offset(0f, -2f), 2f)
+    "Depressed" -> Shadow(color, androidx.compose.ui.geometry.Offset(0f, 2f), 1f)
+    "Glow" -> Shadow(color, androidx.compose.ui.geometry.Offset(0f, 0f), 12f)
+    // Outline: a tight halo in the edge colour — Compose text has no stroke,
+    // and this is the reading closest to the outline the other stacks draw.
+    else -> Shadow(color, androidx.compose.ui.geometry.Offset(0f, 0f), 2f)
+}
+
+/** How far the captions lift off the bottom edge, in dp, for one position. */
+fun cueLiftDp(position: String): Int = when (position) {
+    "Raised" -> 56
+    "High" -> 120
+    else -> 0
+}
+
+/** The Compose face for one font name. */
+fun cueFontFamily(font: String): FontFamily = when (font) {
+    "Sans" -> FontFamily.SansSerif
+    "Serif" -> FontFamily.Serif
+    "Monospace" -> FontFamily.Monospace
+    else -> FontFamily.Default
 }
 
 /** The full screen's caption point size for the "Subtitle size" setting. */
 fun fullscreenCueSp(setting: String): Int = when (setting) {
-    "Large" -> 20
+    "Smallest" -> 12
     "Small" -> 14
+    "Large" -> 20
+    "Largest" -> 23
     else -> 17
 }

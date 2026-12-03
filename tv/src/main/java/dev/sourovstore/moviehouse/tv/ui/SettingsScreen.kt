@@ -175,7 +175,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
                         }
                         item(key = "ss") {
                             ChoiceRow("Subtitle size", Settings.subtitleSize, null, Modifier.focusRequester(fr("ss"))) {
-                                pick("ss", "Subtitle size", listOf("Small", "Medium", "Large"), Settings.subtitleSize) { Settings.updateSubtitleSize(it) }
+                                pick("ss", "Subtitle size", listOf("Smallest", "Small", "Medium", "Large", "Largest"), Settings.subtitleSize) { Settings.updateSubtitleSize(it) }
                             }
                         }
                     }

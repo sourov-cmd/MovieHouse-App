@@ -355,11 +355,11 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
                     subtitleView?.apply {
                         setStyle(CaptionStyleCompat(
                             android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            android.graphics.Color.TRANSPARENT, tvEdgeType(Settings.subtitleEdge),
                             android.graphics.Color.BLACK, null,
                         ))
                         setFractionalTextSize(when (Settings.subtitleSize) {
-                            "Small" -> 0.045f; "Large" -> 0.07f; else -> 0.056f
+                            "Smallest" -> 0.038f; "Small" -> 0.045f; "Large" -> 0.07f; "Largest" -> 0.082f; else -> 0.056f
                         })
                         setBottomPaddingFraction(0.06f)
                     }
@@ -396,20 +396,32 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
                         val (wr, wg, wb) = SubtitleColors.rgbOf(Settings.subtitleWindowColor)
                         android.graphics.Color.argb(Settings.subtitleWindowOpacity * 255 / 100, wr, wg, wb)
                     }
+                    val (er, eg, eb) = SubtitleColors.rgbOf(Settings.subtitleEdgeColor)
+                    // The caption look reaches the TV too (owner, fix round 3): the
+                    // edge style and colour, the face and the size steps are the
+                    // same Settings the phone's Appearance page writes.
+                    val face = when (Settings.subtitleFont) {
+                        "Sans" -> android.graphics.Typeface.SANS_SERIF
+                        "Serif" -> android.graphics.Typeface.SERIF
+                        "Monospace" -> android.graphics.Typeface.MONOSPACE
+                        else -> android.graphics.Typeface.DEFAULT
+                    }
+                    val style = if (Settings.subtitleBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
                     setStyle(CaptionStyleCompat(
                         android.graphics.Color.argb(Settings.subtitleTextOpacity * 255 / 100, r, g, b),
                         if (Settings.subtitleBg) android.graphics.Color.argb(Settings.subtitleBgOpacity * 255 / 100, br, bgc, bb)
                         else android.graphics.Color.TRANSPARENT,
-                        win, CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                        android.graphics.Color.BLACK,
-                        if (Settings.subtitleBold) android.graphics.Typeface.DEFAULT_BOLD else null,
+                        win, tvEdgeType(Settings.subtitleEdge),
+                        android.graphics.Color.argb(255, er, eg, eb),
+                        android.graphics.Typeface.create(face, style),
                     ))
                     setFractionalTextSize(when (Settings.subtitleSize) {
-                        "Small" -> 0.045f; "Large" -> 0.07f; else -> 0.056f
+                        "Smallest" -> 0.038f; "Small" -> 0.045f; "Large" -> 0.07f; "Largest" -> 0.082f; else -> 0.056f
                     })
                 }
                 // Moved, not padded: WebVTT cues carry their own line and ignore the padding.
-                val lift = if (controls) 0.16f else if (seekFlashAt > 0L || pb.phase == TvPlayback.Phase.PAUSED) 0.12f else 0f
+                val lift = (if (controls) 0.16f else if (seekFlashAt > 0L || pb.phase == TvPlayback.Phase.PAUSED) 0.12f else 0f) +
+                    when (Settings.subtitlePosition) { "Raised" -> 0.10f; "High" -> 0.22f; else -> 0f }
                 it.subtitleView?.let { sv -> sv.translationY = -it.height * lift }
             },
             onRelease = {
@@ -523,6 +535,17 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
 
 /** The three picture modes: Fit (whole picture), Fill (zoomed to the screen), Stretch. */
 @OptIn(UnstableApi::class)
+/** The CaptionStyleCompat edge type for one edge name; Glow has no type of its
+ * own on this stack, so it reads as an outline in the glow's colour (the
+ * colour carries the effect). */
+private fun tvEdgeType(edge: String): Int = when (edge) {
+    "None" -> CaptionStyleCompat.EDGE_TYPE_NONE
+    "Drop shadow" -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+    "Raised" -> CaptionStyleCompat.EDGE_TYPE_RAISED
+    "Depressed" -> CaptionStyleCompat.EDGE_TYPE_DEPRESSED
+    else -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+}
+
 private fun resizeOf(mode: String): Int = when (mode) {
     "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     "Stretch" -> AspectRatioFrameLayout.RESIZE_MODE_FILL

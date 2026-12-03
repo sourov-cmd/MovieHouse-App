@@ -1275,6 +1275,12 @@ fun DetailScreen(
                         dockTop = sheetDockTop,
                     ) {
                         val names = remember { PlaybackHost.eqPresetNames() }
+                        var bandData by remember { mutableStateOf(PlaybackHost.eqBandData()) }
+                        // Probe again every time the page opens (owner, fix round 3):
+                        // a probe taken once while the player was not ready yet used
+                        // to leave the Custom row missing for the whole visit.
+                        LaunchedEffect(settingsPage) { bandData = PlaybackHost.eqBandData() }
+                        var levels by remember(bandData) { mutableStateOf(bandData?.levels ?: emptyList()) }
                         WatchRadioRow("Off", Settings.eqPreset == -1) {
                             Settings.updateEqPreset(-1); PlaybackHost.applyEq(); settingsPage = 0
                         }
@@ -1283,14 +1289,34 @@ fun DetailScreen(
                                 Settings.updateEqPreset(i); PlaybackHost.applyEq(); settingsPage = 0
                             }
                         }
-                        if (names.isNotEmpty()) {
-                            // The mix itself is tuned with the big picture's sliders;
-                            // from here it is one tap to switch it on.
+                        if (bandData != null) {
                             WatchRadioRow("Custom", Settings.eqPreset == -2) {
-                                PlaybackHost.activateCustom(); settingsPage = 0
+                                PlaybackHost.activateCustom()
+                                levels = PlaybackHost.eqBandData()?.levels ?: levels
+                            }
+                            if (Settings.eqPreset == -2) {
+                                Spacer(Modifier.height(8.dp))
+                                // The same vertical faders as the big picture (owner,
+                                // fix round 3) — the small sheet used to carry only the
+                                // row, no way to mix at all.
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    bandData!!.freqsHz.forEachIndexed { b, hz ->
+                                        dev.sourovstore.moviehouse.ui.player.EqFader(
+                                            label = dev.sourovstore.moviehouse.ui.player.eqFreqLabel(hz),
+                                            levelMb = levels.getOrElse(b) { 0 },
+                                            minMb = bandData!!.minMb, maxMb = bandData!!.maxMb,
+                                        ) { v ->
+                                            val next = levels.toMutableList()
+                                            while (next.size <= b) next.add(0)
+                                            next[b] = v
+                                            levels = next
+                                            PlaybackHost.setCustomBand(b, v, next)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        if (names.isEmpty()) {
+                        if (names.isEmpty() && bandData == null) {
                             Text(
                                 "This phone is not offering its equaliser right now. The film plays as it is.",
                                 color = MhTextSecondary, fontSize = 12.sp, lineHeight = 17.sp,

@@ -906,17 +906,21 @@ internal fun ScrubBar(
     }
 }
 
-/** The floating window's caption size for the "Subtitle size" setting (full screen: 14/17/20sp). */
+/** The floating window's caption size for the "Subtitle size" setting (full screen: 12/14/17/20/23sp). */
 internal fun windowCueSp(setting: String): Int = when (setting) {
+    "Smallest" -> 8
     "Small" -> 9
     "Large" -> 12
+    "Largest" -> 13
     else -> 10
 }
 
 /** The small picture's caption size for the "Subtitle size" setting. */
 internal fun inlineCueSp(setting: String): Int = when (setting) {
+    "Smallest" -> 10
     "Small" -> 11
     "Large" -> 14
+    "Largest" -> 16
     else -> 12
 }
 
@@ -930,26 +934,34 @@ private fun HostCue(sizeSp: Int, modifier: Modifier) {
     // keeps a caption readable when the viewer has the background box off.
     val style = cueStyle()
     Box(modifier, Alignment.BottomCenter) {
-        if (style.window != null) {
-            Box(Modifier.fillMaxWidth().height((sizeSp * 2 + 18).dp).background(style.window))
+        // The position lifts the whole caption block — band and all — off the
+        // bottom edge (owner, fix round 3); the edge and the face ride the
+        // same style the full screen reads, so the small picture agrees.
+        Box(Modifier.fillMaxWidth().padding(bottom = cueLiftDp(style.position).dp), contentAlignment = Alignment.BottomCenter) {
+            if (style.window != null) {
+                Box(Modifier.fillMaxWidth().height((sizeSp * 2 + 18).dp).background(style.window))
+            }
+            Text(
+                cue,
+                color = style.color,
+                fontSize = sizeSp.sp,
+                lineHeight = (sizeSp + 3).sp,
+                fontFamily = cueFontFamily(style.font),
+                fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                // "None" means none here too: the old always-on black shadow
+                // would undo the viewer's own pick.
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = edgeShadow(style.edge, style.edgeColor),
+                ),
+                modifier = (if (style.bg) {
+                    Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(style.bgColor)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                } else Modifier.padding(horizontal = 12.dp)),
+            )
         }
-        Text(
-            cue,
-            color = style.color,
-            fontSize = sizeSp.sp,
-            lineHeight = (sizeSp + 3).sp,
-            fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 3,
-            style = androidx.compose.ui.text.TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 2f), 6f),
-            ),
-            modifier = (if (style.bg) {
-                Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(style.bgColor)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            } else Modifier.padding(horizontal = 12.dp)),
-        )
     }
 }
 
