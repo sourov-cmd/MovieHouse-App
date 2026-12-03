@@ -9,7 +9,7 @@ import java.net.URL
 import org.json.JSONObject
 
 /**
- * THE CRASH TRAP (owner, 2026-11-24)
+ * THE CRASH TRAP (owner, 2026-11-24) — moved to :core 2026-12-03 so the TV app wires it too (it lived in the app module, which TV cannot see); behaviour unchanged.
  * =====================================================================
  * A crash on a phone we cannot attach a debugger to used to leave no trace
  * at all - the Live TV full-screen-exit crash survived round after round of

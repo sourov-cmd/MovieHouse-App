@@ -32,6 +32,11 @@ class TvApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // The crash trap, wired on TV too (2026-12-03): a TV crash must reach the
+        // server exactly like a phone crash does — the owner has no TV, so a TV
+        // stack in the diag store is the only eyes on a TV-only fault.
+        dev.sourovstore.moviehouse.CrashTrap.install(this)
+        dev.sourovstore.moviehouse.CrashTrap.flush(this)
         // Identity first: every request after this line says it comes from the TV build.
         AppIdentity.init("tv", BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
         val mem = MemoryProfile.init(this)
