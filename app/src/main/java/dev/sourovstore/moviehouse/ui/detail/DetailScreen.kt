@@ -20,7 +20,13 @@ import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -1198,6 +1204,8 @@ fun DetailScreen(
                             }
                         }
                         var sleepCustomMins by remember { mutableStateOf(45) }
+                        var sleepEdit by remember { mutableStateOf(false) }
+                        var sleepText by remember { mutableStateOf("45") }
                         val sleepCustomActive = !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline > 0L &&
                             PlaybackHost.sleepMins > 0 && PlaybackHost.sleepMins !in listOf(15, 30, 60)
                         WatchRadioRow("Custom", sleepCustomActive) {
@@ -1222,7 +1230,35 @@ fun DetailScreen(
                                         .padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) { Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                             }
-                            Text("$sleepCustomMins min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+                            // Tap the value and TYPE the minutes (owner, fix round 3:
+                            // the stepper alone forced forty taps for two hours).
+                            if (sleepEdit) {
+                                BasicTextField(
+                                    value = sleepText,
+                                    onValueChange = { sleepText = it.filter { c -> c.isDigit() }.take(3) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = {
+                                        sleepText.toIntOrNull()?.let { v ->
+                                            sleepCustomMins = v.coerceIn(5, 240)
+                                            if (sleepCustomActive) {
+                                                PlaybackHost.sleepMins = sleepCustomMins
+                                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                                            }
+                                        }
+                                        sleepEdit = false
+                                    }),
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.padding(start = 10.dp).width(56.dp)
+                                        .clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A2A))
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                )
+                            } else {
+                                Text(
+                                    "$sleepCustomMins min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 10.dp).clickable { sleepText = sleepCustomMins.toString(); sleepEdit = true },
+                                )
+                            }
                         }
                         WatchRadioRow(
                             if (isTv) "At the end of this episode" else "At the end of this movie",

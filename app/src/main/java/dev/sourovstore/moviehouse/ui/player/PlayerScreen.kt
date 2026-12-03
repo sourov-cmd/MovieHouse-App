@@ -63,7 +63,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2363,7 +2369,7 @@ fun PlayerScreen(
             enter = slideInHorizontally(animationSpec = tween(280)) { it } + fadeIn(animationSpec = tween(280)),
             exit = slideOutHorizontally(animationSpec = tween(240)) { it } + fadeOut(animationSpec = tween(240)),
         ) {
-            SheetPanel(onClose = { sheet = Sheet.NONE }) {
+            SheetPanel(onClose = { sheet = Sheet.NONE }, deep = panelFor != Sheet.MAIN) {
                 when (panelFor) {
                     Sheet.MAIN -> {
                         SheetPageTitle("Settings") { sheet = Sheet.NONE }
@@ -2452,6 +2458,8 @@ fun PlayerScreen(
                             }
                         }
                         var sleepCustomMins by remember { mutableStateOf(45) }
+                        var sleepEdit by remember { mutableStateOf(false) }
+                        var sleepText by remember { mutableStateOf("45") }
                         val sleepCustomActive = !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline > 0L &&
                             PlaybackHost.sleepMins > 0 && PlaybackHost.sleepMins !in listOf(15, 30, 60)
                         SheetRadioRow("Custom", sleepCustomActive) {
@@ -2475,7 +2483,35 @@ fun PlayerScreen(
                                         .padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) { Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                             }
-                            Text("$sleepCustomMins min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+                            // Tap the value and TYPE the minutes (owner, fix round 3:
+                            // the stepper alone forced forty taps for two hours).
+                            if (sleepEdit) {
+                                BasicTextField(
+                                    value = sleepText,
+                                    onValueChange = { sleepText = it.filter { c -> c.isDigit() }.take(3) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = {
+                                        sleepText.toIntOrNull()?.let { v ->
+                                            sleepCustomMins = v.coerceIn(5, 240)
+                                            if (sleepCustomActive) {
+                                                PlaybackHost.sleepMins = sleepCustomMins
+                                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                                            }
+                                        }
+                                        sleepEdit = false
+                                    }),
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.padding(start = 10.dp).width(56.dp)
+                                        .clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A2A))
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                )
+                            } else {
+                                Text(
+                                    "$sleepCustomMins min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 10.dp).clickable { sleepText = sleepCustomMins.toString(); sleepEdit = true },
+                                )
+                            }
                         }
                         SheetRadioRow(
                             if (type == "tv") "At the end of this episode" else "At the end of this movie",
@@ -2779,31 +2815,13 @@ fun PlayerScreen(
                     }
                     Sheet.SUBTITLES -> {
                         SheetPageTitle("Subtitles") { sheet = Sheet.MAIN }
-                        SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); sheet = Sheet.NONE }
-                        // Their app keeps a whole caption search behind this list and saves the
-                        // file onto the phone; the owner asked for the same on 2026-09-18.
-                        // These three DO things or GO somewhere, so they are action rows —
-                        // an icon in a ring and a chevron — never plain rows that could be
-                        // mistaken for one more language to tick (owner design round, 2026-12-02).
-                        Spacer(Modifier.height(6.dp))
-                        SheetActionRow("Appearance", "Colour, size and background", { IconEye(18.dp, Color.White) }) {
-                            sheet = Sheet.SUBTITLE_STYLE
-                        }
-                        SheetActionRow("Download subtitle", "Search and save one for this title", { IconDownload(18.dp, Color.White) }) {
-                            sheet = Sheet.SUBTITLE_GET
-                        }
-                        SheetActionRow("Add from phone (.srt, .vtt, .ass)", "Use a subtitle file you already have", { IconPlus(18.dp, Color.White) }) {
-                            sheet = Sheet.NONE
-                            // Paused first: leaving for the file picker must not float the film
-                            // into a PiP window (onUserLeaveHint floats only a playing film).
-                            resumeAfterPick = player.playWhenReady
-                            player.pause()
-                            runCatching { pickSub.launch(arrayOf("*/*")) }.onFailure {
-                                resumeAfterPick = false
-                                subNote = "No file picker on this phone"
-                            }
-                        }
+                        // The languages ARE the page (owner, fix round 3): they lead,
+                        // and "Off" is the list's own first row — not a separate block
+                        // floating above everything. The things you DO or GO TO
+                        // (Appearance, download, add) sit below the list, where
+                        // utility rows belong.
                         SheetSectionLabel("Languages")
+                        SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); sheet = Sheet.NONE }
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(subs.size) { i ->
                                 SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
@@ -2818,8 +2836,20 @@ fun PlayerScreen(
                             Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Subtitle timing  " + LocalSubs.delayLabel(subDelayMs), color = Color.White, fontSize = 14.sp)
+                                    Text("Subtitle timing", color = Color.White, fontSize = 14.sp)
                                     Text("+ shows them later, − earlier", color = MhTextSecondary, fontSize = 11.sp)
+                                }
+                                // The value is its own chip on one line (owner, fix
+                                // round 3: the short "s" used to wrap onto a line of
+                                // its own when it rode inside the label's text).
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A2A))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        LocalSubs.delayLabel(subDelayMs).replace(" ", ""),
+                                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                    )
                                 }
                                 for ((label, step) in listOf("−0.5s" to -500L, "+0.5s" to 500L)) {
                                     Box(
@@ -2836,6 +2866,29 @@ fun PlayerScreen(
                                             .padding(horizontal = 8.dp, vertical = 7.dp)
                                     ) { Text("Reset", color = MhTextSecondary, fontSize = 13.sp) }
                                 }
+                            }
+                        }
+                        // Their app keeps a whole caption search behind this list and saves the
+                        // file onto the phone; the owner asked for the same on 2026-09-18.
+                        // These three DO things or GO somewhere, so they are action rows —
+                        // an icon in a ring and a chevron — never plain rows that could be
+                        // mistaken for one more language to tick (owner design round, 2026-12-02).
+                        Spacer(Modifier.height(10.dp))
+                        SheetActionRow("Appearance", "Colour, size and background", { IconEye(18.dp, Color.White) }) {
+                            sheet = Sheet.SUBTITLE_STYLE
+                        }
+                        SheetActionRow("Download subtitle", "Search and save one for this title", { IconDownload(18.dp, Color.White) }) {
+                            sheet = Sheet.SUBTITLE_GET
+                        }
+                        SheetActionRow("Add from phone (.srt, .vtt, .ass)", "Use a subtitle file you already have", { IconPlus(18.dp, Color.White) }) {
+                            sheet = Sheet.NONE
+                            // Paused first: leaving for the file picker must not float the film
+                            // into a PiP window (onUserLeaveHint floats only a playing film).
+                            resumeAfterPick = player.playWhenReady
+                            player.pause()
+                            runCatching { pickSub.launch(arrayOf("*/*")) }.onFailure {
+                                resumeAfterPick = false
+                                subNote = "No file picker on this phone"
                             }
                         }
                     }
@@ -3155,7 +3208,7 @@ internal fun FlatAction(label: String, icon: androidx.compose.ui.graphics.vector
  * instead of the bottom, because that is the edge a landscape hand reaches.
  */
 @Composable
-internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SheetPanel(onClose: () -> Unit, deep: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     /*
      * SEE-THROUGH, LIKE THEIRS (owner, 2026-09-29)
      * -------------------------------------------------------------------------------
@@ -3179,12 +3232,26 @@ internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.()
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp)
                 .background(
-                    Brush.horizontalGradient(
-                        0f to Color.Black.copy(alpha = 0.30f),
-                        0.12f to Color.Black.copy(alpha = 0.58f),
-                        1f to Color.Black.copy(alpha = 0.66f),
+                    // Two surface levels (owner, fix round 3: the panel must not
+                    // read as the same black as the screen itself): the main page
+                    // sits on one surface, a page INSIDE an option on a step
+                    // lighter one — the option one kind, its inside another.
+                    if (deep) Brush.horizontalGradient(
+                        0f to Color(0xFF23252C).copy(alpha = 0.97f),
+                        1f to Color(0xFF23252C),
+                    ) else Brush.horizontalGradient(
+                        0f to Color(0xFF1B1D21).copy(alpha = 0.97f),
+                        1f to Color(0xFF1B1D21),
                     )
                 )
+                .drawBehind {
+                    // A hairline at the panel's own left edge, so panel and
+                    // picture separate cleanly even over a dark frame.
+                    drawRect(
+                        Color.White.copy(alpha = 0.10f),
+                        size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height),
+                    )
+                }
                 // Taps inside the panel belong to the panel, not to the picture behind it.
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
