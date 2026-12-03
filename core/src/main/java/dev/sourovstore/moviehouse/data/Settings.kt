@@ -66,6 +66,7 @@ object Settings {
         subtitleBold = sp.getBoolean(K_SUBBOLD, false)
         nightMode = sp.getBoolean(K_NIGHT, false)
         eqPreset = sp.getInt(K_EQPRESET, -1)
+        eqCustom = sp.getString(K_EQCUSTOM, "") ?: ""
         ambient = sp.getBoolean(K_AMBIENT, false)
         feedbackPromptAt = sp.getLong(K_FBPROMPT, 0L)
         background = sp.getBoolean(K_BG, false)
@@ -108,6 +109,7 @@ object Settings {
     private const val K_SUBBOLD = "subtitle_bold"
     private const val K_NIGHT = "night_mode"
     private const val K_EQPRESET = "eq_preset"
+    private const val K_EQCUSTOM = "eq_custom_bands"
     private const val K_AMBIENT = "ambient_mode"
     private const val K_FBPROMPT = "feedback_prompt_at"
     private const val K_BG = "background_play"
@@ -214,12 +216,14 @@ object Settings {
     /**
      * The player's comfort extras (owner design round, 2026-12-02), kept like every
      * setting here: [nightMode] warms the picture with a soft wash after dark, on the
-     * full screen and the small picture alike; [eqPreset] is the equaliser preset the
-     * viewer picked, as the device's own preset index, or -1 for off — the equaliser
-     * itself is the phone's, applied to the player's sound while it plays.
+     * full screen and the small picture alike; [eqPreset] is the equaliser pick: the
+     * device's own preset index, -1 for off, or -2 for the viewer's own mix, whose
+     * band levels (millibels, comma-joined, in band order) live in [eqCustom]. The
+     * equaliser itself is the phone's, applied to the player's sound while it plays.
      */
     var nightMode by mutableStateOf(false); private set
     var eqPreset by mutableIntStateOf(-1); private set
+    var eqCustom by mutableStateOf(""); private set
     /**
      * Ambient glow: the watch page washes the title's own poster colours softly
      * around the small picture (the origin's BlurHash, faded into the page). The
@@ -294,6 +298,7 @@ object Settings {
     fun updateSubtitleBold(v: Boolean) { subtitleBold = v; put(K_SUBBOLD, v) }
     fun updateNightMode(v: Boolean) { nightMode = v; put(K_NIGHT, v) }
     fun updateEqPreset(v: Int) { eqPreset = v; sp.edit().putInt(K_EQPRESET, v).apply() }
+    fun updateEqCustom(v: String) { eqCustom = v; sp.edit().putString(K_EQCUSTOM, v).apply() }
     fun updateAmbient(v: Boolean) { ambient = v; put(K_AMBIENT, v) }
     fun updateFeedbackPromptAt(v: Long) { feedbackPromptAt = v; sp.edit().putLong(K_FBPROMPT, v).apply() }
     fun updateBackground(v: Boolean) { background = v; put(K_BG, v) }

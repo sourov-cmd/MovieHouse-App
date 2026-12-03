@@ -1,7 +1,10 @@
 package dev.sourovstore.moviehouse.ui.player
 
+import android.app.Dialog
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
+import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -10,7 +13,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.fragment.app.DialogFragment
 import androidx.mediarouter.app.MediaRouteButton
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.mediarouter.app.MediaRouteChooserDialogFragment
+import androidx.mediarouter.app.MediaRouteControllerDialog
+import androidx.mediarouter.app.MediaRouteControllerDialogFragment
+import androidx.mediarouter.app.MediaRouteDialogFactory
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
@@ -147,8 +156,48 @@ fun CastButton(modifier: Modifier = Modifier, size: Dp = 30.dp) {
             // phone — the wrapper build crashed identically).
             MediaRouteButton(ctx).apply {
                 runCatching { CastButtonFactory.setUpMediaRouteButton(ctx, this) }
+                // The chooser and controller dialogs are AppCompat dialogs, and
+                // the host activity's theme carries no AppCompat attrs — left
+                // alone they die on open (owner's phone, 2026-12-03 16:42 +06,
+                // D1-verified). Hand them a themed context of their own.
+                runCatching { dialogFactory = CastDialogFactory }
             }
         },
         modifier = modifier.size(size),
     )
+}
+
+/**
+ * THE CAST DIALOGS' OWN THEME (owner's phone, 2026-12-03 16:42 +06, D1-verified)
+ * -----------------------------------------------------------------------------
+ * The FragmentActivity fix let the tap through to the chooser, and the chooser
+ * itself then crashed one layer deeper: `IllegalStateException: You need to use
+ * a Theme.AppCompat theme (or descendant) with this activity` inside the
+ * dialog's setContentView. The button's constructor reads colorPrimary from the
+ * host theme (fixed in themes.xml); the DIALOG reads a whole AppCompat theme
+ * from the context it is built with — and that context is the activity, whose
+ * theme is a framework Material theme with no AppCompat attrs. Wrapping the
+ * BUTTON's context cannot reach the dialog (proven twice already); the factory
+ * is the one place the dialog's context can be chosen. Both dialogs get the
+ * treatment: the chooser (pick a device) and the controller (stop/disconnect
+ * while already casting) are the same AppCompat dialog under the hood, and the
+ * controller would crash identically the first time it opened.
+ */
+private object CastDialogFactory : MediaRouteDialogFactory() {
+    override fun onCreateChooserDialogFragment(): DialogFragment = ThemedChooserFragment()
+    override fun onCreateControllerDialogFragment(): DialogFragment = ThemedControllerFragment()
+}
+
+private class ThemedChooserFragment : MediaRouteChooserDialogFragment() {
+    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        val themed = ContextThemeWrapper(requireContext(), dev.sourovstore.moviehouse.R.style.Theme_CastDialog)
+        return MediaRouteChooserDialog(themed).apply { setRouteSelector(routeSelector) }
+    }
+}
+
+private class ThemedControllerFragment : MediaRouteControllerDialogFragment() {
+    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        val themed = ContextThemeWrapper(requireContext(), dev.sourovstore.moviehouse.R.style.Theme_CastDialog)
+        return MediaRouteControllerDialog(themed).apply { setRouteSelector(routeSelector) }
+    }
 }

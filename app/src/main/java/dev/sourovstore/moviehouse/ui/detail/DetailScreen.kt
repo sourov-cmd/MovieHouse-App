@@ -1201,12 +1201,19 @@ fun DetailScreen(
                         dockTop = sheetDockTop,
                     ) {
                         val names = remember { PlaybackHost.eqPresetNames() }
-                        WatchRadioRow("Off", Settings.eqPreset < 0) {
+                        WatchRadioRow("Off", Settings.eqPreset == -1) {
                             Settings.updateEqPreset(-1); PlaybackHost.applyEq(); settingsPage = 0
                         }
                         names.forEachIndexed { i, name ->
                             WatchRadioRow(name, Settings.eqPreset == i) {
                                 Settings.updateEqPreset(i); PlaybackHost.applyEq(); settingsPage = 0
+                            }
+                        }
+                        if (names.isNotEmpty()) {
+                            // The mix itself is tuned with the big picture's sliders;
+                            // from here it is one tap to switch it on.
+                            WatchRadioRow("Custom", Settings.eqPreset == -2) {
+                                PlaybackHost.activateCustom(); settingsPage = 0
                             }
                         }
                         if (names.isEmpty()) {
@@ -1232,7 +1239,7 @@ fun DetailScreen(
                                 else -> "Off"
                             },
                         ) { settingsPage = 2 }
-                        WatchSettingsRow("Equaliser", if (Settings.eqPreset >= 0) "On" else "Off") { settingsPage = 3 }
+                        WatchSettingsRow("Equaliser", when { Settings.eqPreset == -2 -> "Custom"; Settings.eqPreset >= 0 -> "On"; else -> "Off" }) { settingsPage = 3 }
                         WatchToggleRow("Night mode", Settings.nightMode) {
                             Settings.updateNightMode(!Settings.nightMode)
                         }

@@ -141,19 +141,95 @@ object PlaybackHost {
      * audio path refuses an effect simply plays without one, never fails for it.
      */
     private var eq: Equalizer? = null
+    private var eqIsCustom = false
 
     fun applyEq() {
         runCatching { eq?.release() }
         eq = null
+        eqIsCustom = false
         val preset = Settings.eqPreset
         val px = exo ?: return
-        if (preset < 0) return
+        if (preset < 0 && preset != -2) return
         eq = runCatching {
             Equalizer(0, px.audioSessionId).apply {
                 enabled = true
-                usePreset(preset.toShort())
+                if (preset == -2) {
+                    val levels = parseEqCustom()
+                    eqIsCustom = true
+                    for (b in 0 until minOf(numberOfBands.toInt(), levels.size)) {
+                        setBandLevel(b.toShort(), levels[b])
+                    }
+                } else {
+                    usePreset(preset.toShort())
+                }
             }
         }.getOrNull()
+        if (eq == null) eqIsCustom = false
+    }
+
+    private fun parseEqCustom(): List<Short> =
+        Settings.eqCustom.split(",").mapNotNull { it.trim().toShortOrNull() }
+
+    /** The equaliser's shape and the levels Custom starts from. */
+    data class EqBandData(val freqsHz: List<Int>, val minMb: Int, val maxMb: Int, val levels: List<Int>)
+
+    /**
+     * Band count, level range and centre frequencies, plus the levels the Custom
+     * sliders should open with: the saved mix when Custom is on, the playing
+     * preset's own band levels when a preset is on (so switching over continues
+     * from what the viewer already hears instead of jumping to flat), or flat
+     * when off. Null when this phone offers no equaliser.
+     */
+    fun eqBandData(): EqBandData? {
+        val px = exo ?: return null
+        return runCatching {
+            val probe = Equalizer(0, px.audioSessionId)
+            try {
+                val bands = probe.numberOfBands.toInt()
+                if (bands <= 0) return@runCatching null
+                val range = probe.bandLevelRange
+                val preset = Settings.eqPreset
+                if (preset >= 0) probe.usePreset(preset.toShort())
+                val stored = parseEqCustom()
+                val levels = (0 until bands).map { b ->
+                    when {
+                        preset == -2 && b < stored.size -> stored[b].toInt()
+                        preset >= 0 -> probe.getBandLevel(b.toShort()).toInt()
+                        else -> 0
+                    }
+                }
+                EqBandData(
+                    freqsHz = (0 until bands).map { probe.getCenterFreq(it.toShort()) / 1000 },
+                    minMb = range[0].toInt(), maxMb = range[1].toInt(), levels = levels,
+                )
+            } finally {
+                probe.release()
+            }
+        }.getOrNull()
+    }
+
+    /** Switch to the viewer's own mix, seeded from whatever is playing now. */
+    fun activateCustom() {
+        val d = eqBandData() ?: return
+        Settings.updateEqCustom(d.levels.joinToString(","))
+        Settings.updateEqPreset(-2)
+        applyEq()
+    }
+
+    /**
+     * One band of the custom mix moved: the levels are kept, and the change is
+     * pushed to the live equaliser when there is one — a drag must be heard at
+     * once, not on the next film.
+     */
+    fun setCustomBand(band: Int, levelMb: Int, all: List<Int>) {
+        Settings.updateEqCustom(all.joinToString(","))
+        if (Settings.eqPreset != -2) { Settings.updateEqPreset(-2); applyEq(); return }
+        val e = eq
+        if (e != null && eqIsCustom) {
+            runCatching { e.setBandLevel(band.toShort(), levelMb.toShort()) }
+        } else {
+            applyEq()
+        }
     }
 
     /** The phone's own equaliser preset names, for the pick sheets; empty when refused. */

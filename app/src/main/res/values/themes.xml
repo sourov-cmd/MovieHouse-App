@@ -25,6 +25,22 @@
          পর্যন্ত কোনো সাদা/কালো ঝলক নেই — আগের পাতাটাই থাকে যতক্ষণ না পেজের প্রথম ফ্রেম আঁকা
          হয়। অ্যানিমেশন বন্ধ, যাতে অ্যাপের ভিতরের পাতা বদলের মতোই সঙ্গে সঙ্গে হয়।
     -->
+    <!--
+         Cast chooser/controller dialogs (2026-12-03, owner's phone, D1-verified):
+         the chooser is an AppCompat dialog, and Theme.MovieHouse is a framework
+         Material theme with no AppCompat attrs at all — the dialog dies on
+         "You need to use a Theme.AppCompat theme (or descendant) with this
+         activity" in setContentView the moment it opens. Only the dialog wears
+         this theme (see CastBridge's dialog factory); the app keeps its own.
+         Dark, like the rest of the player.
+    -->
+    <style name="Theme.CastDialog" parent="Theme.AppCompat.Dialog">
+        <item name="android:windowBackground">@color/mh_black</item>
+        <item name="android:textColorPrimary">@android:color/white</item>
+        <item name="android:textColorSecondary">#B3FFFFFF</item>
+        <item name="colorPrimary">@color/mh_red</item>
+        <item name="colorAccent">@color/mh_red</item>
+    </style>
     <style name="Theme.MovieHouse.Watch" parent="Theme.MovieHouse">
         <item name="android:windowDisablePreview">true</item>
         <item name="android:windowBackground">@color/mh_black</item>

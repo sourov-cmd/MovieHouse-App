@@ -2413,7 +2413,7 @@ fun PlayerScreen(
                         ) { sheet = Sheet.SLEEP }
                         SheetActionRow(
                             "Equaliser",
-                            if (Settings.eqPreset >= 0) "On" else "Off",
+                            when { Settings.eqPreset == -2 -> "Custom"; Settings.eqPreset >= 0 -> "On"; else -> "Off" },
                             { Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                         ) { sheet = Sheet.EQ }
                         SheetToggleRow("Night mode", Settings.nightMode) {
@@ -2455,11 +2455,40 @@ fun PlayerScreen(
                     Sheet.EQ -> {
                         SheetPageTitle("Equaliser") { sheet = Sheet.MAIN }
                         val eqNames = remember { PlaybackHost.eqPresetNames() }
-                        SheetRadioRow("Off", Settings.eqPreset < 0) { Settings.updateEqPreset(-1) }
+                        val bandData = remember { PlaybackHost.eqBandData() }
+                        var levels by remember { mutableStateOf(bandData?.levels ?: emptyList()) }
+                        SheetRadioRow("Off", Settings.eqPreset == -1) { Settings.updateEqPreset(-1) }
                         eqNames.forEachIndexed { i, name ->
                             SheetRadioRow(name, Settings.eqPreset == i) { Settings.updateEqPreset(i) }
                         }
-                        if (eqNames.isEmpty()) {
+                        if (bandData != null) {
+                            SheetRadioRow("Custom", Settings.eqPreset == -2) {
+                                PlaybackHost.activateCustom()
+                                levels = PlaybackHost.eqBandData()?.levels ?: levels
+                            }
+                            if (Settings.eqPreset == -2) {
+                                Spacer(Modifier.height(4.dp))
+                                bandData.freqsHz.forEachIndexed { b, hz ->
+                                    EqBandSlider(
+                                        label = eqFreqLabel(hz),
+                                        levelMb = levels.getOrElse(b) { 0 },
+                                        minMb = bandData.minMb, maxMb = bandData.maxMb,
+                                    ) { v ->
+                                        val next = levels.toMutableList()
+                                        while (next.size <= b) next.add(0)
+                                        next[b] = v
+                                        levels = next
+                                        PlaybackHost.setCustomBand(b, v, next)
+                                    }
+                                }
+                                Text(
+                                    "Your own mix, kept for every film. Pick a preset above to go back to one.",
+                                    color = MhTextSecondary, fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                        }
+                        if (eqNames.isEmpty() && bandData == null) {
                             Text(
                                 "This phone is not offering its equaliser right now. The film plays as it is.",
                                 color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, lineHeight = 17.sp,
@@ -3261,6 +3290,42 @@ private fun Swatch(color: Color, on: Boolean, onClick: () -> Unit) {
 
 /** One channel of the custom colour mix: a letter, a slider, the number. */
 @Composable
+private fun eqFreqLabel(hz: Int): String = when {
+    hz >= 1000 -> {
+        val whole = hz / 1000
+        if (hz % 1000 == 0) "$whole kHz" else "$whole.${hz % 1000 / 100} kHz"
+    }
+    else -> "$hz Hz"
+}
+
+@Composable
+private fun EqBandSlider(label: String, levelMb: Int, minMb: Int, maxMb: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.width(52.dp))
+        Slider(
+            value = levelMb.toFloat(),
+            onValueChange = { onChange(it.toInt().coerceIn(minMb, maxMb)) },
+            valueRange = minMb.toFloat()..maxMb.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = MbAccent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        val a = kotlin.math.abs(levelMb)
+        Text(
+            (if (levelMb > 0) "+" else if (levelMb < 0) "-" else "") +
+                if (levelMb == 0) "0 dB" else "${a / 100}.${a % 100 / 10} dB",
+            color = Color.White, fontSize = 12.sp,
+            textAlign = TextAlign.End, modifier = Modifier.width(52.dp),
+        )
+    }
+}
+
 private fun ColourSlider(label: String, value: Int, onChange: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp),
