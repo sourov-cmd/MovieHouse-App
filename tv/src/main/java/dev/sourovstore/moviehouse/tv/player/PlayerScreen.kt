@@ -67,7 +67,6 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Api
 import dev.sourovstore.moviehouse.data.Card
-import dev.sourovstore.moviehouse.data.IntroSkip
 import dev.sourovstore.moviehouse.data.Lib
 import dev.sourovstore.moviehouse.data.LocalSubs
 import dev.sourovstore.moviehouse.data.MovieBoxClient
@@ -221,32 +220,9 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
         if (sleepDeadline > 0L) { sleepDeadline = 0L; sleepMins = 0; pb.pause() }
     }
 
-    // Skip Intro (design round, 2026-12-02): the same core rules and the same learned
-    // store ("intro_skip") the phone keeps, so an opening learned on either screen is
-    // known on the other. A press arms the learner exactly as on the phone.
-    var introDone by remember(pb.season, pb.episode) { mutableStateOf(false) }
-    var introTapAt by remember(pb.season, pb.episode) { mutableLongStateOf(-1L) }
-    var introLandedAt by remember(pb.season, pb.episode) { mutableLongStateOf(-1L) }
-    val introKey = remember(request) { IntroSkip.showKey(request.card.type, request.card.id, request.card.mbId) }
-    val learnedIntroMs = remember(introKey, pb.season, pb.episode) {
-        ctx.getSharedPreferences("intro_skip", android.content.Context.MODE_PRIVATE).getLong(introKey, 0L)
-    }
-    LaunchedEffect(introTapAt) {
-        val tap = introTapAt
-        val landed = introLandedAt
-        if (tap < 0 || landed < 0) return@LaunchedEffect
-        val learner = IntroSkip.IntroLearner(tap, landed)
-        val until = System.currentTimeMillis() + IntroSkip.LEARN_FOR_MS
-        while (System.currentTimeMillis() < until) {
-            delay(1000)
-            val len = learner.sample(pb.player.currentPosition, pb.player.playbackParameters.speed)
-            if (len != null) {
-                ctx.getSharedPreferences("intro_skip", android.content.Context.MODE_PRIVATE)
-                    .edit().putLong(introKey, len).apply()
-                break
-            }
-        }
-    }
+    // Skip Intro is REMOVED here too (owner, 2026-12-03) — see the phone player:
+    // no marked intro data exists in our sources, so the button could only
+    // guess. It returns with the R2 library, marked at ingest time.
 
     // A short pill naming the pick just made in a menu (design round): the TV's own
     // message pill language, so a Quality or Sound change is confirmed on the picture
@@ -508,18 +484,6 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
                     modifier = Modifier.background(Color(0xAA000000), RoundedCornerShape(16.dp))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-            }
-        }
-        if (IntroSkip.offer(request.card.type, pb.positionMs, pb.durationMs, introDone, learnedIntroMs) &&
-            menu == Menu.NONE && !showUpNext
-        ) {
-            SkipIntroButton(Modifier.align(Alignment.BottomEnd).padding(48.dp)) {
-                val prefs = ctx.getSharedPreferences("intro_skip", android.content.Context.MODE_PRIVATE)
-                val to = IntroSkip.target(request.card.type, pb.player.currentPosition, prefs.getLong(introKey, 0L), pb.player.duration)
-                introTapAt = pb.player.currentPosition
-                introLandedAt = to
-                introDone = true
-                pb.player.seekTo(to)
             }
         }
         if (menu != Menu.NONE) {
@@ -790,28 +754,6 @@ private fun EndPanel(
                 }
             }
         }
-    }
-    LaunchedEffect(Unit) { f.focusSoon() }
-}
-
-/** The Skip Intro button, in the UpNext card's focus idiom: it takes focus as it appears. */
-@Composable
-private fun SkipIntroButton(modifier: Modifier, onSkip: () -> Unit) {
-    val f = remember { FocusRequester() }
-    Surface(
-        onClick = onSkip,
-        modifier = modifier.focusRequester(f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.92f), contentColor = Color.Black,
-            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
-        Text(
-            "Skip intro", style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-        )
     }
     LaunchedEffect(Unit) { f.focusSoon() }
 }

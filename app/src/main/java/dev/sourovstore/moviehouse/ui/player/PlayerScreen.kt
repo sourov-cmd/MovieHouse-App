@@ -316,11 +316,11 @@ fun PlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
-    // Skip intro (IntroSkip): pressed or passed once per episode; a press arms the learner.
-    var introDone by remember(type, id, season, episode) { mutableStateOf(false) }
-    var introTapAt by remember(type, id, season, episode) { mutableLongStateOf(-1L) }
-    /** Where that press landed: the learner measures corrections from the landing itself. */
-    var introLandedAt by remember(type, id, season, episode) { mutableLongStateOf(-1L) }
+    // Skip Intro is REMOVED (owner, 2026-12-03): without marked intro data the
+    // button could only guess, and a wrong guess is worse than no button. It
+    // returns when the library lives on our own storage (R2), where an
+    // ingest-time analysis can mark each episode's opening exactly, once,
+    // centrally — the way the big platforms' catalogues carry it.
     // The end card's facts (see EndCard in UpNext.kt): whether this film or episode
     // has run out without anything moving on, and the More Like This list fetched
     // at that moment — never before, so a film that is still playing costs nothing.
@@ -329,11 +329,6 @@ fun PlayerScreen(
     // The sleep timer (More page, 2026-12-02) keeps its state in PlaybackHost, not
     // here: the small picture's Settings sheet offers the same timer, and there
     // must be only one.
-    val introKey = remember(type, id, mbId) { IntroSkip.showKey(type, id, mbId) }
-    /** This show's learned intro end, read when the episode opens (IntroSkip). */
-    val learnedIntroMs = remember(introKey, season, episode) {
-        context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE).getLong(introKey, 0L)
-    }
     var locked by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
@@ -1403,42 +1398,6 @@ fun PlayerScreen(
 
     LaunchedEffect(subNote) { if (subNote != null) { delay(2600); subNote = null } }
 
-    // After "Skip intro": a move within 20 s is the viewer saying how long this show's
-    // opening really is — kept for its next episodes. The watching is IntroSkip's
-    // learner (2026-12-02): it measures from the landing itself, so an immediate
-    // correction is seen, and it believes only a settle, never a mid-drag position.
-    // A hand-made skip inside the opening teaches the same lesson as a corrected
-    // button press (owner, 2026-12-03): the button only appears where an intro
-    // end is known now, so a show learns its opening from the viewer's own
-    // skip — taught by hand once, offered exactly from then on. Arming is all
-    // that happens here; the learner above does the measuring and the keeping.
-    fun armIntroLearn(from: Long, to: Long) {
-        if (to <= from + 10_000L) return
-        val zone = if (learnedIntroMs in IntroSkip.MIN_LEARN_MS..IntroSkip.MAX_END_MS) learnedIntroMs
-            else if (type == "tv") IntroSkip.EPISODE_WINDOW_MS else IntroSkip.FILM_WINDOW_MS
-        if (from < zone) {
-            introTapAt = from
-            introLandedAt = to
-        }
-    }
-
-    LaunchedEffect(introTapAt) {
-        val tap = introTapAt
-        val landed = introLandedAt
-        if (tap < 0 || landed < 0) return@LaunchedEffect
-        val learner = IntroSkip.IntroLearner(tap, landed)
-        val until = System.currentTimeMillis() + IntroSkip.LEARN_FOR_MS
-        while (System.currentTimeMillis() < until) {
-            delay(1000)
-            val len = learner.sample(player.currentPosition, player.playbackParameters.speed)
-            if (len != null) {
-                context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE).edit().putLong(introKey, len).apply()
-                Perf.mark("intro.learned $introKey=${len}ms")
-                break
-            }
-        }
-    }
-
     // The end card's list, fetched only when the end actually comes: the same More
     // Like This the title's own page builds (see DetailScreen) — the catalogue's
     // recommendations first, its genre kin as the top-up; a library title asks its
@@ -1998,11 +1957,8 @@ fun PlayerScreen(
                             flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
                         } else {
                             skipSeq += 1
-                            if (forward) {
-                                val from = player.currentPosition
-                                player.seekTo(from + secs * 1000L)
-                                armIntroLearn(from, from + secs * 1000L)
-                            } else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
+                            if (forward) player.seekTo(player.currentPosition + secs * 1000L)
+                            else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
                         }
                     },
                     onSingleTap = { if (coachStep < 0) controls = !controls },
@@ -2018,7 +1974,6 @@ fun PlayerScreen(
                                 flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
                             } else {
                                 player.seekTo(target)
-                                if (scrubFrom >= 0) armIntroLearn(scrubFrom, target)
                                 flash = fmt(target); flashSide = 0; flashSeq += 1
                             }
                         }
@@ -2065,25 +2020,6 @@ fun PlayerScreen(
                     } else Modifier)
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
-            }
-        }
-
-        if (IntroSkip.offer(type, position, duration, introDone, learnedIntroMs) && sheet == Sheet.NONE) {
-            Box(Modifier.fillMaxSize().padding(end = 24.dp, bottom = if (controls) 110.dp else 40.dp), Alignment.BottomEnd) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.92f))
-                        .clickable {
-                            val prefs = context.getSharedPreferences("intro_skip", Context.MODE_PRIVATE)
-                            val to = IntroSkip.target(type, player.currentPosition, prefs.getLong(introKey, 0L), player.duration)
-                            introTapAt = player.currentPosition
-                            introLandedAt = to
-                            introDone = true
-                            player.seekTo(to)
-                            position = to
-                        }
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                ) { Text("Skip intro", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -2361,11 +2297,7 @@ fun PlayerScreen(
                             duration = duration,
                             onSeek = {
                                 if (DriveCopy.fidOf(chosen) != null) { flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1 }
-                                else {
-                                    val from = position
-                                    player.seekTo(it)
-                                    armIntroLearn(from, it)
-                                }
+                                else player.seekTo(it)
                             },
                             modifier = Modifier.weight(1f),
                             thickness = 3.dp,
