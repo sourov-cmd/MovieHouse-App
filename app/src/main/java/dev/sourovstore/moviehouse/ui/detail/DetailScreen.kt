@@ -10,6 +10,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1477,7 +1484,7 @@ private fun BigButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (download) IconDownload(19.dp, fg) else IconPlay(17.dp, fg)
+        if (download) Icon(Icons.Rounded.Download, null, tint = fg, modifier = Modifier.size(19.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = fg, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
@@ -1499,12 +1506,12 @@ private fun CreditLine(label: String, value: String) {
 private fun ActionRow(inList: Boolean, onList: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         ActionItem(if (inList) "My List" else "My List", inList, onList) {
-            if (inList) IconCheck(23.dp, Color.White) else IconPlus(23.dp, Color.White)
+            if (inList) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(23.dp)) else Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(23.dp))
         }
         Spacer(Modifier.width(34.dp))
-        ActionItem("Rate", false, {}) { IconThumbUp(22.dp, Color.White) }
+        ActionItem("Rate", false, {}) { Icon(Icons.Rounded.ThumbUp, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.width(34.dp))
-        ActionItem("Share", false, {}) { IconShare(21.dp, Color.White) }
+        ActionItem("Share", false, {}) { Icon(Icons.Rounded.Share, null, tint = Color.White, modifier = Modifier.size(21.dp)) }
     }
 }
 

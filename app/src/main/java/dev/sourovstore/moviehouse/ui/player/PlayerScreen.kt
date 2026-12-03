@@ -19,6 +19,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +36,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -86,7 +111,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private typealias Fit = PictureFit
-private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, SUBTITLE_STYLE, EPISODES, MORE, SLEEP, EQ }
+private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, SUBTITLE_STYLE, EPISODES, MAIN, SLEEP, EQ }
 
 
 /**
@@ -309,6 +334,20 @@ fun PlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
+    // The page the sliding panel is showing. It follows [sheet] while the panel is
+    // open and keeps the last page during the slide-out, so the panel never leaves
+    // empty (owner design round 2, 2026-12-03).
+    var panelFor by remember { mutableStateOf(Sheet.NONE) }
+    LaunchedEffect(sheet) { if (sheet != Sheet.NONE) panelFor = sheet }
+    // Flow's arrangement, at the owner's word (2026-12-03): opening the settings
+    // panel does not cover the film — the picture and its controls narrow to the
+    // left and keep playing, and the panel takes the freed strip on the right.
+    // The width is animated, so the picture glides instead of jumping.
+    val panelPad by animateDpAsState(
+        if (sheet != Sheet.NONE) 340.dp else 0.dp,
+        animationSpec = tween(280),
+        label = "panelPad",
+    )
     var fit by remember { mutableStateOf(Fit.FIT) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var speedHeld by remember { mutableStateOf(false) }
@@ -1797,8 +1836,14 @@ fun PlayerScreen(
             // The caption Appearance page sits behind the same list, the same way.
             sheet == Sheet.SUBTITLE_STYLE -> sheet = Sheet.SUBTITLES
             // The More page's own sub-pages step back to it, not out of the player.
-            sheet == Sheet.SLEEP -> sheet = Sheet.MORE
-            sheet == Sheet.EQ -> sheet = Sheet.MORE
+            sheet == Sheet.SLEEP -> sheet = Sheet.MAIN
+            sheet == Sheet.EQ -> sheet = Sheet.MAIN
+            sheet == Sheet.QUALITY -> sheet = Sheet.MAIN
+            sheet == Sheet.AUDIO -> sheet = Sheet.MAIN
+            sheet == Sheet.SPEED -> sheet = Sheet.MAIN
+            sheet == Sheet.SERVERS -> sheet = Sheet.MAIN
+            sheet == Sheet.EPISODES -> sheet = Sheet.MAIN
+            sheet == Sheet.SUBTITLES -> sheet = Sheet.MAIN
             sheet != Sheet.NONE -> sheet = Sheet.NONE
             locked -> locked = false
             else -> { handOver(); onBack() }
@@ -1809,7 +1854,7 @@ fun PlayerScreen(
         // The picture is shaped to the film, and Fit never crops: whichever way round the
         // film is, it is fitted inside the screen with black at the edges rather than
         // having its sides or its top and bottom cut off.
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(end = panelPad), contentAlignment = Alignment.Center) {
             val screenAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 16f / 9f
             val wide = fitByWidth(videoAspect, screenAspect, fit)
             val base =
@@ -2139,7 +2184,7 @@ fun PlayerScreen(
              * owner said the full screen looked nothing like theirs.
              */
             Box(
-                Modifier.fillMaxSize().background(
+                Modifier.fillMaxSize().padding(end = panelPad).background(
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.58f),
                         0.22f to Color.Transparent,
@@ -2152,7 +2197,7 @@ fun PlayerScreen(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.clickable { handOver(); onBack() }.padding(6.dp)) { IconBack(24.dp) }
+                    Box(Modifier.clickable { handOver(); onBack() }.padding(6.dp)) { Icon(Icons.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         // The playing copy's name, not the opened row's: switch the
@@ -2167,7 +2212,7 @@ fun PlayerScreen(
                         }
                     }
                     IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else volumeGain }) {
-                        IconMute(19.dp, Color.White, muted)
+                        Icon(if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
                     }
                     IconButtonBox({
                         fit = when (fit) { Fit.FIT -> Fit.ZOOM; Fit.ZOOM -> Fit.CROP; Fit.CROP -> Fit.FIT }
@@ -2175,7 +2220,7 @@ fun PlayerScreen(
                         gauge = null
                         fitNote = fitLabel(fit)
                         fitNoteSeq += 1
-                    }) { IconFit(19.dp) }
+                    }) { Icon(Icons.Rounded.AspectRatio, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
                     // Cast (2026-12-02): the same title on the big screen across the
                     // room — the corner the owner reserved for Cast + PiP.
                     Box(
@@ -2190,9 +2235,14 @@ fun PlayerScreen(
                         IconButtonBox({
                             controls = false
                             Pip.enter(context, videoAspect)
-                        }) { IconPipOut(18.dp) }
+                        }) { Icon(Icons.Rounded.PictureInPicture, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
-                    IconButtonBox({ locked = true; controls = false }) { IconLock(18.dp, Color.White) }
+                    IconButtonBox({ locked = true; controls = false }) {
+                        Icon(Icons.Rounded.Lock, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    IconButtonBox({ sheet = Sheet.MAIN }) {
+                        Icon(Icons.Rounded.Settings, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
                 }
 
                 // Centre row: play and pause between the previous and next episode, since
@@ -2206,22 +2256,22 @@ fun PlayerScreen(
                         Box(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex - 1].number) }
                                 .padding(8.dp)
-                        ) { IconStep(30.dp, Color.White, forward = false) }
+                        ) { Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
                     }
                     Box(
                         Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
                             .clickable { if (playing) player.pause() else player.play() },
                         contentAlignment = Alignment.Center
-                    ) { if (playing) IconPause(28.dp) else IconPlay(28.dp, Color.White) }
+                    ) { if (buffering) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) else if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
                     if (hasNext) {
                         Box(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number) }
                                 .padding(8.dp)
-                        ) { IconStep(30.dp, Color.White, forward = true) }
+                        ) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
                     } else if (hasNextUp) {
                         Box(
                             Modifier.clickable { nextUp?.let { onOpenTitle(it) } }.padding(8.dp)
-                        ) { IconStep(30.dp, Color.White, forward = true) }
+                        ) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
                     }
                 }
 
@@ -2274,7 +2324,6 @@ fun PlayerScreen(
                                 c.vipLabel?.let { "$n · $it" } ?: n
                             } ?: "Servers"
                         ) { sheet = Sheet.SERVERS }
-                        Pill("More") { sheet = Sheet.MORE }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -2301,11 +2350,53 @@ fun PlayerScreen(
             )
         }
 
-        if (sheet != Sheet.NONE) {
+        AnimatedVisibility(
+            visible = sheet != Sheet.NONE,
+            enter = slideInHorizontally(animationSpec = tween(280)) { it } + fadeIn(animationSpec = tween(280)),
+            exit = slideOutHorizontally(animationSpec = tween(240)) { it } + fadeOut(animationSpec = tween(240)),
+        ) {
             SheetPanel(onClose = { sheet = Sheet.NONE }) {
-                when (sheet) {
-                    Sheet.MORE -> {
-                        SheetPageTitle("More") { sheet = Sheet.NONE }
+                when (panelFor) {
+                    Sheet.MAIN -> {
+                        SheetPageTitle("Settings") { sheet = Sheet.NONE }
+                        SheetSectionLabel("Video & audio")
+                        SheetActionRow(
+                            "Quality",
+                            qualityPillLabel(qualityRows, qualityCap, playingRung),
+                            { Icon(Icons.Rounded.HighQuality, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                        ) { sheet = Sheet.QUALITY }
+                        if (audioMenuWorthShowing(audioRows)) {
+                            SheetActionRow(
+                                "Audio",
+                                pillText().removePrefix("Audio \u00b7 "),
+                                { Icon(Icons.Rounded.Audiotrack, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                            ) { sheet = Sheet.AUDIO }
+                        }
+                        if (subs.isNotEmpty()) {
+                            SheetActionRow(
+                                "Subtitles",
+                                if (subIndex >= 0) subtitleLanguageName(subs[subIndex].language) else "Off",
+                                { Icon(Icons.Rounded.Subtitles, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                            ) { sheet = Sheet.SUBTITLES }
+                        }
+                        SheetActionRow(
+                            "Playback speed",
+                            speedPillLabel(speed),
+                            { Icon(Icons.Rounded.Speed, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                        ) { sheet = Sheet.SPEED }
+                        SheetActionRow(
+                            "Servers",
+                            chosen?.provider?.ifBlank { "Auto" } ?: "Auto",
+                            { Icon(Icons.Rounded.Dns, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                        ) { sheet = Sheet.SERVERS }
+                        if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
+                            SheetActionRow(
+                                "Episodes",
+                                episode?.let { "Episode $it" } ?: "Choose episode",
+                                { Icon(Icons.Rounded.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                            ) { sheet = Sheet.EPISODES }
+                        }
+                        SheetSectionLabel("Playback")
                         SheetActionRow(
                             "Sleep timer",
                             when {
@@ -2314,12 +2405,12 @@ fun PlayerScreen(
                                     ((PlaybackHost.sleepDeadline - System.currentTimeMillis()) / 60000L).coerceAtLeast(1L) + " min"
                                 else -> "Off"
                             },
-                            { IconHistory(18.dp, Color.White) },
+                            { Icon(Icons.Rounded.Bedtime, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                         ) { sheet = Sheet.SLEEP }
                         SheetActionRow(
                             "Equaliser",
                             if (Settings.eqPreset >= 0) "On" else "Off",
-                            { IconMusic(18.dp, Color.White) },
+                            { Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                         ) { sheet = Sheet.EQ }
                         SheetToggleRow("Night mode", Settings.nightMode) {
                             Settings.updateNightMode(!Settings.nightMode)
@@ -2339,7 +2430,7 @@ fun PlayerScreen(
                         )
                     }
                     Sheet.SLEEP -> {
-                        SheetPageTitle("Sleep timer") { sheet = Sheet.MORE }
+                        SheetPageTitle("Sleep timer") { sheet = Sheet.MAIN }
                         SheetRadioRow("Off", !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline <= 0L) {
                             PlaybackHost.sleepDeadline = 0L; PlaybackHost.sleepMins = 0; PlaybackHost.sleepAtEnd = false
                         }
@@ -2358,7 +2449,7 @@ fun PlayerScreen(
                         }
                     }
                     Sheet.EQ -> {
-                        SheetPageTitle("Equaliser") { sheet = Sheet.MORE }
+                        SheetPageTitle("Equaliser") { sheet = Sheet.MAIN }
                         val eqNames = remember { PlaybackHost.eqPresetNames() }
                         SheetRadioRow("Off", Settings.eqPreset < 0) { Settings.updateEqPreset(-1) }
                         eqNames.forEachIndexed { i, name ->
@@ -2373,7 +2464,7 @@ fun PlayerScreen(
                         }
                     }
                     Sheet.SERVERS -> {
-                        SheetTitle("Servers, best first")
+                        SheetPageTitle("Servers") { sheet = Sheet.MAIN }
                         LazyColumn(Modifier.heightIn(max = 300.dp)) {
                             items(sources) { s ->
                                 /*
@@ -2411,7 +2502,7 @@ fun PlayerScreen(
                         }
                     }
                     Sheet.QUALITY -> {
-                        SheetTitle("Quality")
+                        SheetPageTitle("Quality") { sheet = Sheet.MAIN }
                         if (qualityRows.isEmpty()) {
                             Text(
                                 "This copy is published at one picture size, so there is nothing to switch between.",
@@ -2480,7 +2571,7 @@ fun PlayerScreen(
                         }
                     }
                     Sheet.AUDIO -> {
-                        SheetTitle("Audio")
+                        SheetPageTitle("Audio") { sheet = Sheet.MAIN }
                         if (audioRows.isEmpty()) {
                             Text(
                                 "This file carries one audio track, so there is nothing to switch between.",
@@ -2605,7 +2696,7 @@ fun PlayerScreen(
                         }
                     }
                     Sheet.SPEED -> {
-                        SheetTitle("Playback speed")
+                        SheetPageTitle("Playback speed") { sheet = Sheet.MAIN }
                         SPEED_STEPS.forEach { v ->
                             SheetRow(speedRowLabel(v), speed == v) {
                                 speed = v
@@ -2622,7 +2713,7 @@ fun PlayerScreen(
                         )
                     }
                     Sheet.SUBTITLES -> {
-                        SheetTitle("Subtitles")
+                        SheetPageTitle("Subtitles") { sheet = Sheet.MAIN }
                         SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); sheet = Sheet.NONE }
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(subs.size) { i ->
@@ -2865,7 +2956,7 @@ fun PlayerScreen(
                         )
                     }
                     Sheet.EPISODES -> {
-                        SheetTitle("Episodes")
+                        SheetPageTitle("Episodes") { sheet = Sheet.MAIN }
                         // The seasons were a two-and-a-half row window: heightIn(max = 92.dp)
                         // over rows about 37 dp tall. It scrolled, but a series with eight or
                         // thirty-eight seasons looked like a series with two, which is exactly

@@ -684,7 +684,15 @@ class WatchActivity : FragmentActivity() {
         val closed = isFinishing || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         if (closed) {
             Perf.mark("watch.pip closed by the cross pos=${PlaybackHost.position}")
-            if (ownsFilm()) PlaybackHost.close()
+            // Background play changes what the cross means (owner, 2026-12-03): with the
+            // switch on, closing the window hands the film to the background service and
+            // the sound goes on; with it off, the cross ends the film as it always has
+            // (the 2026-09-28 rule below predates the switch and never consulted it).
+            if (ownsFilm() && BackgroundPlay.keepsPlaying() && PlaybackHost.live) {
+                BackgroundPlay.onHostPlaying(this)
+            } else if (ownsFilm()) {
+                PlaybackHost.close()
+            }
             closingQuietly = true
             finish()
         }
@@ -702,8 +710,14 @@ class WatchActivity : FragmentActivity() {
          * not closed on purpose by the app is exactly that case.
          */
         if (isFinishing && !closingQuietly && ownsFilm() && !WatchWindow.fallback) {
-            Perf.mark("watch.destroyed holding the film -> close")
-            PlaybackHost.close()
+            if (inPip && BackgroundPlay.keepsPlaying() && PlaybackHost.live) {
+                // The same handover as the cross path above, for phones that destroy the
+                // page without the window callback first.
+                BackgroundPlay.onHostPlaying(this)
+            } else {
+                Perf.mark("watch.destroyed holding the film -> close")
+                PlaybackHost.close()
+            }
         }
     }
 }
