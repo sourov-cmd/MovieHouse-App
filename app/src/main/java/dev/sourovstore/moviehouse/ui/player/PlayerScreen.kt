@@ -2095,7 +2095,7 @@ fun PlayerScreen(
             Alignment.BottomEnd,
         ) {
             Image(
-                painter = painterResource(R.drawable.mh_glyph),
+                painter = painterResource(dev.sourovstore.moviehouse.R.drawable.mh_glyph),
                 contentDescription = null,
                 alpha = 0.45f,
                 modifier = Modifier.size(30.dp),
@@ -2610,7 +2610,8 @@ fun PlayerScreen(
                         eqNames.forEachIndexed { i, name ->
                             SheetRadioRow(name, Settings.eqPreset == i) { Settings.updateEqPreset(i) }
                         }
-                        if (bandData != null) {
+                        val bd = bandData
+                        if (bd != null) {
                             SheetRadioRow("Custom", Settings.eqPreset == -2) {
                                 PlaybackHost.activateCustom()
                                 levels = PlaybackHost.eqBandData()?.levels ?: levels
@@ -2622,11 +2623,11 @@ fun PlayerScreen(
                                 // a mixer's channel strip works — the horizontal rows
                                 // read as a list, not as an instrument.
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                    bandData.freqsHz.forEachIndexed { b, hz ->
+                                    bd.freqsHz.forEachIndexed { b, hz ->
                                         EqFader(
                                             label = eqFreqLabel(hz),
                                             levelMb = levels.getOrElse(b) { 0 },
-                                            minMb = bandData.minMb, maxMb = bandData.maxMb,
+                                            minMb = bd.minMb, maxMb = bd.maxMb,
                                         ) { v ->
                                             val next = levels.toMutableList()
                                             while (next.size <= b) next.add(0)
@@ -3567,7 +3568,7 @@ private fun EqBandSlider(label: String, levelMb: Int, minMb: Int, maxMb: Int, on
  * two shapes the text colour has always been stored in.
  */
 @Composable
-private fun ColourPickGroup(current: String, onPick: (String) -> Unit, defaultValue: String? = null, wheel: Boolean = false) {
+private fun ColourPickGroup(current: String, defaultValue: String? = null, wheel: Boolean = false, onPick: (String) -> Unit) {
     // "None" is a choice, not a colour to mix: it must never open the RGB
     // sliders (the Window page's old trap — see the page itself).
     val custom = !SubtitleColors.isPreset(current) && current != "None"
