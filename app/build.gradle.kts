@@ -134,6 +134,7 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.fragment.ktx)
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.datastore)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
