@@ -276,29 +276,24 @@ fun InlineStage(
             )
         )
 
-        // The spinner waits a beat before it shows (owner, 2026-12-03): coming
-        // back from the big picture hands the same player to this small stage,
-        // and that hand-over alone could flash a loading wheel for a moment on
-        // a healthy connection. A wait that outlasts the beat is a real wait
-        // and shows as before, status text and all.
-        var loadingShown by remember { mutableStateOf(false) }
-        LaunchedEffect(PlaybackHost.ready, PlaybackHost.failed, PlaybackHost.ended) {
-            if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
-                delay(600)
-                loadingShown = true
-            } else loadingShown = false
-        }
-        if (loadingShown && !PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
+        // The wheel shows only when there is genuinely nothing buffered left
+        // to play (PlaybackHost.starved) — never for the hand-over from the big
+        // picture, which passes through BUFFERING with the film already
+        // downloaded. No timer, no forcing: the state itself decides (owner,
+        // 2026-12-03). A named wait (finding a server, resolving) still shows
+        // its words, as before.
+        if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended &&
+            (PlaybackHost.starved || PlaybackHost.status.isNotEmpty())) {
             Column(
                 Modifier.matchParentSize().padding(8.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CircularProgressIndicator(
+                if (PlaybackHost.starved) CircularProgressIndicator(
                     color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp),
                 )
                 if (PlaybackHost.status.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
+                    if (PlaybackHost.starved) Spacer(Modifier.height(8.dp))
                     Text(
                         PlaybackHost.status, color = Color.White, fontSize = 11.sp,
                         textAlign = TextAlign.Center,

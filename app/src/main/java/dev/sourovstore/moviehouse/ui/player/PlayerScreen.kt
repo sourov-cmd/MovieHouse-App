@@ -2180,7 +2180,10 @@ fun PlayerScreen(
                 // ONE spinner, never two (owner's recording, 2026-12-03): while the
                 // controls are up, the centre Play/Pause slot IS the spinner; this
                 // overlay's own spinner is only for when the controls have hidden.
-                if (!failed && !controls) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                // And a spinner only when the buffer is truly empty (owner,
+                // 2026-12-03: automatic, not forced) — a decoder pause with the
+                // next half minute already downloaded is not a wait.
+                if (!failed && !controls && buffering && player.bufferedPosition - player.currentPosition < 2_000L) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
                 if (status.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(status, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
@@ -2304,7 +2307,7 @@ fun PlayerScreen(
                         Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
                             .clickable { if (playing) player.pause() else player.play() },
                         contentAlignment = Alignment.Center
-                    ) { if (buffering) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) else if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+                    ) { if (buffering && player.bufferedPosition - player.currentPosition < 2_000L) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) else if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
                     if (hasNext && !panelOpen) {
                         Box(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number) }

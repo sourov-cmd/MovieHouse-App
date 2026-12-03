@@ -110,6 +110,16 @@ object PlaybackHost {
         private set
     var ready by mutableStateOf(false)
         private set
+    /**
+     * The buffer ahead is (nearly) empty while the player waits — the one state a
+     * loading wheel honestly means. A surface hand-over (big picture back to
+     * small) flips the player through BUFFERING with half a minute of film
+     * already downloaded; that is not a wait, and no wheel should say it is.
+     * Read off the buffer itself, never a timer (owner, 2026-12-03: a spinner
+     * must be automatic, not forced). Kept current by the ticker.
+     */
+    var starved by mutableStateOf(false)
+        private set
     var failed by mutableStateOf(false)
         private set
     /**
@@ -1361,6 +1371,8 @@ object PlaybackHost {
                 if (p != null) {
                     position = p.currentPosition
                     if (p.duration > 0) duration = p.duration
+                    starved = p.playbackState == Player.STATE_BUFFERING &&
+                        p.bufferedPosition - p.currentPosition < 2_000L
                 }
                 // Keep the line's measured speed for the next film's first seconds (StartRate).
                 lineTicks += 1
