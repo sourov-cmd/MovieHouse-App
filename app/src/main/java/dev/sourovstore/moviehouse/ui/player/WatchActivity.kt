@@ -304,6 +304,7 @@ class WatchActivity : FragmentActivity() {
         var seasonList by remember { mutableStateOf<List<SeasonRef>>(emptyList()) }
         var nextUp by remember { mutableStateOf<Card?>(null) }
         var lastPoster by remember { mutableStateOf(firstPoster) }
+        var lastBlur by remember { mutableStateOf<String?>(null) }
         val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -375,6 +376,7 @@ class WatchActivity : FragmentActivity() {
                         onOpen = { c -> openTitle(c) },
                         onPlay = { d, s2, e ->
                             lastPoster = d.poster
+                            lastBlur = cur.mbCard?.blur
                             stack.add(Screen.Play(d.type, d.id, s2, e, d.title, cur.mbCard?.mbId))
                         },
                         onEpisodesLoaded = { episodeList = it },
@@ -385,6 +387,7 @@ class WatchActivity : FragmentActivity() {
                         },
                         onFullscreen = { d, s2, e ->
                             lastPoster = d.poster
+                            lastBlur = cur.mbCard?.blur
                             stack.add(Screen.Play(d.type, d.id, s2, e, d.title, cur.mbCard?.mbId))
                         },
                     )
@@ -437,6 +440,7 @@ class WatchActivity : FragmentActivity() {
                             episode = cur.episode,
                             titleHint = cur.title,
                             posterHint = lastPoster,
+                            blurHint = lastBlur,
                             preloaded = PlayCache.get(cur.type, cur.id, cur.season, cur.episode),
                             mbId = cur.mbId,
                             seasons = if (cur.type == "tv") seasonList else emptyList(),

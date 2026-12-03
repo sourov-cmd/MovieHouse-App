@@ -148,6 +148,8 @@ fun PlayerScreen(
     episode: Int?,
     titleHint: String,
     posterHint: String?,
+    /** The title's BlurHash, when its card carried one — the ambient wash's local source. */
+    blurHint: String? = null,
     preloaded: PlayResponse?,
     /**
      * The extra catalogue's own id, when this title came from there. Only the resume
@@ -1870,20 +1872,34 @@ fun PlayerScreen(
                 }
             }
 
-            // Ambient glow on the big picture (owner, 2026-12-03): with the switch
-            // on, the letterbox bars stop being dead black — the title's own poster,
-            // fetched tiny and stretched until it melts into colour, washes the
-            // whole stage and the picture plays over it. The small picture's page
-            // wears the same glow from the same switch.
-            if (Settings.ambientBars && !posterHint.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    alpha = 0.55f,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            // Ambient mode on the big picture (owner, 2026-12-03; reworked after
+            // his phone test, 2026-12-04: the poster wash never showed on the
+            // bars — a network fetch that can fail or crawl, dimmed twice over).
+            // The wash now comes from the title's BlurHash first, decoded locally
+            // exactly like the small page's working glow, at a strength the bars
+            // actually take; the poster fetch stays only as the fallback for a
+            // title whose card carried no hash.
+            if (Settings.ambientBars) {
+                val wash = blurPainter(blurHint)
+                if (wash != null) {
+                    androidx.compose.foundation.Image(
+                        painter = wash,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        alpha = 0.62f,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+                } else if (!posterHint.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        alpha = 0.8f,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+                }
             }
 
             Box(
@@ -2569,12 +2585,18 @@ fun PlayerScreen(
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = {
+                                        // Typing SETS the timer (owner's phone test,
+                                        // 2026-12-04: with the old gate the typed
+                                        // minutes only counted when Custom was
+                                        // already running, so typing alone set
+                                        // nothing). Done now starts the custom
+                                        // timer with the typed minutes, the way
+                                        // every other player's custom field does.
                                         sleepText.toIntOrNull()?.let { v ->
                                             sleepCustomMins = v.coerceIn(5, 240)
-                                            if (sleepCustomActive) {
-                                                PlaybackHost.sleepMins = sleepCustomMins
-                                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
-                                            }
+                                            PlaybackHost.sleepMins = sleepCustomMins
+                                            PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                                            PlaybackHost.sleepAtEnd = false
                                         }
                                         sleepEdit = false
                                     }),

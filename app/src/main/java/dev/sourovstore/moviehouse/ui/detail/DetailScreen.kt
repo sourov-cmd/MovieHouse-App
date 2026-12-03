@@ -1290,12 +1290,18 @@ fun DetailScreen(
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = {
+                                        // Typing SETS the timer (owner's phone test,
+                                        // 2026-12-04: with the old gate the typed
+                                        // minutes only counted when Custom was
+                                        // already running, so typing alone set
+                                        // nothing). Done now starts the custom
+                                        // timer with the typed minutes, the way
+                                        // every other player's custom field does.
                                         sleepText.toIntOrNull()?.let { v ->
                                             sleepCustomMins = v.coerceIn(5, 240)
-                                            if (sleepCustomActive) {
-                                                PlaybackHost.sleepMins = sleepCustomMins
-                                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
-                                            }
+                                            PlaybackHost.sleepMins = sleepCustomMins
+                                            PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                                            PlaybackHost.sleepAtEnd = false
                                         }
                                         sleepEdit = false
                                     }),
