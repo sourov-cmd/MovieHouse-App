@@ -5,6 +5,7 @@ import dev.sourovstore.moviehouse.ui.clips.swipeFrame
 import dev.sourovstore.moviehouse.ui.player.audioPreferenceCode
 import dev.sourovstore.moviehouse.ui.player.inlineCueSp
 import dev.sourovstore.moviehouse.ui.player.windowCueSp
+import dev.sourovstore.moviehouse.ui.player.fullscreenCueSp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
