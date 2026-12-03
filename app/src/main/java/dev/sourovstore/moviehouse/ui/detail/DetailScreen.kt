@@ -135,7 +135,20 @@ fun DetailScreen(
     // Which thing the download sheet is for: a film, or one exact episode with its own name.
     var downloadFor by remember(type, id) { mutableStateOf<DownloadTarget?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
-    var season by remember(type, id) { mutableStateOf(startSeason ?: 1) }
+    // Where this viewer last left this series (owner, 2026-12-03: watched to
+    // Season 5 Episode 2, came back later, and the page opened at Season 1
+    // Episode 1). The page never consulted the watch history unless the route
+    // itself came from Continue Watching; the TV page has always looked it up
+    // itself. Now this page does too: the latest history row for THIS title
+    // (matched by its library id when it has one, else by its route id) names
+    // the season and episode to open on. An explicit route still outranks it.
+    val resumeEntry = remember(type, id, mbCard?.mbId) {
+        if (type != "tv") null else Settings.history().firstOrNull {
+            it.type == type &&
+                (if (!mbCard?.mbId.isNullOrBlank()) it.mbId == mbCard?.mbId else it.id == id)
+        }
+    }
+    var season by remember(type, id) { mutableStateOf(startSeason ?: resumeEntry?.season ?: 1) }
     var episodes by remember(type, id) { mutableStateOf<SeasonDetail?>(null) }
     var tab by remember(type, id) { mutableStateOf(0) }
     // The account's own list (MyList) — kept, synced, and the same tick on every page.
@@ -208,7 +221,13 @@ fun DetailScreen(
      * Which episode chip is picked. `null` is the "All" chip, which opens the list of
      * episodes underneath exactly as the reference app does.
      */
-    var epChip by remember(type, id) { mutableStateOf<Int?>(if (type == "tv") startEpisode else null) }
+    var epChip by remember(type, id) {
+        mutableStateOf<Int?>(
+            if (type == "tv") startEpisode
+                ?: resumeEntry?.episode?.takeIf { startSeason == null || startSeason == resumeEntry?.season }
+            else null
+        )
+    }
     /** The library's language editions of this title, for the Resources audio picker. */
     var editions by remember(type, id) { mutableStateOf<List<MovieBoxMobile.Dub>>(emptyList()) }
     var editionAt by remember(type, id) { mutableStateOf(0) }
@@ -270,7 +289,7 @@ fun DetailScreen(
                 },
             )
             detail = synthetic
-            if (synthetic.type == "tv") season = openingSeason(synthetic.seasons.map { it.number }, startSeason)
+            if (synthetic.type == "tv") season = openingSeason(synthetic.seasons.map { it.number }, startSeason ?: resumeEntry?.season)
             onDetailLoaded(synthetic)
 
             // The rest of their record, which the search row does not carry.
@@ -332,7 +351,7 @@ fun DetailScreen(
                 // without a round trip of its own.
                 TitleFacts.put(type, id, it.year, it.runtime, it.originalTitle)
                 onDetailLoaded(it)
-                if (it.type == "tv") season = openingSeason(it.seasons.map { s -> s.number }, startSeason)
+                if (it.type == "tv") season = openingSeason(it.seasons.map { s -> s.number }, startSeason ?: resumeEntry?.season)
             }
             .onFailure { error = it.message }
     }

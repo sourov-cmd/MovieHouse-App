@@ -1407,6 +1407,21 @@ fun PlayerScreen(
     // opening really is — kept for its next episodes. The watching is IntroSkip's
     // learner (2026-12-02): it measures from the landing itself, so an immediate
     // correction is seen, and it believes only a settle, never a mid-drag position.
+    // A hand-made skip inside the opening teaches the same lesson as a corrected
+    // button press (owner, 2026-12-03): the button only appears where an intro
+    // end is known now, so a show learns its opening from the viewer's own
+    // skip — taught by hand once, offered exactly from then on. Arming is all
+    // that happens here; the learner above does the measuring and the keeping.
+    fun armIntroLearn(from: Long, to: Long) {
+        if (to <= from + 10_000L) return
+        val zone = if (learnedIntroMs in IntroSkip.MIN_LEARN_MS..IntroSkip.MAX_END_MS) learnedIntroMs
+            else if (type == "tv") IntroSkip.EPISODE_WINDOW_MS else IntroSkip.FILM_WINDOW_MS
+        if (from < zone) {
+            introTapAt = from
+            introLandedAt = to
+        }
+    }
+
     LaunchedEffect(introTapAt) {
         val tap = introTapAt
         val landed = introLandedAt
@@ -1983,8 +1998,11 @@ fun PlayerScreen(
                             flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
                         } else {
                             skipSeq += 1
-                            if (forward) player.seekTo(player.currentPosition + secs * 1000L)
-                            else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
+                            if (forward) {
+                                val from = player.currentPosition
+                                player.seekTo(from + secs * 1000L)
+                                armIntroLearn(from, from + secs * 1000L)
+                            } else player.seekTo((player.currentPosition - secs * 1000L).coerceAtLeast(0))
                         }
                     },
                     onSingleTap = { if (coachStep < 0) controls = !controls },
@@ -2000,6 +2018,7 @@ fun PlayerScreen(
                                 flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
                             } else {
                                 player.seekTo(target)
+                                if (scrubFrom >= 0) armIntroLearn(scrubFrom, target)
                                 flash = fmt(target); flashSide = 0; flashSeq += 1
                             }
                         }
@@ -2150,7 +2169,12 @@ fun PlayerScreen(
 
         if ((buffering && !failed) || status.isNotEmpty() || failed) {
             Column(
-                Modifier.align(Alignment.Center).padding(horizontal = 40.dp),
+                // Centred on the CURRENT picture (owner, 2026-12-03): with the
+                // panel open the picture is the shrunken one on the left, so the
+                // loading sits in its middle; with no panel, in the big picture's.
+                // The end padding is what moves the centre — the same rule the
+                // gauges, the scrub preview and the captions already follow.
+                Modifier.align(Alignment.Center).padding(end = panelPad).padding(horizontal = 40.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // ONE spinner, never two (owner's recording, 2026-12-03): while the
@@ -2334,7 +2358,11 @@ fun PlayerScreen(
                             duration = duration,
                             onSeek = {
                                 if (DriveCopy.fidOf(chosen) != null) { flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1 }
-                                else player.seekTo(it)
+                                else {
+                                    val from = position
+                                    player.seekTo(it)
+                                    armIntroLearn(from, it)
+                                }
                             },
                             modifier = Modifier.weight(1f),
                             thickness = 3.dp,

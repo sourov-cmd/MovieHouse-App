@@ -43,10 +43,16 @@ object IntroSkip {
         if (done || positionMs < 3_000) return false
         // Nothing to skip in something shorter than ten minutes (a trailer, a clip).
         if (durationMs in 1 until 10 * 60_000L) return false
-        // A taught show: the button lives only until its intro's known end.
-        if (learnedMs in MIN_LEARN_MS..MAX_END_MS) return positionMs < learnedMs
-        val window = if (type == "tv") EPISODE_WINDOW_MS else FILM_WINDOW_MS
-        return positionMs < window
+        // Only where an intro end is actually KNOWN (owner, 2026-12-03: the button
+        // was turning up where there is no intro at all, and landing mid-story).
+        // The old rule offered it on every title's opening minutes and jumped a
+        // typical length — a guess, and the guess is what he felt. A marked skip
+        // is right because it only exists where a segment is known; ours is
+        // known once the viewer has skipped the opening by hand (the players arm
+        // the learner on a manual seek inside the opening) or corrected a press.
+        // Untaught, there is no button; taught, it lives only until the known end.
+        if (learnedMs !in MIN_LEARN_MS..MAX_END_MS) return false
+        return positionMs < learnedMs
     }
 
     /** Where a press lands: a taught show's intro end itself, else the typical jump from here. */
