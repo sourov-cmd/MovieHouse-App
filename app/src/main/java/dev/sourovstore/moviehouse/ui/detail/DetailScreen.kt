@@ -540,36 +540,6 @@ fun DetailScreen(
         }
         ).dp
 
-    // A Library title has no MovieBox subject: its own plain files (ui.downloads.LibraryDownloadSheet).
-    if (dev.sourovstore.moviehouse.data.Lib.isLib(d.id)) downloadFor?.let { t ->
-        dev.sourovstore.moviehouse.ui.downloads.LibraryDownloadSheet(
-            type = d.type, id = d.id, title = shownTitle, poster = d.poster,
-            runtimeMin = t.runtimeMin ?: d.runtime, season = t.season, episode = t.episode,
-            episodeTitle = t.episodeTitle, dockTop = sheetDockTop, onClose = { downloadFor = null },
-        )
-    } else downloadFor?.let { t ->
-        DownloadSheet(
-            type = d.type,
-            tmdbId = d.id,
-            title = shownTitle,
-            year = d.year,
-            poster = d.poster,
-            runtimeMin = t.runtimeMin ?: d.runtime,
-            season = t.season,
-            episode = t.episode,
-            episodeTitle = t.episodeTitle,
-            // MovieBox's own subject for this title, so the sheet reads the catalogue's download
-            // list (every episode's real per-resolution size) instead of probing servers.
-            subjectId = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId,
-            // Each episode's known runtime, a fallback for the row's duration when a file states none.
-            episodeRuntimeMin = episodes?.episodes.orEmpty()
-                .mapNotNull { e -> e.runtime?.let { e.number to it } }.toMap(),
-            // Docked under the picture, on the one measurement the whole page shares.
-            dockTop = sheetDockTop,
-            onClose = { downloadFor = null },
-        )
-    }
-
     /*
      * WHAT IS PLAYING, AND WHERE IT LIVES (owner, 2026-09-18)
      * =========================================================================
@@ -1302,6 +1272,36 @@ fun DetailScreen(
                 },
             )
         }
+    }
+
+    // A Library title has no MovieBox subject: its own plain files (ui.downloads.LibraryDownloadSheet).
+    if (dev.sourovstore.moviehouse.data.Lib.isLib(d.id)) downloadFor?.let { t ->
+        dev.sourovstore.moviehouse.ui.downloads.LibraryDownloadSheet(
+            type = d.type, id = d.id, title = shownTitle, poster = d.poster,
+            runtimeMin = t.runtimeMin ?: d.runtime, season = t.season, episode = t.episode,
+            episodeTitle = t.episodeTitle, dockTop = sheetDockTop, onClose = { downloadFor = null },
+        )
+    } else downloadFor?.let { t ->
+        DownloadSheet(
+            type = d.type,
+            tmdbId = d.id,
+            title = shownTitle,
+            year = d.year,
+            poster = d.poster,
+            runtimeMin = t.runtimeMin ?: d.runtime,
+            season = t.season,
+            episode = t.episode,
+            episodeTitle = t.episodeTitle,
+            // MovieBox's own subject for this title, so the sheet reads the catalogue's download
+            // list (every episode's real per-resolution size) instead of probing servers.
+            subjectId = mbCard?.mbId ?: MbRegistry.get(d.id)?.subjectId,
+            // Each episode's known runtime, a fallback for the row's duration when a file states none.
+            episodeRuntimeMin = episodes?.episodes.orEmpty()
+                .mapNotNull { e -> e.runtime?.let { e.number to it } }.toMap(),
+            // Docked under the picture, on the one measurement the whole page shares.
+            dockTop = sheetDockTop,
+            onClose = { downloadFor = null },
+        )
     }
 }
 

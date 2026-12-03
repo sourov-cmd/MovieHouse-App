@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -218,7 +219,7 @@ internal object Watch {
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class WatchActivity : ComponentActivity() {
+class WatchActivity : FragmentActivity() {
 
     private val stack = mutableStateListOf<Screen>()
     private var openedForward by mutableStateOf<Pair<String, Int>?>(null)

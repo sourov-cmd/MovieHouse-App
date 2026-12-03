@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -102,7 +103,7 @@ import dev.sourovstore.moviehouse.widget.WidgetNav
 import dev.sourovstore.moviehouse.widget.WidgetTiles
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     /**
      * The download notification asks for the shelf. Read here for a cold start and in
