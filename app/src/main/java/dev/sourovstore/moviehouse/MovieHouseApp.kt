@@ -50,6 +50,14 @@ class MovieHouseApp : Application(), SingletonImageLoader.Factory {
      */
     override fun onCreate() {
         super.onCreate()
+        // THE CRASH TRAP, WIRED AT LAST (2026-12-03): CrashTrap was written on
+        // 2026-11-24 but install()/flush() were never called anywhere, so no
+        // phone crash has ever been saved or sent — the Play-press crash of the
+        // design-round test build (2026-12-02) left no trace on the server for
+        // exactly this reason. Install the handler first, then send home
+        // whatever a previous death left behind.
+        CrashTrap.install(this)
+        CrashTrap.flush(this)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(Pip.receiver(), Pip.filter(), Context.RECEIVER_NOT_EXPORTED)
