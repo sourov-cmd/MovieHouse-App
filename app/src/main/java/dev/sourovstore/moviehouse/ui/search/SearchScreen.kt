@@ -562,8 +562,28 @@ fun SearchScreen(
         }
 
         if (loading && results.isEmpty() && query.isNotBlank()) {
-            Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) {
-                CircularProgressIndicator(color = MhRed, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+            // Skeleton result rows in the shape of what is coming (owner, fix
+            // round 3): a poster box and two text lines per row, breathing
+            // while the search answers — the lone spinner said nothing about
+            // what was on its way.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                repeat(5) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                        dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                            Modifier.size(56.dp, 84.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                                Modifier.fillMaxWidth(0.7f).height(14.dp)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                                Modifier.fillMaxWidth(0.45f).height(11.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 

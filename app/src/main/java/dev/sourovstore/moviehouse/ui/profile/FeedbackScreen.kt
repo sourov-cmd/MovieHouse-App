@@ -207,10 +207,21 @@ fun FeedbackScreen(
                 }
                 BasicTextField(
                     value = message,
-                    onValueChange = { message = it.take(2000) },
+                    onValueChange = { message = it.take(2500) },
                     textStyle = TextStyle(color = Color.White, fontSize = 14.5.sp, lineHeight = 20.sp),
                     cursorBrush = SolidColor(Color.White),
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            // The cap is shown, not silent (owner, fix round 3): the field
+            // stops at exactly what the server keeps — 2,500 characters — and
+            // the count below says where the writer stands, so nothing they
+            // wrote can be cut on the way without them seeing it happen.
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 2.dp), horizontalArrangement = Arrangement.End) {
+                Text(
+                    "${message.length} / 2500",
+                    color = if (message.length >= 2500) MhRed else MhTextSecondary,
+                    fontSize = 11.5.sp,
                 )
             }
             Spacer(Modifier.height(14.dp))

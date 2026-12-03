@@ -473,9 +473,39 @@ fun DetailScreen(
 
     val d = detail
     if (d == null) {
-        Box(Modifier.fillMaxSize().background(MhBg), contentAlignment = Alignment.Center) {
-            if (error == null) CircularProgressIndicator(color = MhRed)
-            else Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
+        if (error == null) {
+            // The page's skeleton (owner, fix round 3): the player's shape, the
+            // title's lines and a row of chips, breathing while the title
+            // loads — the lone spinner in the middle said nothing about what
+            // was coming or where it would land.
+            Column(Modifier.fillMaxSize().background(MhBg)) {
+                Spacer(Modifier.height(topInset))
+                dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                )
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(16.dp))
+                    dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                        Modifier.fillMaxWidth(0.6f).height(20.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                        Modifier.fillMaxWidth(0.4f).height(13.dp)
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row {
+                        repeat(3) {
+                            dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                                Modifier.padding(end = 9.dp).size(54.dp, 44.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxSize().background(MhBg), contentAlignment = Alignment.Center) {
+                Text(error!!, color = MhTextSecondary, fontSize = 13.sp)
+            }
         }
         Box(Modifier.padding(start = 12.dp, top = topInset + 8.dp)) { BackChip(leavePage) }
         return
@@ -1043,6 +1073,7 @@ fun DetailScreen(
                         },
                         loading = editionsLoading,
                         onSheet = { sheet = it },
+                        onAllEpisodes = if (isTv) ({ sheet = WatchSheet.EPISODES }) else null,
                     )
                     Spacer(Modifier.height(4.dp))
                 }
@@ -1155,6 +1186,26 @@ fun DetailScreen(
                     },
                     onClose = { sheet = null },
                     dockTop = sheetDockTop,
+                )
+            }
+            WatchSheet.EPISODES -> DockSheet(
+                title = "Episodes",
+                onClose = { sheet = null },
+                onBack = { sheet = null },
+                dockTop = sheetDockTop,
+            ) {
+                // The whole list (owner, fix round 3): the season picker and
+                // every episode of it as a grid, the playing one marked — the
+                // strip on the page is a swipe, this is the full shelf. A pick
+                // plays in the pinned player, the same as a chip tap.
+                EpisodesSheetContent(
+                    seasons = d.seasons.map { it.number },
+                    season = season,
+                    onSeason = { season = it; epChip = 1 },
+                    episodes = episodes?.episodes?.size
+                        ?: d.seasons.firstOrNull { it.number == season }?.episodes ?: 0,
+                    episode = epNow,
+                    onEpisode = { n -> epChip = n; sheet = null },
                 )
             }
             WatchSheet.SETTINGS -> {

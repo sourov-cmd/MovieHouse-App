@@ -322,6 +322,8 @@ internal fun ResourcesBlock(
     fileLabel: String?,
     loading: Boolean,
     onSheet: (WatchSheet?) -> Unit,
+    /** Opens the full episode list (the "All" chip); null hides the chip. */
+    onAllEpisodes: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -371,8 +373,26 @@ internal fun ResourcesBlock(
                 runCatching { listState.scrollToItem(at) }
             }
             LazyRow(state = listState) {
+                // "All" leads the strip (owner, fix round 3): the strip is a
+                // swipe, the sheet is the whole list — MovieBox's own pattern,
+                // an [All] chip opening a season picker and an episode grid.
+                if (onAllEpisodes != null) {
+                    item { EpisodeChip("All", false) { onAllEpisodes() } }
+                }
                 items((1..episodes).toList()) { n ->
                     EpisodeChip(n.toString().padStart(2, '0'), episode == n) { onEpisode(n) }
+                }
+            }
+        } else if (loading) {
+            // Skeleton episode chips while the seasons answer (owner, fix
+            // round 3): chips in the shape of the strip, breathing — the
+            // little spinner by the heading said nothing about what was coming.
+            Spacer(Modifier.height(12.dp))
+            LazyRow {
+                items(6) {
+                    dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                        Modifier.padding(end = 9.dp).size(54.dp, 44.dp)
+                    )
                 }
             }
         } else if (!fileLabel.isNullOrBlank()) {
@@ -394,8 +414,44 @@ internal fun ResourcesBlock(
     }
 }
 
+/**
+ * The episodes sheet (owner, fix round 3): the season picker on top and every
+ * episode of that season as a grid under it, the playing one marked — the same
+ * chips the strip uses, so the two never disagree about what is playing.
+ * Picking an episode plays it; picking a season re-opens the grid on season 1.
+ */
+@Composable
+internal fun EpisodesSheetContent(
+    seasons: List<Int>,
+    season: Int,
+    onSeason: (Int) -> Unit,
+    episodes: Int,
+    episode: Int?,
+    onEpisode: (Int) -> Unit,
+) {
+    if (seasons.size > 1) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            seasons.forEach { s ->
+                EpisodeChip("S" + s.toString().padStart(2, '0'), s == season) { onSeason(s) }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        (1..episodes).forEach { n ->
+            EpisodeChip(n.toString().padStart(2, '0'), episode == n) { onEpisode(n) }
+        }
+    }
+}
+
 /** Which sheet the watch page has open. */
-internal enum class WatchSheet { AUDIO, SEASON, SETTINGS }
+internal enum class WatchSheet { AUDIO, SEASON, SETTINGS, EPISODES }
 
 @Composable
 private fun EpisodeChip(label: String, on: Boolean, onClick: () -> Unit) {

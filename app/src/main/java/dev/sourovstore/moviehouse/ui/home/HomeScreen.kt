@@ -172,8 +172,17 @@ fun HomeScreen(
         when (val m = mode) {
             is Mode.Rails -> {
                 if (feed == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MhRed)
+                    // Skeleton rails in the shape of the home that is coming
+                    // (owner, fix round 3): a hero-shaped box and three rails of
+                    // poster boxes, breathing while the feed loads — a lone
+                    // spinner in the middle of a blank page said nothing.
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            )
+                        }
+                        items(3) { RailPlaceholder("") }
                     }
                 } else {
                     // Rows already fetched survive leaving the page (see HomeMemory), so
@@ -535,7 +544,11 @@ private fun RailPlaceholder(title: String) {
     Column(Modifier.padding(top = 18.dp)) {
         Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(6) { Box(Modifier.width(106.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(MhCard)) }
+            items(6) {
+                dev.sourovstore.moviehouse.ui.common.SkeletonBox(
+                    Modifier.width(106.dp).aspectRatio(2f / 3f)
+                )
+            }
         }
     }
 }

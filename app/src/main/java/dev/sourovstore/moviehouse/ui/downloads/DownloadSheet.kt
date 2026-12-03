@@ -563,6 +563,13 @@ fun DownloadSheet(
                             val k = e.se to e.ep
                             selectedKeys = if (k in selectedKeys) selectedKeys - k else selectedKeys + k
                         },
+                        onSelectAll = {
+                            // The rows the sheet is showing, not only the ones
+                            // already resolved: every row of this season.
+                            val keys = rows.map { it.se to it.ep }.toSet()
+                            selectedKeys = if (keys.all { it in selectedKeys }) selectedKeys - keys else selectedKeys + keys
+                        },
+                        allSelected = rows.isNotEmpty() && rows.all { (it.se to it.ep) in selectedKeys },
                         onDownload = {
                             started = true
                             problems = emptyList()
@@ -573,6 +580,23 @@ fun DownloadSheet(
                                 runCatching { askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
                             }
                             scope.launch {
+                                // Storage first (owner, fix round 3): a season is
+                                // gigabytes, and a batch that runs out of room
+                                // halfway leaves half a season and no error. The
+                                // downloads live in filesDir/downloads, so that
+                                // volume is the one that has to hold the total.
+                                val free = android.os.StatFs(
+                                    java.io.File(context.filesDir, "downloads").absolutePath
+                                ).availableBytes
+                                if (totalBytes > 0 && free < totalBytes) {
+                                    started = false
+                                    problems = listOf(
+                                        "Not enough space on this phone — this selection needs " +
+                                            (downloadSizeText(totalBytes) ?: "more space") + ", " +
+                                            (downloadSizeText(free) ?: "none") + " free"
+                                    )
+                                    return@launch
+                                }
                                 val failures = startDownloads(
                                     context = context,
                                     entries = selectedEntries,
@@ -658,6 +682,10 @@ internal fun DownloadSheetBody(
     onOpenSeasons: () -> Unit = {},
     onPickRung: (Int) -> Unit,
     onToggle: (DownloadEntry) -> Unit,
+    /** Selects (or clears) every episode row; null hides the row (films). */
+    onSelectAll: (() -> Unit)? = null,
+    /** True when every episode row is already selected. */
+    allSelected: Boolean = false,
     onDownload: () -> Unit,
     /** "English, বাংলা" / "Off" / "Checking…". Null hides the row (the What's-new render). */
     subtitleSummary: String? = null,
@@ -783,6 +811,30 @@ internal fun DownloadSheetBody(
                         modifier = Modifier.align(Alignment.TopStart)
                     )
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        // "Download all episodes" (owner, fix round 3): one tap
+                        // ticks every row of this season at the sheet's chosen
+                        // quality and dub — the batch rides the same per-episode
+                        // path as a single tap, internals untouched. The footer
+                        // already totals the selection's count and size.
+                        if (!isMovie && rows.isNotEmpty() && onSelectAll != null) {
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectAll() }
+                                    .padding(horizontal = 4.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (allSelected) "Deselect all episodes" else "Download all episodes",
+                                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "${rows.size} episodes",
+                                    color = MhTextSec, fontSize = 12.sp,
+                                )
+                            }
+                            SheetDivider()
+                        }
                         rows.forEach { e ->
                             val key = e.se to e.ep
                             EpisodeRow(
