@@ -138,21 +138,15 @@ fun CastButton(modifier: Modifier = Modifier, size: Dp = 30.dp) {
     AndroidView(
         factory = { ctx ->
             CastBridge.attach(ctx)
-            // THE PLAY-PRESS CRASH (owner's phone, 2026-12-03; stack read back
-            // from the server via CrashTrap): MediaRouteButton's constructor
-            // refuses a translucent theme background ("background can not be
-            // translucent: #0"), and the player activity's theme IS translucent
-            // — so the fullscreen player died in its first frame, on every
-            // title, before any picture. The main activity's opaque theme is
-            // why the same button on the watch page never crashed. Fix: build
-            // the button inside mediarouter's own opaque theme, whatever
-            // activity hosts it.
-            val themed = android.view.ContextThemeWrapper(
-                ctx,
-                androidx.mediarouter.R.style.Theme_MediaRouter,
-            )
-            MediaRouteButton(themed).apply {
-                runCatching { CastButtonFactory.setUpMediaRouteButton(themed, this) }
+            // NOTE (the Play-press crash, 2026-12-03): this button's constructor
+            // reads the host theme's colorPrimary and crashes if it is missing —
+            // the fix lives in themes.xml (Theme.MovieHouse now sets an opaque
+            // colorPrimary), NOT in a wrapper here: mediarouter's own theme
+            // helper interrogates the context BEFORE any wrapper theme applies,
+            // so wrapping the context cannot cure it (proven on the owner's
+            // phone — the wrapper build crashed identically).
+            MediaRouteButton(ctx).apply {
+                runCatching { CastButtonFactory.setUpMediaRouteButton(ctx, this) }
             }
         },
         modifier = modifier.size(size),

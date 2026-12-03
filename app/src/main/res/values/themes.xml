@@ -7,6 +7,16 @@
         <item name="android:windowBackground">@color/mh_black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!--
+             Cast বাটনের জন্য colorPrimary (2026-12-03, মালিকের ফোনের crash stack ধরে):
+             MediaRouteButton তৈরির সময় mediarouter-এর theme helper এই attr পড়ে তার
+             উল্টো রঙের সঙ্গে contrast মাপে (ColorUtils.calculateContrast)। এই theme
+             framework Material থেকে এসেছে, appcompat-এর কোনো attr-ই নেই — তাই
+             colorPrimary পাওয়া যেত না (মান 0 = পুরো স্বচ্ছ), আর contrast-এর হিসাব
+             "background can not be translucent" বলে সরাসরি crash করত, player-এর
+             প্রথম frame-এই, প্রতিটা title-এ। মানটা অস্বচ্ছ হলেই হিসাবটা চলে।
+        -->
+        <item name="colorPrimary">@color/mh_red</item>
     </style>
     <style name="Theme.MovieHouse.Splash" parent="Theme.MovieHouse" />
     <!--
