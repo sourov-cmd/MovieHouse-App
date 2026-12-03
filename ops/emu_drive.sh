@@ -269,25 +269,42 @@ adb shell input keyevent 4
 # CI. Go Home, open the Movies grid, open the first title, press Play
 # on its page, and check the process after each step; a death leaves
 # the FATAL EXCEPTION stack in shots/ for diagnosis.
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-sleep 5
+# v2 (same day): the first run lost the app before this section even
+# started — the monkey relaunch left the launcher in front, the grid
+# tap opened the system Gallery, and the shared crashdump grep matched
+# the emulator search app's own FATAL from boot. So: clear the log
+# first, start MainActivity by name, verify OUR package is in front
+# before every tap, and grep the crash dump for OUR process only.
+adb logcat -c 2>/dev/null || true
+filmcrash() { adb logcat -d 2>/dev/null | grep -B 2 -A 45 "Process: $PKG" | head -90 > "shots/$1.txt"; echo "filmcrash: $1"; }
+infront() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/front.xml >/dev/null 2>&1
+  grep -q "package=\"$PKG\"" /tmp/front.xml
+}
+adb shell input keyevent 3; sleep 2
+adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" >/dev/null 2>&1
+sleep 6
+infront || { adb shell am start -n "$PKG/dev.sourovstore.moviehouse.MainActivity" >/dev/null 2>&1; sleep 5; }
+infront && echo "probe: app in front" || echo "probe: APP NOT IN FRONT"
+shot 11d-home-before-film; dump 11d-home-before-film
 tap_text "Movies" || true
 sleep 4
-shot 11d-movies-grid; dump 11d-movies-grid
-tap_first_below 350 || tap_xy 270 800
+shot 11e-movies-grid; dump 11e-movies-grid
+infront && tap_first_below 350 || echo "probe: skipped grid tap (app not in front)"
 sleep 6
-shot 11e-title-page; dump 11e-title-page
-alive || crashdump 11e-crash
+shot 11f-title-page; dump 11f-title-page
+alive || filmcrash 11f-crash
 # Press Play: the page's own play control first (text/content-desc),
 # else the centre of the stage area at the top of the page.
-tap_text "Play" || tap_xy 540 450
+infront && { tap_text "Play" || tap_xy 540 450; } || echo "probe: skipped Play tap (app not in front)"
 sleep 5
-shot 11f-play-pressed; dump 11f-play-pressed
-alive || crashdump 11f-play-crash
+shot 11g-play-pressed; dump 11g-play-pressed
+alive || filmcrash 11g-play-crash
 sleep 10
-shot 11g-play-settled; dump 11g-play-settled
-alive || crashdump 11g-play-crash
-adb logcat -d 2>/dev/null | tail -300 > shots/11g-logcat.txt
+shot 11h-play-settled; dump 11h-play-settled
+alive || filmcrash 11h-play-crash
+adb logcat -d 2>/dev/null | grep -iE "sourovstore|FATAL" | tail -200 > shots/11h-logcat.txt
 adb shell input keyevent 4; sleep 2
 adb shell input keyevent 4; sleep 2
 
