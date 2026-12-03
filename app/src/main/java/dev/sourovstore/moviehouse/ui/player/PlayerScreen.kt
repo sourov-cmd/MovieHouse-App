@@ -78,6 +78,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -1876,6 +1879,22 @@ fun PlayerScreen(
                 }
             }
 
+            // Ambient glow on the big picture (owner, 2026-12-03): with the switch
+            // on, the letterbox bars stop being dead black — the title's own poster,
+            // fetched tiny and stretched until it melts into colour, washes the
+            // whole stage and the picture plays over it. The small picture's page
+            // wears the same glow from the same switch.
+            if (Settings.ambient && !posterHint.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    alpha = 0.55f,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            }
+
             Box(
                 base.graphicsLayer {
                     scaleX = zoom * autoFit.scale
@@ -2007,11 +2026,14 @@ fun PlayerScreen(
         }
 
         if (cueText.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().padding(bottom = if (controls) 96.dp else 34.dp), Alignment.BottomCenter) {
+            Box(Modifier.fillMaxSize().padding(end = panelPad, bottom = if (controls) 96.dp else 34.dp), Alignment.BottomCenter) {
                 // The viewer's own caption look (Appearance page, 2026-12-02): their colour,
                 // their weight, and the background box only while they keep it on. One
                 // reading of Settings via [cueStyle], shared with the small picture.
                 val style = cueStyle()
+                if (style.window != null) {
+                    Box(Modifier.fillMaxWidth().height(72.dp).background(style.window))
+                }
                 Text(
                     cueText,
                     color = style.color,
@@ -2020,7 +2042,7 @@ fun PlayerScreen(
                     textAlign = TextAlign.Center,
                     modifier = (if (style.bg) {
                         Modifier.clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.55f))
+                            .background(style.bgColor)
                     } else Modifier)
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 )
@@ -2441,6 +2463,32 @@ fun PlayerScreen(
                                 PlaybackHost.sleepAtEnd = false
                             }
                         }
+                        var sleepCustomMins by remember { mutableStateOf(45) }
+                        val sleepCustomActive = !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline > 0L &&
+                            PlaybackHost.sleepMins > 0 && PlaybackHost.sleepMins !in listOf(15, 30, 60)
+                        SheetRadioRow("Custom", sleepCustomActive) {
+                            PlaybackHost.sleepMins = sleepCustomMins
+                            PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                            PlaybackHost.sleepAtEnd = false
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Minutes", color = MhTextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            for ((label, step) in listOf("−5" to -5, "+5" to 5)) {
+                                Box(
+                                    Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF2A2A2A))
+                                        .clickable {
+                                            sleepCustomMins = (sleepCustomMins + step).coerceIn(5, 240)
+                                            if (sleepCustomActive) {
+                                                PlaybackHost.sleepMins = sleepCustomMins
+                                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) { Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                            }
+                            Text("$sleepCustomMins min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+                        }
                         SheetRadioRow(
                             if (type == "tv") "At the end of this episode" else "At the end of this movie",
                             PlaybackHost.sleepAtEnd,
@@ -2823,6 +2871,9 @@ fun PlayerScreen(
                                 ),
                             contentAlignment = Alignment.BottomCenter,
                         ) {
+                            if (style.window != null) {
+                                Box(Modifier.fillMaxWidth().height(30.dp).background(style.window))
+                            }
                             Text(
                                 "This is how your subtitles look",
                                 color = style.color,
@@ -2832,7 +2883,7 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(bottom = 12.dp)
                                     .then(
                                         if (style.bg) Modifier.clip(RoundedCornerShape(4.dp))
-                                            .background(Color.Black.copy(alpha = 0.55f))
+                                            .background(style.bgColor)
                                         else Modifier
                                     )
                                     .padding(horizontal = 12.dp, vertical = 5.dp),
@@ -2843,56 +2894,7 @@ fun PlayerScreen(
                             SheetRow(s, Settings.subtitleSize == s) { Settings.updateSubtitleSize(s) }
                         }
                         SheetSectionLabel("Colour")
-                        val current = Settings.subtitleColor
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            for ((name, _) in SubtitleColors.PRESETS) {
-                                val (r, g, b) = SubtitleColors.rgbOf(name)
-                                Swatch(Color(r, g, b), current == name) { Settings.updateSubtitleColor(name) }
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            // The viewer's own mix: a wheel of hues. Tapping it keeps the
-                            // colour already on screen as the starting mix, so going custom
-                            // never jumps the captions to some other colour first.
-                            val custom = !SubtitleColors.isPreset(current)
-                            val (cr, cg, cb) = SubtitleColors.rgbOf(current)
-                            Box(
-                                Modifier.size(32.dp).clip(CircleShape)
-                                    .background(if (custom) MbAccent else Color.Transparent)
-                                    .clickable {
-                                        if (!custom) Settings.updateSubtitleColor(SubtitleColors.hexOf(cr, cg, cb))
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier.size(26.dp).clip(CircleShape)
-                                        .background(
-                                            Brush.sweepGradient(
-                                                listOf(
-                                                    Color.Red, Color.Yellow, Color.Green,
-                                                    Color.Cyan, Color.Blue, Color.Magenta, Color.Red,
-                                                )
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(Modifier.size(11.dp).clip(CircleShape).background(Color(cr, cg, cb)))
-                                }
-                            }
-                        }
-                        if (!SubtitleColors.isPreset(current)) {
-                            val (r, g, b) = SubtitleColors.rgbOf(current)
-                            ColourSlider("R", r) { Settings.updateSubtitleColor(SubtitleColors.hexOf(it, g, b)) }
-                            ColourSlider("G", g) { Settings.updateSubtitleColor(SubtitleColors.hexOf(r, it, b)) }
-                            ColourSlider("B", b) { Settings.updateSubtitleColor(SubtitleColors.hexOf(r, g, it)) }
-                            Text(
-                                SubtitleColors.hexOf(r, g, b),
-                                color = MhTextSecondary, fontSize = 11.sp,
-                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
-                            )
-                        }
+                        ColourPickGroup(Settings.subtitleColor) { Settings.updateSubtitleColor(it) }
                         SheetSectionLabel("Background and weight")
                         SheetToggleRow("Background box", Settings.subtitleBg) {
                             Settings.updateSubtitleBg(!Settings.subtitleBg)
@@ -2900,6 +2902,38 @@ fun PlayerScreen(
                         SheetToggleRow("Bold text", Settings.subtitleBold) {
                             Settings.updateSubtitleBold(!Settings.subtitleBold)
                         }
+                        SheetSectionLabel("Background colour")
+                        if (Settings.subtitleBg) {
+                            ColourPickGroup(Settings.subtitleBgColor) { Settings.updateSubtitleBgColor(it) }
+                        } else {
+                            Text(
+                                "Turn the background box on to colour it",
+                                color = MhTextSecondary, fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                            )
+                        }
+                        SheetSectionLabel("Window colour")
+                        val winNone = Settings.subtitleWindowColor == "None"
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(50))
+                                    .background(if (winNone) MbAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
+                                    .clickable { Settings.updateSubtitleWindowColor("None") }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) { Text("None", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            if (winNone) {
+                                Spacer(Modifier.width(10.dp))
+                                Text("No band behind the captions", color = MhTextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                        if (!winNone) ColourPickGroup(Settings.subtitleWindowColor) { Settings.updateSubtitleWindowColor(it) }
+                        SheetSectionLabel("Opacity")
+                        OpacitySlider("Text", Settings.subtitleTextOpacity) { Settings.updateSubtitleTextOpacity(it) }
+                        OpacitySlider("Background", Settings.subtitleBgOpacity) { Settings.updateSubtitleBgOpacity(it) }
+                        OpacitySlider("Window", Settings.subtitleWindowOpacity) { Settings.updateSubtitleWindowOpacity(it) }
                         Text(
                             "Kept for every film, on the big picture and the small one alike.",
                             color = MhTextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
@@ -3322,6 +3356,86 @@ private fun EqBandSlider(label: String, levelMb: Int, minMb: Int, maxMb: Int, on
             color = Color.White, fontSize = 12.sp,
             textAlign = TextAlign.End, modifier = Modifier.width(52.dp),
         )
+    }
+}
+
+/**
+ * One colour family of the Appearance page (text, background, window): the preset
+ * discs, the rainbow wheel for a mix of one's own, and the three channel sliders
+ * while a mix is in hand. [current] is a preset name or a "#RRGGBB" hex, the same
+ * two shapes the text colour has always been stored in.
+ */
+@Composable
+private fun ColourPickGroup(current: String, onPick: (String) -> Unit) {
+    val custom = !SubtitleColors.isPreset(current)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((name, _) in SubtitleColors.PRESETS) {
+            val (r, g, b) = SubtitleColors.rgbOf(name)
+            Swatch(Color(r, g, b), current == name) { onPick(name) }
+            Spacer(Modifier.width(10.dp))
+        }
+        // The viewer's own mix: a wheel of hues. Tapping it keeps the colour
+        // already on screen as the starting mix, so going custom never jumps
+        // the captions to some other colour first.
+        val (cr, cg, cb) = SubtitleColors.rgbOf(current)
+        Box(
+            Modifier.size(32.dp).clip(CircleShape)
+                .background(if (custom) MbAccent else Color.Transparent)
+                .clickable { if (!custom) onPick(SubtitleColors.hexOf(cr, cg, cb)) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(26.dp).clip(CircleShape)
+                    .background(
+                        Brush.sweepGradient(
+                            listOf(
+                                Color.Red, Color.Yellow, Color.Green,
+                                Color.Cyan, Color.Blue, Color.Magenta, Color.Red,
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(cr, cg, cb)))
+            }
+        }
+    }
+    if (custom) {
+        val (r, g, b) = SubtitleColors.rgbOf(current)
+        ColourSlider("R", r) { onPick(SubtitleColors.hexOf(it, g, b)) }
+        ColourSlider("G", g) { onPick(SubtitleColors.hexOf(r, it, b)) }
+        ColourSlider("B", b) { onPick(SubtitleColors.hexOf(r, g, it)) }
+        Text(
+            SubtitleColors.hexOf(r, g, b),
+            color = MhTextSecondary, fontSize = 11.sp,
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
+        )
+    }
+}
+
+/** One opacity of the Appearance page: a name, a slider, the percent it stands at. */
+@Composable
+private fun OpacitySlider(label: String, value: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, modifier = Modifier.width(86.dp))
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toInt().coerceIn(0, 100)) },
+            valueRange = 0f..100f,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = MbAccent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        Text("$value%", color = MhTextSecondary, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
     }
 }
 

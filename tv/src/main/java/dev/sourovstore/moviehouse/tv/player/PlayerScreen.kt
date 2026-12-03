@@ -415,11 +415,16 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
                 // screen is the same change on the other.
                 it.subtitleView?.apply {
                     val (r, g, b) = SubtitleColors.rgbOf(Settings.subtitleColor)
+                    val (br, bgc, bb) = SubtitleColors.rgbOf(Settings.subtitleBgColor)
+                    val win = if (Settings.subtitleWindowColor == "None") android.graphics.Color.TRANSPARENT else {
+                        val (wr, wg, wb) = SubtitleColors.rgbOf(Settings.subtitleWindowColor)
+                        android.graphics.Color.argb(Settings.subtitleWindowOpacity * 255 / 100, wr, wg, wb)
+                    }
                     setStyle(CaptionStyleCompat(
-                        android.graphics.Color.rgb(r, g, b),
-                        if (Settings.subtitleBg) android.graphics.Color.argb(140, 0, 0, 0)
+                        android.graphics.Color.argb(Settings.subtitleTextOpacity * 255 / 100, r, g, b),
+                        if (Settings.subtitleBg) android.graphics.Color.argb(Settings.subtitleBgOpacity * 255 / 100, br, bgc, bb)
                         else android.graphics.Color.TRANSPARENT,
-                        android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                        win, CaptionStyleCompat.EDGE_TYPE_OUTLINE,
                         android.graphics.Color.BLACK,
                         if (Settings.subtitleBold) android.graphics.Typeface.DEFAULT_BOLD else null,
                     ))

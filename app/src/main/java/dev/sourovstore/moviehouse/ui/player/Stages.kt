@@ -935,6 +935,9 @@ private fun HostCue(sizeSp: Int, modifier: Modifier) {
     // keeps a caption readable when the viewer has the background box off.
     val style = cueStyle()
     Box(modifier, Alignment.BottomCenter) {
+        if (style.window != null) {
+            Box(Modifier.fillMaxWidth().height((sizeSp * 2 + 18).dp).background(style.window))
+        }
         Text(
             cue,
             color = style.color,
@@ -948,7 +951,7 @@ private fun HostCue(sizeSp: Int, modifier: Modifier) {
             ),
             modifier = (if (style.bg) {
                 Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(style.bgColor)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             } else Modifier.padding(horizontal = 12.dp)),
         )

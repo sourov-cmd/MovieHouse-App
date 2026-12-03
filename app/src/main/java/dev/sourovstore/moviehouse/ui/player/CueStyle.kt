@@ -13,11 +13,30 @@ import dev.sourovstore.moviehouse.data.SubtitleColors
  * screen at once: that is what makes the Appearance page's preview live, and it
  * makes the real captions behind the panel change while the viewer is deciding.
  */
-data class CueStyle(val color: Color, val bold: Boolean, val bg: Boolean)
+data class CueStyle(
+    val color: Color,
+    val bold: Boolean,
+    val bg: Boolean,
+    /** The background box's own colour, its opacity already folded in. */
+    val bgColor: Color,
+    /** The window band behind the captions, opacity folded in; null = no band. */
+    val window: Color?,
+)
 
 fun cueStyle(): CueStyle {
     val (r, g, b) = SubtitleColors.rgbOf(Settings.subtitleColor)
-    return CueStyle(color = Color(r, g, b), bold = Settings.subtitleBold, bg = Settings.subtitleBg)
+    val (br, bgc, bb) = SubtitleColors.rgbOf(Settings.subtitleBgColor)
+    val win = if (Settings.subtitleWindowColor == "None") null else {
+        val (wr, wg, wb) = SubtitleColors.rgbOf(Settings.subtitleWindowColor)
+        Color(wr, wg, wb).copy(alpha = Settings.subtitleWindowOpacity / 100f)
+    }
+    return CueStyle(
+        color = Color(r, g, b).copy(alpha = Settings.subtitleTextOpacity / 100f),
+        bold = Settings.subtitleBold,
+        bg = Settings.subtitleBg,
+        bgColor = Color(br, bgc, bb).copy(alpha = Settings.subtitleBgOpacity / 100f),
+        window = win,
+    )
 }
 
 /** The full screen's caption point size for the "Subtitle size" setting. */

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,28 +114,33 @@ fun GaugeReadout(label: String, value: Float) {
         }
         lastEdge.intValue = edge
     }
-    Row(
-        Modifier.width(236.dp).clip(RoundedCornerShape(50)).background(HudGlass)
-            .border(1.dp, HudEdge, RoundedCornerShape(50))
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // A circle now, at the owner's word (2026-12-03): the level runs as a white
+    // arc around the rim, the glyph and the number sit in the middle.
+    Box(
+        Modifier.size(106.dp).clip(CircleShape).background(HudGlass)
+            .border(1.dp, HudEdge, CircleShape),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            when (label) {
-                "Volume" -> VolumeGlyph(shown, 20.dp)
-                "Brightness" -> SunGlyph(shown, 20.dp)
-                else -> IconFit(18.dp, HudFill)
-            }
+        Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+            val stroke = 5.dp.toPx()
+            drawArc(Color.White.copy(alpha = 0.18f), -90f, 360f, false, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(HudFill, -90f, 360f * shown, false, style = Stroke(stroke, cap = StrokeCap.Round))
         }
-        Spacer(Modifier.width(12.dp))
-        HudBar(shown, Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Text(
-            if (label == "Zoom") String.format(java.util.Locale.US, "%.1fx", 1f + v * 2f)
-            else (v * 100).toInt().toString(),
-            color = HudFill, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End, modifier = Modifier.width(34.dp),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                when (label) {
+                    "Volume" -> VolumeGlyph(shown, 20.dp)
+                    "Brightness" -> SunGlyph(shown, 20.dp)
+                    else -> IconFit(18.dp, HudFill)
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                if (label == "Zoom") String.format(java.util.Locale.US, "%.1fx", 1f + v * 2f)
+                else (v * 100).toInt().toString() + "%",
+                color = HudFill, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

@@ -64,6 +64,11 @@ object Settings {
         subtitleColor = sp.getString(K_SUBCOLOR, "White") ?: "White"
         subtitleBg = sp.getBoolean(K_SUBBG, true)
         subtitleBold = sp.getBoolean(K_SUBBOLD, false)
+        subtitleBgColor = sp.getString(K_SUBBGCOLOR, "#000000") ?: "#000000"
+        subtitleTextOpacity = sp.getInt(K_SUBTEXTOP, 100)
+        subtitleBgOpacity = sp.getInt(K_SUBBGOP, 55)
+        subtitleWindowColor = sp.getString(K_SUBWINCOLOR, "None") ?: "None"
+        subtitleWindowOpacity = sp.getInt(K_SUBWINOP, 50)
         nightMode = sp.getBoolean(K_NIGHT, false)
         eqPreset = sp.getInt(K_EQPRESET, -1)
         eqCustom = sp.getString(K_EQCUSTOM, "") ?: ""
@@ -107,6 +112,11 @@ object Settings {
     private const val K_SUBCOLOR = "subtitle_color"
     private const val K_SUBBG = "subtitle_bg"
     private const val K_SUBBOLD = "subtitle_bold"
+    private const val K_SUBBGCOLOR = "subtitle_bg_color"
+    private const val K_SUBTEXTOP = "subtitle_text_opacity"
+    private const val K_SUBBGOP = "subtitle_bg_opacity"
+    private const val K_SUBWINCOLOR = "subtitle_window_color"
+    private const val K_SUBWINOP = "subtitle_window_opacity"
     private const val K_NIGHT = "night_mode"
     private const val K_EQPRESET = "eq_preset"
     private const val K_EQCUSTOM = "eq_custom_bands"
@@ -213,6 +223,16 @@ object Settings {
     var subtitleColor by mutableStateOf("White"); private set
     var subtitleBg by mutableStateOf(true); private set
     var subtitleBold by mutableStateOf(false); private set
+    /** The caption background box's own colour (preset name or hex); black until chosen. */
+    var subtitleBgColor by mutableStateOf("#000000"); private set
+    /** Caption text opacity, percent. 100 = solid, as captions have always been. */
+    var subtitleTextOpacity by mutableStateOf(100); private set
+    /** Background box opacity, percent. 55 = the box's long-standing strength. */
+    var subtitleBgOpacity by mutableStateOf(55); private set
+    /** The window band's colour (preset name or hex), or "None" for no band. */
+    var subtitleWindowColor by mutableStateOf("None"); private set
+    /** Window band opacity, percent. */
+    var subtitleWindowOpacity by mutableStateOf(50); private set
     /**
      * The player's comfort extras (owner design round, 2026-12-02), kept like every
      * setting here: [nightMode] warms the picture with a soft wash after dark, on the
@@ -296,6 +316,11 @@ object Settings {
     fun updateSubtitleColor(v: String) { subtitleColor = v; put(K_SUBCOLOR, v) }
     fun updateSubtitleBg(v: Boolean) { subtitleBg = v; put(K_SUBBG, v) }
     fun updateSubtitleBold(v: Boolean) { subtitleBold = v; put(K_SUBBOLD, v) }
+    fun updateSubtitleBgColor(v: String) { subtitleBgColor = v; put(K_SUBBGCOLOR, v) }
+    fun updateSubtitleTextOpacity(v: Int) { subtitleTextOpacity = v; put(K_SUBTEXTOP, v) }
+    fun updateSubtitleBgOpacity(v: Int) { subtitleBgOpacity = v; put(K_SUBBGOP, v) }
+    fun updateSubtitleWindowColor(v: String) { subtitleWindowColor = v; put(K_SUBWINCOLOR, v) }
+    fun updateSubtitleWindowOpacity(v: Int) { subtitleWindowOpacity = v; put(K_SUBWINOP, v) }
     fun updateNightMode(v: Boolean) { nightMode = v; put(K_NIGHT, v) }
     fun updateEqPreset(v: Int) { eqPreset = v; sp.edit().putInt(K_EQPRESET, v).apply() }
     fun updateEqCustom(v: String) { eqCustom = v; sp.edit().putString(K_EQCUSTOM, v).apply() }

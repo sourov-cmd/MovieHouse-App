@@ -1178,6 +1178,33 @@ fun DetailScreen(
                                 settingsPage = 0
                             }
                         }
+                        var sleepCustomMins by remember { mutableStateOf(45) }
+                        val sleepCustomActive = !PlaybackHost.sleepAtEnd && PlaybackHost.sleepDeadline > 0L &&
+                            PlaybackHost.sleepMins > 0 && PlaybackHost.sleepMins !in listOf(15, 30, 60)
+                        WatchRadioRow("Custom", sleepCustomActive) {
+                            PlaybackHost.sleepMins = sleepCustomMins
+                            PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                            PlaybackHost.sleepAtEnd = false
+                            settingsPage = 0
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Minutes", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            for ((label, step) in listOf("−5" to -5, "+5" to 5)) {
+                                Box(
+                                    Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF2A2A2A))
+                                        .clickable {
+                                            sleepCustomMins = (sleepCustomMins + step).coerceIn(5, 240)
+                                            if (sleepCustomActive) {
+                                                PlaybackHost.sleepMins = sleepCustomMins
+                                                PlaybackHost.sleepDeadline = System.currentTimeMillis() + sleepCustomMins * 60000L
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) { Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                            }
+                            Text("$sleepCustomMins min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+                        }
                         WatchRadioRow(
                             if (isTv) "At the end of this episode" else "At the end of this movie",
                             PlaybackHost.sleepAtEnd,
