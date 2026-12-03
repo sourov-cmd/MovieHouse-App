@@ -2168,12 +2168,16 @@ fun PlayerScreen(
             }
         }
 
+        // While the settings panel is open, only the essentials stay on the picture
+        // (owner's decision on Muse's recommendation, 2026-12-03): the title, the
+        // centre Play/Pause and the progress bar with its clock. The pills are the
+        // panel's own doors, Prev/Next would change the very title the panel is
+        // listing for, and the corner icons (Cast, PiP, Lock, gear) collide with
+        // the panel — those all hide until the panel closes.
+        val panelOpen = sheet != Sheet.NONE
         AnimatedVisibility(
             // In the floating window the platform draws no chrome and there is no room for
             // ours either: PiP shows the picture and nothing else.
-            // A settings panel open is the panel over the picture and nothing else, like theirs
-            // (owner's screenshot, 2026-09-29): the bars and chips stood under the panel and its
-            // footnote was drawn across Speed / Audio / Quality (lab, 1.2.36).
             visible = controls && !locked && coachStep < 0 && !Pip.activeFor(activity),
             enter = fadeIn(), exit = fadeOut(),
         ) {
@@ -2211,7 +2215,7 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else volumeGain }) {
+                    if (!panelOpen) { IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else volumeGain }) {
                         Icon(if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
                     }
                     IconButtonBox({
@@ -2242,7 +2246,7 @@ fun PlayerScreen(
                     }
                     IconButtonBox({ sheet = if (sheet == Sheet.NONE) Sheet.MAIN else Sheet.NONE }) {
                         Icon(Icons.Rounded.Settings, null, tint = Color.White, modifier = Modifier.size(19.dp))
-                    }
+                    } }
                 }
 
                 // Centre row: play and pause between the previous and next episode, since
@@ -2252,7 +2256,7 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(42.dp)
                 ) {
-                    if (hasPrev) {
+                    if (hasPrev && !panelOpen) {
                         Box(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex - 1].number) }
                                 .padding(8.dp)
@@ -2263,12 +2267,12 @@ fun PlayerScreen(
                             .clickable { if (playing) player.pause() else player.play() },
                         contentAlignment = Alignment.Center
                     ) { if (buffering) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) else if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-                    if (hasNext) {
+                    if (hasNext && !panelOpen) {
                         Box(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number) }
                                 .padding(8.dp)
                         ) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
-                    } else if (hasNextUp) {
+                    } else if (hasNextUp && !panelOpen) {
                         Box(
                             Modifier.clickable { nextUp?.let { onOpenTitle(it) } }.padding(8.dp)
                         ) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
@@ -2297,7 +2301,7 @@ fun PlayerScreen(
                         )
                     }
                     Spacer(Modifier.height(2.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.weight(1f))
                         // Named in words, like the server, so nobody has to guess an icon.
                         // Always the same word for the same thing. The seasons live inside
@@ -2324,7 +2328,7 @@ fun PlayerScreen(
                                 c.vipLabel?.let { "$n · $it" } ?: n
                             } ?: "Servers"
                         ) { sheet = Sheet.SERVERS }
-                    }
+                    } }
                     Spacer(Modifier.height(4.dp))
                 }
             }
