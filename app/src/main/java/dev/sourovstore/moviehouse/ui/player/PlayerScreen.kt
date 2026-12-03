@@ -316,6 +316,10 @@ fun PlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
+    // Bumped by every gesture and seek (fix round 3): the auto-hide timer keys on
+    // it, so touching the picture in any way while the controls are up starts
+    // their 3.6 s again instead of letting them vanish mid-gesture.
+    var interactSeq by remember { mutableStateOf(0) }
     // Skip Intro is REMOVED (owner, 2026-12-03): without marked intro data the
     // button could only guess, and a wrong guess is worse than no button. It
     // returns when the library lives on our own storage (R2), where an
@@ -1793,8 +1797,10 @@ fun PlayerScreen(
             barSamples = barSamples + r
         }
     }
-    LaunchedEffect(controls, playing) {
-        if (controls && playing) { delay(3600); controls = false }
+    LaunchedEffect(controls, playing, interactSeq, sheet) {
+        // Beside the open panel the essentials stay up (the panel's own rule);
+        // the timer only runs on the plain picture.
+        if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
     }
     LaunchedEffect(flashSeq) { flash?.let { f -> delay(if (f.length > 30) 3000L else 650L); flash = null } }
     LaunchedEffect(fitNoteSeq) { if (fitNote != null) { delay(1400); fitNote = null } }
@@ -1945,6 +1951,7 @@ fun PlayerScreen(
                         gaugeSeq += 1
                     },
                     onDoubleTap = { forward ->
+                        interactSeq += 1
                         val secs = Settings.doubleTapSeconds
                         val side = if (forward) 1 else -1
                         val now = System.currentTimeMillis()
@@ -1963,12 +1970,14 @@ fun PlayerScreen(
                     },
                     onSingleTap = { if (coachStep < 0) controls = !controls },
                     onHold = { on ->
+                        interactSeq += 1
                         speedHeld = on
                         player.setPlaybackSpeed(
                             if (on) Settings.holdSpeed.removeSuffix("x").toFloatOrNull() ?: 2f else speed
                         )
                     },
                     onGestureEnd = {
+                        interactSeq += 1
                         scrubTo?.let { target ->
                             if (DriveCopy.fidOf(chosen) != null) {
                                 flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1
@@ -2044,7 +2053,13 @@ fun PlayerScreen(
         }
 
         if (skipSide != 0) {
-            SkipBurst(skipSide, skipTotal, skipSeq)
+            // Sized to the CURRENT picture like every other preview (owner, fix
+            // round 3): the burst used to span the whole screen even when the
+            // panel had shrunk the picture — it takes the same end padding the
+            // scrub preview already takes.
+            Box(Modifier.fillMaxSize().padding(end = panelPad)) {
+                SkipBurst(skipSide, skipTotal, skipSeq)
+            }
         }
 
         scrubTo?.let { target ->
@@ -2153,12 +2168,13 @@ fun PlayerScreen(
             }
         }
 
-        // While the settings panel is open, only the essentials stay on the picture
+        // While the settings panel is open, the essentials stay on the picture
         // (owner's decision on Muse's recommendation, 2026-12-03): the title, the
-        // centre Play/Pause and the progress bar with its clock. The pills are the
-        // panel's own doors, Prev/Next would change the very title the panel is
-        // listing for, and the corner icons (Cast, PiP, Lock, gear) collide with
-        // the panel — those all hide until the panel closes.
+        // centre Play/Pause and the progress bar with its clock — plus, since fix
+        // round 3, the instant toggles (Mute, PiP, Lock) and the gear that closes
+        // the panel. The value row is the panel's own doors, Prev/Next would
+        // change the very title the panel is listing for, and Fit would change
+        // the picture's shape against the panel — those hide until it closes.
         val panelOpen = sheet != Sheet.NONE
         AnimatedVisibility(
             // In the floating window the platform draws no chrome and there is no room for
@@ -2200,16 +2216,24 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    if (!panelOpen) { IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else volumeGain }) {
+                    // Beside the open panel the instant toggles stay alive (owner,
+                    // fix round 3): Mute, PiP and Lock change nothing the panel
+                    // lists and nothing about the picture's shape, so they keep
+                    // working on the shrunken picture. Fit DOES change the
+                    // picture's geometry against the panel, so it alone of the
+                    // cluster still hides until the panel closes.
+                    IconButtonBox({ muted = !muted; player.volume = if (muted) 0f else volumeGain }) {
                         Icon(if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(19.dp))
                     }
-                    IconButtonBox({
-                        fit = when (fit) { Fit.FIT -> Fit.ZOOM; Fit.ZOOM -> Fit.CROP; Fit.CROP -> Fit.FIT }
-                        zoom = 1f
-                        gauge = null
-                        fitNote = fitLabel(fit)
-                        fitNoteSeq += 1
-                    }) { Icon(Icons.Rounded.AspectRatio, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+                    if (!panelOpen) {
+                        IconButtonBox({
+                            fit = when (fit) { Fit.FIT -> Fit.ZOOM; Fit.ZOOM -> Fit.CROP; Fit.CROP -> Fit.FIT }
+                            zoom = 1f
+                            gauge = null
+                            fitNote = fitLabel(fit)
+                            fitNoteSeq += 1
+                        }) { Icon(Icons.Rounded.AspectRatio, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+                    }
                     // The floating window, which the Settings switch has promised since
                     // 1.1.x and nothing implemented until now — see Pip.
                     if (Settings.pip && Pip.supported(context)) {
@@ -2223,7 +2247,7 @@ fun PlayerScreen(
                     }
                     IconButtonBox({ sheet = if (sheet == Sheet.NONE) Sheet.MAIN else Sheet.NONE }) {
                         Icon(Icons.Rounded.Settings, null, tint = Color.White, modifier = Modifier.size(19.dp))
-                    } }
+                    }
                 }
 
                 // Centre row: play and pause between the previous and next episode, since
@@ -2257,38 +2281,6 @@ fun PlayerScreen(
                 }
 
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        // The doors sit ABOVE the seekbar now, Flow's order (owner's
-                        // recording, 2026-12-03): the bar itself is the very bottom edge.
-                        // Each pill carries a small glyph beside its value, so the row
-                        // reads at a glance instead of as a line of bare words.
-                        if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
-                            Pill("Episodes", Icons.Rounded.PlaylistPlay) { sheet = Sheet.EPISODES }
-                        }
-                        // Always there, even when this title carries no subtitles at
-                        // all: a missing pill reads as "this app has no subtitles"
-                        // (owner, 2026-12-03). The page itself says when there are none.
-                        Pill(if (subIndex >= 0 && subs.isNotEmpty()) "Subtitles · " + subs[subIndex].language.uppercase() else "Subtitles", Icons.Rounded.Subtitles) {
-                            sheet = Sheet.SUBTITLES
-                        }
-                        Pill(speedPillLabel(speed), Icons.Rounded.Speed) { sheet = Sheet.SPEED }
-                        if (audioMenuWorthShowing(audioRows)) {
-                            Pill(pillText(), Icons.Rounded.Audiotrack) { sheet = Sheet.AUDIO }
-                        }
-                        Pill(
-                            qualityPillLabel(qualityRows, qualityCap, playingRung),
-                            Icons.Rounded.HighQuality,
-                        ) { sheet = Sheet.QUALITY }
-                        Pill(
-                            chosen?.let { c ->
-                                val n = c.provider.ifBlank { "Servers" }
-                                c.vipLabel?.let { "$n · $it" } ?: n
-                            } ?: "Servers",
-                            Icons.Rounded.Dns,
-                        ) { sheet = Sheet.SERVERS }
-                    } }
-                    Spacer(Modifier.height(8.dp))
                     // Their bar, the same one the small picture has: a hairline, the played
                     // part in our red, one dot, and the clock reading `09:08/49:54` beside it.
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2296,6 +2288,7 @@ fun PlayerScreen(
                             position = position,
                             duration = duration,
                             onSeek = {
+                                interactSeq += 1
                                 if (DriveCopy.fidOf(chosen) != null) { flash = DriveCopy.HINT; flashSide = 0; flashSeq += 1 }
                                 else player.seekTo(it)
                             },
@@ -2309,6 +2302,38 @@ fun PlayerScreen(
                             color = Color.White, fontSize = 11.5.sp, maxLines = 1,
                         )
                     }
+                    // The doors as flat icon + value text UNDER the bar (owner, fix
+                    // round 3: no pill fill — the value is the information, the
+                    // filled capsule was weight the picture did not need). The same
+                    // set as before, in the same order, still the panel's doors, so
+                    // they still hide while the panel is open.
+                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(1f))
+                        if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
+                            FlatAction("Episodes", Icons.Rounded.PlaylistPlay) { sheet = Sheet.EPISODES }
+                        }
+                        // Always there, even when this title carries no subtitles at
+                        // all: a missing entry reads as "this app has no subtitles"
+                        // (owner, 2026-12-03). The page itself says when there are none.
+                        FlatAction(if (subIndex >= 0 && subs.isNotEmpty()) "Subtitles · " + subs[subIndex].language.uppercase() else "Subtitles", Icons.Rounded.Subtitles) {
+                            sheet = Sheet.SUBTITLES
+                        }
+                        FlatAction(speedPillLabel(speed), Icons.Rounded.Speed) { sheet = Sheet.SPEED }
+                        if (audioMenuWorthShowing(audioRows)) {
+                            FlatAction(pillText(), Icons.Rounded.Audiotrack) { sheet = Sheet.AUDIO }
+                        }
+                        FlatAction(
+                            qualityPillLabel(qualityRows, qualityCap, playingRung),
+                            Icons.Rounded.HighQuality,
+                        ) { sheet = Sheet.QUALITY }
+                        FlatAction(
+                            chosen?.let { c ->
+                                val n = c.provider.ifBlank { "Servers" }
+                                c.vipLabel?.let { "$n · $it" } ?: n
+                            } ?: "Servers",
+                            Icons.Rounded.Dns,
+                        ) { sheet = Sheet.SERVERS }
+                    } }
                 }
             }
         }
@@ -3099,6 +3124,27 @@ internal fun Pill(label: String, icon: androidx.compose.ui.graphics.vector.Image
             Spacer(Modifier.width(5.dp))
         }
         Text(label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/**
+ * A player door with no capsule around it (owner, fix round 3): a small glyph and
+ * the current value as plain text — the value is the information; the filled pill
+ * was weight the picture did not need. The tap area stays a full row height.
+ */
+@Composable
+internal fun FlatAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.padding(start = 2.dp)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
