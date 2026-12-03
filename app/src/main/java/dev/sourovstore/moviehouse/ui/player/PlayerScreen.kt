@@ -1821,8 +1821,8 @@ fun PlayerScreen(
             barSamples = barSamples + r
         }
     }
-    LaunchedEffect(controls, playing, sheet) {
-        if (controls && playing && sheet == Sheet.NONE) { delay(3600); controls = false }
+    LaunchedEffect(controls, playing) {
+        if (controls && playing) { delay(3600); controls = false }
     }
     LaunchedEffect(flashSeq) { flash?.let { f -> delay(if (f.length > 30) 3000L else 650L); flash = null } }
     LaunchedEffect(fitNoteSeq) { if (fitNote != null) { delay(1400); fitNote = null } }
@@ -2174,7 +2174,7 @@ fun PlayerScreen(
             // A settings panel open is the panel over the picture and nothing else, like theirs
             // (owner's screenshot, 2026-09-29): the bars and chips stood under the panel and its
             // footnote was drawn across Speed / Audio / Quality (lab, 1.2.36).
-            visible = controls && !locked && coachStep < 0 && !Pip.activeFor(activity) && sheet == Sheet.NONE,
+            visible = controls && !locked && coachStep < 0 && !Pip.activeFor(activity),
             enter = fadeIn(), exit = fadeOut(),
         ) {
             /*
@@ -2240,7 +2240,7 @@ fun PlayerScreen(
                     IconButtonBox({ locked = true; controls = false }) {
                         Icon(Icons.Rounded.Lock, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                    IconButtonBox({ sheet = Sheet.MAIN }) {
+                    IconButtonBox({ sheet = if (sheet == Sheet.NONE) Sheet.MAIN else Sheet.NONE }) {
                         Icon(Icons.Rounded.Settings, null, tint = Color.White, modifier = Modifier.size(19.dp))
                     }
                 }
@@ -3089,12 +3089,15 @@ internal fun SheetPanel(onClose: () -> Unit, content: @Composable ColumnScope.()
      * scrim over the picture at all, a panel on the right whose dark is about half-opaque
      * (the film reads clearly through it), plain white rows with no cards, and the one that
      * is on marked by colour and a tick. This used to lay a 55% black scrim over the WHOLE
-     * film and an opaque grey slab on top of that. Tapping the picture still closes it.
+     * film and an opaque grey slab on top of that. (Tapping the picture closed it in
+     * that round; since the owner's 2026-12-03 word the picture keeps its controls
+     * alive beside the panel instead — see the mount in PlayerScreen.)
      */
-    Box(Modifier.fillMaxSize().clickable(
-        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-        indication = null,
-    ) { onClose() }) {
+    // No tap-catcher beside the panel (owner, 2026-12-03): the picture at the left
+    // keeps its own controls alive while the panel is open, so touches outside the
+    // panel belong to the player. The panel closes from its own header cross, its
+    // back arrows, the gear, or the system Back.
+    Box(Modifier.fillMaxSize()) {
         // A phone held sideways gives the panel about 360 dp of height, and a full speed or
         // audio list is taller than that. Without this the last row and the line explaining
         // the sheet were simply cut off with no way to reach them, so the panel scrolls.

@@ -12,6 +12,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -342,7 +350,7 @@ fun InlineStage(
                                 .background(Color.Black.copy(alpha = 0.42f))
                                 .clickable { onBack() },
                             contentAlignment = Alignment.Center,
-                        ) { IconBack(18.dp) }
+                        ) { Icon(Icons.Rounded.ArrowBack, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
                 }
                 if (onSettings != null) {
@@ -362,7 +370,7 @@ fun InlineStage(
                                 .background(Color.Black.copy(alpha = 0.42f))
                                 .clickable { onSettings() },
                             contentAlignment = Alignment.Center,
-                        ) { IconGear(17.dp) }
+                        ) { Icon(Icons.Rounded.Settings, null, tint = Color.White, modifier = Modifier.size(17.dp)) }
                     }
                 }
                 InlineControlBar(
@@ -530,7 +538,7 @@ private fun InlineControlBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.clickable { onPlayPause() }.padding(5.dp)) {
-            if (playing) IconPause(17.dp) else IconPlay(17.dp, Color.White)
+            if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(17.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(6.dp))
         ScrubBar(position, duration, onSeek, Modifier.weight(1f))
@@ -541,9 +549,9 @@ private fun InlineControlBar(
         )
         Spacer(Modifier.width(4.dp))
         if (onPip != null) {
-            Box(Modifier.clickable { onPip() }.padding(5.dp)) { IconPipOut(16.dp) }
+            Box(Modifier.clickable { onPip() }.padding(5.dp)) { Icon(Icons.Rounded.PictureInPicture, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
         }
-        Box(Modifier.clickable { onExpand() }.padding(5.dp)) { IconExpand(16.dp) }
+        Box(Modifier.clickable { onExpand() }.padding(5.dp)) { Icon(Icons.Rounded.Fullscreen, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
     }
 }
 
