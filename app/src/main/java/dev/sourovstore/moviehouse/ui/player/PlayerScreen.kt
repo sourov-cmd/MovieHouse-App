@@ -392,11 +392,6 @@ fun PlayerScreen(
         if (url == tapChosenUrl) return@LaunchedEffect
         editionLanguage(chosen?.label)?.let { playingEdition = it }
     }
-    // Cast shows this title's name on the big screen; the bridge reads it at connect.
-    // (Here, below playingEdition's own declaration — it cannot be read above it.)
-    LaunchedEffect(titleHint, playingEdition) {
-        CastBridge.displayTitle = headerTitle(titleHint, playingEdition)
-    }
     // Audio the file really carries, re-read on every source: a 4K REMUX often has
     // Hindi/Tamil/Telugu/Bengali where the 1080p mirror of the same film has one track.
     var audios by remember(type, id, season, episode) { mutableStateOf<List<AudioOption>>(emptyList()) }
@@ -2076,7 +2071,9 @@ fun PlayerScreen(
         }
 
         scrubTo?.let { target ->
-            ScrubPreview(target, target - scrubFrom.coerceAtLeast(0L), player.duration)
+            Box(Modifier.fillMaxSize().padding(end = panelPad)) {
+                ScrubPreview(target, target - scrubFrom.coerceAtLeast(0L), player.duration)
+            }
         }
 
         flash?.let { f ->
@@ -2091,7 +2088,7 @@ fun PlayerScreen(
         }
 
         gauge?.let { (label, v) ->
-            Box(Modifier.fillMaxSize(), Alignment.Center) { GaugeReadout(label, v) }
+            Box(Modifier.fillMaxSize().padding(end = panelPad), Alignment.Center) { GaugeReadout(label, v) }
         }
         fitNote?.let { (name, what) ->
             Box(Modifier.fillMaxSize().padding(top = 22.dp), Alignment.TopCenter) {
@@ -2134,7 +2131,10 @@ fun PlayerScreen(
                 Modifier.align(Alignment.Center).padding(horizontal = 40.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (!failed) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                // ONE spinner, never two (owner's recording, 2026-12-03): while the
+                // controls are up, the centre Play/Pause slot IS the spinner; this
+                // overlay's own spinner is only for when the controls have hidden.
+                if (!failed && !controls) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
                 if (status.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(status, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
@@ -2225,14 +2225,6 @@ fun PlayerScreen(
                         fitNote = fitLabel(fit)
                         fitNoteSeq += 1
                     }) { Icon(Icons.Rounded.AspectRatio, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
-                    // Cast (2026-12-02): the same title on the big screen across the
-                    // room — the corner the owner reserved for Cast + PiP.
-                    Box(
-                        Modifier.padding(start = 6.dp).size(32.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) { CastButton(size = 22.dp) }
                     // The floating window, which the Settings switch has promised since
                     // 1.1.x and nothing implemented until now — see Pip.
                     if (Settings.pip && Pip.supported(context)) {
@@ -2280,6 +2272,38 @@ fun PlayerScreen(
                 }
 
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(1f))
+                        // The doors sit ABOVE the seekbar now, Flow's order (owner's
+                        // recording, 2026-12-03): the bar itself is the very bottom edge.
+                        // Each pill carries a small glyph beside its value, so the row
+                        // reads at a glance instead of as a line of bare words.
+                        if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
+                            Pill("Episodes", Icons.Rounded.PlaylistPlay) { sheet = Sheet.EPISODES }
+                        }
+                        // Always there, even when this title carries no subtitles at
+                        // all: a missing pill reads as "this app has no subtitles"
+                        // (owner, 2026-12-03). The page itself says when there are none.
+                        Pill(if (subIndex >= 0 && subs.isNotEmpty()) "Subtitles · " + subs[subIndex].language.uppercase() else "Subtitles", Icons.Rounded.Subtitles) {
+                            sheet = Sheet.SUBTITLES
+                        }
+                        Pill(speedPillLabel(speed), Icons.Rounded.Speed) { sheet = Sheet.SPEED }
+                        if (audioMenuWorthShowing(audioRows)) {
+                            Pill(pillText(), Icons.Rounded.Audiotrack) { sheet = Sheet.AUDIO }
+                        }
+                        Pill(
+                            qualityPillLabel(qualityRows, qualityCap, playingRung),
+                            Icons.Rounded.HighQuality,
+                        ) { sheet = Sheet.QUALITY }
+                        Pill(
+                            chosen?.let { c ->
+                                val n = c.provider.ifBlank { "Servers" }
+                                c.vipLabel?.let { "$n · $it" } ?: n
+                            } ?: "Servers",
+                            Icons.Rounded.Dns,
+                        ) { sheet = Sheet.SERVERS }
+                    } }
+                    Spacer(Modifier.height(8.dp))
                     // Their bar, the same one the small picture has: a hairline, the played
                     // part in our red, one dot, and the clock reading `09:08/49:54` beside it.
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2300,36 +2324,6 @@ fun PlayerScreen(
                             color = Color.White, fontSize = 11.5.sp, maxLines = 1,
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        // Named in words, like the server, so nobody has to guess an icon.
-                        // Always the same word for the same thing. The seasons live inside
-                        // this sheet, so the button is “Episodes” on every series, on every
-                        // route into the player.
-                        if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
-                            Pill("Episodes") { sheet = Sheet.EPISODES }
-                        }
-                        if (subs.isNotEmpty()) {
-                            Pill(if (subIndex >= 0) "Subtitles · " + subs[subIndex].language.uppercase() else "Subtitles") {
-                                sheet = Sheet.SUBTITLES
-                            }
-                        }
-                        Pill(speedPillLabel(speed)) { sheet = Sheet.SPEED }
-                        if (audioMenuWorthShowing(audioRows)) {
-                            Pill(pillText()) { sheet = Sheet.AUDIO }
-                        }
-                        Pill(
-                            qualityPillLabel(qualityRows, qualityCap, playingRung)
-                        ) { sheet = Sheet.QUALITY }
-                        Pill(
-                            chosen?.let { c ->
-                                val n = c.provider.ifBlank { "Servers" }
-                                c.vipLabel?.let { "$n · $it" } ?: n
-                            } ?: "Servers"
-                        ) { sheet = Sheet.SERVERS }
-                    } }
-                    Spacer(Modifier.height(4.dp))
                 }
             }
         }
@@ -2376,13 +2370,15 @@ fun PlayerScreen(
                                 { Icon(Icons.Rounded.Audiotrack, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                             ) { sheet = Sheet.AUDIO }
                         }
-                        if (subs.isNotEmpty()) {
-                            SheetActionRow(
-                                "Subtitles",
-                                if (subIndex >= 0) subtitleLanguageName(subs[subIndex].language) else "Off",
-                                { Icon(Icons.Rounded.Subtitles, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
-                            ) { sheet = Sheet.SUBTITLES }
-                        }
+                        // Always listed, even when this title carries no subtitles at
+                        // all — a missing row reads as "this app has no subtitles"
+                        // (owner, 2026-12-03). The page itself says when there are none.
+                        SheetActionRow(
+                            "Subtitles",
+                            if (subs.isEmpty()) "Not available for this title"
+                            else if (subIndex >= 0) subtitleLanguageName(subs[subIndex].language) else "Off",
+                            { Icon(Icons.Rounded.Subtitles, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                        ) { sheet = Sheet.SUBTITLES }
                         SheetActionRow(
                             "Playback speed",
                             speedPillLabel(speed),
@@ -2748,16 +2744,6 @@ fun PlayerScreen(
                     Sheet.SUBTITLES -> {
                         SheetPageTitle("Subtitles") { sheet = Sheet.MAIN }
                         SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); sheet = Sheet.NONE }
-                        LazyColumn(Modifier.heightIn(max = 240.dp)) {
-                            items(subs.size) { i ->
-                                SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
-                                    subIndex = i; Settings.updateSubtitlePick(langBase(subs[i].language)); sheet = Sheet.NONE
-                                }
-                            }
-                        }
-                        if (subs.isEmpty()) {
-                            Text("No subtitles found for this title", color = MhTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-                        }
                         // Their app keeps a whole caption search behind this list and saves the
                         // file onto the phone; the owner asked for the same on 2026-09-18.
                         // These three DO things or GO somewhere, so they are action rows —
@@ -2780,6 +2766,17 @@ fun PlayerScreen(
                                 resumeAfterPick = false
                                 subNote = "No file picker on this phone"
                             }
+                        }
+                        SheetSectionLabel("Languages")
+                        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                            items(subs.size) { i ->
+                                SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
+                                    subIndex = i; Settings.updateSubtitlePick(langBase(subs[i].language)); sheet = Sheet.NONE
+                                }
+                            }
+                        }
+                        if (subs.isEmpty()) {
+                            Text("No subtitles found for this title", color = MhTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
                         }
                         if (subIndex >= 0) {
                             Spacer(Modifier.height(8.dp))
@@ -3091,19 +3088,21 @@ private fun IconButtonBox(onClick: () -> Unit, content: @Composable () -> Unit) 
 
 /** Their pill: fully rounded, on the lifted grey their own Share / Download pills use. */
 @Composable
-internal fun Pill(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Color.White,
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        modifier = Modifier.padding(start = 7.dp)
+internal fun Pill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.padding(start = 7.dp)
             .clip(RoundedCornerShape(50))
             .background(MbChipOff.copy(alpha = 0.92f))
             .clickable { onClick() }
-            .padding(horizontal = 13.dp, vertical = 7.dp)
-    )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
 }
 
 /**
@@ -3226,7 +3225,7 @@ internal fun SheetActionRow(
 @Composable
 internal fun SheetSectionLabel(t: String) {
     Text(
-        t, color = MhTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        t, color = MbAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp),
     )
 }
@@ -3236,6 +3235,7 @@ internal fun SheetSectionLabel(t: String) {
 internal fun SheetRadioRow(label: String, chosen: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(if (chosen) MbAccent.copy(alpha = 0.16f) else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3288,8 +3288,7 @@ private fun Swatch(color: Color, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** One channel of the custom colour mix: a letter, a slider, the number. */
-@Composable
+/** "60 Hz" / "1 kHz" label for one equaliser band's centre frequency. */
 private fun eqFreqLabel(hz: Int): String = when {
     hz >= 1000 -> {
         val whole = hz / 1000
@@ -3326,6 +3325,8 @@ private fun EqBandSlider(label: String, levelMb: Int, minMb: Int, maxMb: Int, on
     }
 }
 
+/** One channel of the custom colour mix: a letter, a slider, the number. */
+@Composable
 private fun ColourSlider(label: String, value: Int, onChange: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp),
@@ -3355,6 +3356,7 @@ private fun ColourSlider(label: String, value: Int, onChange: (Int) -> Unit) {
 internal fun SheetRow(label: String, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(if (on) MbAccent.copy(alpha = 0.16f) else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 6.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,

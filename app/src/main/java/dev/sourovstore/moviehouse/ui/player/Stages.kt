@@ -276,7 +276,19 @@ fun InlineStage(
             )
         )
 
-        if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
+        // The spinner waits a beat before it shows (owner, 2026-12-03): coming
+        // back from the big picture hands the same player to this small stage,
+        // and that hand-over alone could flash a loading wheel for a moment on
+        // a healthy connection. A wait that outlasts the beat is a real wait
+        // and shows as before, status text and all.
+        var loadingShown by remember { mutableStateOf(false) }
+        LaunchedEffect(PlaybackHost.ready, PlaybackHost.failed, PlaybackHost.ended) {
+            if (!PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
+                delay(600)
+                loadingShown = true
+            } else loadingShown = false
+        }
+        if (loadingShown && !PlaybackHost.ready && !PlaybackHost.failed && !PlaybackHost.ended) {
             Column(
                 Modifier.matchParentSize().padding(8.dp),
                 verticalArrangement = Arrangement.Center,
@@ -354,17 +366,13 @@ fun InlineStage(
                     }
                 }
                 if (onSettings != null) {
-                    // The small player's top-right corner (the owner's word, 2026-12-02):
-                    // Cast and Settings, side by side, and nothing else.
+                    // The small player's top-right corner: Settings alone. Cast sat
+                    // beside it until the owner dropped Cast altogether (2026-12-03)
+                    // after its third crash in a row.
                     Row(
                         Modifier.align(Alignment.TopEnd).padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            Modifier.size(30.dp).clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.42f)),
-                            contentAlignment = Alignment.Center,
-                        ) { CastButton(size = 30.dp) }
                         Box(
                             Modifier.size(30.dp).clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.42f))

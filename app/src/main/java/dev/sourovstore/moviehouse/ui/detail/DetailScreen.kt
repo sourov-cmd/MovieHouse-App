@@ -40,7 +40,6 @@ import kotlinx.coroutines.coroutineScope
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.BackgroundPlay
-import dev.sourovstore.moviehouse.ui.player.CastBridge
 import dev.sourovstore.moviehouse.ui.player.InlineStage
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.SPEED_STEPS
@@ -237,13 +236,6 @@ fun DetailScreen(
      * one case where the library itself says there is no file, and the page says so too.
      */
     val comingSoon = mbCard?.comingSoon == true
-    // Cast shows this title's name and art on the big screen; the bridge reads them.
-    // (mbCard is the card in hand here — the loaded detail `d` arrives further down.)
-    LaunchedEffect(mbCard?.title, mbCard?.backdrop, mbCard?.poster) {
-        CastBridge.displayTitle = mbCard?.title ?: ""
-        CastBridge.displayPoster = mbCard?.backdrop ?: mbCard?.posterHi ?: mbCard?.poster
-    }
-
     LaunchedEffect(type, id) {
         // A MovieBox-only title has no TMDB record, so asking /v1/title for it would
         // 404. Everything the page needs already came back with the search result.

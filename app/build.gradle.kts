@@ -134,7 +134,6 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.fragment.ktx)
-    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.datastore)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
@@ -142,7 +141,6 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.media3.database)
     implementation(libs.media3.session)
-    implementation(libs.media3.cast)
     // E-AC3 / AC-3 / DTS / TrueHD sound on every phone (2026-10-10): 94 of the Library's 98 4K files carry
     // Dolby or DTS audio, which many phones have no decoder for (the picture played in silence). Media3's own
     // FFmpeg audio extension, built for 1.11.0 (ops/ffmpeg/build_media3_ffmpeg.sh); used only when the phone's

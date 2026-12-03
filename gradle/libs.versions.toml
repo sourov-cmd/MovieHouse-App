@@ -6,7 +6,6 @@ coreKtx = "1.17.0"
 lifecycle = "2.10.0"
 activityCompose = "1.13.0"
 fragment = "1.8.9"
-appcompat = "1.7.1"
 navigation = "2.9.8"
 splashscreen = "1.2.0"
 media3 = "1.11.0"
@@ -30,10 +29,6 @@ androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecyc
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
-# Cast dialogs (2026-12-03): the chooser dialog is an AppCompat dialog, and the factory
-# in CastBridge builds it with ContextThemeWrapper — the app must compile against
-# appcompat directly, not only through mediarouter (whose appcompat is implementation).
-androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -61,8 +56,6 @@ media3-database = { group = "androidx.media3", name = "media3-database", version
 # পেছনে চালানো (Background play) — নোটিফিকেশনের Play/Pause/±10s/Next/Prev আর লক-স্ক্রিন কন্ট্রোল।
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
-# Cast (2026-12-02): brings the matching play-services-cast-framework + mediarouter with it.
-media3-cast = { group = "androidx.media3", name = "media3-cast", version.ref = "media3" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
