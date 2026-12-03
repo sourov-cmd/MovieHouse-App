@@ -152,8 +152,13 @@ internal fun HudBar(fraction: Float, modifier: Modifier = Modifier, height: Dp =
         Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(HudTrack))
         Box(Modifier.fillMaxWidth(f).height(height).clip(RoundedCornerShape(50)).background(HudFill))
         val thumb = 10.dp
+        // A thumb can never sit left of the track's start (owner's phone,
+        // 2026-12-04: two "Padding must be non-negative" crashes on his A207F):
+        // on a first or transitional measure the bar can be narrower than its
+        // own thumb, and the subtraction then goes negative — the Live
+        // player's own bar already coerces this the same way.
         Box(
-            Modifier.padding(start = (maxWidth - thumb) * f).size(thumb)
+            Modifier.padding(start = ((maxWidth - thumb) * f).coerceAtLeast(0.dp)).size(thumb)
                 .clip(RoundedCornerShape(50)).background(HudFill)
         )
     }

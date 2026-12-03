@@ -900,7 +900,12 @@ internal fun ScrubBar(
                 .background(MbBarFill)
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val x = (maxWidth - dot) * f
+            // The knob can never sit left of the bar's start (owner's phone,
+            // 2026-12-04: two "Padding must be non-negative" crashes on his
+            // A207F): on a first or transitional measure the bar can be
+            // narrower than its own knob, and the subtraction then goes
+            // negative — the Live player's own bar already coerces this.
+            val x = ((maxWidth - dot) * f).coerceAtLeast(0.dp)
             Box(Modifier.padding(start = x).size(dot).clip(CircleShape).background(Color.White))
         }
     }
