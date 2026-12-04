@@ -3091,7 +3091,7 @@ fun PlayerScreen(
                         }
                         SheetSectionLabel("Background colour")
                         if (Settings.subtitleBg) {
-                            ColourPickGroup(Settings.subtitleBgColor, defaultValue = "#000000") { Settings.updateSubtitleBgColor(it) }
+                            ColourPickGroup(Settings.subtitleBgColor, defaultValue = "#000000", wheel = true) { Settings.updateSubtitleBgColor(it) }
                         } else {
                             Text(
                                 "Turn the background box on to colour it",
@@ -3121,7 +3121,7 @@ fun PlayerScreen(
                         // chip on the page — there was no way back to a colour at all).
                         // Picking a swatch leaves "None" by itself; the chip above is
                         // the way back.
-                        ColourPickGroup(Settings.subtitleWindowColor, defaultValue = "None") { Settings.updateSubtitleWindowColor(it) }
+                        ColourPickGroup(Settings.subtitleWindowColor, defaultValue = "None", wheel = true) { Settings.updateSubtitleWindowColor(it) }
                         SheetSectionLabel("Edge style")
                         for (e in listOf("None", "Outline", "Drop shadow", "Raised", "Depressed", "Glow")) {
                             SheetRow(e, Settings.subtitleEdge == e) { Settings.updateSubtitleEdge(e) }
@@ -3134,7 +3134,7 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(start = 6.dp, top = 2.dp),
                             )
                         } else {
-                            ColourPickGroup(Settings.subtitleEdgeColor, defaultValue = "#000000") { Settings.updateSubtitleEdgeColor(it) }
+                            ColourPickGroup(Settings.subtitleEdgeColor, defaultValue = "#000000", wheel = true) { Settings.updateSubtitleEdgeColor(it) }
                         }
                         SheetSectionLabel("Position")
                         // A slider, like the progress bar (owner, fix round 4):
