@@ -1931,11 +1931,13 @@ fun PlayerScreen(
                 frameWash = bmp
                 if (old != null && old !== bmp) old.recycle()
             }
-            // Probe v2: the first round proved the wash exists and is drawn;
-            // this reads the WINDOW's own pixels in the bar regions — the
-            // final thing the viewer sees — beside the wash's own average.
-            // If the strips carry the wash's colour, it was strength; if
-            // they read black while the wash is bright, something covers it.
+            // Probe v3 (the grid): v2 proved the wash is bright (avg
+            // rgb(113,99,83)) while the two strips it sampled read pure
+            // black — but both strips may have landed on the surface, whose
+            // area always copies as black. This round maps the whole width
+            // in eight columns at mid-height: the black columns show where
+            // the surface truly sits, and any column carrying the wash's
+            // colour proves the wash reaches the window there.
             if (reported && !reported2 && attempts >= 5) {
                 reported2 = true
                 val w = frameWash
@@ -1944,14 +1946,23 @@ fun PlayerScreen(
                     val decor = win.decorView
                     val ww = decor.width; val wh = decor.height
                     if (ww > 100 && wh > 100) {
-                        val topBmp = sampleWindowStrip(win, android.graphics.Rect((ww * 0.30).toInt(), 0, (ww * 0.70).toInt(), (wh * 0.06).toInt()))
-                        val leftBmp = sampleWindowStrip(win, android.graphics.Rect(0, (wh * 0.30).toInt(), (ww * 0.05).toInt(), (wh * 0.70).toInt()))
-                        fun avgOf(b: android.graphics.Bitmap?): String =
-                            b?.let { val (r, g, bl) = averageColour(it); it.recycle(); "rgb($r,$g,$bl)" } ?: "none"
+                        val cells = StringBuilder()
+                        for (i in 0 until 8) {
+                            val cell = sampleWindowStrip(
+                                win,
+                                android.graphics.Rect(ww * i / 8, (wh * 0.44).toInt(), ww * (i + 1) / 8, (wh * 0.56).toInt()),
+                            )
+                            if (cell != null) {
+                                val (r, g, b) = averageColour(cell)
+                                cell.recycle()
+                                if (cells.isNotEmpty()) cells.append('|')
+                                cells.append("$r,$g,$b")
+                            }
+                        }
                         val (wr, wg, wb) = averageColour(w)
                         dev.sourovstore.moviehouse.AmbientProbe.report(
                             context,
-                            "mode2 washAvg=rgb($wr,$wg,$wb) stripTop=${avgOf(topBmp)} stripLeft=${avgOf(leftBmp)} win=${ww}x$wh",
+                            "mode3 washAvg=rgb($wr,$wg,$wb) grid=$cells win=${ww}x$wh",
                         )
                     }
                 }
@@ -2568,8 +2579,7 @@ fun PlayerScreen(
                     // filled capsule was weight the picture did not need). The same
                     // set as before, in the same order, still the panel's doors, so
                     // they still hide while the panel is open.
-                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
+                    if (!panelOpen) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         if (type == "tv" && (episodeList.isNotEmpty() || seasonRefs.isNotEmpty())) {
                             FlatAction("Episodes", Icons.Rounded.PlaylistPlay) { sheet = Sheet.EPISODES }
                         }

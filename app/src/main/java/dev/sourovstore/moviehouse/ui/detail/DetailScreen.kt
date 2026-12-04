@@ -856,9 +856,12 @@ fun DetailScreen(
             "glow on posterBlank=${mbCard?.poster.isNullOrBlank()} blurNull=${mbCard?.blur == null} " +
                 "bottomDp=${playerBottomDp.toInt()} comingSoon=$comingSoon",
         )
-        // Probe v2: read the window's own pixels in the bleed strip below
-        // the picture — the final thing the viewer sees — beside the page
-        // colour rgb(28,29,34) it would read if nothing were drawn there.
+        // Probe v3 (the ladder): v2's single strip read rgb(6,6,6) —
+        // darker than the page itself — which may mean it landed on the
+        // picture, not the bleed. Three strips down the bleed zone map
+        // where the wash lives, if it lives anywhere: just below the
+        // picture, mid-bleed, and deep bleed, beside the page colour
+        // rgb(28,29,34) an untouched strip would read.
         delay(3000)
         val act = run {
             var c: android.content.Context? = probeCtx
@@ -870,21 +873,22 @@ fun DetailScreen(
         val ww = decor.width
         if (ww > 100 && playerBottomDp > 0f) {
             val den = density.density
-            val rect = android.graphics.Rect(
-                (12 * den).toInt(),
-                ((playerBottomDp + 36) * den).toInt(),
-                ww - (12 * den).toInt(),
-                ((playerBottomDp + 58) * den).toInt(),
-            )
-            val strip = dev.sourovstore.moviehouse.ui.player.sampleWindowStrip(win, rect)
-            if (strip != null) {
+            suspend fun stripAt(fromDp: Float, toDp: Float): String {
+                val rect = android.graphics.Rect(
+                    (12 * den).toInt(),
+                    ((playerBottomDp + fromDp) * den).toInt(),
+                    ww - (12 * den).toInt(),
+                    ((playerBottomDp + toDp) * den).toInt(),
+                )
+                val strip = dev.sourovstore.moviehouse.ui.player.sampleWindowStrip(win, rect) ?: return "none"
                 val (r, g, b) = dev.sourovstore.moviehouse.ui.player.averageColour(strip)
                 strip.recycle()
-                dev.sourovstore.moviehouse.AmbientProbe.report(
-                    probeCtx,
-                    "glow2 strip=rgb($r,$g,$b) page=rgb(28,29,34) bottomDp=${playerBottomDp.toInt()} winW=$ww",
-                )
+                return "rgb($r,$g,$b)"
             }
+            dev.sourovstore.moviehouse.AmbientProbe.report(
+                probeCtx,
+                "glow3 s1=${stripAt(8f, 30f)} s2=${stripAt(64f, 86f)} s3=${stripAt(118f, 140f)} page=rgb(28,29,34) bottomDp=${playerBottomDp.toInt()} winW=$ww",
+            )
         }
     }
 
@@ -1465,6 +1469,9 @@ fun DetailScreen(
                         }
                         WatchToggleRow("Ambient glow", Settings.ambient) {
                             Settings.updateAmbient(!Settings.ambient)
+                        }
+                        WatchToggleRow("Ambient mode", Settings.ambientBars) {
+                            Settings.updateAmbientBars(!Settings.ambientBars)
                         }
                         WatchToggleRow("Background play", Settings.background) {
                             val v = !Settings.background
