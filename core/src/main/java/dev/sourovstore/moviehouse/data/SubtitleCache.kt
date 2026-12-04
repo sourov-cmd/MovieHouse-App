@@ -80,6 +80,20 @@ object SubtitleCache {
         ready[k]?.let { return@withContext it }
         if (failed.contains(k)) return@withContext null
 
+        // A file from the viewer's own phone (fix round 5) is already a converted
+        // caption on disk, in the app's own files folder where the cache trim can
+        // never reach it. There is nothing to fetch: the file IS the caption, and
+        // it attaches exactly as it did the day it was picked.
+        if (sub.url.startsWith("file://")) {
+            val f = runCatching { File(java.net.URI(sub.url)) }.getOrNull()
+            if (f != null && f.exists() && f.length() > 0) {
+                val u = Uri.fromFile(f)
+                ready[k] = u
+                return@withContext u
+            }
+            return@withContext null
+        }
+
         val dir = File(context.cacheDir, "subs").apply { mkdirs() }
         val file = File(dir, k.hashCode().toString().replace("-", "n") + ".vtt")
         if (file.exists() && file.length() > 200) {

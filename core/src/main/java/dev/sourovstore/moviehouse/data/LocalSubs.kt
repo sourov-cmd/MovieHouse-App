@@ -16,8 +16,13 @@ package dev.sourovstore.moviehouse.data
  * Pure text in, text out: no Android here, so all of it is checked by unit tests.
  */
 object LocalSubs {
-    /** Larger than any real caption file; refuses a film picked by mistake. */
-    const val MAX_BYTES = 6 * 1024 * 1024
+    /**
+     * Larger than any real caption file; refuses a film picked by mistake.
+     * 15 MB since fix round 5 (owner, 2026-12-04): a plain caption is ~2 MB at
+     * the very most, but anime .ass files with fonts embedded can pass 6 MB —
+     * the cap is accident protection, never a wall a real caption can hit.
+     */
+    const val MAX_BYTES = 15 * 1024 * 1024
 
     data class TimedCue(val startMs: Long, val endMs: Long, val text: String)
 

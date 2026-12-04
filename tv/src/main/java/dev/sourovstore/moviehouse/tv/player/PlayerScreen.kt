@@ -404,6 +404,13 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
                         "Sans" -> android.graphics.Typeface.SANS_SERIF
                         "Serif" -> android.graphics.Typeface.SERIF
                         "Monospace" -> android.graphics.Typeface.MONOSPACE
+                        // The viewer's own font reaches the TV too (fix round 5):
+                        // the file kept by the phone's Appearance page, read here
+                        // as a plain typeface. A missing file falls back to the
+                        // default face rather than no caption at all.
+                        "Custom" -> dev.sourovstore.moviehouse.data.CustomFont.file(ctx)
+                            ?.let { runCatching { android.graphics.Typeface.createFromFile(it) }.getOrNull() }
+                            ?: android.graphics.Typeface.DEFAULT
                         else -> android.graphics.Typeface.DEFAULT
                     }
                     val style = if (Settings.subtitleBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL

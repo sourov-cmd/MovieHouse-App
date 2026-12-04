@@ -34,6 +34,16 @@ object SubtitlePicks {
             .map { SubtitleTrack(language = it.language, label = it.label, hearingImpaired = it.hi, url = it.url) }
     }
 
+    /** Forget one kept track (fix round 5: the viewer removing their own file). */
+    fun remove(context: Context, key: String, url: String) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rows = get(context, key).filter { it.url != url }
+        val e = sp.edit()
+        if (rows.isEmpty()) e.remove(key)
+        else e.putString(key, json.encodeToString(list, rows.map { Row(it.url, it.language, it.label, it.hearingImpaired) }))
+        e.apply()
+    }
+
     fun add(context: Context, key: String, track: SubtitleTrack) {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = get(context, key).filter { it.url != track.url }

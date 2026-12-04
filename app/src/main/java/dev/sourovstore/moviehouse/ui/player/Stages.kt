@@ -955,7 +955,7 @@ private fun HostCue(sizeSp: Int, modifier: Modifier) {
                 color = style.color,
                 fontSize = sizeSp.sp,
                 lineHeight = (sizeSp + 3).sp,
-                fontFamily = cueFontFamily(style.font),
+                fontFamily = cueFontFamilyResolved(style.font),
                 fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 3,

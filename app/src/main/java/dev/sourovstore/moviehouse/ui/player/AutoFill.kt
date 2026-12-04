@@ -221,11 +221,16 @@ suspend fun sampleContentRect(view: SurfaceView): ContentRect? {
  * The caller owns the bitmap and recycles it when it is replaced. Null when
  * the copy fails (DRM, surface not ready) — the caller keeps its last frame.
  */
+/** The last PixelCopy result [sampleFrameBitmap] saw (ambient probe, 2026-12-04):
+ * PixelCopy.SUCCESS is 0; -1 means the copy was never attempted (surface too
+ * small or invalid); -2 means the request itself threw. */
+@Volatile var lastFrameCopyResult: Int = -99
+
 suspend fun sampleFrameBitmap(view: SurfaceView): Bitmap? {
     val vw = view.width
     val vh = view.height
-    if (vw < 64 || vh < 64) return null
-    if (!view.holder.surface.isValid) return null
+    if (vw < 64 || vh < 64) { lastFrameCopyResult = -1; return null }
+    if (!view.holder.surface.isValid) { lastFrameCopyResult = -1; return null }
 
     val sw = 48
     val sh = ((vh.toFloat() / vw) * sw).toInt().coerceIn(12, 48)
@@ -236,10 +241,11 @@ suspend fun sampleFrameBitmap(view: SurfaceView): Bitmap? {
             PixelCopy.request(
                 view,
                 bmp,
-                { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
+                { result -> lastFrameCopyResult = result; if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
                 Handler(Looper.getMainLooper()),
             )
         } catch (t: Throwable) {
+            lastFrameCopyResult = -2
             if (cont.isActive) cont.resume(false)
         }
     }

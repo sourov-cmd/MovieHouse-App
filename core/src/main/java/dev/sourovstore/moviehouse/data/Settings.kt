@@ -376,6 +376,14 @@ object Settings {
 
     fun updateSubtitlePositionPct(v: Int) = updateSubtitlePosition(v.coerceIn(0, 100).toString())
     fun updateSubtitleFont(v: String) { subtitleFont = v; put(K_SUBFONT, v) }
+
+    /**
+     * Bumped whenever the custom font file is saved or removed (fix round 5), so
+     * every caption on screen re-resolves its typeface in the same moment. Not
+     * persisted: a cold start re-reads the file from disk anyway.
+     */
+    var customFontStamp by mutableStateOf(0); private set
+    fun bumpCustomFontStamp() { customFontStamp++ }
     fun updateAmbientBars(v: Boolean) { ambientBars = v; put(K_AMBIENTBARS, v) }
     fun updateStats(v: Boolean) { stats = v; put(K_STATS, v) }
 

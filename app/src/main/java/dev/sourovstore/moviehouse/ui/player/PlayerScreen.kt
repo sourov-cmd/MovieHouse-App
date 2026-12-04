@@ -271,6 +271,26 @@ fun PlayerScreen(
     var subFiles by remember(type, id, season, episode) {
         mutableStateOf<List<Pair<Int, android.net.Uri>>>(offlineSubs.mapIndexed { i, p -> i to p.second })
     }
+    // The viewer's own file turns itself on for its title (fix round 5): it was
+    // picked for THIS episode as an act, so on the next visit it outranks the
+    // app-wide language default — once, at the first moment the track list
+    // holds it, and only while nothing has been chosen yet. One-shot by design:
+    // a later list change never re-applies it over a choice the viewer has
+    // since made in this session.
+    var ownPickApplied by remember(type, id, season, episode) { mutableStateOf(false) }
+    LaunchedEffect(subs) {
+        if (ownPickApplied || subIndex >= 0) return@LaunchedEffect
+        val ownAt = subs.indexOfFirst { it.url.contains("/ownsubs/") }
+        if (ownAt < 0) return@LaunchedEffect
+        // A later choice for this title — another track, or Off — is the truth
+        // now, not the file's mere presence on the shelf.
+        val kept = SubtitleTitlePicks.get(context, picksKey)
+        if (kept != null && kept != subs[ownAt].url) return@LaunchedEffect
+        ownPickApplied = true
+        val uri = runCatching { SubtitleCache.ensure(context, subs[ownAt]) }.getOrNull() ?: return@LaunchedEffect
+        subFiles = (subFiles + (ownAt to uri)).distinctBy { it.first }
+        subIndex = ownAt
+    }
     var subNote by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
     // The “Download subtitle” panel: what was typed, what came back, which files are
     // already on the phone, and which one is being written at this moment. Their app keeps
@@ -594,11 +614,21 @@ fun PlayerScreen(
                         buf.toByteArray()
                     } ?: return@runCatching null
                     val vtt = LocalSubs.toVtt(LocalSubs.decode(bytes)) ?: return@runCatching null
-                    val dir = java.io.File(context.cacheDir, "subs").apply { mkdirs() }
+                    // Kept with the title, for good (fix round 5): the file lives in
+                    // the app's own files folder — never the cache, whose trim could
+                    // take it — and the track is registered on the title's own shelf
+                    // (SubtitlePicks), so the next visit finds it in the list exactly
+                    // as a downloaded subtitle is found. Before this round the file
+                    // sat in the cache and the track only in this session's memory,
+                    // so closing the film threw the viewer's own subtitle away.
+                    val dir = java.io.File(context.filesDir, "ownsubs").apply { mkdirs() }
                     val file = java.io.File(dir, "local_" + (picked.toString() + bytes.size).hashCode().toString().replace("-", "n") + ".vtt")
                     file.writeText(vtt)
                     val label = (name ?: "My subtitle").substringBeforeLast('.').take(40)
-                    SubtitleTrack(language = "und", label = "From phone · $label", url = android.net.Uri.fromFile(file).toString()) to android.net.Uri.fromFile(file)
+                    val track = SubtitleTrack(language = "und", label = "From phone · $label", url = android.net.Uri.fromFile(file).toString())
+                    SubtitlePicks.add(context, picksKey, track)
+                    SubtitleTitlePicks.put(context, picksKey, track.url)
+                    track to android.net.Uri.fromFile(file)
                 }.getOrNull()
             }
             if (made == null) {
@@ -614,6 +644,45 @@ fun PlayerScreen(
             subIndex = at
             subDelayMs = 0L
             flash = "Subtitle on"
+            flashSide = 0
+            flashSeq += 1
+            if (again) player.play()
+        }
+    }
+
+    // The viewer's own subtitle font (fix round 5), picked from the Appearance
+    // page. Same leaving-and-returning care as the subtitle picker above: the
+    // film is paused first so leaving for the picker cannot float it into PiP.
+    var resumeAfterFontPick by remember { mutableStateOf(false) }
+    val pickFont = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { picked ->
+        val again = resumeAfterFontPick
+        resumeAfterFontPick = false
+        if (picked == null) { if (again) player.play(); return@rememberLauncherForActivityResult }
+        scope.launch {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(picked)?.use { inp ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = inp.read(chunk); if (n < 0) break
+                            buf.write(chunk, 0, n)
+                            if (buf.size() > CustomFont.MAX_BYTES) return@runCatching false
+                        }
+                        buf.toByteArray()
+                    } ?: return@runCatching false
+                    CustomFont.save(context, bytes)
+                }.getOrDefault(false)
+            }
+            if (saved) {
+                Settings.updateSubtitleFont("Custom")
+                Settings.bumpCustomFontStamp()
+                flash = "Custom font on"
+            } else {
+                flash = "That file is not a font (.ttf, .otf)"
+            }
             flashSide = 0
             flashSeq += 1
             if (again) player.play()
@@ -975,6 +1044,24 @@ fun PlayerScreen(
         if (subsId > 0) runCatching { Api.subtitles(type, subsId, season, episode) }.onSuccess { list ->
             Perf.list("subs.gateway", list.subtitles.map { it.language + " | " + it.label })
             subs = (subs + originSubs + list.subtitles).distinctBy { it.url }
+            // This title's own kept choice outranks the app-wide pick (fix round 5):
+            // the viewer chose a track — or chose Off — for THIS episode, and the
+            // episode opens that way until they choose again. A kept choice whose
+            // track is no longer offered falls through to the app-wide pick below,
+            // exactly as if it had never been kept.
+            val titlePick = SubtitleTitlePicks.get(context, picksKey)
+            if (titlePick != null && subIndex < 0) {
+                if (titlePick == SubtitleTitlePicks.OFF) return@onSuccess
+                val at = subs.indexOfFirst { it.url == titlePick }
+                if (at >= 0) {
+                    val uri = runCatching { SubtitleCache.ensure(context, subs[at]) }.getOrNull()
+                    if (uri != null) {
+                        subFiles = (subFiles + (at to uri)).distinctBy { it.first }
+                        subIndex = at
+                        return@onSuccess
+                    }
+                }
+            }
             // Captions are never switched on behind the viewer's back. They used to be,
             // and because turning one on rebuilt the whole media source, the film reloaded
             // a few seconds after it started, every single time, for everybody.
@@ -1822,14 +1909,41 @@ fun PlayerScreen(
     // frame's colours, as a paused glow should.
     LaunchedEffect(Settings.ambientBars, surface, chosen?.url) {
         if (!Settings.ambientBars) return@LaunchedEffect
+        // The ambient probe rides this loop (2026-12-04): two builds drew
+        // nothing on the owner's phone while every line read correctly, so the
+        // loop now reports its own chain home once per title — the first
+        // success, or the twelfth attempt if success never comes. The report
+        // names the broken link; see AmbientProbe.
+        var attempts = 0
+        var successes = 0
+        var reported = false
         while (true) {
             delay(1500)
             val view = surface ?: continue
             if (!playing || buffering) continue
-            val bmp = sampleFrameBitmap(view) ?: continue
-            val old = frameWash
-            frameWash = bmp
-            if (old != null && old !== bmp) old.recycle()
+            attempts += 1
+            val bmp = sampleFrameBitmap(view)
+            if (bmp != null) {
+                successes += 1
+                val old = frameWash
+                frameWash = bmp
+                if (old != null && old !== bmp) old.recycle()
+            }
+            if (!reported && (successes == 1 || attempts >= 12)) {
+                reported = true
+                val avg = frameWash?.let { w ->
+                    runCatching {
+                        val px = w.getPixel(w.width / 2, w.height / 2)
+                        "rgb(${android.graphics.Color.red(px)},${android.graphics.Color.green(px)},${android.graphics.Color.blue(px)})"
+                    }.getOrNull()
+                } ?: "none"
+                dev.sourovstore.moviehouse.AmbientProbe.report(
+                    context,
+                    "mode bars=on surface=${view.width}x${view.height} attempts=$attempts ok=$successes " +
+                        "copyResult=$lastFrameCopyResult washSet=${frameWash != null} centre=$avg " +
+                        "posterBlank=${posterHint.isNullOrBlank()} blurNull=${blurHint == null}",
+                )
+            }
         }
     }
 
@@ -2096,7 +2210,7 @@ fun PlayerScreen(
                     cueText,
                     color = style.color,
                     fontSize = fullscreenCueSp(Settings.subtitleSize).sp,
-                    fontFamily = cueFontFamily(style.font),
+                    fontFamily = cueFontFamilyResolved(style.font),
                     fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     style = androidx.compose.ui.text.TextStyle(shadow = edgeShadow(style.edge, style.edgeColor)),
@@ -2965,16 +3079,31 @@ fun PlayerScreen(
                         // (Appearance, download, add) sit below the list, where
                         // utility rows belong.
                         SheetSectionLabel("Languages")
-                        SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); sheet = Sheet.NONE }
+                        SheetRow("Off", subIndex < 0) { subIndex = -1; Settings.updateSubtitlePick("Off"); SubtitleTitlePicks.put(context, picksKey, SubtitleTitlePicks.OFF); sheet = Sheet.NONE }
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(subs.size) { i ->
                                 SheetRow("${subtitleLanguageName(subs[i].language)} · ${subs[i].label.take(34)}", i == subIndex) {
-                                    subIndex = i; Settings.updateSubtitlePick(langBase(subs[i].language)); sheet = Sheet.NONE
+                                    subIndex = i; Settings.updateSubtitlePick(langBase(subs[i].language)); SubtitleTitlePicks.put(context, picksKey, subs[i].url); sheet = Sheet.NONE
                                 }
                             }
                         }
                         if (subs.isEmpty()) {
                             Text("No subtitles found for this title", color = MhTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                        }
+                        // A file from the viewer's own phone can be taken back off the
+                        // title (fix round 5): the row, the shelf entry and the file
+                        // itself all go, and the captions turn off with it.
+                        subs.getOrNull(subIndex)?.takeIf { it.url.contains("/ownsubs/") }?.let { own ->
+                            SheetRow("Remove this subtitle file", false) {
+                                val at = subIndex
+                                SubtitlePicks.remove(context, picksKey, own.url)
+                                runCatching { java.io.File(java.net.URI(own.url)).delete() }
+                                subs = subs.filter { it.url != own.url }
+                                // File pairings are by list position: everything from the
+                                // removed slot on is dropped and re-resolves on next use.
+                                subFiles = subFiles.filter { it.first < at }
+                                subIndex = -1
+                            }
                         }
                         if (subIndex >= 0) {
                             Spacer(Modifier.height(8.dp))
@@ -3063,7 +3192,7 @@ fun PlayerScreen(
                                 "This is how your subtitles look",
                                 color = style.color,
                                 fontSize = fullscreenCueSp(Settings.subtitleSize).sp,
-                                fontFamily = cueFontFamily(style.font),
+                                fontFamily = cueFontFamilyResolved(style.font),
                                 fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 style = androidx.compose.ui.text.TextStyle(shadow = edgeShadow(style.edge, style.edgeColor)),
@@ -3171,6 +3300,31 @@ fun PlayerScreen(
                         SheetSectionLabel("Font")
                         for (f in listOf("Default", "Sans", "Serif", "Monospace")) {
                             SheetRow(f, Settings.subtitleFont == f) { Settings.updateSubtitleFont(f) }
+                        }
+                        // The viewer's own font (fix round 5): once a file is kept it
+                        // is a fifth face in this list, kept for every film until it
+                        // is removed — the same rule as every other row here.
+                        val hasCustomFont = remember(Settings.customFontStamp) { CustomFont.file(context) != null }
+                        if (hasCustomFont) {
+                            SheetRow("Custom", Settings.subtitleFont == "Custom") { Settings.updateSubtitleFont("Custom") }
+                        }
+                        SheetRow(if (hasCustomFont) "Replace custom font (.ttf, .otf)" else "Add custom font (.ttf, .otf)", false) {
+                            sheet = Sheet.NONE
+                            resumeAfterFontPick = player.playWhenReady
+                            player.pause()
+                            runCatching { pickFont.launch(arrayOf("*/*")) }.onFailure {
+                                resumeAfterFontPick = false
+                                flash = "No file picker on this phone"
+                                flashSide = 0
+                                flashSeq += 1
+                            }
+                        }
+                        if (hasCustomFont) {
+                            SheetRow("Remove custom font", false) {
+                                CustomFont.clear(context)
+                                if (Settings.subtitleFont == "Custom") Settings.updateSubtitleFont("Default")
+                                Settings.bumpCustomFontStamp()
+                            }
                         }
                         SheetSectionLabel("Opacity")
                         OpacitySlider("Text", Settings.subtitleTextOpacity) { Settings.updateSubtitleTextOpacity(it) }

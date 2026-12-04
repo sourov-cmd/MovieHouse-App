@@ -842,6 +842,20 @@ fun DetailScreen(
         startHere()
     }
 
+    // The ambient probe, glow half (2026-12-04): when the glow switch is on,
+    // this page reports its own chain home once per title — the poster it had
+    // to draw, whether a hash existed, and the height the wash was given.
+    val probeCtx = LocalContext.current
+    LaunchedEffect(Settings.ambient, d.id) {
+        if (!Settings.ambient) return@LaunchedEffect
+        delay(4000)
+        dev.sourovstore.moviehouse.AmbientProbe.report(
+            probeCtx,
+            "glow on posterBlank=${mbCard?.poster.isNullOrBlank()} blurNull=${mbCard?.blur == null} " +
+                "bottomDp=${playerBottomDp.toInt()} comingSoon=$comingSoon",
+        )
+    }
+
     Box(Modifier.fillMaxSize().background(WatchSurface)) {
         // Ambient glow (2026-12-02): the title's own poster colours washed softly
         // onto the page around the picture, bleeding a little way past the

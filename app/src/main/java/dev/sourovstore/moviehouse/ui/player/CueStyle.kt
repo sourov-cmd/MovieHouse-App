@@ -1,8 +1,13 @@
 package dev.sourovstore.moviehouse.ui.player
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import dev.sourovstore.moviehouse.data.CustomFont
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.SubtitleColors
 
@@ -79,6 +84,25 @@ fun cueFontFamily(font: String): FontFamily = when (font) {
     "Serif" -> FontFamily.Serif
     "Monospace" -> FontFamily.Monospace
     else -> FontFamily.Default
+}
+
+/**
+ * The face a cue actually draws with (fix round 5): the built-ins resolve by
+ * name, and "Custom" resolves to the viewer's own font file, re-read whenever
+ * the file is saved or removed ([Settings.customFontStamp]). A custom file
+ * that has gone missing falls back to the default face — a caption in the
+ * wrong face is a smaller failure than no caption at all.
+ */
+@Composable
+fun cueFontFamilyResolved(font: String): FontFamily {
+    if (font != "Custom") return cueFontFamily(font)
+    val context = LocalContext.current
+    val stamp = Settings.customFontStamp
+    return remember(font, stamp) {
+        runCatching {
+            CustomFont.file(context)?.let { FontFamily(Font(it)) }
+        }.getOrNull() ?: FontFamily.Default
+    }
 }
 
 /** The full screen's caption point size for the "Subtitle size" setting. */
