@@ -1918,6 +1918,7 @@ fun PlayerScreen(
         var attempts = 0
         var successes = 0
         var reported = false
+        var reported2 = false
         while (true) {
             delay(1500)
             val view = surface ?: continue
@@ -1929,6 +1930,31 @@ fun PlayerScreen(
                 val old = frameWash
                 frameWash = bmp
                 if (old != null && old !== bmp) old.recycle()
+            }
+            // Probe v2: the first round proved the wash exists and is drawn;
+            // this reads the WINDOW's own pixels in the bar regions — the
+            // final thing the viewer sees — beside the wash's own average.
+            // If the strips carry the wash's colour, it was strength; if
+            // they read black while the wash is bright, something covers it.
+            if (reported && !reported2 && attempts >= 5) {
+                reported2 = true
+                val w = frameWash
+                val win = activity?.window
+                if (w != null && win != null) {
+                    val decor = win.decorView
+                    val ww = decor.width; val wh = decor.height
+                    if (ww > 100 && wh > 100) {
+                        val topBmp = sampleWindowStrip(win, android.graphics.Rect((ww * 0.30).toInt(), 0, (ww * 0.70).toInt(), (wh * 0.06).toInt()))
+                        val leftBmp = sampleWindowStrip(win, android.graphics.Rect(0, (wh * 0.30).toInt(), (ww * 0.05).toInt(), (wh * 0.70).toInt()))
+                        fun avgOf(b: android.graphics.Bitmap?): String =
+                            b?.let { val (r, g, bl) = averageColour(it); it.recycle(); "rgb($r,$g,$bl)" } ?: "none"
+                        val (wr, wg, wb) = averageColour(w)
+                        dev.sourovstore.moviehouse.AmbientProbe.report(
+                            context,
+                            "mode2 washAvg=rgb($wr,$wg,$wb) stripTop=${avgOf(topBmp)} stripLeft=${avgOf(leftBmp)} win=${ww}x$wh",
+                        )
+                    }
+                }
             }
             if (!reported && (successes == 1 || attempts >= 12)) {
                 reported = true
@@ -2030,30 +2056,30 @@ fun PlayerScreen(
                             bitmap = fw.asImageBitmap(),
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
-                            alpha = 0.62f,
+                            alpha = 0.85f,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.08f)))
                     }
                     wash != null -> {
                         androidx.compose.foundation.Image(
                             painter = wash,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
-                            alpha = 0.62f,
+                            alpha = 0.85f,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.08f)))
                     }
                     !posterHint.isNullOrBlank() -> {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
-                            alpha = 0.8f,
+                            alpha = 0.9f,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.10f)))
                     }
                 }
             }

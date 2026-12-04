@@ -856,6 +856,36 @@ fun DetailScreen(
             "glow on posterBlank=${mbCard?.poster.isNullOrBlank()} blurNull=${mbCard?.blur == null} " +
                 "bottomDp=${playerBottomDp.toInt()} comingSoon=$comingSoon",
         )
+        // Probe v2: read the window's own pixels in the bleed strip below
+        // the picture — the final thing the viewer sees — beside the page
+        // colour rgb(28,29,34) it would read if nothing were drawn there.
+        delay(3000)
+        val act = run {
+            var c: android.content.Context? = probeCtx
+            while (c != null && c !is android.app.Activity) c = (c as? android.content.ContextWrapper)?.baseContext
+            c as? android.app.Activity
+        } ?: return@LaunchedEffect
+        val win = act.window
+        val decor = win.decorView
+        val ww = decor.width
+        if (ww > 100 && playerBottomDp > 0f) {
+            val den = density.density
+            val rect = android.graphics.Rect(
+                (12 * den).toInt(),
+                ((playerBottomDp + 36) * den).toInt(),
+                ww - (12 * den).toInt(),
+                ((playerBottomDp + 58) * den).toInt(),
+            )
+            val strip = dev.sourovstore.moviehouse.ui.player.sampleWindowStrip(win, rect)
+            if (strip != null) {
+                val (r, g, b) = dev.sourovstore.moviehouse.ui.player.averageColour(strip)
+                strip.recycle()
+                dev.sourovstore.moviehouse.AmbientProbe.report(
+                    probeCtx,
+                    "glow2 strip=rgb($r,$g,$b) page=rgb(28,29,34) bottomDp=${playerBottomDp.toInt()} winW=$ww",
+                )
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(WatchSurface)) {
@@ -882,7 +912,7 @@ fun DetailScreen(
                             painter = wash,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
-                            alpha = 0.45f,
+                            alpha = 0.65f,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -891,7 +921,7 @@ fun DetailScreen(
                                 .data(glowPoster).size(16, 24).build(),
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
-                            alpha = 0.45f,
+                            alpha = 0.65f,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -899,7 +929,7 @@ fun DetailScreen(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
-                                    0.55f to Color.Transparent,
+                                    0.75f to Color.Transparent,
                                     1f to WatchSurface,
                                 )
                             )

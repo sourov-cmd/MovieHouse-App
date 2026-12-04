@@ -1,10 +1,13 @@
 package dev.sourovstore.moviehouse.ui.player
 
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.SurfaceView
+import android.view.Window
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.min
@@ -221,6 +224,55 @@ suspend fun sampleContentRect(view: SurfaceView): ContentRect? {
  * The caller owns the bitmap and recycles it when it is replaced. Null when
  * the copy fails (DRM, surface not ready) — the caller keeps its last frame.
  */
+/** The average colour of a bitmap, sampled on a grid (ambient probe v2). */
+fun averageColour(bmp: Bitmap): Triple<Int, Int, Int> {
+    var r = 0L; var g = 0L; var b = 0L; var n = 0
+    val stepX = (bmp.width / 12).coerceAtLeast(1)
+    val stepY = (bmp.height / 12).coerceAtLeast(1)
+    var x = 0
+    while (x < bmp.width) {
+        var y = 0
+        while (y < bmp.height) {
+            val px = bmp.getPixel(x, y)
+            r += android.graphics.Color.red(px); g += android.graphics.Color.green(px); b += android.graphics.Color.blue(px)
+            n += 1
+            y += stepY
+        }
+        x += stepX
+    }
+    if (n == 0) return Triple(0, 0, 0)
+    return Triple((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+}
+
+/**
+ * A strip of the WINDOW's own pixels (ambient probe v2, 2026-12-04): the
+ * probe's first round proved the wash is produced and drawn; this reads the
+ * final composited pixels in a chosen rectangle, which is the one thing the
+ * viewer actually sees. (A playing SurfaceView's own area reads as its
+ * surface, not the window's — the bar and page regions this is aimed at are
+ * the app's own drawing, which the window copy carries faithfully.)
+ */
+suspend fun sampleWindowStrip(window: Window, rect: Rect): Bitmap? {
+    if (Build.VERSION.SDK_INT < 28) return null
+    if (rect.width() < 8 || rect.height() < 8) return null
+    val bmp = runCatching { Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+    val copied = suspendCancellableCoroutine { cont ->
+        try {
+            PixelCopy.request(
+                window,
+                rect,
+                bmp,
+                { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
+                Handler(Looper.getMainLooper()),
+            )
+        } catch (t: Throwable) {
+            if (cont.isActive) cont.resume(false)
+        }
+    }
+    if (!copied) { bmp.recycle(); return null }
+    return bmp
+}
+
 /** The last PixelCopy result [sampleFrameBitmap] saw (ambient probe, 2026-12-04):
  * PixelCopy.SUCCESS is 0; -1 means the copy was never attempted (surface too
  * small or invalid); -2 means the request itself threw. */
