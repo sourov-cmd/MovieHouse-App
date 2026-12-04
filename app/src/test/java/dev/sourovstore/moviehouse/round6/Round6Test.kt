@@ -115,7 +115,7 @@ class Round6Test {
 
     @Test fun wholeFileAsNoteGivesItsNewestRelease() {
         val doc = repoFile("release/whatsnew.json").readText()
-        assertEquals(92, notesAsRelease(doc)?.versionCode)
+        assertEquals(93, notesAsRelease(doc)?.versionCode)
     }
 
     @Test fun release65IsDescribedForEveryOldPhone() {
