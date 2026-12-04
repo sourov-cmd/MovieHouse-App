@@ -3811,13 +3811,21 @@ private fun ColourPickGroup(current: String, defaultValue: String? = null, wheel
     // "None" is a choice, not a colour to mix: it must never open the RGB
     // sliders (the Window page's old trap — see the page itself).
     val custom = !SubtitleColors.isPreset(current) && current != "None"
+    // The deep machinery stays folded until it is asked for (owner, 2026-12-04):
+    // the wheel used to sit open under every colour whether anything custom
+    // was set or not, and the Appearance page drowned in it. The wheel now
+    // opens when the rainbow swatch is tapped — or is already open when the
+    // colour is a mix of the viewer's own — and folds away again the moment a
+    // preset or the Default is picked. The RGB sliders and hex field already
+    // lived by the same rule (they show only for a custom colour).
+    var wheelOpen by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for ((name, _) in SubtitleColors.PRESETS) {
             val (r, g, b) = SubtitleColors.rgbOf(name)
-            Swatch(Color(r, g, b), current == name) { onPick(name) }
+            Swatch(Color(r, g, b), current == name) { wheelOpen = false; onPick(name) }
             Spacer(Modifier.width(10.dp))
         }
         // The viewer's own mix: a wheel of hues. Tapping it keeps the colour
@@ -3827,7 +3835,7 @@ private fun ColourPickGroup(current: String, defaultValue: String? = null, wheel
         Box(
             Modifier.size(32.dp).clip(CircleShape)
                 .background(if (custom) MbAccent else Color.Transparent)
-                .clickable { if (!custom) onPick(SubtitleColors.hexOf(cr, cg, cb)) },
+                .clickable { wheelOpen = true; if (!custom) onPick(SubtitleColors.hexOf(cr, cg, cb)) },
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -3846,7 +3854,7 @@ private fun ColourPickGroup(current: String, defaultValue: String? = null, wheel
             }
         }
     }
-    if (wheel) {
+    if (wheel && (custom || wheelOpen)) {
         ColourWheel(current, onPick)
     }
     if (custom) {
@@ -3876,7 +3884,7 @@ private fun ColourPickGroup(current: String, defaultValue: String? = null, wheel
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp)) {
             Box(
                 Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))
-                    .clickable { onPick(defaultValue) }
+                    .clickable { wheelOpen = false; onPick(defaultValue) }
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) { Text("Default", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
         }
