@@ -415,10 +415,11 @@ internal fun ResourcesBlock(
 }
 
 /**
- * The episodes sheet (owner, fix round 3): the season picker on top and every
- * episode of that season as a grid under it, the playing one marked — the same
- * chips the strip uses, so the two never disagree about what is playing.
- * Picking an episode plays it; picking a season re-opens the grid on season 1.
+ * The episodes sheet (owner, fix round 3; season dropdown and full-width grid
+ * in fix round 4): a season dropdown on top and every episode of that season
+ * as a grid under it, the playing one marked — the same chips the strip uses,
+ * so the two never disagree about what is playing. Picking an episode plays
+ * it; picking a season re-opens the grid on that season.
  */
 @Composable
 internal fun EpisodesSheetContent(
@@ -429,23 +430,63 @@ internal fun EpisodesSheetContent(
     episode: Int?,
     onEpisode: (Int) -> Unit,
 ) {
+    // The season is a DROPDOWN here, not a row of chips mixed in with the
+    // episodes (owner, fix round 4 — the pattern he showed in MovieBox's own
+    // sheet and the same one this page's Dub picker uses): one row naming the
+    // season, a tap opens its options, a pick closes it and the grid below
+    // becomes that season's.
     if (seasons.size > 1) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        var seasonOpen by remember { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(ChipOff)
+                .clickable { seasonOpen = !seasonOpen }
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            seasons.forEach { s ->
-                EpisodeChip("S" + s.toString().padStart(2, '0'), s == season) { onSeason(s) }
+            Text(
+                "Season " + season.toString().padStart(2, '0'),
+                color = Color(0xFFD4D4D4), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(if (seasonOpen) "⌃" else "⌄", color = MhTextSecondary, fontSize = 13.sp)
+        }
+        if (seasonOpen) {
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                seasons.forEach { s ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                            .background(if (s == season) ChipOn else ChipOff)
+                            .clickable { onSeason(s); seasonOpen = false }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Season " + s.toString().padStart(2, '0'),
+                            color = if (s == season) ChipOnText else Color(0xFFD4D4D4),
+                            fontSize = 14.sp,
+                            fontWeight = if (s == season) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
     }
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(0.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        (1..episodes).forEach { n ->
-            EpisodeChip(n.toString().padStart(2, '0'), episode == n) { onEpisode(n) }
+    // The grid fills the sheet's whole width (owner, fix round 4): the chips
+    // used to keep their strip size and huddle on the left, leaving the right
+    // side empty. The column count is worked out from the width on hand, and
+    // each chip takes an equal share of its row.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = maxOf(1, ((maxWidth + 9.dp) / (54.dp + 9.dp)).toInt())
+        val chipW = maxWidth / cols
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            (1..episodes).forEach { n ->
+                EpisodeChip(n.toString().padStart(2, '0'), episode == n, Modifier.width(chipW)) { onEpisode(n) }
+            }
         }
     }
 }
@@ -454,9 +495,9 @@ internal fun EpisodesSheetContent(
 internal enum class WatchSheet { AUDIO, SEASON, SETTINGS, EPISODES }
 
 @Composable
-private fun EpisodeChip(label: String, on: Boolean, onClick: () -> Unit) {
+private fun EpisodeChip(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.padding(end = 9.dp)
+        modifier.padding(end = 9.dp)
             .clip(RoundedCornerShape(7.dp))
             .then(if (on) Modifier.background(ChipOn) else Modifier.background(ChipOff))
             .clickable { onClick() }

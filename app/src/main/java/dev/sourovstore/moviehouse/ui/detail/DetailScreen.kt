@@ -844,24 +844,41 @@ fun DetailScreen(
 
     Box(Modifier.fillMaxSize().background(WatchSurface)) {
         // Ambient glow (2026-12-02): the title's own poster colours washed softly
-        // onto the page around the picture — its BlurHash, the same preview its
-        // cards draw — bleeding a little way past the picture and fading into the
-        // surface before the words begin. A title that published no hash draws
-        // nothing, exactly as its card draws no preview. (The stage's own flat
+        // onto the page around the picture, bleeding a little way past the
+        // picture and fading into the surface before the words begin. The wash
+        // first choice is the card's BlurHash — but the home feed's cards carry
+        // no hash at all (measured live 2026-12-04, fix round 4: 210 titles,
+        // zero blur fields), so for anything opened from Home the glow drew
+        // nothing and the owner could not tell whether it worked at all. The
+        // card's own poster, asked for tiny — the downscale is the blur — is
+        // the fallback that exists for every title. (The stage's own flat
         // background steps aside while this is on, below.)
         if (Settings.ambient && !comingSoon) {
-            blurPainter(mbCard?.blur)?.let { wash ->
+            val wash = blurPainter(mbCard?.blur)
+            val glowPoster = mbCard?.poster?.takeIf { it.isNotBlank() }
+            if (wash != null || glowPoster != null) {
                 Box(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
                         .height(playerBottomDp.dp + 170.dp)
                 ) {
-                    androidx.compose.foundation.Image(
-                        painter = wash,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        alpha = 0.45f,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (wash != null) {
+                        androidx.compose.foundation.Image(
+                            painter = wash,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            alpha = 0.45f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        AsyncImage(
+                            model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                .data(glowPoster).size(16, 24).build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            alpha = 0.45f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(

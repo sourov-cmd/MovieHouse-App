@@ -209,3 +209,44 @@ suspend fun sampleContentRect(view: SurfaceView): ContentRect? {
 
     return contentRect(lumaOf(px), sw, sh)
 }
+
+/**
+ * The playing frame itself, copied tiny, for the Ambient mode wash (owner, fix
+ * round 4). The wash used to come from the title's BlurHash — but the home
+ * feed's cards carry no hash at all (measured live 2026-12-04: 210 titles,
+ * zero blur fields), so for every title opened from Home the bars had no
+ * source and stayed black. The frame is the one source that always exists:
+ * copied at 48px and scaled down once more, it is all blur by the time it is
+ * stretched over the stage — the same trick YouTube's ambient mode plays.
+ * The caller owns the bitmap and recycles it when it is replaced. Null when
+ * the copy fails (DRM, surface not ready) — the caller keeps its last frame.
+ */
+suspend fun sampleFrameBitmap(view: SurfaceView): Bitmap? {
+    val vw = view.width
+    val vh = view.height
+    if (vw < 64 || vh < 64) return null
+    if (!view.holder.surface.isValid) return null
+
+    val sw = 48
+    val sh = ((vh.toFloat() / vw) * sw).toInt().coerceIn(12, 48)
+    val bmp = runCatching { Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+
+    val copied = suspendCancellableCoroutine { cont ->
+        try {
+            PixelCopy.request(
+                view,
+                bmp,
+                { result -> if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS) },
+                Handler(Looper.getMainLooper()),
+            )
+        } catch (t: Throwable) {
+            if (cont.isActive) cont.resume(false)
+        }
+    }
+    if (!copied) { bmp.recycle(); return null }
+
+    // One more halving: drawn back at stage size, the double scale is the blur.
+    val small = runCatching { Bitmap.createScaledBitmap(bmp, sw / 2, sh / 2, true) }.getOrNull()
+    if (small != null && small !== bmp) { bmp.recycle(); return small }
+    return bmp
+}

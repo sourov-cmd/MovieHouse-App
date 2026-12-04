@@ -289,11 +289,15 @@ fun InlineStage(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (PlaybackHost.starved) CircularProgressIndicator(
+                // A named wait turns too (owner, fix round 4): while a server
+                // is being found the player has loaded nothing yet, so the
+                // starved rule alone left the words sitting there with no
+                // spinner — the wait looked like a hang.
+                if (PlaybackHost.starved || PlaybackHost.status.isNotEmpty()) CircularProgressIndicator(
                     color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp),
                 )
                 if (PlaybackHost.status.isNotEmpty()) {
-                    if (PlaybackHost.starved) Spacer(Modifier.height(8.dp))
+                    if (PlaybackHost.starved || PlaybackHost.status.isNotEmpty()) Spacer(Modifier.height(8.dp))
                     Text(
                         PlaybackHost.status, color = Color.White, fontSize = 11.sp,
                         textAlign = TextAlign.Center,
@@ -942,7 +946,7 @@ private fun HostCue(sizeSp: Int, modifier: Modifier) {
         // The position lifts the whole caption block — band and all — off the
         // bottom edge (owner, fix round 3); the edge and the face ride the
         // same style the full screen reads, so the small picture agrees.
-        Box(Modifier.fillMaxWidth().padding(bottom = cueLiftDp(style.position).dp), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().padding(bottom = cueLiftDp(style.positionPct).dp), contentAlignment = Alignment.BottomCenter) {
             if (style.window != null) {
                 Box(Modifier.fillMaxWidth().height((sizeSp * 2 + 18).dp).background(style.window))
             }

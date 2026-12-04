@@ -27,8 +27,8 @@ data class CueStyle(
     val edge: String,
     /** The edge's colour, full strength (opacity is the edge's own). */
     val edgeColor: Color,
-    /** Where the captions sit ("Bottom", "Raised", "High"); see [cueLiftDp]. */
-    val position: String,
+    /** How far the captions lift, as a 0..100 slider value; see [cueLiftDp]. */
+    val positionPct: Int,
     /** The caption face ("Default", "Sans", "Serif", "Monospace"). */
     val font: String,
 )
@@ -49,7 +49,7 @@ fun cueStyle(): CueStyle {
         window = win,
         edge = Settings.subtitleEdge,
         edgeColor = Color(er, eg, eb),
-        position = Settings.subtitlePosition,
+        positionPct = Settings.subtitlePositionPct,
         font = Settings.subtitleFont,
     )
 }
@@ -66,12 +66,12 @@ fun edgeShadow(edge: String, color: Color): Shadow? = when (edge) {
     else -> Shadow(color, androidx.compose.ui.geometry.Offset(0f, 0f), 2f)
 }
 
-/** How far the captions lift off the bottom edge, in dp, for one position. */
-fun cueLiftDp(position: String): Int = when (position) {
-    "Raised" -> 56
-    "High" -> 120
-    else -> 0
-}
+/**
+ * How far the captions lift off the bottom edge, in dp, for a slider value:
+ * 0 sits on the bottom, 100 is the old "High" (120dp) — every stop between is
+ * the viewer's own (owner, fix round 4).
+ */
+fun cueLiftDp(pct: Int): Int = (pct.coerceIn(0, 100) * 120 + 50) / 100
 
 /** The Compose face for one font name. */
 fun cueFontFamily(font: String): FontFamily = when (font) {

@@ -421,7 +421,7 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
                 }
                 // Moved, not padded: WebVTT cues carry their own line and ignore the padding.
                 val lift = (if (controls) 0.16f else if (seekFlashAt > 0L || pb.phase == TvPlayback.Phase.PAUSED) 0.12f else 0f) +
-                    when (Settings.subtitlePosition) { "Raised" -> 0.10f; "High" -> 0.22f; else -> 0f }
+                    Settings.subtitlePositionPct * 0.0022f
                 it.subtitleView?.let { sv -> sv.translationY = -it.height * lift }
             },
             onRelease = {

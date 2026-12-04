@@ -255,7 +255,7 @@ object Settings {
     var subtitleEdge by mutableStateOf("Outline"); private set
     /** The edge's own colour (preset name or hex); black until chosen. */
     var subtitleEdgeColor by mutableStateOf("#000000"); private set
-    /** Where the captions sit: Bottom, Raised, or High. Bottom is the default. */
+    /** Where the captions sit, stored as a 0..100 slider value (was Bottom/Raised/High; see [subtitlePositionPct]). */
     var subtitlePosition by mutableStateOf("Bottom"); private set
     /** The caption face: Default, Sans, Serif or Monospace. */
     var subtitleFont by mutableStateOf("Default"); private set
@@ -359,6 +359,22 @@ object Settings {
     fun updateSubtitleEdge(v: String) { subtitleEdge = v; put(K_SUBEDGE, v) }
     fun updateSubtitleEdgeColor(v: String) { subtitleEdgeColor = v; put(K_SUBEDGECOLOR, v) }
     fun updateSubtitlePosition(v: String) { subtitlePosition = v; put(K_SUBPOS, v) }
+
+    /**
+     * The caption lift as a 0..100 slider value (owner, fix round 4: the three
+     * fixed steps became a slider, placed anywhere like the progress bar). The
+     * stored string is the number itself; the old names still read — Bottom 0,
+     * Raised about halfway (its 56dp of the old 120dp top), High the top — so a
+     * choice made before the slider survives it.
+     */
+    val subtitlePositionPct: Int
+        get() = when (subtitlePosition) {
+            "Raised" -> 47
+            "High" -> 100
+            else -> subtitlePosition.toIntOrNull()?.coerceIn(0, 100) ?: 0
+        }
+
+    fun updateSubtitlePositionPct(v: Int) = updateSubtitlePosition(v.coerceIn(0, 100).toString())
     fun updateSubtitleFont(v: String) { subtitleFont = v; put(K_SUBFONT, v) }
     fun updateAmbientBars(v: Boolean) { ambientBars = v; put(K_AMBIENTBARS, v) }
     fun updateStats(v: Boolean) { stats = v; put(K_STATS, v) }

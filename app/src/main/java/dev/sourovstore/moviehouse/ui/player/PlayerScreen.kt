@@ -63,8 +63,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -72,11 +73,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -423,6 +424,10 @@ fun PlayerScreen(
     // shaped differently (R-P2).
     var surface by remember { mutableStateOf<SurfaceView?>(null) }
     var barSamples by remember(chosen?.url) { mutableStateOf<List<ContentRect>>(emptyList()) }
+    // The Ambient wash's current frame (owner, fix round 4): sampled from the
+    // playing picture itself — see sampleFrameBitmap for why the hash/poster
+    // chain could not be trusted to exist. Recycled as each new frame lands.
+    var frameWash by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     var flash by remember { mutableStateOf<String?>(null) }
     /** The picture-fit mode just chosen, shown as a small pill at the top (see fitLabel). */
@@ -1810,6 +1815,24 @@ fun PlayerScreen(
             barSamples = barSamples + r
         }
     }
+    // Ambient mode's frame feed (owner, fix round 4): while the switch is on,
+    // the playing frame is re-copied about every second and a half, so the wash
+    // in the bars follows the scene the way YouTube's does. A copy is 48px wide
+    // — a handful a minute costs nothing worth measuring. Paused keeps the last
+    // frame's colours, as a paused glow should.
+    LaunchedEffect(Settings.ambientBars, surface, chosen?.url) {
+        if (!Settings.ambientBars) return@LaunchedEffect
+        while (true) {
+            delay(1500)
+            val view = surface ?: continue
+            if (!playing || buffering) continue
+            val bmp = sampleFrameBitmap(view) ?: continue
+            val old = frameWash
+            frameWash = bmp
+            if (old != null && old !== bmp) old.recycle()
+        }
+    }
+
     LaunchedEffect(controls, playing, interactSeq, sheet) {
         // Beside the open panel the essentials stay up (the panel's own rule);
         // the timer only runs on the plain picture.
@@ -1872,33 +1895,51 @@ fun PlayerScreen(
                 }
             }
 
-            // Ambient mode on the big picture (owner, 2026-12-03; reworked after
-            // his phone test, 2026-12-04: the poster wash never showed on the
-            // bars — a network fetch that can fail or crawl, dimmed twice over).
-            // The wash now comes from the title's BlurHash first, decoded locally
-            // exactly like the small page's working glow, at a strength the bars
-            // actually take; the poster fetch stays only as the fallback for a
-            // title whose card carried no hash.
+            // Ambient mode on the big picture (owner, 2026-12-03; reworked twice
+            // on his phone tests, last 2026-12-04 fix round 4). The first wash
+            // read the title's BlurHash — but the home feed's cards carry no
+            // hash at all (measured live: 210 titles, zero blur fields), so for
+            // anything opened from Home there was nothing to draw and the bars
+            // stayed black; the poster fetch behind it was a second silent
+            // failure waiting on the network. The wash now comes FIRST from
+            // the playing frame itself, sampled tiny by the loop above — the
+            // source that exists for every title, changing with the scene.
+            // The hash and the poster remain, in that order, for the moments
+            // before the first frame lands.
             if (Settings.ambientBars) {
+                val fw = frameWash
                 val wash = blurPainter(blurHint)
-                if (wash != null) {
-                    androidx.compose.foundation.Image(
-                        painter = wash,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        alpha = 0.62f,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
-                } else if (!posterHint.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        alpha = 0.8f,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+                when {
+                    fw != null -> {
+                        androidx.compose.foundation.Image(
+                            bitmap = fw.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            alpha = 0.62f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+                    }
+                    wash != null -> {
+                        androidx.compose.foundation.Image(
+                            painter = wash,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            alpha = 0.62f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+                    }
+                    !posterHint.isNullOrBlank() -> {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            alpha = 0.8f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+                    }
                 }
             }
 
@@ -2044,7 +2085,7 @@ fun PlayerScreen(
             Box(
                 Modifier.fillMaxSize().padding(
                     end = panelPad,
-                    bottom = ((if (controls) 96 else 34) + cueLiftDp(style.position)).dp,
+                    bottom = ((if (controls) 96 else 34) + cueLiftDp(style.positionPct)).dp,
                 ),
                 Alignment.BottomCenter,
             ) {
@@ -2102,24 +2143,11 @@ fun PlayerScreen(
             }
         }
 
-        // The watermark (owner, fix round 3): the app's own glyph, faint, at the
-        // picture's bottom-right above the bar — it follows the shrunken picture
-        // like every other preview, and it is always on, the way the big apps
-        // carry theirs.
-        Box(
-            Modifier.fillMaxSize().padding(end = panelPad + 14.dp, bottom = if (controls) 64.dp else 18.dp),
-            Alignment.BottomEnd,
-        ) {
-            Image(
-                painter = painterResource(dev.sourovstore.moviehouse.R.drawable.mh_glyph),
-                contentDescription = null,
-                alpha = 0.45f,
-                modifier = Modifier.size(30.dp),
-            )
-        }
+        // The watermark that fix round 3 added was removed again on the owner's
+        // word (2026-12-04, fix round 4): the picture carries no mark for now.
 
         if (!speedHeld && speed != 1f && controls) {
-            Box(Modifier.fillMaxSize().padding(top = 28.dp), Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().padding(end = panelPad, top = 28.dp), Alignment.TopCenter) {
                 Text(
                     speedRowLabel(speed),
                     color = Color.White,
@@ -2133,7 +2161,10 @@ fun PlayerScreen(
         }
 
         if (speedHeld) {
-            Box(Modifier.fillMaxSize().padding(top = 28.dp), Alignment.TopCenter) {
+            // Centred on the CURRENT picture like the burst beside it (owner,
+            // fix round 4: with the panel open the pill still centred on the
+            // whole screen while the picture sat shrunken on the left).
+            Box(Modifier.fillMaxSize().padding(end = panelPad, top = 28.dp), Alignment.TopCenter) {
                 HoldSpeedPill(Settings.holdSpeed)
             }
         }
@@ -2219,8 +2250,11 @@ fun PlayerScreen(
                 // overlay's own spinner is only for when the controls have hidden.
                 // And a spinner only when the buffer is truly empty (owner,
                 // 2026-12-03: automatic, not forced) — a decoder pause with the
-                // next half minute already downloaded is not a wait.
-                if (!failed && !controls && buffering && player.bufferedPosition - player.currentPosition < 2_000L) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                // next half minute already downloaded is not a wait. A named wait
+                // is a wait too (owner, fix round 4): while a server is being
+                // found nothing has loaded yet, so the buffer rule alone left
+                // the words sitting there with nothing turning beside them.
+                if (!failed && !controls && ((buffering && player.bufferedPosition - player.currentPosition < 2_000L) || (status.isNotEmpty() && chosen == null))) CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
                 if (status.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(status, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
@@ -2353,7 +2387,7 @@ fun PlayerScreen(
                         Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
                             .clickable { if (playing) player.pause() else player.play() },
                         contentAlignment = Alignment.Center
-                    ) { if (buffering && player.bufferedPosition - player.currentPosition < 2_000L) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) else if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+                    ) { if ((buffering && player.bufferedPosition - player.currentPosition < 2_000L) || (status.isNotEmpty() && !failed && chosen == null)) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(30.dp), strokeWidth = 3.dp) else if (playing) Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp)) else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
                     if (hasNext && !panelOpen) {
                         Box(
                             Modifier.clickable { handOver(); onEpisode(seasonNow ?: 1, episodeList[episodeIndex + 1].number) }
@@ -3103,8 +3137,36 @@ fun PlayerScreen(
                             ColourPickGroup(Settings.subtitleEdgeColor, defaultValue = "#000000") { Settings.updateSubtitleEdgeColor(it) }
                         }
                         SheetSectionLabel("Position")
-                        for (p in listOf("Bottom", "Raised", "High")) {
-                            SheetRow(p, Settings.subtitlePosition == p) { Settings.updateSubtitlePosition(p) }
+                        // A slider, like the progress bar (owner, fix round 4):
+                        // the three fixed steps could not put the captions
+                        // where a viewer actually wanted them. The captions
+                        // behind the panel and the preview above move as it
+                        // drags — the style is read live everywhere.
+                        val posPct = Settings.subtitlePositionPct
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Slider(
+                                value = posPct.toFloat(),
+                                onValueChange = { Settings.updateSubtitlePositionPct(it.toInt()) },
+                                valueRange = 0f..100f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = MbAccent,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                when {
+                                    posPct <= 0 -> "Bottom"
+                                    posPct >= 100 -> "Top"
+                                    else -> posPct.toString() + "%"
+                                },
+                                color = Color.White, fontSize = 12.sp, modifier = Modifier.width(44.dp),
+                            )
                         }
                         SheetSectionLabel("Font")
                         for (f in listOf("Default", "Sans", "Serif", "Monospace")) {
@@ -3667,16 +3729,31 @@ private fun ColourPickGroup(current: String, defaultValue: String? = null, wheel
 }
 
 /**
- * The colour wheel (owner, fix round 3): a ring of hues, dragged with a thumb
- * (and a brightness slider under it). The hue follows the finger around the
- * ring; saturation and value stay as the current colour has them, so dragging
- * never jumps the captions to some other shade first.
+ * The colour wheel (owner, fix round 3; pointer rebuilt in fix round 4): a
+ * disc of hues with white at its heart, dragged with a thumb (and a brightness
+ * slider under it). The angle around the centre is the hue, the distance out
+ * is the saturation — the marker sits exactly where the finger is, the way a
+ * real colour picker behaves.
+ *
+ * Round 3's wheel could not be dragged: its gesture block was keyed on the
+ * current colour, so the first move of a drag changed the colour, which
+ * restarted the gesture block and killed the drag it was in the middle of —
+ * only taps ever landed. The gesture now keys on nothing, keeps its own HSV,
+ * and consumes every move, so the sheet behind it does not scroll away
+ * mid-pick either.
  */
 @Composable
 private fun ColourWheel(current: String, onPick: (String) -> Unit) {
     val (r, g, b) = SubtitleColors.rgbOf(current)
-    val hsv = FloatArray(3)
-    android.graphics.Color.RGBToHSV(r, g, b, hsv)
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.RGBToHSV(r, g, b, it) } }
+    var dragging by remember { mutableStateOf(false) }
+    // Picks made elsewhere (a preset, the RGB sliders) move the wheel too —
+    // but never mid-drag, when the finger is the truth.
+    SideEffect { if (!dragging) android.graphics.Color.RGBToHSV(r, g, b, hsv) }
+    fun pick() {
+        val c = android.graphics.Color.HSVToColor(hsv)
+        onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(150.dp).clip(CircleShape)
@@ -3685,25 +3762,37 @@ private fun ColourWheel(current: String, onPick: (String) -> Unit) {
                         listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
                     )
                 )
-                .pointerInput(current) {
-                    detectDragGestures(onDragStart = { off ->
-                        val h = hueAt(off, size)
-                        val out = FloatArray(3).apply { this[0] = h; this[1] = hsv[1]; this[2] = hsv[2] }
-                        val c = android.graphics.Color.HSVToColor(out)
-                        onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
-                    }, onDrag = { change, _ ->
-                        val h = hueAt(change.position, size)
-                        val out = FloatArray(3).apply { this[0] = h; this[1] = hsv[1]; this[2] = hsv[2] }
-                        val c = android.graphics.Color.HSVToColor(out)
-                        onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
-                    })
+                .background(Brush.radialGradient(listOf(Color.White, Color.Transparent)))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        dragging = true
+                        fun apply(pos: androidx.compose.ui.geometry.Offset) {
+                            val dx = pos.x - size.width / 2f
+                            val dy = pos.y - size.height / 2f
+                            var deg = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                            if (deg < 0) deg += 360f
+                            hsv[0] = deg
+                            hsv[1] = (kotlin.math.sqrt(dx * dx + dy * dy) / (size.width / 2f)).coerceIn(0f, 1f)
+                            pick()
+                        }
+                        apply(down.position)
+                        down.consume()
+                        drag(down.id) { change ->
+                            apply(change.position)
+                            change.consume()
+                        }
+                        dragging = false
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
-            // The marker rides the ring at the current hue.
+            // The marker sits on the picked point: its angle is the hue, its
+            // distance from the centre the saturation.
             val rad = Math.toRadians(hsv[0].toDouble())
+            val dist = (hsv[1] * 67).dp
             Box(
-                Modifier.offset((kotlin.math.cos(rad) * 62).dp, (kotlin.math.sin(rad) * 62).dp)
+                Modifier.offset((kotlin.math.cos(rad) * dist.value).dp, (kotlin.math.sin(rad) * dist.value).dp)
                     .size(16.dp).clip(CircleShape)
                     .background(Color(r, g, b))
                     .border(2.dp, Color.White, CircleShape)
@@ -3715,9 +3804,8 @@ private fun ColourWheel(current: String, onPick: (String) -> Unit) {
             Slider(
                 value = hsv[2],
                 onValueChange = { v ->
-                    val out = FloatArray(3).apply { this[0] = hsv[0]; this[1] = hsv[1]; this[2] = v }
-                    val c = android.graphics.Color.HSVToColor(out)
-                    onPick(SubtitleColors.hexOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)))
+                    hsv[2] = v
+                    pick()
                 },
                 valueRange = 0f..1f,
                 colors = SliderDefaults.colors(
@@ -3730,15 +3818,6 @@ private fun ColourWheel(current: String, onPick: (String) -> Unit) {
             Text("${(hsv[2] * 100).toInt()}%", color = MhTextSecondary, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
         }
     }
-}
-
-/** The hue, in degrees, of a touch on the wheel, measured from its centre. */
-private fun hueAt(offset: androidx.compose.ui.geometry.Offset, size: androidx.compose.ui.unit.IntSize): Float {
-    val dx = offset.x - size.width / 2f
-    val dy = offset.y - size.height / 2f
-    var deg = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
-    if (deg < 0) deg += 360f
-    return deg
 }
 
 /**
