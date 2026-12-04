@@ -3206,9 +3206,19 @@ fun PlayerScreen(
                                     .padding(horizontal = 12.dp, vertical = 5.dp),
                             )
                         }
-                        SheetSectionLabel("Size")
-                        for (s in listOf("Smallest", "Small", "Medium", "Large", "Largest")) {
-                            SheetRow(s, Settings.subtitleSize == s) { Settings.updateSubtitleSize(s) }
+                        // The list sections fold (owner, 2026-12-04): Size, Edge
+                        // style and Font are five-to-six rows each, always listed,
+                        // and together they buried the page's everyday controls.
+                        // Each is now one header row carrying its current value;
+                        // the options open in place and fold away on a pick.
+                        var sizeOpen by remember { mutableStateOf(false) }
+                        var edgeOpen by remember { mutableStateOf(false) }
+                        var fontOpen by remember { mutableStateOf(false) }
+                        FoldHeader("Size", Settings.subtitleSize, sizeOpen) { sizeOpen = !sizeOpen }
+                        if (sizeOpen) {
+                            for (s in listOf("Smallest", "Small", "Medium", "Large", "Largest")) {
+                                SheetRow(s, Settings.subtitleSize == s) { Settings.updateSubtitleSize(s); sizeOpen = false }
+                            }
                         }
                         SheetSectionLabel("Colour")
                         ColourPickGroup(Settings.subtitleColor, defaultValue = "White", wheel = true) { Settings.updateSubtitleColor(it) }
@@ -3252,9 +3262,11 @@ fun PlayerScreen(
                         // Picking a swatch leaves "None" by itself; the chip above is
                         // the way back.
                         ColourPickGroup(Settings.subtitleWindowColor, defaultValue = "None", wheel = true) { Settings.updateSubtitleWindowColor(it) }
-                        SheetSectionLabel("Edge style")
-                        for (e in listOf("None", "Outline", "Drop shadow", "Raised", "Depressed", "Glow")) {
-                            SheetRow(e, Settings.subtitleEdge == e) { Settings.updateSubtitleEdge(e) }
+                        FoldHeader("Edge style", Settings.subtitleEdge, edgeOpen) { edgeOpen = !edgeOpen }
+                        if (edgeOpen) {
+                            for (e in listOf("None", "Outline", "Drop shadow", "Raised", "Depressed", "Glow")) {
+                                SheetRow(e, Settings.subtitleEdge == e) { Settings.updateSubtitleEdge(e); edgeOpen = false }
+                            }
                         }
                         SheetSectionLabel("Edge colour")
                         if (Settings.subtitleEdge == "None") {
@@ -3298,33 +3310,35 @@ fun PlayerScreen(
                                 color = Color.White, fontSize = 12.sp, modifier = Modifier.width(44.dp),
                             )
                         }
-                        SheetSectionLabel("Font")
-                        for (f in listOf("Default", "Sans", "Serif", "Monospace")) {
-                            SheetRow(f, Settings.subtitleFont == f) { Settings.updateSubtitleFont(f) }
-                        }
-                        // The viewer's own font (fix round 5): once a file is kept it
-                        // is a fifth face in this list, kept for every film until it
-                        // is removed — the same rule as every other row here.
-                        val hasCustomFont = remember(Settings.customFontStamp) { CustomFont.file(context) != null }
-                        if (hasCustomFont) {
-                            SheetRow("Custom", Settings.subtitleFont == "Custom") { Settings.updateSubtitleFont("Custom") }
-                        }
-                        SheetRow(if (hasCustomFont) "Replace custom font (.ttf, .otf)" else "Add custom font (.ttf, .otf)", false) {
-                            sheet = Sheet.NONE
-                            resumeAfterFontPick = player.playWhenReady
-                            player.pause()
-                            runCatching { pickFont.launch(arrayOf("*/*")) }.onFailure {
-                                resumeAfterFontPick = false
-                                flash = "No file picker on this phone"
-                                flashSide = 0
-                                flashSeq += 1
+                        FoldHeader("Font", Settings.subtitleFont, fontOpen) { fontOpen = !fontOpen }
+                        if (fontOpen) {
+                            for (f in listOf("Default", "Sans", "Serif", "Monospace")) {
+                                SheetRow(f, Settings.subtitleFont == f) { Settings.updateSubtitleFont(f); fontOpen = false }
                             }
-                        }
-                        if (hasCustomFont) {
-                            SheetRow("Remove custom font", false) {
-                                CustomFont.clear(context)
-                                if (Settings.subtitleFont == "Custom") Settings.updateSubtitleFont("Default")
-                                Settings.bumpCustomFontStamp()
+                            // The viewer's own font (fix round 5): once a file is kept it
+                            // is a fifth face in this list, kept for every film until it
+                            // is removed — the same rule as every other row here.
+                            val hasCustomFont = remember(Settings.customFontStamp) { CustomFont.file(context) != null }
+                            if (hasCustomFont) {
+                                SheetRow("Custom", Settings.subtitleFont == "Custom") { Settings.updateSubtitleFont("Custom"); fontOpen = false }
+                            }
+                            SheetRow(if (hasCustomFont) "Replace custom font (.ttf, .otf)" else "Add custom font (.ttf, .otf)", false) {
+                                sheet = Sheet.NONE
+                                resumeAfterFontPick = player.playWhenReady
+                                player.pause()
+                                runCatching { pickFont.launch(arrayOf("*/*")) }.onFailure {
+                                    resumeAfterFontPick = false
+                                    flash = "No file picker on this phone"
+                                    flashSide = 0
+                                    flashSeq += 1
+                                }
+                            }
+                            if (hasCustomFont) {
+                                SheetRow("Remove custom font", false) {
+                                    CustomFont.clear(context)
+                                    if (Settings.subtitleFont == "Custom") Settings.updateSubtitleFont("Default")
+                                    Settings.bumpCustomFontStamp()
+                                }
                             }
                         }
                         SheetSectionLabel("Opacity")
@@ -3703,6 +3717,29 @@ internal fun SheetSectionLabel(t: String) {
         t, color = MbAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp),
     )
+}
+
+/**
+ * A section that folds (owner, 2026-12-04, the panel-wide disclosure rule):
+ * the header carries the section's name and its current value, and the
+ * options live behind it — the same shape as the Episodes sheet's season
+ * dropdown he approved in fix round 4. A section whose whole content is a
+ * list of choices (Size, Edge style, Font) folds; a section that is one
+ * compact control (a slider, a toggle, a swatch row) stays as it is.
+ */
+@Composable
+internal fun FoldHeader(label: String, value: String, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle() }
+            .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = MbAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        Text(value, color = Color.White, fontSize = 12.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(if (open) "⌃" else "⌄", color = MhTextSecondary, fontSize = 13.sp)
+    }
 }
 
 /** One radio row of a sheet page: the label, and a check in the brand red when picked. */
