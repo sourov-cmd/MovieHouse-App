@@ -456,7 +456,10 @@ internal fun EpisodesSheetContent(
                 seasons.forEach { s ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
-                            .background(if (s == season) ChipOn else ChipOff)
+                            // One is a Brush, the other a Colour — the two cannot share one
+                            // background() call, so they take separate branches, exactly as
+                            // the chip below does.
+                            .then(if (s == season) Modifier.background(ChipOn) else Modifier.background(ChipOff))
                             .clickable { onSeason(s); seasonOpen = false }
                             .padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
