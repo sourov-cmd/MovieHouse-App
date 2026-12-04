@@ -1467,12 +1467,7 @@ fun DetailScreen(
                         WatchToggleRow("Night mode", Settings.nightMode) {
                             Settings.updateNightMode(!Settings.nightMode)
                         }
-                        WatchToggleRow("Ambient glow", Settings.ambient) {
-                            Settings.updateAmbient(!Settings.ambient)
-                        }
-                        WatchToggleRow("Ambient mode", Settings.ambientBars) {
-                            Settings.updateAmbientBars(!Settings.ambientBars)
-                        }
+                        // Ambient rows hidden in 1.2.71 — see PlayerScreen.
                         WatchToggleRow("Background play", Settings.background) {
                             val v = !Settings.background
                             Settings.updateBackground(v)

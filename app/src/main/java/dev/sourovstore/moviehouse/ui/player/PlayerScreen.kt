@@ -2708,17 +2708,17 @@ fun PlayerScreen(
                         SheetToggleRow("Night mode", Settings.nightMode) {
                             Settings.updateNightMode(!Settings.nightMode)
                         }
-                        SheetToggleRow("Ambient mode", Settings.ambientBars) {
-                            Settings.updateAmbientBars(!Settings.ambientBars)
-                        }
-                        SheetToggleRow("Ambient glow", Settings.ambient) {
-                            Settings.updateAmbient(!Settings.ambient)
-                        }
+                        // Ambient mode/glow rows are hidden in 1.2.71 (owner's
+                        // release call, 2026-12-04): the wash never reached the
+                        // screen on the owner's phone (probe v3 grid: the bars
+                        // read pure black while the wash averaged rgb(113,91,84)),
+                        // so a switch that does nothing does not ship. The wash
+                        // code and the probe stay; the rows return with the fix.
                         SheetToggleRow("Stats for nerds", Settings.stats) {
                             Settings.updateStats(!Settings.stats)
                         }
                         Text(
-                            "Night mode, ambient glow and the equaliser stay as you leave them. Ambient glow colours the page around the small picture. The sleep timer is for this viewing only.",
+                            "Night mode and the equaliser stay as you leave them. The sleep timer is for this viewing only.",
                             color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, lineHeight = 17.sp,
                             modifier = Modifier.padding(top = 10.dp),
                         )

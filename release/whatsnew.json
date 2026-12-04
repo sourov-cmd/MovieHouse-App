@@ -11,6 +11,55 @@
  },
  "releases": [
   {
+   "versionCode": 93,
+   "versionName": "1.2.71",
+   "date": "2026-12-04",
+   "highlights": [
+    {
+     "title": "A new player",
+     "body": "Player settings open in a panel at the side while the film keeps playing beside it. The options you use most — episodes, subtitles, speed, audio, quality and servers — sit in one row under the bar."
+    },
+    {
+     "title": "Subtitles, your way",
+     "body": "Colour, background, edge style, size and position are all yours to set, with a colour wheel for the exact shade. Your style is kept for every film and series."
+    },
+    {
+     "title": "Your own font and subtitle files",
+     "body": "Add a font file from your phone and subtitles use it everywhere. Pick a subtitle file of your own and MovieHouse keeps it with that title — and remembers your last subtitle choice for each title."
+    },
+    {
+     "title": "A custom equaliser",
+     "body": "Set each band of the equaliser yourself, or pick a preset. Your mix is kept for the next film."
+    },
+    {
+     "title": "Sleep, night and background play",
+     "body": "The sleep timer takes a time you type in. Night mode softens the picture late at night, and background play keeps the sound going when you leave the app."
+    }
+   ],
+   "highlightsBn": [
+    {
+     "title": "নতুন player",
+     "body": "Player-এর settings খোলে পাশের panel-এ, ছবি পাশে চলতেই থাকে। সবচেয়ে বেশি লাগে যেগুলো — episodes, subtitles, speed, audio, quality আর servers — থাকে bar-এর নিচে এক সারিতে।"
+    },
+    {
+     "title": "Subtitles, আপনার মতো করে",
+     "body": "রঙ, background, edge style, size আর position — সবই নিজের মতো সাজানো যায়, ঠিক রঙের জন্য colour wheel-সহ। আপনার style সব ছবি আর series-এর জন্য থেকে যায়।"
+    },
+    {
+     "title": "নিজের font আর subtitle file",
+     "body": "ফোন থেকে font file যোগ করলে subtitles সবজায়গায় সেটাই ব্যবহার করে। নিজের subtitle file বেছে দিলে MovieHouse ওটা ওই title-এর সঙ্গেই রেখে দেয় — আর প্রতি title-এ আপনার শেষ পছন্দটা মনে রাখে।"
+    },
+    {
+     "title": "নিজের মতো equaliser",
+     "body": "Equaliser-এর প্রতিটা band নিজে সাজান, নয়তো preset বাছুন। আপনার mix পরের ছবিতেও থেকে যায়।"
+    },
+    {
+     "title": "Sleep, night আর background play",
+     "body": "Sleep timer-এ এখন সময় লিখে দেওয়া যায়। Night mode রাতে ছবিটা নরম রাখে, আর background play app থেকে বেরোলেও শব্দ চালিয়ে রাখে।"
+    }
+   ]
+  },
+  {
    "versionCode": 92,
    "versionName": "1.2.70",
    "date": "2026-11-26",
