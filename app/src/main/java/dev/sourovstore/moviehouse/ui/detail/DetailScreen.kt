@@ -37,12 +37,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.MbImg
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import dev.sourovstore.moviehouse.data.*
 import dev.sourovstore.moviehouse.ui.common.*
 import dev.sourovstore.moviehouse.ui.player.BackgroundPlay

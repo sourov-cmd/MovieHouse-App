@@ -271,6 +271,21 @@ fun PlayerScreen(
     var subFiles by remember(type, id, season, episode) {
         mutableStateOf<List<Pair<Int, android.net.Uri>>>(offlineSubs.mapIndexed { i, p -> i to p.second })
     }
+    var subNote by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
+    // The “Download subtitle” panel: what was typed, what came back, which files are
+    // already on the phone, and which one is being written at this moment. Their app keeps
+    // this behind the subtitle list and so do we (see SubtitleFinder.kt).
+    // Their panel opens on the title exactly as their app names it, tag included
+    // ("Awarapan 2 [Hindi]"), because that is the query their list is built from.
+    var subQuery by remember(type, id) { mutableStateOf(titleHint.trim()) }
+    var subFound by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    var subSearching by remember { mutableStateOf(false) }
+    var subLang by remember { mutableStateOf(OpenSubs.defaultLang(Settings.subtitleLanguage)) }
+    // Which (query, chip) the list on screen belongs to, so reopening does not search again.
+    var subAsked by remember(type, id, season, episode) { mutableStateOf("") }
+    var subSearchSeq by remember { mutableIntStateOf(0) }
+    val picksKey = remember(type, id, season, episode) { SubtitlePicks.key(type, id, season, episode) }
+
     // The viewer's own file turns itself on for its title (fix round 5): it was
     // picked for THIS episode as an act, so on the next visit it outranks the
     // app-wide language default — once, at the first moment the track list
@@ -291,20 +306,6 @@ fun PlayerScreen(
         subFiles = (subFiles + (ownAt to uri)).distinctBy { it.first }
         subIndex = ownAt
     }
-    var subNote by remember(type, id, season, episode) { mutableStateOf<String?>(null) }
-    // The “Download subtitle” panel: what was typed, what came back, which files are
-    // already on the phone, and which one is being written at this moment. Their app keeps
-    // this behind the subtitle list and so do we (see SubtitleFinder.kt).
-    // Their panel opens on the title exactly as their app names it, tag included
-    // ("Awarapan 2 [Hindi]"), because that is the query their list is built from.
-    var subQuery by remember(type, id) { mutableStateOf(titleHint.trim()) }
-    var subFound by remember(type, id, season, episode) { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
-    var subSearching by remember { mutableStateOf(false) }
-    var subLang by remember { mutableStateOf(OpenSubs.defaultLang(Settings.subtitleLanguage)) }
-    // Which (query, chip) the list on screen belongs to, so reopening does not search again.
-    var subAsked by remember(type, id, season, episode) { mutableStateOf("") }
-    var subSearchSeq by remember { mutableIntStateOf(0) }
-    val picksKey = remember(type, id, season, episode) { SubtitlePicks.key(type, id, season, episode) }
     var subDone by remember(type, id, season, episode) {
         mutableStateOf(SubtitlePicks.get(context, picksKey).map { it.url }.toSet())
     }
