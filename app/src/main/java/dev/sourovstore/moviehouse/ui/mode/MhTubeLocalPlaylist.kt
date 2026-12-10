@@ -1,5 +1,11 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,8 +54,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeVideo
-import dev.sourovstore.moviehouse.ui.common.IconBack
-import dev.sourovstore.moviehouse.ui.common.IconCheck
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -140,7 +144,7 @@ fun TubeSaveSheet(
                                     fontSize = 12.sp,
                                 )
                             }
-                            if (inList) IconCheck(20.dp, MhTubeAccent)
+                            if (inList) Icon(Icons.Filled.Check, contentDescription = null, tint = MhTubeAccent, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -337,7 +341,7 @@ fun TubeLocalPlaylistScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                IconBack(22.dp, MhTextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Text(
                 text = name,

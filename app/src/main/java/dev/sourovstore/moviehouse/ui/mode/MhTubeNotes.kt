@@ -1,5 +1,9 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -52,7 +56,6 @@ import dev.sourovstore.moviehouse.data.TubeNote
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteMoments
 import dev.sourovstore.moviehouse.data.TubeNoteStore
-import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -172,7 +175,7 @@ fun TubeNotesScreen(
                     onBack()
                 }
             }) {
-                IconBack(22.dp, MhTextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Text(
                 text = if (openNote != null) "Note" else "Notes",

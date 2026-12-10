@@ -1,5 +1,13 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
+
 import android.content.Intent
 import android.view.SurfaceView
 import androidx.compose.foundation.background
@@ -58,8 +66,6 @@ import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
-import dev.sourovstore.moviehouse.ui.common.IconShare
-import dev.sourovstore.moviehouse.ui.common.IconThumbUp
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -477,9 +483,11 @@ private fun TubeShortPage(
                         TubeLikeStore.toggle(video.videoId, video.title, video.thumbnailUrl)
                     },
                 ) {
-                    IconThumbUp(
-                        size = 26.dp,
+                    Icon(
+                        Icons.Filled.ThumbUp,
+                        contentDescription = null,
                         tint = if (liked) MhTubeAccent else Color.White,
+                        modifier = Modifier.size(26.dp),
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -504,7 +512,7 @@ private fun TubeShortPage(
                         )
                     },
                 ) {
-                    IconShare(size = 26.dp, tint = Color.White)
+                    Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Share",

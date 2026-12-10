@@ -1,5 +1,10 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,8 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
-import dev.sourovstore.moviehouse.ui.common.IconBack
-import dev.sourovstore.moviehouse.ui.common.IconCheck
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -92,7 +95,7 @@ fun TubeEqualizerScreen(onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                IconBack(24.dp, MhTextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(24.dp))
             }
             Text(
                 text = "Equalizer",
@@ -191,7 +194,7 @@ private fun TubeEqRow(title: String, selected: Boolean, onPick: () -> Unit) {
     ) {
         Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
         Spacer(Modifier.weight(1f))
-        if (selected) IconCheck(20.dp, MhTubeAccent)
+        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = MhTubeAccent, modifier = Modifier.size(20.dp))
     }
 }
 

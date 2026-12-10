@@ -1,5 +1,11 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -50,9 +56,6 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeVideo
-import dev.sourovstore.moviehouse.ui.common.IconBack
-import dev.sourovstore.moviehouse.ui.common.IconClose
-import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -192,7 +195,7 @@ fun TubeSearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                IconBack(22.dp, MhTextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Row(
                 Modifier
@@ -203,7 +206,7 @@ fun TubeSearchScreen(
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconSearch(18.dp, MhTextSecondary)
+                Icon(Icons.Filled.Search, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(9.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
@@ -230,7 +233,7 @@ fun TubeSearchScreen(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    Box(Modifier.clickable { query = "" }) { IconClose(16.dp, MhTextSecondary) }
+                    Box(Modifier.clickable { query = "" }) { Icon(Icons.Filled.Close, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(16.dp)) }
                 }
             }
             Spacer(Modifier.width(8.dp))

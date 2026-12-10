@@ -1,5 +1,11 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.Icon
+
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,9 +55,6 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeCommunityPost
 import dev.sourovstore.moviehouse.data.TubePostAttachment
-import dev.sourovstore.moviehouse.ui.common.IconBack
-import dev.sourovstore.moviehouse.ui.common.IconShare
-import dev.sourovstore.moviehouse.ui.common.IconThumbUp
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -251,7 +254,7 @@ fun TubePostScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                IconBack(22.dp, MhTextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Text(
                 text = "Post",
@@ -495,7 +498,7 @@ fun TubePostCard(
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (post.likeCountText.isNotBlank()) {
-                IconThumbUp(size = 18.dp, tint = MhTextSecondary)
+                Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = post.likeCountText,
@@ -519,7 +522,7 @@ fun TubePostCard(
                 }
                 context.startActivity(Intent.createChooser(share, "Share post"))
             }) {
-                IconShare(size = 20.dp, tint = MhTextSecondary)
+                Icon(Icons.Filled.Share, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(20.dp))
             }
         }
     }

@@ -1,4 +1,20 @@
 package dev.sourovstore.moviehouse.ui.mode
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.Subscriptions
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.filled.Home
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -41,11 +57,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
-import dev.sourovstore.moviehouse.ui.common.IconBell
-import dev.sourovstore.moviehouse.ui.common.IconGear
-import dev.sourovstore.moviehouse.ui.common.IconHome
-import dev.sourovstore.moviehouse.ui.common.IconMusic
-import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
@@ -174,7 +185,7 @@ fun MhTubeShellScreen(
                 TubeIconCategories(22.dp, MhTextPrimary)
             }
             IconButton(onClick = { searchOpen = true }) {
-                IconSearch(22.dp, MhTextPrimary)
+                Icon(Icons.Filled.Search, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             // The bell opens Notifications (queue step 5, fifteenth screen):
             // new uploads from the followed channels, grouped by channel.
@@ -183,7 +194,7 @@ fun MhTubeShellScreen(
             // ever the uploads found since the viewer last looked.
             Box {
                 IconButton(onClick = onOpenNotifications) {
-                    IconBell(22.dp, MhTextPrimary)
+                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                 }
                 val unread = TubeNotificationStore.unreadCount
                 if (unread > 0) {
@@ -209,7 +220,7 @@ fun MhTubeShellScreen(
             // The gear opens the mode's own settings (queue step 5,
             // settings screen); the switch steps out to the picker.
             IconButton(onClick = onOpenSettings) {
-                IconGear(22.dp, MhTextPrimary)
+                Icon(Icons.Filled.Settings, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             IconButton(onClick = onSwitchMode) {
                 TubeIconSwitch(22.dp, MhTextPrimary)
@@ -356,16 +367,17 @@ private fun TubeEmptyState(
     }
 }
 
-/** The tab's icon: shared drawn icons where the app already has one, ours where it does not. */
+/** The tab's icon: official Material icons only (owner, 2026-12-10). */
 @Composable
 private fun TubeTabIcon(tab: TubeTab, tint: Color, selected: Boolean, size: Dp) {
-    when (tab) {
-        TubeTab.HOME -> IconHome(size, tint, filled = selected)
-        TubeTab.SHORTS -> TubeIconShorts(size, tint, filled = selected)
-        TubeTab.MUSIC -> IconMusic(size, tint, filled = selected)
-        TubeTab.SUBSCRIPTIONS -> TubeIconSubscriptions(size, tint, filled = selected)
-        TubeTab.LIBRARY -> TubeIconLibrary(size, tint, filled = selected)
+    val icon = when (tab) {
+        TubeTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+        TubeTab.SHORTS -> if (selected) Icons.Filled.SmartDisplay else Icons.Outlined.SmartDisplay
+        TubeTab.MUSIC -> if (selected) Icons.Filled.MusicNote else Icons.Outlined.MusicNote
+        TubeTab.SUBSCRIPTIONS -> if (selected) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions
+        TubeTab.LIBRARY -> if (selected) Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary
     }
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
 }
 
 /**
