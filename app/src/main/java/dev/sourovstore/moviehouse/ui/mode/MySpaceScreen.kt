@@ -415,8 +415,8 @@ private fun AnimatedBrandBackdrop(tint: Color) {
         drawRect(
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0f to MhRed.copy(alpha = 0.42f * breathe),
-                    reach * 0.45f to MhRed.copy(alpha = 0.20f * breathe),
+                    0f to MhRed.copy(alpha = 0.30f * breathe),
+                    reach * 0.45f to MhRed.copy(alpha = 0.13f * breathe),
                     reach to MhRed.copy(alpha = 0.05f),
                     1f to Color.Transparent,
                 ),
@@ -427,7 +427,7 @@ private fun AnimatedBrandBackdrop(tint: Color) {
         val crown = Offset(w * (0.18f + 0.64f * drift), -h * 0.06f)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(tint.copy(alpha = 0.30f * breathe), Color.Transparent),
+                colors = listOf(tint.copy(alpha = 0.20f * breathe), Color.Transparent),
                 center = crown,
                 radius = radius,
             ),
@@ -522,7 +522,7 @@ private fun ModeStep(onMovieHouse: () -> Unit, onTube: () -> Unit) {
                             dev.sourovstore.moviehouse.R.drawable.mh_glyph,
                         ),
                         contentDescription = "MovieHouse",
-                        modifier = Modifier.size(88.dp),
+                        modifier = Modifier.size(104.dp),
                     )
                 }
             }
@@ -554,8 +554,10 @@ private fun ModeChoiceTile(
                 .size(140.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(
-                    Brush.verticalGradient(
-                        listOf(MhCard, MhCard.copy(alpha = 0.72f)),
+                    // Deep red-black, so each logo's own glow melts into the
+                    // tile instead of showing its edges.
+                    Brush.radialGradient(
+                        listOf(Color(0xFF2E060A), Color(0xFF151517)),
                     ),
                 )
                 .border(2.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(24.dp))

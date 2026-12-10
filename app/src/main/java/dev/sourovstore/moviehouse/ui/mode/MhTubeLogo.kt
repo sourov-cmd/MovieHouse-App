@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 
 /**
  * MH Tube's accent: the MovieHouse brand red (owner, 2026-12-10 — brand
@@ -72,7 +73,18 @@ fun MhTubeLogoMark(
             lineTo(left, top)
             close()
         }
-        drawPath(gloss, color = Color.White.copy(alpha = 0.16f))
+        val screenClip = Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = left, top = top,
+                    right = left + screenW, bottom = top + screenH,
+                    cornerRadius = corner,
+                ),
+            )
+        }
+        clipPath(screenClip) {
+            drawPath(gloss, color = Color.White.copy(alpha = 0.16f))
+        }
         // Lit top edge.
         drawRoundRect(
             color = Color.White.copy(alpha = 0.35f),
