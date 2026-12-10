@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MH Tube widget icon, drawn for the widget in the Tube blue. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#FF3EA6FF">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M4,6a2,2 0 0,1 2,-2h13v3H6v10h13v3H6a2,2 0 0,1 -2,-2zM8,10h8v2H8z" />
+</vector>

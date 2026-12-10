@@ -162,6 +162,42 @@
                 android:resource="@xml/mh_widget_info" />
         </receiver>
 
+        <!-- MH Tube home-screen widgets (night queue 1 — see widget/MhTubeWidgets):
+             quick actions, continue watching from the local history, recognize. -->
+        <receiver
+            android:name=".widget.MhTubeQuickWidget"
+            android:exported="false"
+            android:label="@string/tube_widget_quick_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_tube_widget_quick_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MhTubeRecentWidget"
+            android:exported="false"
+            android:label="@string/tube_widget_recent_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_tube_widget_recent_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MhTubeRecognizeWidget"
+            android:exported="false"
+            android:label="@string/tube_widget_recognize_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_tube_widget_recognize_info" />
+        </receiver>
+
         <!-- Background play (owner, 2026-09-29 — see ui/player/BackgroundPlay): the one player
              as a Media3 session, only while Settings → Background play is on. -->
         <!-- The player notification's tap (BackgroundPlay): an invisible step that brings the

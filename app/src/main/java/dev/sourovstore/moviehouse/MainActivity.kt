@@ -61,11 +61,14 @@ import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.AppMode
 import dev.sourovstore.moviehouse.data.ModeStore
 import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeWidgetDestination
+import dev.sourovstore.moviehouse.data.TubeWidgetRules
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
@@ -136,6 +139,9 @@ import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
 import dev.sourovstore.moviehouse.ui.welcome.WelcomeScreen
 import dev.sourovstore.moviehouse.ui.common.WidgetOffer
 import dev.sourovstore.moviehouse.widget.MhWidget
+import dev.sourovstore.moviehouse.widget.TubeWidgetNav
+import dev.sourovstore.moviehouse.widget.TubeWidgetRequest
+import dev.sourovstore.moviehouse.widget.TubeWidgets
 import dev.sourovstore.moviehouse.widget.WidgetNav
 import dev.sourovstore.moviehouse.widget.WidgetTiles
 
@@ -376,6 +382,18 @@ class MainActivity : FragmentActivity() {
         // UI consumes that once. Nothing else in the intent is trusted.
         MhWidget.destinationFor(open)?.let { WidgetNav.open = it }
         MhWidget.titleFor(intent.getStringExtra(MhWidget.EXTRA_TITLE))?.let { WidgetNav.title = it }
+        // Tapped on an MH Tube widget (night queue 1): only a destination or a
+        // video id in the shape we serve is followed (TubeWidgetRules); the UI
+        // consumes it once, after sign-in and first-run onboarding.
+        TubeWidgetRules.destinationFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_OPEN))
+            ?.let { TubeWidgetNav.pending = TubeWidgetRequest.Destination(it) }
+        TubeWidgetRules.videoIdFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_VIDEO))
+            ?.let { id ->
+                TubeWidgetNav.pending = TubeWidgetRequest.Video(
+                    id,
+                    TubeWidgetRules.titleFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_TITLE)),
+                )
+            }
         // A shared link was tapped: that title's page, once the shell is up (see ShareLink).
         dev.sourovstore.moviehouse.share.ShareLink.parse(intent.data)?.let {
             dev.sourovstore.moviehouse.share.ShareLink.pending = it
@@ -860,6 +878,54 @@ class MainActivity : FragmentActivity() {
                     dev.sourovstore.moviehouse.ui.live.LiveNav.pending = null
                     push(Screen.LiveWatch(c.first, c.second, "", null, 0, 0))
                 }
+                // Tapped on an MH Tube widget: it waits for a signed-in screen,
+                // then enters the mode the same way the door does — the Tube
+                // intro in full (owner: intros are never skipped), first-run
+                // onboarding after it — keeping the request until the Tube home
+                // can honour it. Already inside MH Tube, no intro replays.
+                LaunchedEffect(TubeWidgetNav.pending, stack.last()) {
+                    val want = TubeWidgetNav.pending ?: return@LaunchedEffect
+                    val top = stack.last()
+                    if (!top.requiresSession || top == Screen.ProfileIntro ||
+                        top == Screen.MhTubeIntro || top is Screen.MhTubeOnboarding
+                    ) return@LaunchedEffect
+                    val insideTube = navKey(top).let {
+                        it.startsWith("tube") || it.startsWith("MhTube")
+                    }
+                    if (!insideTube) {
+                        ModeStore.select(AppMode.MH_TUBE)
+                        replace(Screen.MhTubeIntro)
+                        return@LaunchedEffect
+                    }
+                    if (!TubeOnboardingStore.done) {
+                        replace(Screen.MhTubeOnboarding())
+                        return@LaunchedEffect
+                    }
+                    TubeWidgetNav.pending = null
+                    ModeStore.select(AppMode.MH_TUBE)
+                    when (want) {
+                        is TubeWidgetRequest.Video -> {
+                            replace(Screen.MhTubeShell)
+                            push(Screen.MhTubeWatch(want.videoId, want.title))
+                        }
+                        is TubeWidgetRequest.Destination -> {
+                            if (want.dest == TubeWidgetDestination.RECOGNIZE) {
+                                replace(Screen.MhTubeShell)
+                                push(Screen.MhTubeRecognition)
+                            } else {
+                                TubeWidgetNav.shellRequest = want.dest
+                                if (top != Screen.MhTubeShell) replace(Screen.MhTubeShell)
+                            }
+                        }
+                    }
+                }
+
+                // The continue-watching widget redraws when the history changes,
+                // never on a timer (see widget/MhTubeWidgets).
+                LaunchedEffect(TubeHistoryStore.history) {
+                    TubeWidgets.refreshRecent(this@MainActivity)
+                }
+
                 LaunchedEffect(WidgetNav.title, stack.last()) {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect

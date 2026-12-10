@@ -9,4 +9,18 @@
     <string name="widget_clips">Shorts</string>
     <string name="widget_hint">Search for a movie, series, shorts</string>
     <string name="widget_refresh">Refresh</string>
+    <!-- MH Tube home-screen widgets (night queue 1): launcher list + labels -->
+    <string name="tube_widget_quick_label">MH Tube quick actions</string>
+    <string name="tube_widget_quick_description">Search MH Tube and jump to Shorts, Music or your Library</string>
+    <string name="tube_widget_recent_label">MH Tube continue watching</string>
+    <string name="tube_widget_recent_description">Pick up MH Tube videos where you left off</string>
+    <string name="tube_widget_recognize_label">Recognize music</string>
+    <string name="tube_widget_recognize_description">Identify the song playing around you with one tap</string>
+    <string name="tube_widget_search">Search</string>
+    <string name="tube_widget_shorts">Shorts</string>
+    <string name="tube_widget_music">Music</string>
+    <string name="tube_widget_library">Library</string>
+    <string name="tube_widget_recent_title">MH Tube · Continue watching</string>
+    <string name="tube_widget_recent_empty">Nothing watched yet. Tap to open MH Tube.</string>
+    <string name="tube_widget_recognize_sub">Tap to listen</string>
 </resources>

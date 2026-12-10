@@ -36,6 +36,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
+import dev.sourovstore.moviehouse.data.TubeWidgetDestination
+import dev.sourovstore.moviehouse.widget.TubeWidgetNav
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
@@ -143,6 +146,24 @@ fun MhTubeShellScreen(
     var tabIndex by rememberSaveable { mutableIntStateOf(TubeTab.HOME.ordinal) }
     val tab = TubeTab.entries[tabIndex]
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+
+    // A home-screen widget tap asked for a tab (or Search): apply it once and
+    // clear it, whether the shell was already showing or the tap brought it
+    // forward (see widget/MhTubeWidgets).
+    LaunchedEffect(TubeWidgetNav.shellRequest) {
+        val want = TubeWidgetNav.shellRequest ?: return@LaunchedEffect
+        TubeWidgetNav.shellRequest = null
+        when (want) {
+            TubeWidgetDestination.SEARCH -> searchOpen = true
+            TubeWidgetDestination.SHORTS -> { searchOpen = false; tabIndex = TubeTab.SHORTS.ordinal }
+            TubeWidgetDestination.MUSIC -> { searchOpen = false; tabIndex = TubeTab.MUSIC.ordinal }
+            TubeWidgetDestination.SUBSCRIPTIONS -> {
+                searchOpen = false; tabIndex = TubeTab.SUBSCRIPTIONS.ordinal
+            }
+            TubeWidgetDestination.LIBRARY -> { searchOpen = false; tabIndex = TubeTab.LIBRARY.ordinal }
+            else -> { searchOpen = false; tabIndex = TubeTab.HOME.ordinal }
+        }
+    }
 
     // Back closes Search, then returns to Home, and only on Home steps out of
     // the mode to the picker — the shell's own handler wins over MainActivity's
