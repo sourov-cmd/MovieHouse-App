@@ -125,6 +125,16 @@ internal sealed interface Screen {
      */
     data object MhTubeSettings : Screen
 
+    /**
+     * MH Tube's categories (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeCategories): YouTube's Explore destinations — Live,
+     * Gaming, Music, News, Sports, Learning, Fashion — on the innertube
+     * client. It needs a session, so a sign-out collapses it back to Auth
+     * like every other inside screen. Opened from the grid button in the
+     * shell's top bar; Back returns to the shell.
+     */
+    data object MhTubeCategories : Screen
+
     /** নতুন কী আছে + সাপোর্ট লিংক। লগইনের আগেও দেখা যায়, ভেতরে কিছুই ফাঁস হয় না। */
     data object WhatsNewPage : Screen {
         override val requiresSession = false
@@ -227,7 +237,7 @@ internal sealed interface Screen {
                 ModePicker, MhTubeIntro, MhTubeShell, MhTubeWatch("abc123"), MhTubeChannel("UCxxxx"),
                 MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
-                MhTubeSettings,
+                MhTubeSettings, MhTubeCategories,
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */

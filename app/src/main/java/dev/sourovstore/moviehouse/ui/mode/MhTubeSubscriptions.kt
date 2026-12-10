@@ -387,9 +387,10 @@ private fun TubeSubSectionHeader(channel: TubeChannel, onOpen: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!channel.subscriberText.isNullOrBlank()) {
+            val subsText = channel.subscriberText
+            if (!subsText.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
-                Text(channel.subscriberText, color = MhTextSecondary, fontSize = 12.sp, maxLines = 1)
+                Text(subsText, color = MhTextSecondary, fontSize = 12.sp, maxLines = 1)
             }
         }
     }

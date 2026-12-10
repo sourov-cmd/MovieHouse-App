@@ -47,7 +47,9 @@ import java.util.concurrent.TimeUnit
  * plumbing. Music home ([musicHome], WEB_REMIX on music.youtube.com)
  * landed with the Music tab, the first music piece in step 5; the artist
  * and album pages ([musicArtist], [musicAlbum]) landed with the Music
- * tab's follow-up, the eleventh screen.
+ * tab's follow-up, the eleventh screen; the Explore destinations
+ * ([exploreDestination]) and the music charts ([musicCharts]) landed with
+ * the Categories screen, the thirteenth screen.
  */
 object TubeClient {
 
@@ -297,6 +299,36 @@ object TubeClient {
     }
 
     /**
+     * One Explore destination's landing page (the Categories screen, queue
+     * step 5): a browse by its id, with the params the destination needs —
+     * Gaming's Trending params, a News sub-tab's params — or none. The
+     * channel destinations (Live, Sports, Learning, Fashion) are channel
+     * browses under the skin; News is FEnews_destination with its tabs
+     * read back out of the answer. The Music destination is NOT here: its
+     * charts live on YouTube Music ([musicCharts]).
+     */
+    suspend fun exploreDestination(browseId: String, params: String? = null): TubeExplorePage? {
+        val extra = buildString {
+            append("\"browseId\":").append(q(browseId))
+            if (params != null) append(",\"params\":").append(q(params))
+        }
+        return post("browse", TubeIdentity.WEB, extra)?.let { parseExplore(it) }
+    }
+
+    /**
+     * The Music destination's charts (browseId FEmusic_charts) as WEB_REMIX
+     * on music.youtube.com — the step-2 study's music identity, and Flow's
+     * note that the charts live on YouTube Music, not on youtube.com.
+     * Parsed as a Music home ([parseMusicHome]): the chart shelves are
+     * song shelves; an album card in one is dropped there, not shown as a
+     * song.
+     */
+    suspend fun musicCharts(): TubeMusicHome? {
+        return post("browse", TubeIdentity.WEB_REMIX, "\"browseId\":\"FEmusic_charts\"", base = MUSIC_BASE)
+            ?.let { parseMusicHome(it) }
+    }
+
+    /**
      * The Music home (browseId FEmusic_home) as WEB_REMIX on
      * music.youtube.com — the step-2 study's music identity. The shelves
      * are songs only; the artist and album pages ([musicArtist],
@@ -452,6 +484,49 @@ object TubeClient {
             return TubeFeed(items, token)
         }
         return null
+    }
+
+    /**
+     * An Explore destination browse answer: the title from the page
+     * header, the tabs the answer publishes, and the selected tab's rows
+     * — a rich grid or a section list, both walked by [parseContents].
+     * The selected tab is the one YouTube marks selected, or the first
+     * when it marks none (Live marks none). A carousel header above the
+     * grid is skipped by the walk, never shown as a row. Null when the
+     * answer carries no tabs at all — the caller then just shows the
+     * empty state.
+     */
+    fun parseExplore(root: JsonObject): TubeExplorePage? {
+        val title = root.obj("header")?.obj("pageHeaderRenderer")?.obj("pageTitle")?.text()
+        // One pass over the tabs, keeping each tab with its own content —
+        // a tab whose renderer is neither shape is dropped with its
+        // content, so the two lists can never drift apart.
+        val tabbed = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
+            ?.mapNotNull { tab ->
+                val r = (tab as? JsonObject)?.obj("tabRenderer")
+                    ?: (tab as? JsonObject)?.obj("expandableTabRenderer") ?: return@mapNotNull null
+                val titleText = r.obj("title")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return@mapNotNull null
+                val endpoint = r.obj("endpoint")?.obj("browseEndpoint")
+                TubeExploreTab(
+                    title = titleText,
+                    browseId = endpoint?.str("browseId"),
+                    params = endpoint?.str("params"),
+                    selected = r.bool("selected") == true || r.str("selected") == "true",
+                ) to r.obj("content")
+            }.orEmpty()
+        if (tabbed.isEmpty()) return null
+        val (tabs, contents) = tabbed.unzip()
+        val selectedIndex = tabs.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
+        val content = contents[selectedIndex]
+        val grid = content?.obj("richGridRenderer")?.arr("contents")
+        val sections = content?.obj("sectionListRenderer")?.arr("contents")
+        val (items, token) = when {
+            grid != null -> parseContents(grid)
+            sections != null -> parseContents(sections)
+            else -> emptyList<TubeFeedItem>() to null
+        }
+        return TubeExplorePage(title, tabs, items, token)
     }
 
     /** A channel browse answer: header from the metadata, videos from the first video tab. */

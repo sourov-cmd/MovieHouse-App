@@ -71,6 +71,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -137,10 +138,11 @@ fun TubeWatchScreen(
     suspend fun loadWatch() {
         loading = true
         failed = false
-        val pb = async { TubeClient.player(videoId) }
-        val nx = async { TubeClient.watchNext(videoId) }
-        val got = pb.await()
-        val next: TubeWatchNext? = nx.await()
+        val (got, next) = coroutineScope {
+            val pb = async { TubeClient.player(videoId) }
+            val nx = async { TubeClient.watchNext(videoId) }
+            pb.await() to nx.await()
+        }
         if (got != null) {
             playback = got
             related = next?.related.orEmpty()

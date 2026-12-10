@@ -259,9 +259,10 @@ fun TubeMusicArtistScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (!artist.subscriberText.isNullOrBlank()) {
+                                val subsText = artist.subscriberText
+                                if (!subsText.isNullOrBlank()) {
                                     Spacer(Modifier.height(4.dp))
-                                    Text(artist.subscriberText, color = MhTextSecondary, fontSize = 13.sp, maxLines = 1)
+                                    Text(subsText, color = MhTextSecondary, fontSize = 13.sp, maxLines = 1)
                                 }
                             }
                         }

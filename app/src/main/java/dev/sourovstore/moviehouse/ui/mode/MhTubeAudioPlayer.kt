@@ -149,12 +149,13 @@ fun TubeAudioMiniPlayer(
         songError = false
         val pb = TubeClient.player(s.videoId)
         val audio = pb?.let { TubeSettingsStore.preferredAudio(it) }
-        if (pb != null && audio?.url != null) {
+        val audioUrl = audio?.url
+        if (pb != null && audioUrl != null) {
             if (TubeSettingsStore.saveHistory) {
                 TubeHistoryStore.record(s.videoId, s.title, s.artist, s.thumbnailUrl)
             }
             val source = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
-                .createMediaSource(MediaItem.fromUri(audio.url))
+                .createMediaSource(MediaItem.fromUri(audioUrl))
             player.setMediaSource(source)
             player.prepare()
             player.playWhenReady = true

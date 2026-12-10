@@ -262,9 +262,9 @@ fun TubePlaylistScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             itemsIndexed(videos, key = { _, it -> it.videoId }) { index, video ->
-                                TubePlaylistVideoRow(index + 1, video) {
+                                TubePlaylistVideoRow(index + 1, video, onOpen = {
                                     onOpenVideo(video.videoId, video.title)
-                                }
+                                })
                             }
                             if (paging) {
                                 item {

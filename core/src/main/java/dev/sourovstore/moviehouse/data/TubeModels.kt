@@ -199,3 +199,31 @@ data class TubeMusicAlbumPage(
     val songs: List<TubeSong>,
     val continuation: String?,
 )
+
+/**
+ * One tab of an Explore destination's answer (the News destination's
+ * "Top stories" / "Sports" / "World" row): the title, the browse id and
+ * params behind the tap — both come from the response, so a token rotation
+ * cannot strand a tab — and whether YouTube marks it selected. A tab with
+ * no browse id re-browses the destination itself with the tab's params.
+ */
+data class TubeExploreTab(
+    val title: String,
+    val browseId: String?,
+    val params: String?,
+    val selected: Boolean = false,
+)
+
+/**
+ * One Explore destination's landing page: the title YouTube gives it
+ * (null when it gives none — Sports carries a carousel header instead of
+ * a page title, so the screen then uses the destination's own name), the
+ * tabs the answer publishes, the flat rows of the selected tab, and the
+ * token for the next page.
+ */
+data class TubeExplorePage(
+    val title: String?,
+    val tabs: List<TubeExploreTab>,
+    val items: List<TubeFeedItem>,
+    val continuation: String?,
+)

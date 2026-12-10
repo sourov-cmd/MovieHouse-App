@@ -51,8 +51,8 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 /**
  * MH TUBE SHELL (owner, 2026-12-10 — queue step 3)
  * =============================================================================
- * The mode's own home scaffold: its own top bar (logo mark + "MH Tube", search,
- * settings, mode switch) and its own bottom navigation in Flow's arrangement — Home,
+ * The mode's own home scaffold: its own top bar (logo mark + "MH Tube", categories,
+ * search, settings, mode switch) and its own bottom navigation in Flow's arrangement — Home,
  * Shorts, Music, Subscriptions, Library, in that order, always present (Flow:
  * visibleFlowTabs, default order 0–4; Subscriptions and Library cannot be
  * hidden there). Search is NOT a bar tab: like Flow, it is a page over the
@@ -117,10 +117,11 @@ fun MhTubeShellScreen(
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
+    onOpenCategories: () -> Unit = {},
 ) {
     // The tab as an ordinal: a plain Int the saver handles for sure.
     var tabIndex by rememberSaveable { mutableIntStateOf(TubeTab.HOME.ordinal) }
-    val tab: TubeTab get() = TubeTab.entries[tabIndex]
+    val tab = TubeTab.entries[tabIndex]
     var searchOpen by rememberSaveable { mutableStateOf(false) }
 
     // Back closes Search, then returns to Home, and only on Home steps out of
@@ -159,6 +160,11 @@ fun MhTubeShellScreen(
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.weight(1f))
+            // The grid opens the Categories screen (queue step 5, thirteenth
+            // screen): YouTube's Explore destinations, in Flow's arrangement.
+            IconButton(onClick = onOpenCategories) {
+                TubeIconCategories(22.dp, MhTextPrimary)
+            }
             IconButton(onClick = { searchOpen = true }) {
                 IconSearch(22.dp, MhTextPrimary)
             }
@@ -411,6 +417,25 @@ private fun TubeIconLibrary(size: Dp, tint: Color, filled: Boolean, modifier: Mo
         drawRoundRect(item, Offset(w * 0.20f, w * 0.18f), Size(w * 0.14f, w * 0.22f), CornerRadius(w * 0.03f, w * 0.03f))
         drawRoundRect(item, Offset(w * 0.42f, w * 0.48f), Size(w * 0.14f, w * 0.20f), CornerRadius(w * 0.03f, w * 0.03f))
         drawCircle(item, radius = w * 0.07f, center = Offset(w * 0.72f, w * 0.80f))
+    }
+
+@Composable
+private fun TubeIconCategories(size: Dp, tint: Color, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val t = w * 0.09f
+        // A 2x2 grid of rounded squares: the Explore destinations.
+        val cell = w * 0.36f
+        val gap = w * 0.08f
+        val r = w * 0.08f
+        listOf(
+            Offset(gap, gap),
+            Offset(gap + cell + gap, gap),
+            Offset(gap, gap + cell + gap),
+            Offset(gap + cell + gap, gap + cell + gap),
+        ).forEach { topLeft ->
+            drawRoundRect(tint, topLeft, Size(cell, cell), CornerRadius(r, r), style = Stroke(t))
+        }
     }
 
 @Composable

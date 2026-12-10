@@ -83,6 +83,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeIntroScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeShellScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeCategoriesScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeChannelScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeLocalPlaylistScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeMusicAlbumScreen
@@ -952,6 +953,7 @@ class MainActivity : FragmentActivity() {
                         onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                         onOpenSettings = { push(Screen.MhTubeSettings) },
+                        onOpenCategories = { push(Screen.MhTubeCategories) },
                     )
 
                     // MH TUBE WATCH (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeWatch):
@@ -1041,6 +1043,25 @@ class MainActivity : FragmentActivity() {
                     // the shell.
                     Screen.MhTubeSettings -> TubeSettingsScreen(
                         onBack = { pop() },
+                    )
+
+                    // MH TUBE CATEGORIES (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeCategories): YouTube's Explore
+                    // destinations — Live, Gaming, Music, News, Sports,
+                    // Learning, Fashion — opened from the grid button in
+                    // the shell's top bar. A video row pushes the watch
+                    // page on top, a channel or playlist row its own page,
+                    // a song row plays in the screen's mini player; an
+                    // artist or album name pushes that page. Back returns
+                    // to the shell.
+                    Screen.MhTubeCategories -> TubeCategoriesScreen(
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
+                        onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                     )
 
                     // সেটিংস → পাসওয়ার্ড বদলানো (এখানে ফেরার পথ আছে)

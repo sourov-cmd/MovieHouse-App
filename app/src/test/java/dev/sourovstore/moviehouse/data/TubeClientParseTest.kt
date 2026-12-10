@@ -297,7 +297,138 @@ class TubeClientParseTest {
         assertEquals("good1", (feed?.items?.get(0) as TubeFeedItem.Video).video.videoId)
     }
 
+    @Test
+    fun `explore parses title, sub-tabs and the selected tab's rows`() {
+        val page = TubeClient.parseExplore(obj(EXPLORE_NEWS_JSON))
+        assertEquals("News", page?.title)
+        assertEquals(3, page?.tabs?.size)
+        assertEquals("Top stories", page?.tabs?.get(0)?.title)
+        assertTrue(page?.tabs?.get(0)?.selected == true)
+        assertEquals("FEnews_destination", page?.tabs?.get(0)?.browseId)
+        assertEquals("EgZzcG9ydHPSBwIIAg%3D%3D", page?.tabs?.get(1)?.params)
+        assertFalse(page?.tabs?.get(1)?.selected == true)
+        assertEquals(2, page?.items?.size)
+        val first = (page?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("n1", first.videoId)
+        assertEquals("Top story one", first.title)
+        assertEquals("NEWS_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `explore without a selected tab or title reads the first tab`() {
+        val page = TubeClient.parseExplore(obj(EXPLORE_LIVE_JSON))
+        assertNull(page?.title)
+        assertEquals(1, page?.tabs?.size)
+        assertFalse(page?.tabs?.get(0)?.selected == true)
+        assertEquals(1, page?.items?.size)
+        val live = (page?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("lv1", live.videoId)
+        assertTrue(live.isLive)
+        assertNull(live.durationText)
+        assertEquals("LIVE_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `music charts parse as a music home of song shelves`() {
+        val home = TubeClient.parseMusicHome(obj(MUSIC_CHARTS_JSON))
+        assertEquals(1, home?.shelves?.size)
+        assertEquals("Top songs", home?.shelves?.get(0)?.title)
+        assertEquals(2, home?.shelves?.get(0)?.songs?.size)
+        assertEquals("csong1", home?.shelves?.get(0)?.songs?.get(0)?.videoId)
+        assertEquals("Chart Hit One", home?.shelves?.get(0)?.songs?.get(0)?.title)
+        assertEquals("CHARTS_TOKEN", home?.continuation)
+    }
+
     private companion object {
+        const val EXPLORE_NEWS_JSON = """
+        {"header":{"pageHeaderRenderer":{"pageTitle":{"simpleText":"News"}}},
+         "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "title":{"simpleText":"Top stories"},"selected":true,
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgZ0b3Bfc3Rvcmllcw%3D%3D"}},
+            "content":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"contents":[
+                {"videoRenderer":{
+                  "videoId":"n1","title":{"runs":[{"text":"Top story one"}]},
+                  "ownerText":{"runs":[{"text":"News Channel"}]},
+                  "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/n1/hqdefault.jpg","width":168,"height":94}]},
+                  "lengthText":{"simpleText":"10:00"}
+                }},
+                {"videoRenderer":{
+                  "videoId":"n2","title":{"runs":[{"text":"Top story two"}]},
+                  "ownerText":{"runs":[{"text":"News Channel"}]},
+                  "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/n2/hqdefault.jpg","width":168,"height":94}]},
+                  "lengthText":{"simpleText":"5:30"}
+                }}
+              ]}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEWS_TOKEN"}}}}
+            ]}}
+          }},
+          {"tabRenderer":{
+            "title":{"simpleText":"Sports"},
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgZzcG9ydHPSBwIIAg%3D%3D"}}
+          }},
+          {"tabRenderer":{
+            "title":{"simpleText":"World"},
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgV3b3JsZA%3D%3D"}}
+          }}
+        ]}}}
+        """
+
+        const val EXPLORE_LIVE_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "title":{"simpleText":"Live"},
+            "endpoint":{"browseEndpoint":{"browseId":"UC4R8DWoMoI7CAwX8_LjQHig"}},
+            "content":{"richGridRenderer":{"contents":[
+              {"richItemRenderer":{"content":{"videoRenderer":{
+                "videoId":"lv1","title":{"runs":[{"text":"Live stream one"}]},
+                "ownerText":{"runs":[{"text":"Live Channel"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/lv1/hqdefault.jpg","width":168,"height":94}]},
+                "badges":[{"metadataBadgeRenderer":{"label":"LIVE"}}],
+                "viewCountText":{"simpleText":"12K watching"}
+              }}}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"LIVE_TOKEN"}}}}
+            ]}}
+          }}
+        ]}}}
+        """
+
+        const val MUSIC_CHARTS_JSON = """
+        {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Top songs"}]}}},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/csong1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"csong1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Chart Hit One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Chart Artist"},{"text":" • "},{"text":"3:24"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/csong2/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"csong2"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Chart Hit Two"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Chart Artist"},{"text":" • "},{"text":"2:47"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CHARTS_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
         const val MUSIC_HOME_JSON = """
         {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
           {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
