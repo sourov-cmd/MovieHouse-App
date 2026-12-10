@@ -1,0 +1,96 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * MH TUBE — FOLLOWED CHANNELS (owner, 2026-12-10 — queue step 5, channel screen)
+ * =============================================================================
+ * The Subscribe button on a channel page is a LOCAL follow, in the same
+ * SharedPreferences + Compose-state style as [ModeStore]: MH Tube signs into
+ * no YouTube account, so there is no YouTube-side subscription to make, and
+ * the engagement calls (like/dislike/subscribe) were deliberately left out
+ * of the step-4 client. What this store holds is what the Subscriptions tab
+ * reads later — the followed channel ids, with the names stored beside them
+ * so that tab can list them without asking YouTube again. The ids are the
+ * [followedIds] state, so the Subscribe button recomposes the moment a
+ * follow changes.
+ */
+object TubeFollowStore {
+    private lateinit var sp: SharedPreferences
+
+    /** The followed channel ids, as Compose state. */
+    var followedIds: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    /** The names stored with the ids (id to name), so the list shows names offline. */
+    private var names: Map<String, String> = emptyMap()
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        followedIds = sp.getStringSet(K_IDS, emptySet())?.toSet().orEmpty()
+        names = sp.getStringSet(K_NAMES, emptySet())
+            ?.mapNotNull { entry ->
+                val parts = entry.split(SEP, limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else null
+            }
+            ?.toMap().orEmpty()
+    }
+
+    fun isFollowed(channelId: String): Boolean = channelId in followedIds
+
+    /** Follows an unfollowed channel, or unfollows a followed one, and persists it. */
+    fun toggle(channelId: String, name: String) {
+        val ids = followedIds.toMutableSet()
+        val map = names.toMutableMap()
+        if (channelId in ids) {
+            ids.remove(channelId)
+            map.remove(channelId)
+        } else {
+            ids.add(channelId)
+            map[channelId] = name
+        }
+        followedIds = ids
+        names = map
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putStringSet(K_IDS, ids)
+                .putStringSet(K_NAMES, map.entries.map { "${it.key}$SEP${it.value}" }.toSet())
+                .apply()
+        }
+    }
+
+    /** Unfollows every channel (the settings screen's clear action). */
+    fun clear() {
+        if (followedIds.isEmpty()) return
+        followedIds = emptySet()
+        names = emptyMap()
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putStringSet(K_IDS, emptySet())
+                .putStringSet(K_NAMES, emptySet())
+                .apply()
+        }
+    }
+
+    /** The followed channels, for the Subscriptions tab (queue step 5, later screen). */
+    fun followedChannels(): List<TubeChannel> =
+        followedIds.sorted().map { id ->
+            TubeChannel(
+                channelId = id,
+                name = names[id] ?: "",
+                thumbnailUrl = null,
+                subscriberText = null,
+                videoCountText = null,
+            )
+        }
+
+    private const val PREF = "mh_tube_follows"
+    private const val K_IDS = "followed_ids"
+    private const val K_NAMES = "followed_names"
+    /** A separator no channel name carries, between the id and the name in one stored entry. */
+    private const val SEP = "\u0001"
+}

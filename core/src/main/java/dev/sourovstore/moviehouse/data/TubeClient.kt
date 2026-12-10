@@ -1,0 +1,1086 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/**
+ * MH TUBE — the innertube client, written from scratch for this app.
+ * =============================================================================
+ * (Queue step 4, per the step-2 study of Flow's data route — the route, not
+ * their code: nothing here is copied from Flow, whose code is GPL. The
+ * shapes below are YouTube's own public inner-API answers.)
+ *
+ * The app talks straight to YouTube's inner API (youtubei/v1) with no server
+ * or gateway of ours in between, as a VISITOR — no YouTube login is ever
+ * needed. Only the MovieHouse login gates the mode, per the owner's
+ * no-guest rule; inside MH Tube the viewer is anonymous to YouTube.
+ *
+ *   - [TubeIdentity] — which YouTube client the call pretends to be. Browse
+ *     and search go as WEB; play goes as ANDROID_VR, because that identity
+ *     is the one that hands back plain adaptive streams (one URL per
+ *     quality) instead of ciphered ones — the step-2 study's note, and the
+ *     reason the player step can open the URLs as-is.
+ *   - Visitor data is minted once from /visitor_id, kept in private prefs
+ *     and sent on every call; a stale one is re-minted and the call retried
+ *     once on a 401/403.
+ *   - The WEB client version is read from YouTube's own homepage
+ *     (INNERTUBE_CLIENT_VERSION) and cached, because YouTube rotates it and
+ *     a stale version is the usual silent breakage. The compiled-in
+ *     versions below are fallbacks only, for the first call before the
+ *     homepage has been read.
+ *
+ * Not here yet, on purpose: live chat / chat replay, updated_metadata,
+ * get_transcript (lyrics) and engagement (like/dislike/subscribe) — those
+ * land with the screens that need them in queue step 5, on this same [post]
+ * plumbing. Music home ([musicHome], WEB_REMIX on music.youtube.com)
+ * landed with the Music tab, the first music piece in step 5; the artist
+ * and album pages ([musicArtist], [musicAlbum]) landed with the Music
+ * tab's follow-up, the eleventh screen.
+ */
+object TubeClient {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private const val BASE = "https://www.youtube.com/youtubei/v1"
+    private const val MUSIC_BASE = "https://music.youtube.com/youtubei/v1"
+
+    /**
+     * The API key YouTube's own web pages ship in every request. It is not a
+     * secret and not ours: it is printed in youtube.com's own page source,
+     * and every browser session sends it. It only identifies the WEB client;
+     * it grants nothing and signs nothing in.
+     */
+    private const val API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
+
+    private const val PREF = "mh_tube"
+    private const val K_VISITOR = "visitor_data"
+    private const val K_WEB_VERSION = "web_client_version"
+    private val JSON = "application/json".toMediaType()
+
+    private var sp: SharedPreferences? = null
+    private var visitorData: String? = null
+    private var webVersion: String? = null
+    private var webVersionRefreshed = false
+
+    /**
+     * Which YouTube client a call pretends to be. The version strings are
+     * compiled-in defaults, refreshed from YouTube's own pages at run time
+     * for WEB; they are not measured facts about today's YouTube.
+     */
+    enum class TubeIdentity(
+        val clientName: String,
+        val defaultVersion: String,
+        val userAgent: String,
+    ) {
+        WEB(
+            "WEB", "2.20241202.00.00",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        ),
+        ANDROID(
+            "ANDROID", "19.47.53",
+            "com.google.android.youtube/19.47.53 (Linux; U; Android 14; Pixel 8) gzip",
+        ),
+        ANDROID_VR(
+            "ANDROID_VR", "1.65.10",
+            "com.google.android.youtube/1.65.10 (Linux; U; Android 14; Pixel 8) gzip",
+        ),
+        /**
+         * The YouTube Music web identity (step-2 study): the Music home
+         * browse goes to music.youtube.com as this client. Its version is
+         * a compiled-in fallback like ANDROID's — only WEB's is refreshed
+         * from YouTube's own pages.
+         */
+        WEB_REMIX(
+            "WEB_REMIX", "1.20241202.01.00",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        ),
+    }
+
+    /** Called beside [ModeStore.init] in MainActivity: restores the visitor identity. */
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        visitorData = sp?.getString(K_VISITOR, null)
+        webVersion = sp?.getString(K_WEB_VERSION, null)
+    }
+
+    /** Forgets the visitor identity (a fresh one is minted on the next call). */
+    fun clearVisitorData() {
+        visitorData = null
+        sp?.edit()?.remove(K_VISITOR)?.apply()
+    }
+
+    private fun clientVersion(identity: TubeIdentity): String =
+        if (identity == TubeIdentity.WEB) webVersion ?: identity.defaultVersion
+        else identity.defaultVersion
+
+    private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+    /** The context block every innertube call carries: who is asking, in what language. */
+    private fun contextJson(identity: TubeIdentity, visitor: String?): String = buildString {
+        append("{\"client\":{")
+        append("\"clientName\":").append(q(identity.clientName))
+        append(",\"clientVersion\":").append(q(clientVersion(identity)))
+        append(",\"hl\":\"en\",\"gl\":\"US\"")
+        if (identity == TubeIdentity.ANDROID || identity == TubeIdentity.ANDROID_VR) {
+            append(",\"androidSdkVersion\":34")
+            append(",\"osName\":\"Android\",\"osVersion\":\"14\"")
+            append(",\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 8\"")
+        }
+        if (visitor != null) append(",\"visitorData\":").append(q(visitor))
+        append("},\"user\":{\"lockedSafetyMode\":false},\"request\":{\"useSsl\":true}}")
+    }
+
+    /**
+     * Reads the current WEB client version from YouTube's own homepage and
+     * caches it. Best effort and once per launch: if the homepage cannot be
+     * read, the compiled-in default is used and nothing fails.
+     */
+    private suspend fun refreshWebVersion(): Unit = withContext(Dispatchers.IO) {
+        if (webVersionRefreshed) return@withContext
+        webVersionRefreshed = true
+        runCatching {
+            val req = Request.Builder()
+                .url("https://www.youtube.com/")
+                .header("User-Agent", TubeIdentity.WEB.userAgent)
+                .build()
+            client.newCall(req).execute().use { res ->
+                val body = res.body?.string() ?: return@runCatching
+                WEB_VERSION_RE.find(body)?.groupValues?.getOrNull(1)
+                    ?.takeIf { it.isNotBlank() }?.let { v ->
+                        webVersion = v
+                        sp?.edit()?.putString(K_WEB_VERSION, v)?.apply()
+                    }
+            }
+        }
+    }
+
+    private val WEB_VERSION_RE = Regex(""""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"""")
+
+    /**
+     * Mints a fresh visitor identity from /visitor_id and keeps it. Null
+     * means YouTube could not be reached — the caller carries on without one,
+     * and YouTube assigns a fresh identity server-side for that call.
+     */
+    suspend fun mintVisitorData(): String? {
+        val root = postRaw("visitor_id", TubeIdentity.WEB, "", includeVisitor = false)
+        val v = root?.obj("responseContext")?.str("visitorData")
+        if (!v.isNullOrBlank()) {
+            visitorData = v
+            sp?.edit()?.putString(K_VISITOR, v)?.apply()
+        }
+        return visitorData
+    }
+
+    /** One raw call, no retry: the body is context + [extra] (already JSON, no braces). */
+    private suspend fun postRaw(
+        endpoint: String,
+        identity: TubeIdentity,
+        extra: String,
+        includeVisitor: Boolean,
+        base: String = BASE,
+    ): JsonObject? = withContext(Dispatchers.IO) {
+        val body = buildString {
+            append("{\"context\":")
+            append(contextJson(identity, if (includeVisitor) visitorData else null))
+            if (extra.isNotBlank()) append(",").append(extra)
+            append("}")
+        }
+        val req = Request.Builder()
+            .url("$base/$endpoint?key=$API_KEY")
+            .header("User-Agent", identity.userAgent)
+            .header("Content-Type", "application/json")
+            .apply {
+                if (identity == TubeIdentity.WEB) header("Origin", "https://www.youtube.com")
+                if (identity == TubeIdentity.WEB_REMIX) header("Origin", "https://music.youtube.com")
+            }
+            .post(body.toRequestBody(JSON))
+            .build()
+        runCatching {
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@runCatching null
+                val s = res.body?.string() ?: return@runCatching null
+                json.parseToJsonElement(s) as? JsonObject
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * One call with the visitor safety net: a missing identity is minted
+     * first, and a failed call is retried once after a fresh mint — a stale
+     * visitor identity is the usual reason YouTube answers 401/403 here.
+     * Null means the call did not come back with a usable answer.
+     */
+    private suspend fun post(
+        endpoint: String,
+        identity: TubeIdentity,
+        extra: String,
+        base: String = BASE,
+    ): JsonObject? {
+        if (identity == TubeIdentity.WEB) refreshWebVersion()
+        if (visitorData == null) mintVisitorData()
+        postRaw(endpoint, identity, extra, includeVisitor = true, base = base)?.let { return it }
+        mintVisitorData()
+        return postRaw(endpoint, identity, extra, includeVisitor = true, base = base)
+    }
+
+    // ------------------------------------------------------------------ feeds
+
+    /** The Home tab feed. Pass the previous page's token for the next page. */
+    suspend fun homeFeed(continuation: String? = null): TubeFeed? {
+        val extra = if (continuation == null) "\"browseId\":\"FEwhat_to_watch\""
+        else "\"continuation\":${q(continuation)}"
+        return post("browse", TubeIdentity.WEB, extra)?.let { parseHome(it) }
+    }
+
+    /** Search. Pass the previous page's token (and no query) for the next page. */
+    suspend fun search(query: String, continuation: String? = null): TubeSearchResult? {
+        val extra = if (continuation == null) "\"query\":${q(query)}"
+        else "\"continuation\":${q(continuation)}"
+        return post("search", TubeIdentity.WEB, extra)?.let { parseSearch(it) }
+    }
+
+    /** The streams for one video — the play call, as ANDROID_VR. Null = not playable. */
+    suspend fun player(videoId: String): TubePlayback? {
+        return post("player", TubeIdentity.ANDROID_VR, "\"videoId\":${q(videoId)}")
+            ?.let { parsePlayer(it) }
+    }
+
+    /** The watch page's remainder (related videos). Token for the next page. */
+    suspend fun watchNext(videoId: String, continuation: String? = null): TubeWatchNext? {
+        val extra = if (continuation == null) "\"videoId\":${q(videoId)}"
+        else "\"continuation\":${q(continuation)}"
+        return post("next", TubeIdentity.WEB, extra)?.let { parseNext(it) }
+    }
+
+    /** A channel's header and videos. */
+    suspend fun channel(channelId: String): TubeChannelPage? {
+        return post("browse", TubeIdentity.WEB, "\"browseId\":${q(channelId)}")
+            ?.let { parseChannel(it) }
+    }
+
+    /**
+     * A playlist's header and videos. YouTube's browse id for a playlist is
+     * "VL" + the playlist id (PL…, UU…, OL… all take the same prefix).
+     */
+    suspend fun playlist(playlistId: String): TubePlaylistPage? {
+        return post("browse", TubeIdentity.WEB, "\"browseId\":${q("VL$playlistId")}")
+            ?.let { parsePlaylist(it, playlistId) }
+    }
+
+    /** The next page of a playlist's videos: the browse continuation answer. */
+    suspend fun playlistMore(continuation: String): TubeFeed? {
+        return post("browse", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
+            ?.let { parseBrowseContinuation(it) }
+    }
+
+    /** The next page of a channel's videos (or any browse grid): the browse continuation answer. */
+    suspend fun channelMore(continuation: String): TubeFeed? {
+        return post("browse", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
+            ?.let { parseBrowseContinuation(it) }
+    }
+
+    /**
+     * The Music home (browseId FEmusic_home) as WEB_REMIX on
+     * music.youtube.com — the step-2 study's music identity. The shelves
+     * are songs only; the artist and album pages ([musicArtist],
+     * [musicAlbum]) are their own calls below.
+     */
+    suspend fun musicHome(continuation: String? = null): TubeMusicHome? {
+        val extra = if (continuation == null) "\"browseId\":\"FEmusic_home\""
+        else "\"continuation\":${q(continuation)}"
+        return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
+            ?.let { parseMusicHome(it) }
+    }
+
+    /** The next page of the Music home's shelves: the browse continuation answer. */
+    suspend fun musicHomeMore(continuation: String): TubeMusicHome? {
+        return post("browse", TubeIdentity.WEB_REMIX, "\"continuation\":${q(continuation)}", base = MUSIC_BASE)
+            ?.let { parseMusicHome(it) }
+    }
+
+    /**
+     * An artist's page as WEB_REMIX on music.youtube.com. The browse id is
+     * the artist's channel id (UC…) — the id the song rows carry behind the
+     * artist name. The answer's header sits at the root or in the section
+     * list, the shelves under it.
+     */
+    suspend fun musicArtist(browseId: String): TubeMusicArtistPage? {
+        return post("browse", TubeIdentity.WEB_REMIX, "\"browseId\":${q(browseId)}", base = MUSIC_BASE)
+            ?.let { parseMusicArtist(it, browseId) }
+    }
+
+    /**
+     * The next page of an artist's songs: the section-list continuation
+     * answer, the same shape as the Music home's — parsed the same way,
+     * and only its songs are kept (an album card in a later shelf is
+     * dropped, not shown as a song).
+     */
+    suspend fun musicArtistMore(continuation: String): TubeMusicHome? {
+        return post("browse", TubeIdentity.WEB_REMIX, "\"continuation\":${q(continuation)}", base = MUSIC_BASE)
+            ?.let { parseMusicHome(it) }
+    }
+
+    /**
+     * An album's page as WEB_REMIX on music.youtube.com. The browse id is
+     * the album id (MPREb_…) — the id the song rows carry behind the album
+     * name and the artist page's album cards carry behind the card.
+     */
+    suspend fun musicAlbum(browseId: String): TubeMusicAlbumPage? {
+        return post("browse", TubeIdentity.WEB_REMIX, "\"browseId\":${q(browseId)}", base = MUSIC_BASE)
+            ?.let { parseMusicAlbum(it, browseId) }
+    }
+
+    /**
+     * The next page of an album's songs: the shelf continuation answer —
+     * more list rows under `musicShelfContinuation`, with its own token.
+     */
+    suspend fun musicAlbumMore(continuation: String): Pair<List<TubeSong>, String?> {
+        return post("browse", TubeIdentity.WEB_REMIX, "\"continuation\":${q(continuation)}", base = MUSIC_BASE)
+            ?.let { parseMusicShelfContinuation(it) } ?: (emptyList<TubeSong>() to null)
+    }
+
+    // ------------------------------------------------------- parsing (pure)
+
+    /** The home browse answer: the first tab's rich grid, plus its next-page token. */
+    fun parseHome(root: JsonObject): TubeFeed? {
+        val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
+            ?: return null
+        for (tab in tabs) {
+            val content = (tab as? JsonObject)?.obj("tabRenderer")?.obj("content") ?: continue
+            content.obj("richGridRenderer")?.arr("contents")?.let { grid ->
+                val (items, token) = parseContents(grid)
+                return TubeFeed(items, token)
+            }
+            // Some browse answers carry a section list instead of a grid.
+            content.obj("sectionListRenderer")?.arr("contents")?.let { sections ->
+                val (items, token) = parseContents(sections)
+                if (items.isNotEmpty()) return TubeFeed(items, token)
+            }
+        }
+        return null
+    }
+
+    /** The search answer: the section list's rows, plus its next-page token. */
+    fun parseSearch(root: JsonObject): TubeSearchResult? {
+        val primary = root.obj("contents")?.obj("twoColumnSearchResultsRenderer")
+            ?.obj("primaryContents") ?: return null
+        val sections = primary.obj("sectionListRenderer")?.arr("contents") ?: return null
+        val (items, token) = parseContents(sections)
+        return TubeSearchResult(items, token)
+    }
+
+    /** The player answer: streams, or null when YouTube says the video cannot play. */
+    fun parsePlayer(root: JsonObject): TubePlayback? {
+        if (root.obj("playabilityStatus")?.str("status") != "OK") return null
+        val details = root.obj("videoDetails") ?: return null
+        val videoId = details.str("videoId") ?: return null
+        val streaming = root.obj("streamingData") ?: return null
+        val formats = (streaming.arr("formats") ?: emptyList()).mapNotNull { parseStream(it, muxed = true) } +
+            (streaming.arr("adaptiveFormats") ?: emptyList()).mapNotNull { parseStream(it) }
+        return TubePlayback(
+            videoId = videoId,
+            title = details.str("title") ?: "",
+            channelName = details.str("author") ?: "",
+            channelId = details.str("channelId"),
+            lengthSeconds = details.str("lengthSeconds")?.toLongOrNull() ?: 0,
+            viewCount = details.str("viewCount")?.toLongOrNull() ?: 0,
+            isLive = details.bool("isLiveContent") == true,
+            streams = formats,
+            // videoDetails carries the video's own poster thumbnails,
+            // smallest first — the largest wins, like everywhere else.
+            thumbnailUrl = details.obj("thumbnail")?.bestThumb(),
+        )
+    }
+
+    /** The watch-next answer: related videos from either result column. */
+    fun parseNext(root: JsonObject): TubeWatchNext? {
+        val twoCol = root.obj("contents")?.obj("twoColumnWatchNextResults") ?: return null
+        val contents = twoCol.obj("results")?.obj("results")?.arr("contents")
+            ?: twoCol.obj("secondaryResults")?.obj("secondaryResults")?.arr("contents")
+            ?: return null
+        val (items, token) = parseContents(contents)
+        return TubeWatchNext(
+            items.filterIsInstance<TubeFeedItem.Video>().map { it.video },
+            token,
+        )
+    }
+
+    /**
+     * A browse continuation answer: `continuationContents` carries the next
+     * page of a grid (a channel's videos), of a section list, or of a
+     * playlist's video list, in the same shapes [parseContents] already
+     * walks. Null when the answer carries no page at all — the caller then
+     * just stops paging.
+     */
+    fun parseBrowseContinuation(root: JsonObject): TubeFeed? {
+        val cont = root.obj("continuationContents") ?: return null
+        val grid = cont.obj("richGridContinuation")?.arr("contents")
+        if (grid != null) {
+            val (items, token) = parseContents(grid)
+            return TubeFeed(items, token)
+        }
+        val section = cont.obj("itemSectionContinuation")?.arr("contents")
+        if (section != null) {
+            val (items, token) = parseContents(section)
+            return TubeFeed(items, token)
+        }
+        val list = cont.obj("sectionListContinuation")?.arr("contents")
+        if (list != null) {
+            val (items, token) = parseContents(list)
+            return TubeFeed(items, token)
+        }
+        val playlist = cont.obj("playlistVideoListContinuation")?.arr("contents")
+        if (playlist != null) {
+            val (items, token) = parseContents(playlist)
+            return TubeFeed(items, token)
+        }
+        return null
+    }
+
+    /** A channel browse answer: header from the metadata, videos from the first video tab. */
+    fun parseChannel(root: JsonObject): TubeChannelPage? {
+        val meta = root.obj("metadata")?.obj("channelMetadataRenderer")
+        val header = root.obj("header")?.obj("c4TabbedHeaderRenderer")
+        val id = meta?.str("externalId") ?: return null
+        val channel = TubeChannel(
+            channelId = id,
+            name = meta.str("title") ?: "",
+            thumbnailUrl = meta.obj("avatar")?.bestThumb()
+                ?: header?.obj("avatar")?.bestThumb(),
+            subscriberText = header?.obj("subscriberCountText")?.text(),
+            videoCountText = null,
+        )
+        var videos: List<TubeVideo> = emptyList()
+        var token: String? = null
+        val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
+        if (tabs != null) {
+            for (tab in tabs) {
+                val content = (tab as? JsonObject)?.obj("tabRenderer")?.obj("content") ?: continue
+                val grid = content.obj("richGridRenderer")?.arr("contents") ?: continue
+                val parsed = parseContents(grid)
+                videos = parsed.first.filterIsInstance<TubeFeedItem.Video>().map { it.video }
+                token = parsed.second
+                if (videos.isNotEmpty()) break
+            }
+        }
+        return TubeChannelPage(channel, videos, token)
+    }
+
+    /**
+     * A playlist browse answer: the header from `playlistHeaderRenderer`
+     * (title, owner, video count) and the videos from the first tab's
+     * section list. The answer carries no playlist id of its own, so the
+     * requested id is the page's id. The cover is the first video's
+     * thumbnail — the header carries no simple thumbnail of its own.
+     */
+    fun parsePlaylist(root: JsonObject, playlistId: String): TubePlaylistPage? {
+        val header = root.obj("header")?.obj("playlistHeaderRenderer")
+        var videos: List<TubeVideo> = emptyList()
+        var token: String? = null
+        val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
+        if (tabs != null) {
+            for (tab in tabs) {
+                val content = (tab as? JsonObject)?.obj("tabRenderer")?.obj("content") ?: continue
+                val sections = content.obj("sectionListRenderer")?.arr("contents") ?: continue
+                val parsed = parseContents(sections)
+                videos = parsed.first.filterIsInstance<TubeFeedItem.Video>().map { it.video }
+                token = parsed.second
+                if (videos.isNotEmpty()) break
+            }
+        }
+        if (header == null && videos.isEmpty()) return null
+        val playlist = TubePlaylist(
+            playlistId = playlistId,
+            title = header?.obj("title")?.text() ?: "",
+            channelName = header?.obj("byline")?.text()
+                ?: header?.obj("ownerText")?.text() ?: "",
+            thumbnailUrl = videos.firstOrNull()?.thumbnailUrl,
+            videoCountText = header?.obj("numVideosText")?.text(),
+        )
+        return TubePlaylistPage(playlist, videos, token)
+    }
+
+    private val DURATION_RE = Regex("^\\d+:\\d{2}(:\\d{2})?$")
+
+    /**
+     * The section list of a Music browse answer: the first tab's section
+     * list, or a continuation answer's section-list continuation. Null
+     * when the answer carries no section list at all.
+     */
+    private fun musicSections(root: JsonObject): JsonArray? =
+        root.obj("contents")?.obj("singleColumnBrowseResultsRenderer")
+            ?.arr("tabs")?.firstNotNullOfOrNull { tab ->
+                (tab as? JsonObject)?.obj("tabRenderer")?.obj("content")
+                    ?.obj("sectionListRenderer")?.arr("contents")
+            }
+            ?: root.obj("continuationContents")?.obj("sectionListContinuation")?.arr("contents")
+
+    /**
+     * The Music home answer: the single column's first tab, whose section
+     * list holds the shelves — or a continuation answer, whose section-list
+     * continuation holds the next shelves. Null when the answer carries no
+     * section list at all — the caller then just shows the empty state.
+     */
+    fun parseMusicHome(root: JsonObject): TubeMusicHome? {
+        val sections = musicSections(root) ?: return null
+        val shelves = mutableListOf<TubeMusicShelf>()
+        var token: String? = null
+        for (el in sections) {
+            val o = el as? JsonObject ?: continue
+            when {
+                o.containsKey("musicCarouselShelfRenderer") ||
+                    o.containsKey("musicShelfRenderer") -> {
+                    parseMusicShelf(o)?.let { shelves += it }
+                }
+                o.containsKey("continuationItemRenderer") -> {
+                    if (token == null) token = o.obj("continuationItemRenderer")
+                        ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                }
+                // Anything else on the Music home (description shelves,
+                // message renderers) is skipped, never fatal.
+            }
+        }
+        return TubeMusicHome(shelves, token)
+    }
+
+    /**
+     * One Music home shelf: a carousel shelf (two-row cards) or a plain
+     * shelf (list rows). The header title sits in the carousel header for
+     * one and in the shelf's own title for the other; the songs are list
+     * rows or two-row cards, both parsed by [parseMusicSong].
+     */
+    fun parseMusicShelf(o: JsonObject): TubeMusicShelf? {
+        val carousel = o.obj("musicCarouselShelfRenderer")
+        val shelf = o.obj("musicShelfRenderer")
+        val r = carousel ?: shelf ?: return null
+        val title = carousel
+            ?.obj("header")?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")?.text()
+            ?: shelf?.obj("title")?.text()
+            ?: ""
+        val contents = r.arr("contents") ?: return null
+        val songs = contents.mapNotNull { parseMusicSong(it) }
+        if (songs.isEmpty()) return null
+        return TubeMusicShelf(title, songs)
+    }
+
+    /**
+     * One song row, in either of its two shapes: a list row
+     * (`musicResponsiveListItemRenderer` — title in flex column 0, the
+     * artist • album • length line in flex column 1) or a two-row card
+     * (`musicTwoRowItemRenderer` — title and a subtitle line). The second
+     * line's runs are split on the " • " separators YouTube puts between
+     * them: the first run is the artist, the last run is the length when
+     * it looks like one, and the run between them (when there is one) is
+     * the album. A row without a video id is skipped, like every other
+     * renderer. The browse ids behind the artist and album names are kept
+     * too ([musicSecondLineIds]) — a run with no navigation just leaves
+     * its name as plain text.
+     */
+    fun parseMusicSong(el: JsonElement): TubeSong? {
+        val o = el as? JsonObject ?: return null
+        val listRow = o.obj("musicResponsiveListItemRenderer")
+        val card = o.obj("musicTwoRowItemRenderer")
+        if (listRow != null) {
+            val columns = listRow.arr("flexColumns")
+                ?.mapNotNull { (it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer") }
+                ?: emptyList()
+            val title = columns.getOrNull(0)?.obj("text")?.text() ?: ""
+            val secondRuns = columns.getOrNull(1)?.obj("text")?.arr("runs")
+                ?.mapNotNull { it as? JsonObject } ?: emptyList()
+            val secondLine = secondRuns.mapNotNull { it.str("text") }
+                .filterNot { it.trim() == "•" }
+            val videoId = listRow.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
+                ?.obj("content")?.obj("musicPlayButtonRenderer")
+                ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
+                ?: listRow.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
+                ?: return null
+            val (artist, album, duration) = splitMusicSecondLine(secondLine)
+            val (artistBrowseId, albumBrowseId) = musicSecondLineIds(secondRuns)
+            return TubeSong(
+                videoId = videoId,
+                title = title,
+                artist = artist,
+                album = album,
+                thumbnailUrl = listRow.obj("thumbnail")?.obj("musicThumbnailRenderer")
+                    ?.obj("thumbnail")?.bestThumb(),
+                durationText = duration,
+                artistBrowseId = artistBrowseId,
+                albumBrowseId = albumBrowseId,
+            )
+        }
+        if (card != null) {
+            val subtitleRuns = card.obj("subtitle")?.arr("runs")
+                ?.mapNotNull { it as? JsonObject } ?: emptyList()
+            val subtitle = subtitleRuns.mapNotNull { it.str("text") }
+                .filterNot { it.trim() == "•" }
+            val videoId = card.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
+                ?: return null
+            val (artist, album, duration) = splitMusicSecondLine(subtitle)
+            val (artistBrowseId, albumBrowseId) = musicSecondLineIds(subtitleRuns)
+            return TubeSong(
+                videoId = videoId,
+                title = card.obj("title")?.text() ?: "",
+                artist = artist,
+                album = album,
+                thumbnailUrl = card.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")
+                    ?.obj("thumbnail")?.bestThumb(),
+                durationText = duration,
+                artistBrowseId = artistBrowseId,
+                albumBrowseId = albumBrowseId,
+            )
+        }
+        return null
+    }
+
+    /** The second line's runs → (artist, album, length), per [parseMusicSong]. */
+    private fun splitMusicSecondLine(runs: List<String>): Triple<String, String?, String?> {
+        val artist = runs.getOrNull(0) ?: ""
+        val duration = runs.lastOrNull()?.takeIf { DURATION_RE.matches(it) }
+        val middle = runs.drop(1).filterNot { it == duration }
+        return Triple(artist, middle.firstOrNull(), duration)
+    }
+
+    /**
+     * The browse ids behind the second line's names: the first run's (the
+     * artist — a UC… channel id), and the middle run's when it is an album
+     * (MPREb_…). A run with no navigation, or an album run pointing
+     * elsewhere, leaves that id null — the name is then just text.
+     */
+    private fun musicSecondLineIds(runs: List<JsonObject>): Pair<String?, String?> {
+        val content = runs.filterNot { it.str("text")?.trim() == "•" }
+        val artistId = content.getOrNull(0)?.runBrowseId()
+        val duration = content.lastOrNull()?.str("text")?.takeIf { DURATION_RE.matches(it) }
+        val middle = content.drop(1).filterNot { it.str("text") == duration }
+        val albumId = middle.firstOrNull()?.runBrowseId()?.takeIf { it.startsWith("MPREb_") }
+        return artistId to albumId
+    }
+
+    /** The browse id behind one runs entry: navigationEndpoint.browseEndpoint.browseId. */
+    private fun JsonObject.runBrowseId(): String? =
+        obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+
+    /**
+     * One album as a two-row card: a card whose tap command browses to an
+     * album (MPREb_…) rather than watching a video. A song card — watch
+     * endpoint, no browse id — is not an album and returns null, so the
+     * caller can try [parseMusicSong] on the same element instead.
+     */
+    fun parseMusicAlbumCard(el: JsonElement): TubeMusicAlbumCard? {
+        val card = (el as? JsonObject)?.obj("musicTwoRowItemRenderer") ?: return null
+        val browseId = card.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+            ?.takeIf { it.startsWith("MPREb_") } ?: return null
+        return TubeMusicAlbumCard(
+            browseId = browseId,
+            title = card.obj("title")?.text() ?: "",
+            subtitle = card.obj("subtitle")?.text() ?: "",
+            thumbnailUrl = card.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")?.bestThumb(),
+        )
+    }
+
+    /**
+     * An artist browse answer: the header (musicImmersiveHeaderRenderer,
+     * at the root or in the section list — title, poster, subscriber line
+     * best effort), then the shelves — every song row and every album card
+     * in them, de-duplicated — plus the section list's continuation token.
+     * Null when the answer carries no section list and no header at all.
+     * The answer carries no artist id of its own, so the requested id is
+     * the page's id.
+     */
+    fun parseMusicArtist(root: JsonObject, browseId: String): TubeMusicArtistPage? {
+        val sections = musicSections(root)
+        var header = root.obj("header")?.obj("musicImmersiveHeaderRenderer")
+            ?: root.obj("header")?.obj("musicVisualHeaderRenderer")
+        val songs = mutableListOf<TubeSong>()
+        val albums = mutableListOf<TubeMusicAlbumCard>()
+        var token: String? = null
+        if (sections != null) {
+            for (el in sections) {
+                val o = el as? JsonObject ?: continue
+                when {
+                    o.containsKey("musicImmersiveHeaderRenderer") ||
+                        o.containsKey("musicVisualHeaderRenderer") -> {
+                        if (header == null) {
+                            header = o.obj("musicImmersiveHeaderRenderer")
+                                ?: o.obj("musicVisualHeaderRenderer")
+                        }
+                    }
+                    o.containsKey("musicCarouselShelfRenderer") ||
+                        o.containsKey("musicShelfRenderer") -> {
+                        val r = o.obj("musicCarouselShelfRenderer")
+                            ?: o.obj("musicShelfRenderer") ?: continue
+                        r.arr("contents")?.forEach { item ->
+                            parseMusicSong(item)?.let { songs += it }
+                            parseMusicAlbumCard(item)?.let { albums += it }
+                        }
+                    }
+                    o.containsKey("continuationItemRenderer") -> {
+                        if (token == null) token = o.obj("continuationItemRenderer")
+                            ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                    }
+                    // Anything else on an artist page (description shelves,
+                    // message renderers) is skipped, never fatal.
+                }
+            }
+        }
+        if (header == null && songs.isEmpty() && albums.isEmpty()) return null
+        val h = header
+        val artist = TubeChannel(
+            channelId = browseId,
+            name = h?.obj("title")?.text() ?: "",
+            thumbnailUrl = h?.obj("thumbnail")?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")?.bestThumb(),
+            subscriberText = h?.obj("subscriptionButton")?.obj("subscribeButtonRenderer")
+                ?.obj("subscriberCountText")?.text()
+                ?: h?.obj("description")?.text(),
+            videoCountText = null,
+        )
+        return TubeMusicArtistPage(
+            artist = artist,
+            songs = songs.distinctBy { it.videoId },
+            albums = albums.distinctBy { it.browseId },
+            continuation = token,
+        )
+    }
+
+    /**
+     * An album browse answer: the detail header (musicDetailHeaderRenderer
+     * — title, the artist as the subtitle's first run, year / song count
+     * after it, poster), then the shelf of songs in track order, plus the
+     * shelf's (or the section list's) continuation token. Null when the
+     * answer carries no header and no songs. The answer carries no album
+     * id of its own, so the requested id is the page's id.
+     */
+    fun parseMusicAlbum(root: JsonObject, browseId: String): TubeMusicAlbumPage? {
+        val sections = musicSections(root)
+        var header = root.obj("header")?.obj("musicDetailHeaderRenderer")
+        val songs = mutableListOf<TubeSong>()
+        var token: String? = null
+        if (sections != null) {
+            for (el in sections) {
+                val o = el as? JsonObject ?: continue
+                when {
+                    o.containsKey("musicDetailHeaderRenderer") -> {
+                        if (header == null) header = o.obj("musicDetailHeaderRenderer")
+                    }
+                    o.containsKey("musicShelfRenderer") -> {
+                        val shelf = o.obj("musicShelfRenderer") ?: continue
+                        shelf.arr("contents")?.forEach { item ->
+                            parseMusicSong(item)?.let { songs += it }
+                        }
+                        if (token == null) token = shelf.arr("continuations")
+                            ?.firstNotNullOfOrNull { c ->
+                                (c as? JsonObject)?.obj("continuationItemRenderer")
+                                    ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                            }
+                    }
+                    o.containsKey("continuationItemRenderer") -> {
+                        if (token == null) token = o.obj("continuationItemRenderer")
+                            ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                    }
+                }
+            }
+        }
+        val h = header
+        if (h == null && songs.isEmpty()) return null
+        val subtitleRuns = h?.obj("subtitle")?.arr("runs")
+            ?.mapNotNull { it as? JsonObject }.orEmpty()
+        val subtitleTexts = subtitleRuns.mapNotNull { it.str("text") }
+            .filterNot { it.trim() == "•" }
+        return TubeMusicAlbumPage(
+            browseId = browseId,
+            title = h?.obj("title")?.text() ?: "",
+            artistName = subtitleTexts.getOrNull(0) ?: "",
+            artistBrowseId = subtitleRuns.getOrNull(0)?.runBrowseId(),
+            subtitle = subtitleTexts.drop(1).joinToString(" • "),
+            thumbnailUrl = h?.obj("thumbnail")?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")?.bestThumb(),
+            songs = songs.distinctBy { it.videoId },
+            continuation = token,
+        )
+    }
+
+    /**
+     * A music shelf continuation answer: more song rows under
+     * `musicShelfContinuation`, with the next token from its continuations
+     * array. An empty pair when the answer carries no such continuation —
+     * the caller then just stops paging.
+     */
+    fun parseMusicShelfContinuation(root: JsonObject): Pair<List<TubeSong>, String?> {
+        val cont = root.obj("continuationContents")?.obj("musicShelfContinuation")
+            ?: return emptyList<TubeSong>() to null
+        val songs = cont.arr("contents")?.mapNotNull { parseMusicSong(it) }.orEmpty()
+        val token = cont.arr("continuations")?.firstNotNullOfOrNull { c ->
+            (c as? JsonObject)?.obj("continuationItemRenderer")
+                ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+        }
+        return songs to token
+    }
+
+    /**
+     * Walks a contents array (home grid, search section, watch-next column):
+     * unwraps rich items, item sections and shelves, collects the rows and
+     * the one continuation token. Unknown renderers are skipped, never fatal.
+     */
+    fun parseContents(contents: JsonArray): Pair<List<TubeFeedItem>, String?> {
+        val items = mutableListOf<TubeFeedItem>()
+        var token: String? = null
+        for (el in contents) {
+            val o = el as? JsonObject ?: continue
+            when {
+                o.containsKey("richItemRenderer") -> {
+                    val content = o.obj("richItemRenderer")?.obj("content")
+                    if (content != null) items += parseRenderer(content)
+                }
+                o.containsKey("itemSectionRenderer") -> {
+                    val inner = o.obj("itemSectionRenderer")?.arr("contents")
+                    if (inner != null) {
+                        val (sub, tok) = parseContents(inner)
+                        items += sub
+                        if (token == null) token = tok
+                    }
+                }
+                o.containsKey("richSectionRenderer") -> {
+                    // A shelf inside a section: a plain shelf (richShelfRenderer)
+                    // or a Shorts shelf (reelShelfRenderer — its rows live
+                    // under "items", then "contents").
+                    val content = o.obj("richSectionRenderer")?.obj("content")
+                    val shelf = content?.obj("richShelfRenderer")?.arr("contents")
+                        ?: content?.obj("reelShelfRenderer")?.arr("items")
+                        ?: content?.obj("reelShelfRenderer")?.arr("contents")
+                    if (shelf != null) {
+                        val (sub, tok) = parseContents(shelf)
+                        items += sub
+                        if (token == null) token = tok
+                    }
+                }
+                o.containsKey("reelShelfRenderer") -> {
+                    // A Shorts shelf standing on its own in the grid.
+                    val shelf = o.obj("reelShelfRenderer")?.arr("items")
+                        ?: o.obj("reelShelfRenderer")?.arr("contents")
+                    if (shelf != null) {
+                        val (sub, tok) = parseContents(shelf)
+                        items += sub
+                        if (token == null) token = tok
+                    }
+                }
+                o.containsKey("continuationItemRenderer") -> {
+                    if (token == null) token = o.obj("continuationItemRenderer")
+                        ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                }
+                else -> items += parseRenderer(o)
+            }
+        }
+        return items to token
+    }
+
+    /** One renderer object → its feed row, or nothing when it is not a row we show. */
+    private fun parseRenderer(o: JsonObject): List<TubeFeedItem> = when {
+        o.containsKey("videoRenderer") ->
+            listOfNotNull(parseVideoRenderer(o)?.let { TubeFeedItem.Video(it) })
+        o.containsKey("channelRenderer") ->
+            listOfNotNull(parseChannelRenderer(o)?.let { TubeFeedItem.Channel(it) })
+        o.containsKey("playlistRenderer") ->
+            listOfNotNull(parsePlaylistRenderer(o)?.let { TubeFeedItem.Playlist(it) })
+        o.containsKey("reelItemRenderer") ->
+            listOfNotNull(parseReelItem(o)?.let { TubeFeedItem.Video(it) })
+        o.containsKey("shortsLockupViewModel") ->
+            listOfNotNull(parseShortsLockup(o)?.let { TubeFeedItem.Video(it) })
+        o.containsKey("playlistVideoRenderer") ->
+            listOfNotNull(parsePlaylistVideoRenderer(o)?.let { TubeFeedItem.Video(it) })
+        else -> emptyList()
+    }
+
+    fun parseVideoRenderer(el: JsonElement): TubeVideo? {
+        val r = (el as? JsonObject)?.obj("videoRenderer") ?: return null
+        val id = r.str("videoId") ?: return null
+        val owner = r.obj("ownerText") ?: r.obj("longBylineText")
+        val isLive = r.arr("badges")?.any {
+            (it as? JsonObject)?.obj("metadataBadgeRenderer")?.str("label") == "LIVE"
+        } == true
+        return TubeVideo(
+            videoId = id,
+            title = r.obj("title")?.text() ?: "",
+            channelName = owner?.text() ?: "",
+            channelId = owner?.firstBrowseId(),
+            thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
+            durationText = if (isLive) null else r.obj("lengthText")?.text(),
+            viewCountText = r.obj("viewCountText")?.text(),
+            publishedText = r.obj("publishedTimeText")?.text(),
+            isLive = isLive,
+            isShort = false,
+        )
+    }
+
+    fun parseChannelRenderer(el: JsonElement): TubeChannel? {
+        val r = (el as? JsonObject)?.obj("channelRenderer") ?: return null
+        val id = r.str("channelId") ?: return null
+        return TubeChannel(
+            channelId = id,
+            name = r.obj("title")?.text() ?: "",
+            thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
+            subscriberText = r.obj("subscriberCountText")?.text(),
+            videoCountText = r.obj("videoCountText")?.text(),
+        )
+    }
+
+    fun parsePlaylistRenderer(el: JsonElement): TubePlaylist? {
+        val r = (el as? JsonObject)?.obj("playlistRenderer") ?: return null
+        val id = r.str("playlistId") ?: return null
+        return TubePlaylist(
+            playlistId = id,
+            title = r.obj("title")?.text() ?: "",
+            channelName = r.obj("longBylineText")?.text() ?: "",
+            thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
+            videoCountText = r.obj("videoCountText")?.text(),
+        )
+    }
+
+    fun parseReelItem(el: JsonElement): TubeVideo? {
+        val r = (el as? JsonObject)?.obj("reelItemRenderer") ?: return null
+        val id = r.str("videoId") ?: return null
+        return TubeVideo(
+            videoId = id,
+            title = r.obj("headline")?.text() ?: "",
+            channelName = "",
+            channelId = null,
+            thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
+            durationText = null,
+            viewCountText = r.obj("viewCountText")?.text(),
+            publishedText = null,
+            isLive = false,
+            isShort = true,
+        )
+    }
+
+    /**
+     * The newer Shorts row: `shortsLockupViewModel`. The id sits in the tap
+     * command's `reelWatchEndpoint` (a /shorts/ web URL is the fallback);
+     * the title and views sit in the overlay's plain-text `content` fields —
+     * not in simpleText/runs, so [JsonObject.text] does not apply here.
+     * Like [parseReelItem] it carries no channel — the player call fills
+     * that in when the short opens.
+     */
+    fun parseShortsLockup(el: JsonElement): TubeVideo? {
+        val lockup = (el as? JsonObject)?.obj("shortsLockupViewModel") ?: return null
+        val command = lockup.obj("onTap")?.obj("innertubeCommand")
+        val reelWatch = command?.obj("reelWatchEndpoint")
+        val id = reelWatch?.str("videoId")
+            ?: command?.obj("commandMetadata")?.obj("webCommandMetadata")?.str("url")
+                ?.substringAfter("/shorts/", "")?.substringBefore("?")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val overlay = lockup.obj("overlayMetadata")
+        return TubeVideo(
+            videoId = id,
+            title = overlay?.obj("primaryText")?.str("content") ?: "",
+            channelName = "",
+            channelId = null,
+            thumbnailUrl = lockup.obj("thumbnailViewModel")?.obj("thumbnailViewModel")
+                ?.obj("image")?.bestThumb(),
+            durationText = null,
+            viewCountText = overlay?.obj("secondaryText")?.str("content"),
+            publishedText = null,
+            isLive = false,
+            isShort = true,
+        )
+    }
+
+    /**
+     * One row of a playlist: `playlistVideoRenderer` — same video shape as
+     * a feed row, but the channel sits in `shortBylineText` and the views /
+     * published time in `videoInfo`'s runs ("1.2M views • 2 years ago").
+     * A row without an id is skipped, like every other renderer.
+     */
+    fun parsePlaylistVideoRenderer(el: JsonElement): TubeVideo? {
+        val r = (el as? JsonObject)?.obj("playlistVideoRenderer") ?: return null
+        val id = r.str("videoId") ?: return null
+        val infoRuns = r.obj("videoInfo")?.arr("runs")
+            ?.mapNotNull { (it as? JsonObject)?.str("text") } ?: emptyList()
+        return TubeVideo(
+            videoId = id,
+            title = r.obj("title")?.text() ?: "",
+            channelName = r.obj("shortBylineText")?.text()
+                ?: r.obj("longBylineText")?.text() ?: "",
+            channelId = (r.obj("shortBylineText") ?: r.obj("longBylineText"))?.firstBrowseId(),
+            thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
+            durationText = r.obj("lengthText")?.text(),
+            viewCountText = infoRuns.firstOrNull { it.contains("view", ignoreCase = true) },
+            publishedText = infoRuns.filterNot { it.contains("view", ignoreCase = true) }
+                .filterNot { it.trim() == "•" }.lastOrNull(),
+            isLive = false,
+            isShort = false,
+        )
+    }
+
+    fun parseStream(el: JsonElement, muxed: Boolean = false): TubeStream? {
+        val o = el as? JsonObject ?: return null
+        val itag = o.int("itag") ?: return null
+        val mime = o.str("mimeType") ?: return null
+        return TubeStream(
+            itag = itag,
+            mimeType = mime,
+            qualityLabel = o.str("qualityLabel"),
+            bitrate = o.int("bitrate") ?: 0,
+            width = o.int("width") ?: 0,
+            height = o.int("height") ?: 0,
+            url = o.str("url"),
+            cipher = o.str("signatureCipher"),
+            isAudioOnly = mime.startsWith("audio/"),
+            isMuxed = muxed,
+        )
+    }
+
+    // ------------------------------------------------------------ json helpers
+
+    private fun JsonObject.obj(key: String): JsonObject? = get(key) as? JsonObject
+    private fun JsonObject.arr(key: String): JsonArray? = get(key) as? JsonArray
+    private fun JsonObject.str(key: String): String? =
+        (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun JsonObject.int(key: String): Int? =
+        (get(key) as? JsonPrimitive)?.content?.toIntOrNull()
+
+    private fun JsonObject.bool(key: String): Boolean? =
+        (get(key) as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+
+    /** {"simpleText": "..."} or {"runs": [{"text": "..."}]} → the plain text. */
+    private fun JsonObject?.text(): String? {
+        if (this == null) return null
+        str("simpleText")?.let { return it }
+        val runs = arr("runs") ?: return null
+        return runs.mapNotNull { (it as? JsonObject)?.str("text") }
+            .joinToString("").takeIf { it.isNotEmpty() }
+    }
+
+    /** Thumbnails arrive smallest-first; take the largest URL. */
+    private fun JsonObject?.bestThumb(): String? {
+        val thumbs = this?.arr("thumbnails") ?: return null
+        return thumbs.mapNotNull { it as? JsonObject }
+            .maxByOrNull { it.int("width") ?: 0 }
+            ?.str("url")
+    }
+
+    /** The channel id behind a byline: runs[0].navigationEndpoint.browseEndpoint.browseId. */
+    private fun JsonObject?.firstBrowseId(): String? {
+        val runs = this?.arr("runs") ?: return null
+        val first = runs.firstOrNull() as? JsonObject ?: return null
+        return first.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+    }
+}

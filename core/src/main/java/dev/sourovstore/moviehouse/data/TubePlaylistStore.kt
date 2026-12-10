@@ -1,0 +1,192 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * MH TUBE — LOCAL PLAYLISTS (owner, 2026-12-10 — queue step 5, playlist screen)
+ * =============================================================================
+ * The viewer's own playlists, kept on this phone — in the same
+ * SharedPreferences + Compose-state style as [TubeHistoryStore]: MH Tube
+ * signs into no YouTube account, so there is no YouTube-side list to create
+ * or save into. A playlist is made on the watch page's Save action or from
+ * the Library tab, a video is added to it from the same Save sheet, and the
+ * Library tab lists it; the detail screen (ui.mode.MhTubeLocalPlaylist)
+ * shows its videos numbered, in the order they were added.
+ *
+ * Two string sets, one entry per line, fields joined by [SEP] (a separator
+ * no title, channel name or URL carries): a playlist is id, name,
+ * created-at epoch millis; an item is playlist id, video id, title,
+ * channel, poster URL, added-at epoch millis. The lists are the state, so
+ * the Library tab and the Save sheet recompose the moment a list or a
+ * video in it changes. A playlist is capped at [MAX_VIDEOS] videos and
+ * the viewer at [MAX_PLAYLISTS] lists — a list is a kept list, not an
+ * archive; the caps are stated, not silently enforced, by the callers.
+ */
+data class TubeLocalPlaylist(
+    val playlistId: String,
+    val name: String,
+    val createdAt: Long,
+)
+
+data class TubeLocalPlaylistItem(
+    val playlistId: String,
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    val thumbnailUrl: String?,
+    val addedAt: Long,
+) {
+    /** As a feed video, so the detail screen can reuse the playlist row shape. */
+    fun toVideo(): TubeVideo = TubeVideo(
+        videoId = videoId,
+        title = title,
+        channelName = channelName,
+        channelId = null,
+        thumbnailUrl = thumbnailUrl,
+        durationText = null,
+        viewCountText = null,
+        publishedText = null,
+    )
+}
+
+object TubePlaylistStore {
+    private lateinit var sp: SharedPreferences
+
+    /** The viewer's playlists, newest first, as Compose state. */
+    var playlists: List<TubeLocalPlaylist> by mutableStateOf(emptyList())
+        private set
+
+    /** Every saved video in every list, as Compose state. */
+    private var items: List<TubeLocalPlaylistItem> by mutableStateOf(emptyList())
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        playlists = sp.getStringSet(K_LISTS, emptySet()).orEmpty()
+            .mapNotNull { decodeList(it) }
+            .sortedByDescending { it.createdAt }
+            .take(MAX_PLAYLISTS)
+        items = sp.getStringSet(K_ITEMS, emptySet()).orEmpty()
+            .mapNotNull { decodeItem(it) }
+            .filter { item -> playlists.any { it.playlistId == item.playlistId } }
+            .sortedBy { it.addedAt }
+    }
+
+    fun playlistOf(playlistId: String): TubeLocalPlaylist? =
+        playlists.firstOrNull { it.playlistId == playlistId }
+
+    /** How many videos a list holds. */
+    fun videoCount(playlistId: String): Int = items.count { it.playlistId == playlistId }
+
+    /** The videos of one list, in the order they were added. */
+    fun videosOf(playlistId: String): List<TubeVideo> =
+        items.filter { it.playlistId == playlistId }.map { it.toVideo() }
+
+    fun contains(playlistId: String, videoId: String): Boolean =
+        items.any { it.playlistId == playlistId && it.videoId == videoId }
+
+    /** True when the viewer already has [MAX_PLAYLISTS] lists — the callers say so. */
+    fun isFull(): Boolean = playlists.size >= MAX_PLAYLISTS
+
+    /**
+     * Creates a list with this name. Null when the name is blank or the
+     * viewer already has [MAX_PLAYLISTS] lists — the caller says so plainly.
+     */
+    fun create(name: String): TubeLocalPlaylist? {
+        val clean = name.trim()
+        if (clean.isBlank() || playlists.size >= MAX_PLAYLISTS) return null
+        val list = TubeLocalPlaylist(
+            playlistId = "lp_" + System.currentTimeMillis().toString(36) +
+                "_" + System.nanoTime().toString(36),
+            name = clean,
+            createdAt = System.currentTimeMillis(),
+        )
+        playlists = (listOf(list) + playlists).take(MAX_PLAYLISTS)
+        persist()
+        return list
+    }
+
+    /** Deletes a list and every video saved in it. The videos themselves stay watchable. */
+    fun delete(playlistId: String) {
+        if (playlists.none { it.playlistId == playlistId }) return
+        playlists = playlists.filterNot { it.playlistId == playlistId }
+        items = items.filterNot { it.playlistId == playlistId }
+        persist()
+    }
+
+    /**
+     * Adds a video to a list. Nothing happens when the list does not exist,
+     * the video is already in it, or the list already holds [MAX_VIDEOS].
+     */
+    fun add(playlistId: String, video: TubeVideo) {
+        if (playlistOf(playlistId) == null) return
+        if (contains(playlistId, video.videoId)) return
+        if (videoCount(playlistId) >= MAX_VIDEOS) return
+        items = items + TubeLocalPlaylistItem(
+            playlistId = playlistId,
+            videoId = video.videoId,
+            title = video.title.ifBlank { "Untitled video" },
+            channelName = video.channelName,
+            thumbnailUrl = video.thumbnailUrl?.takeIf { it.isNotBlank() },
+            addedAt = System.currentTimeMillis(),
+        )
+        persist()
+    }
+
+    /** Removes one video from a list. Nothing happens when it is not in it. */
+    fun remove(playlistId: String, videoId: String) {
+        if (!contains(playlistId, videoId)) return
+        items = items.filterNot { it.playlistId == playlistId && it.videoId == videoId }
+        persist()
+    }
+
+    private fun persist() {
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putStringSet(K_LISTS, playlists.map { encodeList(it) }.toSet())
+                .putStringSet(K_ITEMS, items.map { encodeItem(it) }.toSet())
+                .apply()
+        }
+    }
+
+    private fun encodeList(list: TubeLocalPlaylist): String =
+        listOf(list.playlistId, list.name, list.createdAt.toString()).joinToString(SEP)
+
+    private fun decodeList(raw: String): TubeLocalPlaylist? {
+        val parts = raw.split(SEP)
+        if (parts.size != 3) return null
+        val at = parts[2].toLongOrNull() ?: return null
+        return TubeLocalPlaylist(playlistId = parts[0], name = parts[1], createdAt = at)
+    }
+
+    private fun encodeItem(item: TubeLocalPlaylistItem): String =
+        listOf(
+            item.playlistId, item.videoId, item.title, item.channelName,
+            item.thumbnailUrl ?: "", item.addedAt.toString(),
+        ).joinToString(SEP)
+
+    private fun decodeItem(raw: String): TubeLocalPlaylistItem? {
+        val parts = raw.split(SEP)
+        if (parts.size != 6) return null
+        val at = parts[5].toLongOrNull() ?: return null
+        return TubeLocalPlaylistItem(
+            playlistId = parts[0],
+            videoId = parts[1],
+            title = parts[2],
+            channelName = parts[3],
+            thumbnailUrl = parts[4].takeIf { it.isNotBlank() },
+            addedAt = at,
+        )
+    }
+
+    private const val PREF = "mh_tube_playlists"
+    private const val K_LISTS = "playlists"
+    private const val K_ITEMS = "playlist_items"
+    private const val MAX_PLAYLISTS = 50
+    private const val MAX_VIDEOS = 500
+    /** A separator no title, channel name or URL carries, between the fields of one entry. */
+    private const val SEP = "\u0001"
+}

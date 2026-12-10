@@ -1,0 +1,438 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeChannel
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubePlaylist
+import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.launch
+
+/**
+ * MH TUBE — HOME FEED (owner, 2026-12-10 — queue step 5, first screen)
+ * =============================================================================
+ * The Home tab's real feed on the step-4 innertube client: the first page of
+ * FEwhat_to_watch, then continuation pages as the finger nears the end
+ * (one page ahead, like the MovieHouse search list). The feed is kept in
+ * [TubeHomeMemory] so switching tabs — or leaving the mode and coming back —
+ * does not reload it or lose the scroll place.
+ *
+ * A tap on a video row opens the watch page ([TubeWatchScreen]); a tap on
+ * a channel row opens the channel screen ([TubeChannelScreen]).
+ *
+ * Deliberately NOT here yet: Shorts rows still open the watch page — the
+ * vertical reel lives on the Shorts tab (step 5, sixth screen); tapping a
+ * Shorts row into the reel at that video is a later piece.
+ * Channel avatars are not shown beside video titles: the feed rows carry no
+ * avatar URL (only a channel id), and fetching one per video is a separate
+ * call each — that enrichment lands with the channel screen.
+ *
+ * A failed first load says so plainly with a Retry button; a feed that comes
+ * back with no rows says so too. Nothing here pretends at content.
+ */
+@Composable
+fun TubeHomeFeed(
+    onOpenVideo: (TubeVideo) -> Unit = {},
+    onOpenChannel: (TubeChannel) -> Unit = {},
+    onOpenPlaylist: (TubePlaylist) -> Unit = {},
+) {
+    var items by remember { mutableStateOf(TubeHomeMemory.items) }
+    var continuation by remember { mutableStateOf(TubeHomeMemory.continuation) }
+    var loading by remember { mutableStateOf(false) }
+    var paging by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(TubeHomeMemory.failed) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun loadFirst() {
+        if (loading || items.isNotEmpty()) return
+        loading = true
+        val feed = TubeClient.homeFeed()
+        if (feed != null) {
+            items = feed.items
+            continuation = feed.continuation
+            failed = false
+        } else {
+            failed = true
+        }
+        TubeHomeMemory.put(items, continuation, failed)
+        loading = false
+    }
+
+    suspend fun loadMore() {
+        val token = continuation ?: return
+        if (paging || loading || items.isEmpty()) return
+        paging = true
+        val feed = TubeClient.homeFeed(token)
+        if (feed != null) {
+            // Continuation pages sometimes repeat the last row of the page
+            // before them; drop rows already on screen by their id.
+            val have = items.map { it.key() }.toSet()
+            val fresh = feed.items.filterNot { it.key() in have }
+            items = items + fresh
+            continuation = feed.continuation
+            TubeHomeMemory.put(items, continuation, failed = false)
+        }
+        paging = false
+    }
+
+    LaunchedEffect(Unit) { loadFirst() }
+
+    // Where the list stood, so a tab switch lands back on the same row.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = TubeHomeMemory.scrollIndex,
+        initialFirstVisibleItemScrollOffset = TubeHomeMemory.scrollOffset,
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        TubeHomeMemory.scrollIndex = listState.firstVisibleItemIndex
+        TubeHomeMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+    // One page ahead of the finger: the next page is fetched while four rows
+    // are still unread rather than when the list ends.
+    LaunchedEffect(listState, items.size) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (items.isNotEmpty() && last >= items.size - 4) loadMore()
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+            failed -> TubeFeedError(onRetry = { scope.launch { loadFirst() } })
+            items.isEmpty() -> TubeFeedEmpty()
+            else -> LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(items, key = { it.key() }) { item ->
+                    when (item) {
+                        is TubeFeedItem.Video -> TubeVideoRow(item.video) { onOpenVideo(item.video) }
+                        is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
+                        is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
+                    }
+                }
+                if (paging) {
+                    item {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = MhTubeAccent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+        }
+    }
+}
+
+/** The feed row's stable key: kind + id, so a repeated row is one row. Shared with the search page, which shows the same rows. */
+internal fun TubeFeedItem.key(): String = when (this) {
+    is TubeFeedItem.Video -> "v:${video.videoId}"
+    is TubeFeedItem.Channel -> "c:${channel.channelId}"
+    is TubeFeedItem.Playlist -> "p:${playlist.playlistId}"
+}
+
+/** A video row: 16:9 thumbnail with its duration (or LIVE) badge, then title and meta. Shared with the search page. */
+@Composable
+internal fun TubeVideoRow(video: TubeVideo, onOpen: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhCard),
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            val badge = if (video.isLive) "LIVE" else video.durationText
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = if (video.isLive) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (video.isLive) MhRed else Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = video.title,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = listOfNotNull(
+                video.channelName.takeIf { it.isNotBlank() },
+                video.viewCountText,
+                video.publishedText,
+            ).joinToString(" • "),
+            color = MhTextSecondary,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A channel row: round avatar, name, subscribers — a tap opens the channel screen. Shared with the search page. */
+@Composable
+internal fun TubeChannelRow(channel: TubeChannel, onOpen: () -> Unit = {}) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(MhCard),
+        ) {
+            if (!channel.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = channel.thumbnailUrl,
+                    contentDescription = channel.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = channel.name,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOfNotNull(channel.subscriberText, channel.videoCountText)
+                .joinToString(" • ")
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(sub, color = MhTextSecondary, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** A playlist row: thumbnail with its video count, then title and channel — a tap opens the playlist screen. Shared with the search page. */
+@Composable
+internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(120.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhCard),
+        ) {
+            if (!playlist.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = playlist.thumbnailUrl,
+                    contentDescription = playlist.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (!playlist.videoCountText.isNullOrBlank()) {
+                Text(
+                    text = playlist.videoCountText.orEmpty(),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = playlist.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (playlist.channelName.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    playlist.channelName,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The first load failed (no network, or YouTube did not answer): plain words + Retry. */
+@Composable
+private fun TubeFeedError(onRetry: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Could not load the feed",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Check your connection and try again.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** The feed answered but brought no rows: plain words, no pretence. */
+@Composable
+private fun TubeFeedEmpty() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "No videos in the feed",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "YouTube answered, but the home feed came back empty.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+    }
+}
+
+/**
+ * What the Home tab keeps across a tab switch or a trip out of the mode —
+ * the same screen-level-memory shape as the MovieHouse search page, because
+ * this app has no DI graph and one Home feed.
+ */
+internal object TubeHomeMemory {
+    var items: List<TubeFeedItem> = emptyList()
+        private set
+    var continuation: String? = null
+        private set
+    var failed: Boolean = false
+        private set
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+
+    fun put(items: List<TubeFeedItem>, continuation: String?, failed: Boolean) {
+        this.items = items
+        this.continuation = continuation
+        this.failed = failed
+    }
+}

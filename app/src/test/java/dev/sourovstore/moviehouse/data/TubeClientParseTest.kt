@@ -1,0 +1,727 @@
+package dev.sourovstore.moviehouse.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The innertube parse layer, checked against answers shaped like the live
+ * API's. These are canned fragments in YouTube's own response shapes — not
+ * live calls (this VM has no Android SDK and CI dispatch is out of bounds
+ * for the build runs) — so they pin the walkers: a renderer YouTube adds
+ * tomorrow must be skipped, never take the feed down.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TubeClientParseTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun obj(raw: String) = json.parseToJsonElement(raw).jsonObject
+
+    @Test
+    fun `home feed parses video rows, live badges and the continuation token`() {
+        val feed = TubeClient.parseHome(obj(HOME_JSON))
+        assertEquals(2, feed?.items?.size)
+        val first = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("abc123", first.videoId)
+        assertEquals("First video", first.title)
+        assertEquals("Some Channel", first.channelName)
+        assertEquals("UCxxxx", first.channelId)
+        // Thumbnails arrive smallest-first; the largest URL wins.
+        assertEquals("https://i.ytimg.com/vi/abc123/mqdefault.jpg", first.thumbnailUrl)
+        assertEquals("12:34", first.durationText)
+        assertEquals("1.2M views", first.viewCountText)
+        assertEquals("2 days ago", first.publishedText)
+        assertFalse(first.isLive)
+
+        val live = (feed?.items?.get(1) as TubeFeedItem.Video).video
+        assertTrue(live.isLive)
+        assertNull(live.durationText)
+        assertEquals("CONT_TOKEN_1", feed?.continuation)
+    }
+
+    @Test
+    fun `home feed parses a Shorts shelf of reel items`() {
+        val feed = TubeClient.parseHome(obj(HOME_SHORTS_JSON))
+        assertEquals(3, feed?.items?.size)
+        val first = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("sh1", first.videoId)
+        assertEquals("Short one", first.title)
+        assertEquals("500K views", first.viewCountText)
+        assertTrue(first.isShort)
+        assertFalse(first.isLive)
+        val second = (feed?.items?.get(1) as TubeFeedItem.Video).video
+        assertEquals("sh2", second.videoId)
+        assertTrue(second.isShort)
+        val plain = (feed?.items?.get(2) as TubeFeedItem.Video).video
+        assertEquals("abc123", plain.videoId)
+        assertFalse(plain.isShort)
+        assertEquals("SHORTS_TOKEN", feed?.continuation)
+    }
+
+    @Test
+    fun `shorts lockup view model parses from its overlay`() {
+        val feed = TubeClient.parseHome(obj(HOME_LOCKUP_JSON))
+        assertEquals(1, feed?.items?.size)
+        val short = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("sh9", short.videoId)
+        assertEquals("Lockup short", short.title)
+        assertEquals("2.1M views", short.viewCountText)
+        assertEquals("https://i.ytimg.com/vi/sh9/oar2.jpg", short.thumbnailUrl)
+        assertTrue(short.isShort)
+    }
+
+    @Test
+    fun `search parses a video, a channel and a playlist`() {
+        val result = TubeClient.parseSearch(obj(SEARCH_JSON))
+        assertEquals(3, result?.items?.size)
+        val video = (result?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("s1", video.videoId)
+        val channel = (result?.items?.get(1) as TubeFeedItem.Channel).channel
+        assertEquals("UCch", channel.channelId)
+        assertEquals("A Channel", channel.name)
+        assertEquals("10K subscribers", channel.subscriberText)
+        val playlist = (result?.items?.get(2) as TubeFeedItem.Playlist).playlist
+        assertEquals("PLzz", playlist.playlistId)
+        assertEquals("12 videos", playlist.videoCountText)
+        assertNull(result?.continuation)
+    }
+
+    @Test
+    fun `player parses formats, adaptive formats and ciphered streams`() {
+        val playback = TubeClient.parsePlayer(obj(PLAYER_JSON))
+        assertEquals("abc123", playback?.videoId)
+        assertEquals("First video", playback?.title)
+        assertEquals(754L, playback?.lengthSeconds)
+        // The poster's thumbnails arrive smallest-first; the largest wins.
+        assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", playback?.thumbnailUrl)
+        assertEquals(4, playback?.streams?.size)
+        // Only the plain-URL streams are openable as-is.
+        assertEquals(2, playback?.videoStreams?.size)
+        assertEquals(1, playback?.audioStreams?.size)
+        val ciphered = playback?.streams?.first { it.itag == 136 }
+        assertFalse(ciphered?.playable ?: true)
+        assertEquals("720p", ciphered?.qualityLabel)
+        assertTrue(ciphered?.cipher?.startsWith("s=") == true)
+        // Only the `formats` entry is muxed (picture + sound together); the
+        // adaptive entries are picture-only or sound-only.
+        assertTrue(playback?.streams?.first { it.itag == 18 }?.isMuxed == true)
+        assertFalse(playback?.streams?.first { it.itag == 137 }?.isMuxed == true)
+        assertEquals(18, playback?.bestMuxed?.itag)
+        assertEquals(137, playback?.bestVideoOnly?.itag)
+        assertEquals(140, playback?.bestAudio?.itag)
+    }
+
+    @Test
+    fun `player answers that cannot play come back null`() {
+        val playback = TubeClient.parsePlayer(obj(PLAYER_ERROR_JSON))
+        assertNull(playback)
+    }
+
+    @Test
+    fun `watch next parses related videos and the continuation token`() {
+        val next = TubeClient.parseNext(obj(NEXT_JSON))
+        assertEquals(1, next?.related?.size)
+        assertEquals("rel1", next?.related?.get(0)?.videoId)
+        assertEquals("NEXT_TOKEN", next?.continuation)
+    }
+
+    @Test
+    fun `channel parses header, videos and the continuation token`() {
+        val page = TubeClient.parseChannel(obj(CHANNEL_JSON))
+        assertEquals("UCch1", page?.channel?.channelId)
+        assertEquals("A Channel", page?.channel?.name)
+        // Thumbnails arrive smallest-first; the largest avatar URL wins.
+        assertEquals("https://x/a176.jpg", page?.channel?.thumbnailUrl)
+        assertEquals("10K subscribers", page?.channel?.subscriberText)
+        assertNull(page?.channel?.videoCountText)
+        assertEquals(2, page?.videos?.size)
+        val first = page?.videos?.get(0)
+        assertEquals("cv1", first?.videoId)
+        assertEquals("Channel video one", first?.title)
+        assertEquals("8:15", first?.durationText)
+        assertEquals("100K views", first?.viewCountText)
+        assertEquals("1 week ago", first?.publishedText)
+        assertEquals("CH_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `browse continuation parses the next page of a grid`() {
+        val feed = TubeClient.parseBrowseContinuation(obj(CHANNEL_CONT_JSON))
+        assertEquals(1, feed?.items?.size)
+        val video = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("cv3", video.videoId)
+        assertEquals("Channel video three", video.title)
+        assertEquals("CH_TOKEN_2", feed?.continuation)
+    }
+
+    @Test
+    fun `playlist parses header, videos and the continuation token`() {
+        val page = TubeClient.parsePlaylist(obj(PLAYLIST_JSON), "PLzz")
+        assertEquals("PLzz", page?.playlist?.playlistId)
+        assertEquals("A Playlist", page?.playlist?.title)
+        assertEquals("A Channel", page?.playlist?.channelName)
+        assertEquals("12 videos", page?.playlist?.videoCountText)
+        // The header carries no thumbnail of its own: the cover is the
+        // first video's thumbnail.
+        assertEquals("https://i.ytimg.com/vi/pv1/hqdefault.jpg", page?.playlist?.thumbnailUrl)
+        assertEquals(2, page?.videos?.size)
+        val first = page?.videos?.get(0)
+        assertEquals("pv1", first?.videoId)
+        assertEquals("Playlist video one", first?.title)
+        assertEquals("4:30", first?.durationText)
+        assertEquals("50K views", first?.viewCountText)
+        assertEquals("3 months ago", first?.publishedText)
+        assertEquals("PL_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `playlist continuation parses the next page of a playlist`() {
+        val feed = TubeClient.parseBrowseContinuation(obj(PLAYLIST_CONT_JSON))
+        assertEquals(1, feed?.items?.size)
+        val video = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("pv3", video.videoId)
+        assertEquals("Playlist video three", video.title)
+        assertEquals("PL_TOKEN_2", feed?.continuation)
+    }
+
+    @Test
+    fun `music home parses carousel and list shelves with songs`() {
+        val home = TubeClient.parseMusicHome(obj(MUSIC_HOME_JSON))
+        assertEquals(2, home?.shelves?.size)
+        val quick = home?.shelves?.get(0)
+        assertEquals("Quick picks", quick?.title)
+        assertEquals(3, quick?.songs?.size)
+        val first = quick?.songs?.get(0)
+        assertEquals("song1", first?.videoId)
+        assertEquals("Song One", first?.title)
+        assertEquals("Artist A", first?.artist)
+        assertEquals("Album X", first?.album)
+        assertEquals("3:45", first?.durationText)
+        // The browse ids behind the names: the artist's channel, the album.
+        assertEquals("UCartistA", first?.artistBrowseId)
+        assertEquals("MPREb_albumX", first?.albumBrowseId)
+        // Thumbnails arrive smallest-first; the largest URL wins.
+        assertEquals("https://i.ytimg.com/vi/song1/hqdefault.jpg", first?.thumbnailUrl)
+        val second = quick?.songs?.get(1)
+        assertEquals("song2", second?.videoId)
+        assertEquals("Artist B", second?.artist)
+        assertNull(second?.album)
+        assertEquals("4:02", second?.durationText)
+        // Runs with no navigation leave the browse ids null — plain text.
+        assertNull(second?.artistBrowseId)
+        assertNull(second?.albumBrowseId)
+        // The two-row card: title, artist and length from its subtitle.
+        val card = quick?.songs?.get(2)
+        assertEquals("song3", card?.videoId)
+        assertEquals("Card Song", card?.title)
+        assertEquals("Artist C", card?.artist)
+        assertNull(card?.album)
+        assertEquals("2:30", card?.durationText)
+        val releases = home?.shelves?.get(1)
+        assertEquals("New releases", releases?.title)
+        assertEquals(1, releases?.songs?.size)
+        assertEquals("song4", releases?.songs?.get(0)?.videoId)
+        assertEquals("MUSIC_TOKEN", home?.continuation)
+    }
+
+    @Test
+    fun `music home skips a song without an id, not fatal`() {
+        val home = TubeClient.parseMusicHome(obj(MUSIC_BROKEN_JSON))
+        assertEquals(1, home?.shelves?.size)
+        assertEquals(1, home?.shelves?.get(0)?.songs?.size)
+        assertEquals("good9", home?.shelves?.get(0)?.songs?.get(0)?.videoId)
+    }
+
+    @Test
+    fun `music artist parses header, songs, albums and the continuation token`() {
+        val page = TubeClient.parseMusicArtist(obj(MUSIC_ARTIST_JSON), "UCartistA")
+        assertEquals("UCartistA", page?.artist?.channelId)
+        assertEquals("Artist A", page?.artist?.name)
+        assertEquals("https://example.com/artist.jpg", page?.artist?.thumbnailUrl)
+        assertEquals("1.2M subscribers", page?.artist?.subscriberText)
+        assertEquals(2, page?.songs?.size)
+        val hit = page?.songs?.get(0)
+        assertEquals("asong1", hit?.videoId)
+        assertEquals("Hit One", hit?.title)
+        assertEquals("Artist A", hit?.artist)
+        assertEquals("UCartistA", hit?.artistBrowseId)
+        assertEquals("3:11", hit?.durationText)
+        // The album card is an album, not a song: one album, no extra song.
+        assertEquals(1, page?.albums?.size)
+        val album = page?.albums?.get(0)
+        assertEquals("MPREb_albumX", album?.browseId)
+        assertEquals("Album X", album?.title)
+        assertEquals("Album • 2024", album?.subtitle)
+        assertEquals("https://example.com/album.jpg", album?.thumbnailUrl)
+        assertEquals("ARTIST_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `music album parses detail header, songs and the continuation token`() {
+        val page = TubeClient.parseMusicAlbum(obj(MUSIC_ALBUM_JSON), "MPREb_albumX")
+        assertEquals("MPREb_albumX", page?.browseId)
+        assertEquals("Album X", page?.title)
+        assertEquals("Artist A", page?.artistName)
+        assertEquals("UCartistA", page?.artistBrowseId)
+        assertEquals("2024 • 2 songs", page?.subtitle)
+        assertEquals("https://example.com/album.jpg", page?.thumbnailUrl)
+        assertEquals(2, page?.songs?.size)
+        assertEquals("asong1", page?.songs?.get(0)?.videoId)
+        assertEquals("Hit One", page?.songs?.get(0)?.title)
+        assertEquals("asong2", page?.songs?.get(1)?.videoId)
+        assertEquals("ALBUM_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `music shelf continuation parses the next songs and token`() {
+        val (songs, token) = TubeClient.parseMusicShelfContinuation(obj(MUSIC_SHELF_CONT_JSON))
+        assertEquals(1, songs.size)
+        assertEquals("asong3", songs[0].videoId)
+        assertEquals("Hit Three", songs[0].title)
+        assertEquals("SHELF_TOKEN_2", token)
+    }
+
+    @Test
+    fun `a row without an id and an unknown renderer are skipped, not fatal`() {
+        val feed = TubeClient.parseHome(obj(HOME_BROKEN_JSON))
+        assertEquals(1, feed?.items?.size)
+        assertEquals("good1", (feed?.items?.get(0) as TubeFeedItem.Video).video.videoId)
+    }
+
+    private companion object {
+        const val MUSIC_HOME_JSON = """
+        {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Quick picks"}]}}},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/song1/default.jpg","width":60,"height":60},
+                    {"url":"https://i.ytimg.com/vi/song1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"song1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},{"text":" • "},{"text":"Album X","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}},{"text":" • "},{"text":"3:45"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/song2/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"song2"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song Two"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist B"},{"text":" • "},{"text":"4:02"}]}}}
+                  ]
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/song3/hqdefault.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Card Song"}]},
+                  "subtitle":{"runs":[{"text":"Artist C"},{"text":" • "},{"text":"2:30"}]},
+                  "navigationEndpoint":{"watchEndpoint":{"videoId":"song3"}}
+                }}
+              ]
+            }},
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"New releases"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/song4/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"song4"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song Four"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist D"},{"text":" • "},{"text":"Album Y"},{"text":" • "},{"text":"5:10"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_BROKEN_JSON = """
+        {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"Mixed shelf"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"No id here"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/good9/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"good9"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Good song"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Good Artist"}]}}}
+                  ]
+                }}
+              ]
+            }}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_ARTIST_JSON = """
+        {"header":{"musicImmersiveHeaderRenderer":{
+          "title":{"runs":[{"text":"Artist A"}]},
+          "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+            {"url":"https://example.com/artist.jpg","width":120,"height":120}]}}},
+          "subscriptionButton":{"subscribeButtonRenderer":{"subscriberCountText":{"runs":[{"text":"1.2M subscribers"}]}}}
+        }},"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Top songs"}]}}},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/asong1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"asong1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hit One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},{"text":" • "},{"text":"3:11"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/asong2/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"asong2"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hit Two"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist A"},{"text":" • "},{"text":"4:05"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Albums"}]}}},
+              "contents":[
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/album.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Album X"}]},
+                  "subtitle":{"runs":[{"text":"Album • 2024"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}
+                }}
+              ]
+            }},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"ARTIST_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_ALBUM_JSON = """
+        {"header":{"musicDetailHeaderRenderer":{
+          "title":{"runs":[{"text":"Album X"}]},
+          "subtitle":{"runs":[
+            {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},
+            {"text":" • "},{"text":"2024"},{"text":" • "},{"text":"2 songs"}]},
+          "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+            {"url":"https://example.com/album.jpg","width":120,"height":120}]}}}
+        }},"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"Songs"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/asong1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"asong1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hit One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist A"},{"text":" • "},{"text":"3:11"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/asong2/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"asong2"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hit Two"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist A"},{"text":" • "},{"text":"4:05"}]}}}
+                  ]
+                }}
+              ],
+              "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"ALBUM_TOKEN"}}}}]
+            }}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_SHELF_CONT_JSON = """
+        {"continuationContents":{"musicShelfContinuation":{
+          "contents":[
+            {"musicResponsiveListItemRenderer":{
+              "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                {"url":"https://i.ytimg.com/vi/asong3/hqdefault.jpg","width":120,"height":120}]}}},
+              "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"asong3"}}}}}},
+              "flexColumns":[
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Hit Three"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                  {"text":"Artist A"},{"text":" • "},{"text":"2:58"}]}}}
+              ]
+            }}
+          ],
+          "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"SHELF_TOKEN_2"}}}}]
+        }}}
+        """
+
+        const val HOME_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "videoId":"abc123","title":{"runs":[{"text":"First video"}]},
+              "ownerText":{"runs":[{"text":"Some Channel","navigationEndpoint":{"browseEndpoint":{"browseId":"UCxxxx"}}}]},
+              "thumbnail":{"thumbnails":[
+                {"url":"https://i.ytimg.com/vi/abc123/hqdefault.jpg","width":168,"height":94},
+                {"url":"https://i.ytimg.com/vi/abc123/mqdefault.jpg","width":320,"height":180}]},
+              "lengthText":{"simpleText":"12:34"},
+              "viewCountText":{"simpleText":"1.2M views"},
+              "publishedTimeText":{"simpleText":"2 days ago"}
+            }}}},
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "videoId":"live1","title":{"runs":[{"text":"Live now"}]},
+              "ownerText":{"runs":[{"text":"Live Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/live1/hqdefault.jpg","width":168,"height":94}]},
+              "badges":[{"metadataBadgeRenderer":{"label":"LIVE"}}],
+              "viewCountText":{"simpleText":"3.4K watching"}
+            }}}},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CONT_TOKEN_1"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val HOME_SHORTS_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+            {"richSectionRenderer":{"content":{"reelShelfRenderer":{"items":[
+              {"reelItemRenderer":{
+                "videoId":"sh1","headline":{"runs":[{"text":"Short one"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/sh1/oar2.jpg","width":210,"height":372}]},
+                "viewCountText":{"simpleText":"500K views"}
+              }},
+              {"reelItemRenderer":{
+                "videoId":"sh2","headline":{"runs":[{"text":"Short two"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/sh2/oar2.jpg","width":210,"height":372}]},
+                "viewCountText":{"simpleText":"80K views"}
+              }}
+            ]}}}},
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "videoId":"abc123","title":{"runs":[{"text":"First video"}]},
+              "ownerText":{"runs":[{"text":"Some Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/abc123/hqdefault.jpg","width":168,"height":94}]}
+            }}}},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"SHORTS_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val HOME_LOCKUP_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+            {"richItemRenderer":{"content":{"shortsLockupViewModel":{
+              "onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"sh9"}}},
+              "overlayMetadata":{
+                "primaryText":{"content":"Lockup short"},
+                "secondaryText":{"content":"2.1M views"}
+              },
+              "thumbnailViewModel":{"thumbnailViewModel":{"image":{"thumbnails":[
+                {"url":"https://i.ytimg.com/vi/sh9/oar2.jpg","width":210,"height":372}]}}}
+            }}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val HOME_BROKEN_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "title":{"runs":[{"text":"No id here"}]}
+            }}}},
+            {"richItemRenderer":{"content":{"shelfRenderer":{"title":{"simpleText":"Unknown shelf"}}}}},
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "videoId":"good1","title":{"runs":[{"text":"Good one"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/good1/hqdefault.jpg","width":168,"height":94}]}
+            }}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val SEARCH_JSON = """
+        {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+          {"itemSectionRenderer":{"contents":[
+            {"videoRenderer":{
+              "videoId":"s1","title":{"runs":[{"text":"Search hit"}]},
+              "ownerText":{"runs":[{"text":"Search Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/s1/hqdefault.jpg","width":168,"height":94}]}
+            }},
+            {"channelRenderer":{
+              "channelId":"UCch","title":{"simpleText":"A Channel"},
+              "thumbnail":{"thumbnails":[{"url":"https://x/y.jpg","width":88,"height":88}]},
+              "subscriberCountText":{"simpleText":"10K subscribers"},
+              "videoCountText":{"simpleText":"42 videos"}
+            }},
+            {"playlistRenderer":{
+              "playlistId":"PLzz","title":{"simpleText":"A Playlist"},
+              "longBylineText":{"runs":[{"text":"A Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://x/p.jpg","width":168,"height":94}]},
+              "videoCountText":{"simpleText":"12 videos"}
+            }}
+          ]}}
+        ]}}}}}
+        """
+
+        const val PLAYER_JSON = """
+        {"playabilityStatus":{"status":"OK"},
+         "videoDetails":{"videoId":"abc123","title":"First video","author":"Some Channel",
+           "channelId":"UCxxxx","lengthSeconds":"754","viewCount":"1200000","isLiveContent":false,
+           "thumbnail":{"thumbnails":[
+             {"url":"https://i.ytimg.com/vi/abc123/default.jpg","width":120,"height":90},
+             {"url":"https://i.ytimg.com/vi/abc123/hqdefault.jpg","width":480,"height":360}]}},
+         "streamingData":{
+           "formats":[{"itag":18,"mimeType":"video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+             "bitrate":500000,"width":640,"height":360,"qualityLabel":"360p","url":"https://example.com/v18"}],
+           "adaptiveFormats":[
+             {"itag":137,"mimeType":"video/mp4; codecs=\"avc1.640028\"",
+              "bitrate":4500000,"width":1920,"height":1080,"qualityLabel":"1080p","url":"https://example.com/v137"},
+             {"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"",
+              "bitrate":128000,"url":"https://example.com/a140"},
+             {"itag":136,"mimeType":"video/mp4; codecs=\"avc1.4d401f\"",
+              "bitrate":1500000,"width":1280,"height":720,"qualityLabel":"720p",
+              "signatureCipher":"s=abc&sp=sig&url=https%3A%2F%2Fexample.com%2Fv136"}
+           ]}}
+        """
+
+        const val PLAYER_ERROR_JSON = """
+        {"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm your age"},
+         "videoDetails":{"videoId":"nope","title":"","author":"","lengthSeconds":"0","viewCount":"0","isLiveContent":false}}
+        """
+
+        const val NEXT_JSON = """
+        {"contents":{"twoColumnWatchNextResults":{"secondaryResults":{"secondaryResults":{"results":[
+          {"videoRenderer":{
+            "videoId":"rel1","title":{"runs":[{"text":"Related one"}]},
+            "ownerText":{"runs":[{"text":"Related Channel"}]},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/rel1/hqdefault.jpg","width":168,"height":94}]},
+            "lengthText":{"simpleText":"5:00"}
+          }},
+          {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEXT_TOKEN"}}}}
+        ]}}}}}
+        """
+
+        const val CHANNEL_JSON = """
+        {"metadata":{"channelMetadataRenderer":{
+          "externalId":"UCch1","title":"A Channel",
+          "avatar":{"thumbnails":[
+            {"url":"https://x/a88.jpg","width":88,"height":88},
+            {"url":"https://x/a176.jpg","width":176,"height":176}]}
+        }},
+        "header":{"c4TabbedHeaderRenderer":{
+          "avatar":{"thumbnails":[{"url":"https://x/a88.jpg","width":88,"height":88}]},
+          "subscriberCountText":{"simpleText":"10K subscribers"}
+        }},
+        "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "videoId":"cv1","title":{"runs":[{"text":"Channel video one"}]},
+              "ownerText":{"runs":[{"text":"A Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/cv1/hqdefault.jpg","width":168,"height":94}]},
+              "lengthText":{"simpleText":"8:15"},
+              "viewCountText":{"simpleText":"100K views"},
+              "publishedTimeText":{"simpleText":"1 week ago"}
+            }}}},
+            {"richItemRenderer":{"content":{"videoRenderer":{
+              "videoId":"cv2","title":{"runs":[{"text":"Channel video two"}]},
+              "ownerText":{"runs":[{"text":"A Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/cv2/hqdefault.jpg","width":168,"height":94}]},
+              "lengthText":{"simpleText":"3:20"}
+            }}}},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CH_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val PLAYLIST_JSON = """
+        {"header":{"playlistHeaderRenderer":{
+          "title":{"simpleText":"A Playlist"},
+          "byline":{"runs":[{"text":"A Channel"}]},
+          "numVideosText":{"simpleText":"12 videos"}
+        }},
+        "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"itemSectionRenderer":{"contents":[
+              {"playlistVideoRenderer":{
+                "videoId":"pv1","title":{"runs":[{"text":"Playlist video one"}]},
+                "shortBylineText":{"runs":[{"text":"A Channel"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/pv1/hqdefault.jpg","width":168,"height":94}]},
+                "lengthText":{"simpleText":"4:30"},
+                "videoInfo":{"runs":[{"text":"50K views"},{"text":" • "},{"text":"3 months ago"}]}
+              }},
+              {"playlistVideoRenderer":{
+                "videoId":"pv2","title":{"runs":[{"text":"Playlist video two"}]},
+                "shortBylineText":{"runs":[{"text":"A Channel"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/pv2/hqdefault.jpg","width":168,"height":94}]},
+                "lengthText":{"simpleText":"2:10"}
+              }},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"PL_TOKEN"}}}}
+            ]}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val PLAYLIST_CONT_JSON = """
+        {"continuationContents":{"playlistVideoListContinuation":{"contents":[
+          {"playlistVideoRenderer":{
+            "videoId":"pv3","title":{"runs":[{"text":"Playlist video three"}]},
+            "shortBylineText":{"runs":[{"text":"A Channel"}]},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/pv3/hqdefault.jpg","width":168,"height":94}]},
+            "lengthText":{"simpleText":"6:00"}
+          }},
+          {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"PL_TOKEN_2"}}}}
+        ]}}}
+        """
+
+        const val CHANNEL_CONT_JSON = """
+        {"continuationContents":{"richGridContinuation":{"contents":[
+          {"richItemRenderer":{"content":{"videoRenderer":{
+            "videoId":"cv3","title":{"runs":[{"text":"Channel video three"}]},
+            "ownerText":{"runs":[{"text":"A Channel"}]},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/cv3/hqdefault.jpg","width":168,"height":94}]},
+            "lengthText":{"simpleText":"6:00"}
+          }}}},
+          {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CH_TOKEN_2"}}}}
+        ]}}}
+        """
+    }
+}

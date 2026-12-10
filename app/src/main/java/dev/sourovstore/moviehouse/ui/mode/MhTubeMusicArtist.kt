@@ -1,0 +1,751 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
+import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
+import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
+import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.launch
+
+/**
+ * MH TUBE — ARTIST AND ALBUM PAGES (owner, 2026-12-10 — queue step 5,
+ * eleventh screen)
+ * =============================================================================
+ * The rest of the feature map's Music part, on the step-4 client as
+ * WEB_REMIX: an artist's page ([TubeMusicArtistScreen] — header, Top songs,
+ * Albums) and an album's page ([TubeMusicAlbumScreen] — header, the songs
+ * in track order). They open from the artist and album names in a song row
+ * ([TubeMusicSongRow]), when the row carries their browse ids — a name
+ * with no id is just text and opens nothing.
+ *
+ * A song tap plays AUDIO ONLY through the shared mini player
+ * ([TubeAudioMiniPlayer]) — the same player call and best-audio stream as
+ * the Music tab, no picture ever. Leaving the page stops the song.
+ *
+ * Deliberately NOT here yet: lyrics (get_transcript), the queue (a song
+ * ends and stops — nothing plays next on its own), and seeking inside the
+ * mini player. The artist page's "Load more" appends songs only — an
+ * album card in a later shelf is dropped, not shown as a song (see
+ * [TubeClient.musicArtistMore]).
+ */
+
+// ------------------------------------------------------------------ artist
+
+internal object TubeMusicArtistMemory {
+    var browseId: String? = null
+        private set
+    var page: TubeMusicArtistPage? = null
+        private set
+    var songs: List<TubeSong> = emptyList()
+        private set
+    var albums: List<TubeMusicAlbumCard> = emptyList()
+        private set
+    var continuation: String? = null
+        private set
+    var failed: Boolean = false
+        private set
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+
+    fun put(
+        browseId: String,
+        page: TubeMusicArtistPage?,
+        songs: List<TubeSong>,
+        albums: List<TubeMusicAlbumCard>,
+        continuation: String?,
+        failed: Boolean,
+    ) {
+        this.browseId = browseId
+        this.page = page
+        this.songs = songs
+        this.albums = albums
+        this.continuation = continuation
+        this.failed = failed
+    }
+}
+
+@Composable
+fun TubeMusicArtistScreen(
+    browseId: String,
+    nameHint: String = "",
+    topInset: Dp,
+    onBack: () -> Unit,
+    onOpenAlbum: (browseId: String, title: String) -> Unit,
+) {
+    val restored = TubeMusicArtistMemory.browseId == browseId
+    var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.page else null) }
+    var songs by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.songs else emptyList()) }
+    var albums by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.albums else emptyList()) }
+    var continuation by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.continuation else null) }
+    var loading by remember(browseId) { mutableStateOf(false) }
+    var paging by remember(browseId) { mutableStateOf(false) }
+    var failed by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.failed else false) }
+    var currentSong by remember(browseId) { mutableStateOf<TubeSong?>(null) }
+    var isPlaying by remember(browseId) { mutableStateOf(false) }
+    val audioControl = remember(browseId) { TubeAudioControl() }
+    val scope = rememberCoroutineScope()
+
+    suspend fun loadArtist() {
+        if (loading) return
+        loading = true
+        failed = false
+        val got = TubeClient.musicArtist(browseId)
+        if (got != null) {
+            page = got
+            songs = got.songs
+            albums = got.albums
+            continuation = got.continuation
+        } else {
+            failed = true
+        }
+        TubeMusicArtistMemory.put(browseId, page, songs, albums, continuation, failed)
+        loading = false
+    }
+
+    suspend fun loadMore() {
+        val token = continuation ?: return
+        if (paging || loading || songs.isEmpty()) return
+        paging = true
+        val next = TubeClient.musicArtistMore(token)
+        if (next != null) {
+            // The next shelves can repeat the last songs of the page before
+            // it; drop songs already on screen by their id.
+            val have = songs.map { it.videoId }.toSet()
+            val fresh = next.shelves.flatMap { it.songs }.filterNot { it.videoId in have }
+            songs = songs + fresh
+            continuation = next.continuation
+            TubeMusicArtistMemory.put(browseId, page, songs, albums, continuation, failed = false)
+        }
+        paging = false
+    }
+
+    LaunchedEffect(browseId) {
+        if (page == null && !failed) loadArtist()
+    }
+
+    // Where the list stood, so leaving the artist lands back on the same row.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (restored) TubeMusicArtistMemory.scrollIndex else 0,
+        initialFirstVisibleItemScrollOffset = if (restored) TubeMusicArtistMemory.scrollOffset else 0,
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        TubeMusicArtistMemory.scrollIndex = listState.firstVisibleItemIndex
+        TubeMusicArtistMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+
+    val artist = page?.artist
+    val topName = artist?.name?.takeIf { it.isNotBlank() }
+        ?: nameHint.takeIf { it.isNotBlank() } ?: "Artist"
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        // Top row: back, then the artist's name while it loads.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = topInset)
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                IconBack(22.dp, MhTextPrimary)
+            }
+            Text(
+                text = topName,
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loading && page == null -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                failed && page == null -> TubeMusicPageError(
+                    title = "Could not load this artist",
+                    onRetry = { scope.launch { loadArtist() } },
+                )
+                artist != null -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    // Header: avatar, name, subscribers.
+                    item {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(MhCard),
+                            ) {
+                                if (!artist.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = artist.thumbnailUrl,
+                                        contentDescription = artist.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = artist.name,
+                                    color = MhTextPrimary,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!artist.subscriberText.isNullOrBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(artist.subscriberText, color = MhTextSecondary, fontSize = 13.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                    if (songs.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Top songs",
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        items(songs, key = { it.videoId }) { song ->
+                            TubeMusicSongRow(
+                                song = song,
+                                playing = currentSong?.videoId == song.videoId && isPlaying,
+                                onOpen = {
+                                    if (currentSong?.videoId == song.videoId) {
+                                        audioControl.togglePlay?.invoke()
+                                    } else {
+                                        currentSong = song
+                                    }
+                                },
+                                onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+                            )
+                        }
+                    }
+                    if (albums.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Albums",
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        item {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(albums, key = { it.browseId }) { album ->
+                                    TubeMusicAlbumCardView(
+                                        album = album,
+                                        onOpen = { onOpenAlbum(album.browseId, album.title) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                    if (songs.isEmpty() && albums.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No songs or albums found for this artist",
+                                color = MhTextSecondary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
+                            )
+                        }
+                    }
+                    if (continuation != null) {
+                        item {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (paging) {
+                                    CircularProgressIndicator(
+                                        color = MhTubeAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else {
+                                    Button(
+                                        onClick = { scope.launch { loadMore() } },
+                                        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                    ) {
+                                        Text("Load more", color = MhTextPrimary, fontSize = 14.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(8.dp)) }
+                }
+                else -> {
+                    Text(
+                        text = "No artist found",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                    )
+                }
+            }
+        }
+
+        // The mini player bar, pinned under the list while a song is set.
+        TubeAudioMiniPlayer(
+            song = currentSong,
+            onClose = { currentSong = null },
+            onPlayingChanged = { isPlaying = it },
+            control = audioControl,
+        )
+    }
+}
+
+/** One album card: square poster, title, subtitle — a tap opens the album. */
+@Composable
+private fun TubeMusicAlbumCardView(
+    album: TubeMusicAlbumCard,
+    onOpen: () -> Unit,
+) {
+    Column(
+        Modifier
+            .width(140.dp)
+            .clickable { onOpen() },
+    ) {
+        Box(
+            Modifier
+                .size(140.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhCard),
+        ) {
+            if (!album.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = album.thumbnailUrl,
+                    contentDescription = album.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = album.title,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (album.subtitle.isNotBlank()) {
+            Text(
+                text = album.subtitle,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------- album
+
+internal object TubeMusicAlbumMemory {
+    var browseId: String? = null
+        private set
+    var page: TubeMusicAlbumPage? = null
+        private set
+    var songs: List<TubeSong> = emptyList()
+        private set
+    var continuation: String? = null
+        private set
+    var failed: Boolean = false
+        private set
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+
+    fun put(
+        browseId: String,
+        page: TubeMusicAlbumPage?,
+        songs: List<TubeSong>,
+        continuation: String?,
+        failed: Boolean,
+    ) {
+        this.browseId = browseId
+        this.page = page
+        this.songs = songs
+        this.continuation = continuation
+        this.failed = failed
+    }
+}
+
+@Composable
+fun TubeMusicAlbumScreen(
+    browseId: String,
+    titleHint: String = "",
+    topInset: Dp,
+    onBack: () -> Unit,
+    onOpenArtist: (browseId: String, name: String) -> Unit,
+) {
+    val restored = TubeMusicAlbumMemory.browseId == browseId
+    var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.page else null) }
+    var songs by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.songs else emptyList()) }
+    var continuation by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.continuation else null) }
+    var loading by remember(browseId) { mutableStateOf(false) }
+    var paging by remember(browseId) { mutableStateOf(false) }
+    var failed by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.failed else false) }
+    var currentSong by remember(browseId) { mutableStateOf<TubeSong?>(null) }
+    var isPlaying by remember(browseId) { mutableStateOf(false) }
+    val audioControl = remember(browseId) { TubeAudioControl() }
+    val scope = rememberCoroutineScope()
+
+    suspend fun loadAlbum() {
+        if (loading) return
+        loading = true
+        failed = false
+        val got = TubeClient.musicAlbum(browseId)
+        if (got != null) {
+            page = got
+            songs = got.songs
+            continuation = got.continuation
+        } else {
+            failed = true
+        }
+        TubeMusicAlbumMemory.put(browseId, page, songs, continuation, failed)
+        loading = false
+    }
+
+    suspend fun loadMore() {
+        val token = continuation ?: return
+        if (paging || loading || songs.isEmpty()) return
+        paging = true
+        val (freshSongs, nextToken) = TubeClient.musicAlbumMore(token)
+        if (freshSongs.isNotEmpty()) {
+            // The next page can repeat the last songs of the page before it;
+            // drop songs already on screen by their id.
+            val have = songs.map { it.videoId }.toSet()
+            songs = songs + freshSongs.filterNot { it.videoId in have }
+            continuation = nextToken
+            TubeMusicAlbumMemory.put(browseId, page, songs, continuation, failed = false)
+        } else {
+            // No more songs, even with a token left: stop offering the page.
+            continuation = null
+            TubeMusicAlbumMemory.put(browseId, page, songs, continuation, failed = false)
+        }
+        paging = false
+    }
+
+    LaunchedEffect(browseId) {
+        if (page == null && !failed) loadAlbum()
+    }
+
+    // Where the list stood, so leaving the album lands back on the same track.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (restored) TubeMusicAlbumMemory.scrollIndex else 0,
+        initialFirstVisibleItemScrollOffset = if (restored) TubeMusicAlbumMemory.scrollOffset else 0,
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        TubeMusicAlbumMemory.scrollIndex = listState.firstVisibleItemIndex
+        TubeMusicAlbumMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+
+    val topName = page?.title?.takeIf { it.isNotBlank() }
+        ?: titleHint.takeIf { it.isNotBlank() } ?: "Album"
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        // Top row: back, then the album's title while it loads.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = topInset)
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                IconBack(22.dp, MhTextPrimary)
+            }
+            Text(
+                text = topName,
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loading && page == null -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                failed && page == null -> TubeMusicPageError(
+                    title = "Could not load this album",
+                    onRetry = { scope.launch { loadAlbum() } },
+                )
+                page != null -> {
+                    val albumPage = page!!
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        // Header: poster, title, the artist (tappable),
+                        // year • song count.
+                        item {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(96.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MhCard),
+                                ) {
+                                    if (!albumPage.thumbnailUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = albumPage.thumbnailUrl,
+                                            contentDescription = albumPage.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = albumPage.title,
+                                        color = MhTextPrimary,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    if (albumPage.artistName.isNotBlank()) {
+                                        // The artist name opens the artist
+                                        // page when the header carries its id;
+                                        // without one it is just text.
+                                        val artistId = albumPage.artistBrowseId
+                                        if (artistId != null) {
+                                            Text(
+                                                text = albumPage.artistName,
+                                                color = MhTubeAccent,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.clickable {
+                                                    onOpenArtist(artistId, albumPage.artistName)
+                                                },
+                                            )
+                                        } else {
+                                            Text(
+                                                text = albumPage.artistName,
+                                                color = MhTextSecondary,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (albumPage.subtitle.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = albumPage.subtitle,
+                                            color = MhTextSecondary,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (songs.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "No songs found on this album",
+                                    color = MhTextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
+                                )
+                            }
+                        } else {
+                            items(songs.size, key = { songs[it].videoId }) { i ->
+                                val song = songs[i]
+                                TubeMusicSongRow(
+                                    song = song,
+                                    playing = currentSong?.videoId == song.videoId && isPlaying,
+                                    onOpen = {
+                                        if (currentSong?.videoId == song.videoId) {
+                                            audioControl.togglePlay?.invoke()
+                                        } else {
+                                            currentSong = song
+                                        }
+                                    },
+                                    number = i + 1,
+                                    onOpenArtist = { id -> onOpenArtist(id, song.artist) },
+                                )
+                            }
+                        }
+                        if (continuation != null) {
+                            item {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (paging) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    } else {
+                                        Button(
+                                            onClick = { scope.launch { loadMore() } },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("Load more", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+                }
+                else -> {
+                    Text(
+                        text = "No album found",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                    )
+                }
+            }
+        }
+
+        // The mini player bar, pinned under the list while a song is set.
+        TubeAudioMiniPlayer(
+            song = currentSong,
+            onClose = { currentSong = null },
+            onPlayingChanged = { isPlaying = it },
+            control = audioControl,
+        )
+    }
+}
+
+/** A music page did not answer: plain words + Retry. */
+@Composable
+private fun TubeMusicPageError(title: String, onRetry: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = title,
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Check your connection and try again.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}

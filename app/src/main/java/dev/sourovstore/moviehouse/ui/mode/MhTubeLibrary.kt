@@ -1,0 +1,360 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.ui.common.IconClose
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+
+/**
+ * MH TUBE — LIBRARY TAB (owner, 2026-12-10 — queue step 5, eighth screen)
+ * =============================================================================
+ * What the viewer has kept, all of it local — MH Tube signs into no YouTube
+ * account, so nothing here comes from YouTube's side:
+ *
+ * - History ([TubeHistoryStore]): the videos opened on the watch page,
+ *   newest first, capped at 100. A row opens the video again; the X removes
+ *   that one video, "Clear all" empties the list. Shorts are NOT in here:
+ *   the reel never opens the watch page, and recording every swipe would
+ *   flood the list (see the store's header).
+ * - Liked Shorts ([TubeLikeStore]): the Shorts liked on the reel, as real
+ *   rows with the title and poster kept when they were liked. A tap opens
+ *   the short on the watch page — Home's Shorts rows do the same. The X
+ *   unlikes it. In id order: the store keeps no liked-at time, so no
+ *   recency order is pretended.
+ * - Your playlists ([TubePlaylistStore]): the viewer's own local lists,
+ *   newest first — created on the watch page's Save action or from here
+ *   ("New playlist"), a tap opens the list's own detail screen. There is
+ *   no YouTube-side list to create while signed out, and no list to show
+ *   until a video can be saved into one.
+ * - Downloads: an honest empty state. Nothing downloads yet in MH Tube;
+ *   the Downloads screen lands later in step 5, on the feature map's
+ *   Library + DownloadsScreen shape.
+ *
+ * The scroll place survives a tab switch ([TubeLibraryMemory], the Home
+ * feed's shape); the rows themselves come from the stores' Compose state,
+ * so watching, liking or removing shows here without a reload.
+ */
+internal object TubeLibraryMemory {
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+}
+
+@Composable
+fun TubeLibraryScreen(
+    onOpenVideo: (video: TubeVideo) -> Unit,
+    onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
+) {
+    val history = TubeHistoryStore.history
+    val liked = TubeLikeStore.likedVideos()
+    val playlists = TubePlaylistStore.playlists
+    var createOpen by remember { mutableStateOf(false) }
+
+    if (createOpen) {
+        TubeCreatePlaylistDialog(onDismiss = { createOpen = false })
+    }
+
+    // Where the list stood, so a tab switch lands back on the same row.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = TubeLibraryMemory.scrollIndex,
+        initialFirstVisibleItemScrollOffset = TubeLibraryMemory.scrollOffset,
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        TubeLibraryMemory.scrollIndex = listState.firstVisibleItemIndex
+        TubeLibraryMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        item { Spacer(Modifier.height(8.dp)) }
+
+        // History, newest first.
+        item {
+            TubeLibrarySectionHeader(
+                title = "History",
+                actionLabel = if (history.isNotEmpty()) "Clear all" else null,
+                onAction = { TubeHistoryStore.clear() },
+            )
+        }
+        if (history.isEmpty()) {
+            item {
+                TubeLibraryEmptyLine("No history yet — videos you watch will appear here.")
+            }
+        } else {
+            items(history, key = { it.videoId }) { entry ->
+                val video = entry.toVideo(formatWatchedAt(entry.watchedAt))
+                TubeLibraryVideoRow(
+                    video = video,
+                    onOpen = { onOpenVideo(video) },
+                    onRemove = { TubeHistoryStore.remove(entry.videoId) },
+                )
+            }
+        }
+
+        // Liked Shorts, from the reel.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(title = "Liked Shorts")
+        }
+        if (liked.isEmpty()) {
+            item {
+                TubeLibraryEmptyLine("No liked Shorts yet — tap Like on a Short to keep it here.")
+            }
+        } else {
+            items(liked, key = { it.videoId }) { video ->
+                TubeLibraryVideoRow(
+                    video = video,
+                    onOpen = { onOpenVideo(video) },
+                    onRemove = { TubeLikeStore.toggle(video.videoId) },
+                )
+            }
+        }
+
+        // The viewer's own local lists (queue step 5, playlist screen):
+        // newest first, a tap opens the list's own detail screen.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(
+                title = "Your playlists",
+                actionLabel = "New playlist",
+                onAction = { createOpen = true },
+            )
+        }
+        if (playlists.isEmpty()) {
+            item {
+                TubeLibraryEmptyLine("No playlists yet — save a video from the watch page, or create one here.")
+            }
+        } else {
+            items(playlists, key = { it.playlistId }) { list ->
+                TubeLibraryPlaylistRow(
+                    name = list.name,
+                    count = TubePlaylistStore.videoCount(list.playlistId),
+                    onOpen = { onOpenLocalPlaylist(list.playlistId, list.name) },
+                )
+            }
+        }
+
+        // Downloads — nothing downloads yet in MH Tube.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(title = "Downloads")
+            TubeLibraryEmptyLine("Downloads will live here once offline saving arrives.")
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** A section title, with an optional small action at its right end. */
+@Composable
+private fun TubeLibrarySectionHeader(
+    title: String,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            color = MhTextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null) {
+            Text(
+                text = actionLabel,
+                color = MhTubeAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.clickable { onAction() },
+            )
+        }
+    }
+}
+
+/** One local playlist: its name and how many videos it holds — a tap opens it. */
+@Composable
+private fun TubeLibraryPlaylistRow(
+    name: String,
+    count: Int,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                color = MhTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "$count videos",
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+/** One honest line under a section that has nothing to show yet. */
+@Composable
+private fun TubeLibraryEmptyLine(body: String) {
+    Text(
+        text = body,
+        color = MhTextSecondary,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+/**
+ * One kept video: small thumbnail, title, channel and watched time — a tap
+ * opens it, the X removes it from the list it sits in. The watch page's
+ * related row in miniature, so the Library reads like the rest of the mode.
+ */
+@Composable
+private fun TubeLibraryVideoRow(
+    video: TubeVideo,
+    onOpen: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(120.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhCard),
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            val badge = if (video.isLive) "LIVE" else video.durationText
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = if (video.isLive) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (video.isLive) MhRed else Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = video.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            val sub = listOfNotNull(
+                video.channelName.takeIf { it.isNotBlank() },
+                video.viewCountText,
+                video.publishedText,
+            ).joinToString(" • ")
+                .ifBlank { if (video.isShort) "Short" else "" }
+            if (sub.isNotBlank()) {
+                Text(
+                    text = sub,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onRemove != null) {
+            IconButton(onClick = onRemove) {
+                IconClose(20.dp, MhTextSecondary)
+            }
+        }
+    }
+}
+
+/** "Watched 5m ago" — relative, from the stored watched-at time. */
+private fun formatWatchedAt(watchedAt: Long): String {
+    val minutes = (System.currentTimeMillis() - watchedAt).coerceAtLeast(0) / 60_000
+    return when {
+        minutes < 1 -> "Watched just now"
+        minutes < 60 -> "Watched ${minutes}m ago"
+        minutes < 60 * 24 -> "Watched ${minutes / 60}h ago"
+        minutes < 60 * 24 * 2 -> "Watched yesterday"
+        else -> "Watched ${minutes / (60 * 24)}d ago"
+    }
+}

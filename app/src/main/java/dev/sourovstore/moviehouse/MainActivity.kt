@@ -59,6 +59,14 @@ import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
+import dev.sourovstore.moviehouse.data.AppMode
+import dev.sourovstore.moviehouse.data.ModeStore
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
@@ -73,6 +81,16 @@ import dev.sourovstore.moviehouse.download.DownloadSync
 import dev.sourovstore.moviehouse.download.Downloads
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
+import dev.sourovstore.moviehouse.ui.mode.MhTubeIntroScreen
+import dev.sourovstore.moviehouse.ui.mode.MhTubeShellScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeChannelScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeLocalPlaylistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeMusicAlbumScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeMusicArtistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubePlaylistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
+import dev.sourovstore.moviehouse.ui.mode.ModePickerScreen
 import dev.sourovstore.moviehouse.ui.music.MusicScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Screen
@@ -393,6 +411,27 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         readIntent(intent)
         Settings.init(applicationContext)
+        // The mode system (owner, 2026-12-10): which mode the viewer is inside,
+        // read beside Settings so the picker and the shell agree from the first frame.
+        ModeStore.init(applicationContext)
+        // MH Tube's innertube client (queue step 4): restores the visitor
+        // identity so the mode's calls carry it from the first frame.
+        TubeClient.init(applicationContext)
+        // MH Tube's followed channels (queue step 5, channel screen): the
+        // local Subscribe store, so the button shows the saved state.
+        TubeFollowStore.init(applicationContext)
+        // MH Tube's liked Shorts (queue step 5, Shorts tab): the local
+        // Like store, so the button shows the saved state.
+        TubeLikeStore.init(applicationContext)
+        // MH Tube's watch history (queue step 5, Library screen): the
+        // local history store, so the Library tab shows what was watched.
+        TubeHistoryStore.init(applicationContext)
+        // MH Tube's own playlists (queue step 5, playlist screen): the
+        // local list store, so the Library tab shows the viewer's lists.
+        TubePlaylistStore.init(applicationContext)
+        // MH Tube's settings (queue step 5, settings screen): the mode's
+        // own preferences, so the screens read the saved values.
+        TubeSettingsStore.init(applicationContext)
         // DEBUG-only: the emulator walk relaunches with this extra to
         // photograph the real update dialog (see Updater.seedLatestForDebug).
         // The cycle walk also passes the REAL current release's url, hash
@@ -869,12 +908,140 @@ class MainActivity : FragmentActivity() {
                     Screen.Welcome -> WelcomeScreen(
                         posters = allCards,
                         // অ্যাকাউন্ট ছাড়া ভেতরে ঢোকা যায় না — দুই বোতামই একই পথে যায়
-                        onGetStarted = { replace(if (Account.signedIn) Screen.Shell else Screen.Auth) },
-                        onSignIn = { replace(if (Account.signedIn) Screen.Shell else Screen.Auth) }
+                        // (সাইন-ইন থাকলে mode picker, নইলে সাইন-ইন)।
+                        onGetStarted = { replace(if (Account.signedIn) Screen.ModePicker else Screen.Auth) },
+                        onSignIn = { replace(if (Account.signedIn) Screen.ModePicker else Screen.Auth) }
                     )
 
-                    // সাইন-ইন/সাইন-আপ শেষ — পাসওয়ার্ড ঐ পর্দাতেই বসে গেছে, তাই সোজা ভেতরে।
-                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.Shell) }
+                    // সাইন-ইন/সাইন-আপ শেষ — পাসওয়ার্ড ঐ পর্দাতেই বসে গেছে, তাই mode
+                    // picker-এ; MovieHouse বাছলে সেখান থেকে আজকের home-ই খোলে।
+                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.ModePicker) }
+
+                    // MODE PICKER (owner, 2026-12-10 — Netflix-style, see ui.mode.ModePickerScreen).
+                    // MovieHouse lands exactly on today's Shell, unchanged. MH Tube plays its
+                    // own intro first (queue step 2), then its own home shell (step 3).
+                    // The choice is recorded in ModeStore the moment it is made — step 1
+                    // wired the navigation but never called select, so the persisted mode
+                    // stayed MOVIEHOUSE whatever the picker showed.
+                    Screen.ModePicker -> ModePickerScreen { mode ->
+                        ModeStore.select(mode)
+                        when (mode) {
+                            AppMode.MOVIEHOUSE -> replace(Screen.Shell)
+                            AppMode.MH_TUBE -> replace(Screen.MhTubeIntro)
+                        }
+                    }
+
+                    // MH TUBE INTRO (owner, 2026-12-10 — queue step 2, see ui.mode.MhTubeIntroScreen):
+                    // plays only when entering MH Tube, never while moving inside it. After it,
+                    // the Tube home shell (queue step 3).
+                    Screen.MhTubeIntro -> MhTubeIntroScreen { replace(Screen.MhTubeShell) }
+
+                    // MH TUBE SHELL (owner, 2026-12-10 — queue step 3, see ui.mode.MhTubeShell):
+                    // the mode's own home: Flow's bottom-tab arrangement, empty states until
+                    // the innertube client (step 4) fills the tabs. Back inside the shell
+                    // steps out to the picker; picking MovieHouse there lands on Shell.
+                    // A Home feed row opens the watch page (queue step 5, second screen);
+                    // a channel row opens the channel screen (fourth screen).
+                    Screen.MhTubeShell -> MhTubeShellScreen(
+                        topInset = topInset,
+                        onSwitchMode = { replace(Screen.ModePicker) },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenLocalPlaylist = { id, name -> push(Screen.MhTubeLocalPlaylist(id, name)) },
+                        onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
+                        onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                        onOpenSettings = { push(Screen.MhTubeSettings) },
+                    )
+
+                    // MH TUBE WATCH (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeWatch):
+                    // the player call + related videos on the innertube client, with its
+                    // own small player — NOT the MovieHouse player (PlaybackHost), whose
+                    // design is MovieBox titles only. A related row pushes the next video
+                    // on top; Back walks back through the videos to the shell. The channel
+                    // name opens the channel screen (fourth screen).
+                    is Screen.MhTubeWatch -> TubeWatchScreen(
+                        videoId = cur.videoId,
+                        titleHint = cur.title,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                    )
+
+                    // MH TUBE CHANNEL (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeChannel):
+                    // header + videos on the innertube client, opened from a channel row
+                    // (Home feed, search) or a watch page's channel name. A video row
+                    // pushes the watch page on top; Back returns to where the channel
+                    // was opened from.
+                    is Screen.MhTubeChannel -> TubeChannelScreen(
+                        channelId = cur.channelId,
+                        nameHint = cur.name,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                    )
+
+                    // MH TUBE PLAYLIST (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubePlaylist):
+                    // header + numbered videos on the innertube client, opened from a
+                    // playlist row (Home feed, search). A video row pushes the watch
+                    // page on top; Back returns to where the playlist was opened from.
+                    is Screen.MhTubePlaylist -> TubePlaylistScreen(
+                        playlistId = cur.playlistId,
+                        titleHint = cur.title,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                    )
+
+                    // MH TUBE LOCAL PLAYLIST (owner, 2026-12-10 — queue step 5, see
+                    // ui.mode.MhTubeLocalPlaylist): one of the viewer's own lists,
+                    // on the local store — NOT a YouTube playlist. Opened from
+                    // the Library tab; a video row pushes the watch page on top,
+                    // Back returns to where the list was opened from.
+                    is Screen.MhTubeLocalPlaylist -> TubeLocalPlaylistScreen(
+                        playlistId = cur.playlistId,
+                        nameHint = cur.name,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                    )
+
+                    // MH TUBE MUSIC ARTIST (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeMusicArtist): header + Top songs +
+                    // Albums as WEB_REMIX, opened from an artist name in a
+                    // song row (Music tab, album page). An album card pushes
+                    // the album page on top; Back returns to where the
+                    // artist was opened from.
+                    is Screen.MhTubeMusicArtist -> TubeMusicArtistScreen(
+                        browseId = cur.browseId,
+                        nameHint = cur.name,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                    )
+
+                    // MH TUBE MUSIC ALBUM (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeMusicArtist): header + the songs in
+                    // track order as WEB_REMIX, opened from an album name in
+                    // a song row or an album card on an artist page. The
+                    // artist name pushes the artist page on top; Back
+                    // returns to where the album was opened from.
+                    is Screen.MhTubeMusicAlbum -> TubeMusicAlbumScreen(
+                        browseId = cur.browseId,
+                        titleHint = cur.title,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
+                    )
+
+                    // MH TUBE SETTINGS (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeSettings): the mode's own sectioned
+                    // settings — playback, history & privacy, about — opened
+                    // from the gear in the shell's top bar. Back returns to
+                    // the shell.
+                    Screen.MhTubeSettings -> TubeSettingsScreen(
+                        onBack = { pop() },
+                    )
 
                     // সেটিংস → পাসওয়ার্ড বদলানো (এখানে ফেরার পথ আছে)
                     Screen.SetPassword -> SetPasswordScreen(
@@ -1228,11 +1395,11 @@ class MainActivity : FragmentActivity() {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
                     SetPasswordDialog(
                         onDone = {
-                            /* সাইন-ইনের পথে থাকলে ভেতরে ঢুকিয়ে দাও; অন্যথায় ইউজার
+                            /* সাইন-ইনের পথে থাকলে mode picker-এ ঢুকিয়ে দাও; অন্যথায় ইউজার
                                যেখানে ছিল ঠিক সেখানেই থাকে — পপ-আপ শুধু মিলিয়ে যায়। */
                             if (stack.last() == Screen.Welcome || stack.last() == Screen.Intro ||
                                 stack.last() == Screen.Auth
-                            ) replace(Screen.Shell)
+                            ) replace(Screen.ModePicker)
                         },
                     )
                 }

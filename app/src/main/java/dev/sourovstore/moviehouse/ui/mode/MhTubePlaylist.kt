@@ -1,0 +1,467 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubePlaylistPage
+import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.common.IconClose
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.launch
+
+/**
+ * MH TUBE — PLAYLIST SCREEN (owner, 2026-12-10 — queue step 5, fifth screen)
+ * =============================================================================
+ * One playlist on the step-4 client: the header ([TubeClient.playlist] —
+ * title, owner, video count, cover from the first video's thumbnail) and
+ * its videos, numbered, paged by the browse continuation
+ * ([TubeClient.playlistMore]) as the finger nears the end, de-duplicated
+ * by id. A video row opens the watch page; Back returns to where the
+ * playlist was opened from — a Home feed row or a search row.
+ *
+ * A playlist is NOT a local list: MH Tube signs into no YouTube account,
+ * so there is no "create playlist" here yet — creating and saving
+ * playlists lands with the Library screen, which keeps its own local
+ * lists. The page is kept in [TubePlaylistMemory] so leaving the playlist
+ * and coming back does not reload it or lose the scroll place.
+ */
+@Composable
+fun TubePlaylistScreen(
+    playlistId: String,
+    titleHint: String = "",
+    topInset: Dp,
+    onBack: () -> Unit,
+    onOpenVideo: (videoId: String, title: String) -> Unit,
+) {
+    val restored = TubePlaylistMemory.playlistId == playlistId
+    var page by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.page else null) }
+    var videos by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.videos else emptyList()) }
+    var continuation by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.continuation else null) }
+    var loading by remember(playlistId) { mutableStateOf(false) }
+    var paging by remember(playlistId) { mutableStateOf(false) }
+    var failed by remember(playlistId) { mutableStateOf(if (restored) TubePlaylistMemory.failed else false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun loadPlaylist() {
+        if (loading) return
+        loading = true
+        failed = false
+        val got = TubeClient.playlist(playlistId)
+        if (got != null) {
+            page = got
+            videos = got.videos
+            continuation = got.continuation
+        } else {
+            failed = true
+        }
+        TubePlaylistMemory.put(playlistId, page, videos, continuation, failed)
+        loading = false
+    }
+
+    suspend fun loadMore() {
+        val token = continuation ?: return
+        if (paging || loading || videos.isEmpty()) return
+        paging = true
+        val feed = TubeClient.playlistMore(token)
+        if (feed != null) {
+            // The next page can repeat the last row of the page before it;
+            // drop rows already on screen by their id.
+            val have = videos.map { it.videoId }.toSet()
+            val fresh = feed.items.filterIsInstance<TubeFeedItem.Video>().map { it.video }
+                .filterNot { it.videoId in have }
+            videos = videos + fresh
+            continuation = feed.continuation
+            TubePlaylistMemory.put(playlistId, page, videos, continuation, failed = false)
+        }
+        paging = false
+    }
+
+    LaunchedEffect(playlistId) {
+        if (page == null && !failed) loadPlaylist()
+    }
+
+    // Where the list stood, so leaving the playlist lands back on the same row.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (restored) TubePlaylistMemory.scrollIndex else 0,
+        initialFirstVisibleItemScrollOffset = if (restored) TubePlaylistMemory.scrollOffset else 0,
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        TubePlaylistMemory.scrollIndex = listState.firstVisibleItemIndex
+        TubePlaylistMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+    // One page ahead of the finger.
+    LaunchedEffect(listState, videos.size) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (videos.isNotEmpty() && last >= videos.size - 4) loadMore()
+        }
+    }
+
+    val playlist = page?.playlist
+    val topName = playlist?.title?.takeIf { it.isNotBlank() }
+        ?: titleHint.takeIf { it.isNotBlank() } ?: "Playlist"
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        // Top row: back, then the playlist's name while it loads.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = topInset)
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                IconBack(22.dp, MhTextPrimary)
+            }
+            Text(
+                text = topName,
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        when {
+            loading && page == null -> Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+            }
+            failed && page == null -> Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TubePlaylistError(onRetry = { scope.launch { loadPlaylist() } })
+            }
+            playlist != null -> {
+                // Header: cover (the first video's thumbnail — the header
+                // carries no thumbnail of its own), title, owner, count.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MhCard),
+                    ) {
+                        if (!playlist.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = playlist.thumbnailUrl,
+                                contentDescription = playlist.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (!playlist.videoCountText.isNullOrBlank()) {
+                            Text(
+                                text = playlist.videoCountText.orEmpty(),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.Black.copy(alpha = 0.8f))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = playlist.title,
+                        color = MhTextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val byline = listOfNotNull(
+                        playlist.channelName.takeIf { it.isNotBlank() },
+                        playlist.videoCountText,
+                    ).joinToString(" • ")
+                    if (byline.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(byline, color = MhTextSecondary, fontSize = 13.sp, maxLines = 1)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        videos.isEmpty() -> TubePlaylistNoVideos()
+                        else -> LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(videos, key = { _, it -> it.videoId }) { index, video ->
+                                TubePlaylistVideoRow(index + 1, video) {
+                                    onOpenVideo(video.videoId, video.title)
+                                }
+                            }
+                            if (paging) {
+                                item {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = MhTubeAccent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One numbered row of the playlist: the number, a small thumbnail, title and meta.
+ * Shared with the local playlist screen ([TubeLocalPlaylistScreen]), which
+ * passes [onRemove] so a row's X takes that video out of the local list. */
+@Composable
+internal fun TubePlaylistVideoRow(
+    number: Int,
+    video: TubeVideo,
+    onOpen: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = number.toString(),
+            color = MhTextSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(28.dp),
+        )
+        Box(
+            Modifier
+                .width(120.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhCard),
+        ) {
+            if (!video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (!video.durationText.isNullOrBlank()) {
+                Text(
+                    text = video.durationText.orEmpty(),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = video.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = listOfNotNull(
+                video.channelName.takeIf { it.isNotBlank() },
+                video.viewCountText,
+                video.publishedText,
+            ).joinToString(" • ")
+            if (meta.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    meta,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onRemove != null) {
+            IconButton(onClick = onRemove) {
+                IconClose(20.dp, MhTextSecondary)
+            }
+        }
+    }
+}
+
+/** The playlist call failed (no network, or YouTube did not answer): plain words + Retry. */
+@Composable
+private fun TubePlaylistError(onRetry: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Could not load this playlist",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Check your connection and try again.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** The playlist answered but brought no videos: plain words, no pretence. */
+@Composable
+private fun TubePlaylistNoVideos() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "No videos in this playlist",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "YouTube's answer for this playlist brought no videos.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * What the playlist screen keeps across leaving and coming back — the same
+ * screen-level-memory shape as the Home feed, because this app has no DI
+ * graph and one playlist is open at a time. A different playlist clears it.
+ */
+internal object TubePlaylistMemory {
+    var playlistId: String? = null
+        private set
+    var page: TubePlaylistPage? = null
+        private set
+    var videos: List<TubeVideo> = emptyList()
+        private set
+    var continuation: String? = null
+        private set
+    var failed: Boolean = false
+        private set
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+
+    fun put(
+        playlistId: String,
+        page: TubePlaylistPage?,
+        videos: List<TubeVideo>,
+        continuation: String?,
+        failed: Boolean,
+    ) {
+        this.playlistId = playlistId
+        this.page = page
+        this.videos = videos
+        this.continuation = continuation
+        this.failed = failed
+    }
+}

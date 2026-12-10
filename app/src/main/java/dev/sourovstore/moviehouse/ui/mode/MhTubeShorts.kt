@@ -1,0 +1,603 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import android.content.Intent
+import android.view.SurfaceView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubePlayback
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.ui.common.IconShare
+import dev.sourovstore.moviehouse.ui.common.IconThumbUp
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.launch
+
+/**
+ * MH TUBE — SHORTS TAB (owner, 2026-12-10 — queue step 5, sixth screen)
+ * =============================================================================
+ * The vertical reel, on the step-4 client. There is no Shorts browse feed
+ * to call: Flow's own probe (ExploreDestinations.kt, 2026-09-18) found
+ * FEshorts HTTP 400 on every innertube client, so the reel is seeded from
+ * the home feed's Shorts shelf instead — the [TubeClient] walkers now
+ * unwrap `reelShelfRenderer` (and the newer `shortsLockupViewModel`) out
+ * of the home grid, and this screen pages the home feed's continuation
+ * for more shorts as the finger nears the end. When the home feed runs
+ * out, the reel ends on a plain page that says so; the endless
+ * `reel/reel_watch_sequence` chain is the later refinement, not this step.
+ *
+ * Each page is its own small ExoPlayer (the watch page's pattern), built
+ * for that short and released when the page goes; only the page on screen
+ * plays, and a short loops until the finger moves on. A tap pauses and
+ * resumes; the display stays awake while a short plays. The player call
+ * fills in what the reel item does not carry — the channel name and id —
+ * so the channel row under the title opens the channel screen.
+ *
+ * Like is LOCAL ([TubeLikeStore]): MH Tube signs into no YouTube account,
+ * so there is no YouTube-side like to make, and neither the reel item nor
+ * the player answer carries a like count to show. Share sends the plain
+ * shorts link out through the system share sheet. Comments are NOT here
+ * yet — they land with the watch page's comments work, on the same
+ * plumbing, and no button pretends at them.
+ */
+@Composable
+fun TubeShortsScreen(
+    onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
+) {
+    var shorts by remember { mutableStateOf(TubeShortsMemory.shorts) }
+    var homeToken by remember { mutableStateOf(TubeShortsMemory.homeContinuation) }
+    var loading by remember { mutableStateOf(false) }
+    var paging by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(TubeShortsMemory.failed) }
+    val scope = rememberCoroutineScope()
+
+    /** One home-feed page, keeping only its Shorts and dropping repeats. */
+    suspend fun loadNextPage(): Boolean {
+        val token = homeToken
+        val feed = if (token == null) TubeClient.homeFeed() else TubeClient.homeFeed(token)
+        if (feed == null) return false
+        val have = shorts.map { it.videoId }.toSet()
+        val fresh = feed.items
+            .filterIsInstance<TubeFeedItem.Video>()
+            .map { it.video }
+            .filter { it.isShort && it.videoId !in have }
+        shorts = shorts + fresh
+        homeToken = feed.continuation
+        TubeShortsMemory.put(shorts, homeToken, failed = false)
+        return true
+    }
+
+    suspend fun loadFirst() {
+        if (loading || shorts.isNotEmpty()) return
+        loading = true
+        // The first home page does not always carry a Shorts shelf: keep
+        // paging (bounded) until a short shows up or the feed runs out,
+        // instead of showing an empty reel for a shelf one page down.
+        // The loop starts with no token — the first call is the plain
+        // home feed — and stops the moment the feed's token runs out,
+        // so it never re-asks for the first page.
+        var attempts = 0
+        while (shorts.isEmpty() && attempts < 4) {
+            attempts++
+            if (!loadNextPage()) break
+            if (homeToken == null) break
+        }
+        if (shorts.isEmpty()) failed = true
+        TubeShortsMemory.put(shorts, homeToken, failed)
+        loading = false
+    }
+
+    suspend fun loadMore() {
+        if (paging || loading || shorts.isEmpty()) return
+        if (homeToken == null) return
+        paging = true
+        val before = shorts.size
+        loadNextPage()
+        // A page with no new shorts is not the end of the reel while the
+        // feed still has pages: one more page, then the pager waits for the
+        // next swipe before asking again.
+        if (shorts.size == before && homeToken != null) loadNextPage()
+        paging = false
+    }
+
+    LaunchedEffect(Unit) { loadFirst() }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+            failed -> TubeShortsError(onRetry = { scope.launch { failed = false; loadFirst() } })
+            shorts.isEmpty() -> TubeShortsEmpty()
+            else -> {
+                // One trailing page once the home feed is exhausted, saying
+                // plainly that the reel ends here.
+                val endPage = homeToken == null && !paging
+                val pager = rememberPagerState(
+                    initialPage = TubeShortsMemory.currentIndex
+                        .coerceIn(0, (shorts.size - 1).coerceAtLeast(0)),
+                    pageCount = { shorts.size + if (endPage) 1 else 0 },
+                )
+                LaunchedEffect(pager.currentPage, shorts.size) {
+                    TubeShortsMemory.currentIndex = pager.currentPage
+                    if (pager.currentPage >= shorts.size - 4) loadMore()
+                }
+                // The next short's player call, one page ahead, so the
+                // swipe lands on a short that is ready to play.
+                LaunchedEffect(pager.currentPage, shorts.size) {
+                    val next = shorts.getOrNull(pager.currentPage + 1) ?: return@LaunchedEffect
+                    if (TubeShortsMemory.playback(next.videoId) == null) {
+                        scope.launch {
+                            TubeShortsMemory.cachePlayback(
+                                next.videoId,
+                                TubeClient.player(next.videoId),
+                            )
+                        }
+                    }
+                }
+                VerticalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
+                    if (index < shorts.size) {
+                        TubeShortPage(
+                            video = shorts[index],
+                            isCurrent = index == pager.currentPage,
+                            onOpenChannel = onOpenChannel,
+                        )
+                    } else {
+                        TubeShortsEnd()
+                    }
+                }
+                if (paging) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 24.dp)
+                            .size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One short, full-screen: its own player, its overlay, its rail. */
+@Composable
+private fun TubeShortPage(
+    video: TubeVideo,
+    isCurrent: Boolean,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var playback by remember(video.videoId) {
+        mutableStateOf(TubeShortsMemory.playback(video.videoId))
+    }
+    var loading by remember(video.videoId) { mutableStateOf(playback == null) }
+    var failed by remember(video.videoId) { mutableStateOf(false) }
+    var userPaused by remember(video.videoId) { mutableStateOf(false) }
+
+    suspend fun loadPlayback() {
+        loading = true
+        failed = false
+        val got = TubeClient.player(video.videoId)
+        if (got != null) {
+            playback = got
+            TubeShortsMemory.cachePlayback(video.videoId, got)
+        } else {
+            failed = true
+        }
+        loading = false
+    }
+
+    LaunchedEffect(video.videoId) {
+        if (playback == null) loadPlayback()
+    }
+
+    // This short's own player: built for this video, released when the page
+    // goes. A short loops until the finger moves on — unless the viewer
+    // switched the loop off in the Tube's settings, in which case it stops
+    // at the end. The effect below keeps the mode in step if the setting
+    // changes while this page is alive.
+    val player = remember(video.videoId) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = if (TubeSettingsStore.loopShorts) {
+                Player.REPEAT_MODE_ONE
+            } else {
+                Player.REPEAT_MODE_OFF
+            }
+        }
+    }
+    LaunchedEffect(TubeSettingsStore.loopShorts) {
+        player.repeatMode = if (TubeSettingsStore.loopShorts) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+    }
+    var isPlaying by remember { mutableStateOf(false) }
+    var buffering by remember { mutableStateOf(false) }
+    var playError by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) playError = false
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                playError = true
+                buffering = false
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // A new answer starts the player; leaving the page, or a tap, pauses it.
+    LaunchedEffect(playback) {
+        val pb = playback ?: return@LaunchedEffect
+        val source = tubeMediaSource(pb, null) ?: run {
+            playError = true
+            return@LaunchedEffect
+        }
+        playError = false
+        player.setMediaSource(source)
+        player.prepare()
+        player.playWhenReady = isCurrent && !userPaused
+    }
+    LaunchedEffect(isCurrent, userPaused) {
+        player.playWhenReady = isCurrent && !userPaused && playback != null
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // A tap pauses and resumes, with no ripple over the picture.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { if (!loading && !failed && !playError) userPaused = !userPaused },
+    ) {
+        if (isCurrent) {
+            AndroidView(
+                factory = { ctx -> SurfaceView(ctx) },
+                update = { sv ->
+                    player.setVideoSurfaceView(sv)
+                    player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                    sv.keepScreenOn = isPlaying
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (!video.thumbnailUrl.isNullOrBlank()) {
+            // The page beside the one on screen: its poster, not a player.
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (buffering && !playError && isCurrent) {
+            CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(36.dp),
+            )
+        }
+        if (playError || failed) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+            ) {
+                Text(
+                    text = "This Short could not be played",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { scope.launch { loadPlayback() } },
+                    colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+                ) {
+                    Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else if (!isPlaying && !loading && isCurrent) {
+            // Paused by a tap: the big play mark in the middle.
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable { userPaused = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+
+        // The overlay: title and channel bottom-left, the rail bottom-right.
+        // The rail buttons sit above the page tap, so their taps never
+        // pause the short.
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(Modifier.weight(1f)) {
+                val pb = playback
+                Text(
+                    text = (pb?.title ?: video.title).ifBlank { "Short" },
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                val channelId = pb?.channelId
+                val channelName = pb?.channelName?.takeIf { it.isNotBlank() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!channelId.isNullOrBlank() && channelName != null) {
+                        Text(
+                            text = channelName,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clickable { onOpenChannel(channelId, channelName) },
+                        )
+                    }
+                    val views = video.viewCountText
+                    if (!views.isNullOrBlank()) {
+                        if (channelName != null) {
+                            Text(
+                                text = " • ",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Text(
+                            text = views,
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val liked = TubeLikeStore.isLiked(video.videoId)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable {
+                        TubeLikeStore.toggle(video.videoId, video.title, video.thumbnailUrl)
+                    },
+                ) {
+                    IconThumbUp(
+                        size = 26.dp,
+                        tint = if (liked) MhTubeAccent else Color.White,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (liked) "Liked" else "Like",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                "https://www.youtube.com/shorts/${video.videoId}",
+                            )
+                        }
+                        context.startActivity(
+                            Intent.createChooser(share, "Share short"),
+                        )
+                    },
+                ) {
+                    IconShare(size = 26.dp, tint = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Share",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The reel's last page, once the home feed is exhausted: plain words. */
+@Composable
+private fun TubeShortsEnd() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MhBg)
+            .padding(horizontal = 32.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = "No more Shorts in this feed",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "The home feed has no more Shorts to show right now.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The first load failed (no network, or YouTube did not answer): plain words + Retry. */
+@Composable
+private fun TubeShortsError(onRetry: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Could not load Shorts",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Check your connection and try again.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** The feed answered but brought no Shorts: plain words, no pretence. */
+@Composable
+private fun TubeShortsEmpty() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "No Shorts in the feed",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "YouTube answered, but the home feed came back with no Shorts.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+    }
+}
+
+/**
+ * What the Shorts tab keeps across a tab switch or a trip out of the mode —
+ * the same screen-level-memory shape as the Home feed, because this app has
+ * no DI graph and one Shorts reel. The player answers are cached beside the
+ * reel so swiping back to a short does not ask YouTube again.
+ */
+internal object TubeShortsMemory {
+    var shorts: List<TubeVideo> = emptyList()
+        private set
+    var homeContinuation: String? = null
+        private set
+    var failed: Boolean = false
+        private set
+    var currentIndex: Int = 0
+
+    private val playbacks = mutableMapOf<String, TubePlayback>()
+
+    fun playback(videoId: String): TubePlayback? = playbacks[videoId]
+
+    fun cachePlayback(videoId: String, playback: TubePlayback?) {
+        if (playback != null) playbacks[videoId] = playback
+    }
+
+    fun put(shorts: List<TubeVideo>, homeContinuation: String?, failed: Boolean) {
+        this.shorts = shorts
+        this.homeContinuation = homeContinuation
+        this.failed = failed
+    }
+}

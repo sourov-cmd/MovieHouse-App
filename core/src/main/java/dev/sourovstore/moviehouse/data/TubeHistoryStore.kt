@@ -1,0 +1,125 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * MH TUBE — WATCH HISTORY (owner, 2026-12-10 — queue step 5, Library screen)
+ * =============================================================================
+ * The videos the viewer opened on the watch page, newest first — a LOCAL
+ * history, in the same SharedPreferences + Compose-state style as
+ * [TubeFollowStore]: MH Tube signs into no YouTube account, so there is no
+ * YouTube-side history to read or write. The watch page records a video the
+ * moment its player answer arrives (title, channel and poster from that
+ * answer), so a row opens again even though the feed that showed it is
+ * gone; a video opened twice moves to the front instead of appearing twice.
+ * The list is capped at [MAX] entries — history is a recent list, not an
+ * archive. Shorts are NOT recorded here: the reel plays one short after
+ * another without opening the watch page, and recording every swipe would
+ * flood the list; that stays a deliberate gap until the reel records a
+ * short only after it has actually been watched for a while.
+ *
+ * One stored entry is five fields joined by [SEP] (a separator no title,
+ * channel name or URL carries): id, title, channel, poster URL, watched-at
+ * epoch millis. The entries are the [history] state, so the Library tab
+ * recomposes the moment a video is watched, removed or cleared.
+ */
+data class TubeHistoryEntry(
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    val thumbnailUrl: String?,
+    val watchedAt: Long,
+) {
+    /** As a feed video, so the Library's rows can reuse the feed's row shape. */
+    fun toVideo(watchedText: String): TubeVideo = TubeVideo(
+        videoId = videoId,
+        title = title,
+        channelName = channelName,
+        channelId = null,
+        thumbnailUrl = thumbnailUrl,
+        durationText = null,
+        viewCountText = null,
+        publishedText = watchedText,
+    )
+}
+
+object TubeHistoryStore {
+    private lateinit var sp: SharedPreferences
+
+    /** The history, newest first, as Compose state. */
+    var history: List<TubeHistoryEntry> by mutableStateOf(emptyList())
+        private set
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        history = read()
+    }
+
+    /** Records a watched video at the front; an old entry for it moves, not duplicates. */
+    fun record(videoId: String, title: String, channelName: String, thumbnailUrl: String?) {
+        if (videoId.isBlank()) return
+        val entry = TubeHistoryEntry(
+            videoId = videoId,
+            title = title.ifBlank { "Untitled video" },
+            channelName = channelName,
+            thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() },
+            watchedAt = System.currentTimeMillis(),
+        )
+        history = (listOf(entry) + history.filterNot { it.videoId == videoId })
+            .take(MAX)
+        persist()
+    }
+
+    /** Removes one video from the history. */
+    fun remove(videoId: String) {
+        if (history.none { it.videoId == videoId }) return
+        history = history.filterNot { it.videoId == videoId }
+        persist()
+    }
+
+    /** Clears the whole history. */
+    fun clear() {
+        if (history.isEmpty()) return
+        history = emptyList()
+        persist()
+    }
+
+    private fun read(): List<TubeHistoryEntry> =
+        sp.getStringSet(K_ENTRIES, emptySet()).orEmpty()
+            .mapNotNull { decode(it) }
+            .sortedByDescending { it.watchedAt }
+            .take(MAX)
+
+    private fun persist() {
+        if (::sp.isInitialized) {
+            sp.edit().putStringSet(K_ENTRIES, history.map { encode(it) }.toSet()).apply()
+        }
+    }
+
+    private fun encode(e: TubeHistoryEntry): String =
+        listOf(e.videoId, e.title, e.channelName, e.thumbnailUrl ?: "", e.watchedAt.toString())
+            .joinToString(SEP)
+
+    private fun decode(raw: String): TubeHistoryEntry? {
+        val parts = raw.split(SEP)
+        if (parts.size != 5) return null
+        val at = parts[4].toLongOrNull() ?: return null
+        return TubeHistoryEntry(
+            videoId = parts[0],
+            title = parts[1],
+            channelName = parts[2],
+            thumbnailUrl = parts[3].takeIf { it.isNotBlank() },
+            watchedAt = at,
+        )
+    }
+
+    private const val PREF = "mh_tube_history"
+    private const val K_ENTRIES = "history_entries"
+    private const val MAX = 100
+    /** A separator no title, channel name or URL carries, between the fields of one entry. */
+    private const val SEP = "\u0001"
+}

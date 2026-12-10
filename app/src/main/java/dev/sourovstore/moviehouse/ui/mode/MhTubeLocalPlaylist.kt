@@ -1,0 +1,448 @@
+package dev.sourovstore.moviehouse.ui.mode
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.ui.common.IconBack
+import dev.sourovstore.moviehouse.ui.common.IconCheck
+import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
+import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
+import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+
+/**
+ * MH TUBE — LOCAL PLAYLISTS (owner, 2026-12-10 — queue step 5, playlist screen)
+ * =============================================================================
+ * The viewer's own lists, on [TubePlaylistStore] — NOT YouTube playlists:
+ * MH Tube signs into no YouTube account, so there is no YouTube-side list
+ * to create or save into. Three pieces in this file:
+ *
+ * - [TubeSaveSheet]: the watch page's Save action. Every local list with a
+ *   check where this video already sits; a tap adds or removes it. Below,
+ *   a name field + Create makes a new list and saves the video into it.
+ * - [TubeCreatePlaylistDialog]: the same create, from the Library tab —
+ *   a plain dialog with a name field, no video attached.
+ * - [TubeLocalPlaylistScreen]: one local list opened from the Library tab —
+ *   its videos numbered in the order they were added (the remote playlist
+ *   row, [TubePlaylistVideoRow]), an X on a row removes that video, and
+ *   "Delete playlist" removes the list itself (the videos stay watchable).
+ *
+ * The rows come from the store's Compose state, so saving on the watch
+ * page shows in the Library tab without a reload. The scroll place is
+ * kept in [TubeLocalPlaylistMemory], the Home feed's shape.
+ */
+@Composable
+fun TubeSaveSheet(
+    video: TubeVideo,
+    onDismiss: () -> Unit,
+) {
+    val lists = TubePlaylistStore.playlists
+    var name by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MhCard)
+                .padding(vertical = 8.dp),
+        ) {
+            Text(
+                text = "Save to playlist",
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            if (lists.isEmpty()) {
+                Text(
+                    text = "No playlists yet — create one below.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            } else {
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                ) {
+                    items(lists, key = { it.playlistId }) { list ->
+                        val inList = TubePlaylistStore.contains(list.playlistId, video.videoId)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (inList) TubePlaylistStore.remove(list.playlistId, video.videoId)
+                                    else TubePlaylistStore.add(list.playlistId, video)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = list.name,
+                                    color = MhTextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${TubePlaylistStore.videoCount(list.playlistId)} videos",
+                                    color = MhTextSecondary,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            if (inList) IconCheck(20.dp, MhTubeAccent)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            if (TubePlaylistStore.isFull()) {
+                Text(
+                    text = "You have 50 playlists — delete one to make a new list.",
+                    color = MhTextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            TubeNewPlaylistRow(
+                name = name,
+                onNameChange = { name = it },
+                canCreate = !TubePlaylistStore.isFull(),
+                onCreate = {
+                    val made = TubePlaylistStore.create(name)
+                    if (made != null) {
+                        TubePlaylistStore.add(made.playlistId, video)
+                        name = ""
+                    }
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** A name field + Create button, shared by the Save sheet and the Library dialog. */
+@Composable
+private fun TubeNewPlaylistRow(
+    name: String,
+    onNameChange: (String) -> Unit,
+    canCreate: Boolean = true,
+    onCreate: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MhBg)
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (name.isEmpty()) {
+                Text(
+                    text = "New playlist name",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = name,
+                onValueChange = onNameChange,
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                cursorBrush = SolidColor(MhTubeAccent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onCreate() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onCreate,
+            enabled = name.isNotBlank() && canCreate,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Create", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Create a list from the Library tab — no video attached, just the name. */
+@Composable
+fun TubeCreatePlaylistDialog(onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MhCard,
+        title = { Text("New playlist", color = MhTextPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                if (TubePlaylistStore.isFull()) {
+                    Text(
+                        text = "You have 50 playlists — delete one to make a new list.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                }
+                TubeNewPlaylistRow(
+                    name = name,
+                    onNameChange = { name = it },
+                    canCreate = !TubePlaylistStore.isFull(),
+                    onCreate = {
+                        if (TubePlaylistStore.create(name) != null) onDismiss()
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = MhTubeAccent, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
+
+@Composable
+fun TubeLocalPlaylistScreen(
+    playlistId: String,
+    nameHint: String = "",
+    topInset: Dp,
+    onBack: () -> Unit,
+    onOpenVideo: (videoId: String, title: String) -> Unit,
+) {
+    val list = TubePlaylistStore.playlistOf(playlistId)
+    val videos = TubePlaylistStore.videosOf(playlistId)
+    val name = list?.name?.takeIf { it.isNotBlank() }
+        ?: nameHint.takeIf { it.isNotBlank() } ?: "Playlist"
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = MhCard,
+            title = { Text("Delete this playlist?", color = MhTextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "The list goes away; the videos stay watchable in your history.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    TubePlaylistStore.delete(playlistId)
+                    confirmDelete = false
+                    onBack()
+                }) {
+                    Text("Delete", color = MhRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("Cancel", color = MhTextPrimary)
+                }
+            },
+        )
+    }
+
+    // Where the list stood, so leaving the playlist lands back on the same row.
+    // A different list starts at the top and replaces the remembered one.
+    val restored = TubeLocalPlaylistMemory.playlistId == playlistId
+    LaunchedEffect(playlistId) {
+        if (TubeLocalPlaylistMemory.playlistId != playlistId) {
+            TubeLocalPlaylistMemory.scrollIndex = 0
+            TubeLocalPlaylistMemory.scrollOffset = 0
+            TubeLocalPlaylistMemory.put(playlistId)
+        }
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (restored) TubeLocalPlaylistMemory.scrollIndex else 0,
+        initialFirstVisibleItemScrollOffset = if (restored) TubeLocalPlaylistMemory.scrollOffset else 0,
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        TubeLocalPlaylistMemory.scrollIndex = listState.firstVisibleItemIndex
+        TubeLocalPlaylistMemory.scrollOffset = listState.firstVisibleItemScrollOffset
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
+        // Top row: back, then the list's name.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = topInset)
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                IconBack(22.dp, MhTextPrimary)
+            }
+            Text(
+                text = name,
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (list != null) {
+                Text(
+                    text = "Delete playlist",
+                    color = MhRed,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clickable { confirmDelete = true }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        Text(
+            text = "${videos.size} videos",
+            color = MhTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                list == null -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                ) {
+                    Text(
+                        text = "This playlist is gone",
+                        color = MhTextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "It was deleted — the videos are still in your history.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                videos.isEmpty() -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                ) {
+                    Text(
+                        text = "No videos in this playlist yet",
+                        color = MhTextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Save videos from the watch page and they will appear here.",
+                        color = MhTextSecondary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(videos, key = { _, it -> it.videoId }) { index, video ->
+                        TubePlaylistVideoRow(
+                            number = index + 1,
+                            video = video,
+                            onOpen = { onOpenVideo(video.videoId, video.title) },
+                            onRemove = { TubePlaylistStore.remove(playlistId, video.videoId) },
+                        )
+                    }
+                    item { Spacer(Modifier.height(8.dp)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * What the local playlist screen keeps across leaving and coming back —
+ * the same screen-level-memory shape as the Home feed, because this app
+ * has no DI graph and one local playlist is open at a time. A different
+ * list clears it; the rows themselves come from the store's state.
+ */
+internal object TubeLocalPlaylistMemory {
+    var playlistId: String? = null
+        private set
+    var scrollIndex: Int = 0
+    var scrollOffset: Int = 0
+
+    fun put(playlistId: String) {
+        this.playlistId = playlistId
+    }
+}

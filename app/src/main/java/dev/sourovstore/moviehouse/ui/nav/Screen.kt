@@ -34,6 +34,97 @@ internal sealed interface Screen {
         override val requiresSession = false
     }
 
+    /**
+     * The mode picker (owner, 2026-12-10 — Netflix-style, see ui.mode.ModePickerScreen):
+     * shown after a fresh sign-in, before the shell. It needs a session, so a
+     * sign-out collapses it back to Auth like every other inside screen.
+     */
+    data object ModePicker : Screen
+
+    /**
+     * The MH Tube intro (owner, 2026-12-10 — queue step 2, see ui.mode.MhTubeIntroScreen):
+     * plays only when entering MH Tube, right after the picker, before the Tube
+     * home. It needs a session, so a sign-out collapses it back to Auth like
+     * every other inside screen.
+     */
+    data object MhTubeIntro : Screen
+
+    /**
+     * The MH Tube home (owner, 2026-12-10 — queue step 3, see ui.mode.MhTubeShell):
+     * its own scaffold and bottom navigation in Flow's arrangement, with empty
+     * states until the innertube client (step 4) fills the tabs. It needs a
+     * session, so a sign-out collapses it back to Auth like every other inside
+     * screen. The intro lands here; the picker never lands here directly.
+     */
+    data object MhTubeShell : Screen
+
+    /**
+     * One MH Tube video playing (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeWatch): the player call + related videos, on the
+     * innertube client. It needs a session, so a sign-out collapses it back
+     * to Auth like every other inside screen. Opened from a Home feed row or
+     * from a related row; Back walks back through the videos to the shell.
+     */
+    data class MhTubeWatch(val videoId: String, val title: String = "") : Screen
+
+    /**
+     * One MH Tube channel (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeChannel): header + videos, on the innertube client.
+     * It needs a session, so a sign-out collapses it back to Auth like
+     * every other inside screen. Opened from a channel row (Home feed,
+     * search) or a watch page's channel name; Back returns to where it
+     * came from.
+     */
+    data class MhTubeChannel(val channelId: String, val name: String = "") : Screen
+
+    /**
+     * One MH Tube playlist (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubePlaylist): header + numbered videos, on the innertube
+     * client. It needs a session, so a sign-out collapses it back to Auth
+     * like every other inside screen. Opened from a playlist row (Home
+     * feed, search); Back returns to where it came from.
+     */
+    data class MhTubePlaylist(val playlistId: String, val title: String = "") : Screen
+
+    /**
+     * One of the viewer's own local playlists (owner, 2026-12-10 — queue
+     * step 5, see ui.mode.MhTubeLocalPlaylist): the saved videos, numbered
+     * in the order they were added, on the local store — NOT a YouTube
+     * playlist. It needs a session, so a sign-out collapses it back to
+     * Auth like every other inside screen. Opened from the Library tab;
+     * Back returns to where it came from.
+     */
+    data class MhTubeLocalPlaylist(val playlistId: String, val name: String = "") : Screen
+
+    /**
+     * One MH Tube music artist (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeMusicArtist): header + Top songs + Albums, on the
+     * innertube client as WEB_REMIX. It needs a session, so a sign-out
+     * collapses it back to Auth like every other inside screen. Opened
+     * from an artist name in a song row (Music tab, album page); Back
+     * returns to where it came from.
+     */
+    data class MhTubeMusicArtist(val browseId: String, val name: String = "") : Screen
+
+    /**
+     * One MH Tube music album (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeMusicArtist): header + the songs in track order, on
+     * the innertube client as WEB_REMIX. It needs a session, so a sign-out
+     * collapses it back to Auth like every other inside screen. Opened
+     * from an album name in a song row or an album card on an artist page;
+     * Back returns to where it came from.
+     */
+    data class MhTubeMusicAlbum(val browseId: String, val title: String = "") : Screen
+
+    /**
+     * MH Tube's settings (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeSettings): the mode's own sectioned settings — playback,
+     * history & privacy, about. It needs a session, so a sign-out collapses
+     * it back to Auth like every other inside screen. Opened from the gear
+     * in the shell's top bar; Back returns to the shell.
+     */
+    data object MhTubeSettings : Screen
+
     /** নতুন কী আছে + সাপোর্ট লিংক। লগইনের আগেও দেখা যায়, ভেতরে কিছুই ফাঁস হয় না। */
     data object WhatsNewPage : Screen {
         override val requiresSession = false
@@ -133,6 +224,10 @@ internal sealed interface Screen {
                 LiveHub, LiveWatch("pro/x.txt", "A vs B", "Cricket"),
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
+                ModePicker, MhTubeIntro, MhTubeShell, MhTubeWatch("abc123"), MhTubeChannel("UCxxxx"),
+                MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
+                MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
+                MhTubeSettings,
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */
@@ -172,6 +267,12 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.Legal -> "legal:${s.page.name}"
     is Screen.LibraryBrowse -> "lib:${s.ott}"
     is Screen.LiveWatch -> "livewatch:${s.links}"
+    is Screen.MhTubeWatch -> "tubewatch:${s.videoId}"
+    is Screen.MhTubeChannel -> "tubechannel:${s.channelId}"
+    is Screen.MhTubePlaylist -> "tubeplaylist:${s.playlistId}"
+    is Screen.MhTubeLocalPlaylist -> "tubelocalplaylist:${s.playlistId}"
+    is Screen.MhTubeMusicArtist -> "tubemusicartist:${s.browseId}"
+    is Screen.MhTubeMusicAlbum -> "tubemusicalbum:${s.browseId}"
     else -> s::class.simpleName ?: "screen"
 }
 
