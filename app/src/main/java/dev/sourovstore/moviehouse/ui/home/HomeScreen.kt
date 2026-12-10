@@ -316,9 +316,14 @@ private fun TopBar(
             Spacer(Modifier.weight(1f))
             Box(Modifier.clickable { onSearch() }.padding(8.dp)) { IconSearch(21.dp, Color.White) }
             Box(Modifier.clickable { onNotifications() }.padding(8.dp)) { IconBell(21.dp, Color.White) }
+            // The avatar wears the active profile's colour (owner, 2026-12-10):
+            // one tap opens the My Space door at the profiles, Netflix-style.
             Box(
                 Modifier.padding(start = 4.dp).size(25.dp).clip(RoundedCornerShape(4.dp))
-                    .background(MhRed).clickable { onProfile() },
+                    .background(
+                        ProfileStore.active?.let { Color(it.colourArgb) } ?: MhRed,
+                    )
+                    .clickable { onProfile() },
                 contentAlignment = Alignment.Center
             ) { IconProfile(16.dp, Color.White, filled = true) }
         }

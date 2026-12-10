@@ -552,6 +552,8 @@ class MainActivity : FragmentActivity() {
                 // (land back on its contents after a profile entry) or after sign-in
                 // (land on Home, Netflix-style).
                 var mySpaceFromTab by remember { mutableStateOf(false) }
+                // The home avatar opens the door straight at the profiles.
+                var doorAtProfiles by remember { mutableStateOf(false) }
 
                 // Which tab Clips was opened FROM, or null when it was opened by its own tab in
                 // the bottom bar. A short shelf on the home page sets this to Home, so Back returns
@@ -953,9 +955,13 @@ class MainActivity : FragmentActivity() {
                     // intro in full, then the shell under that profile. MH Tube plays its own
                     // intro, then its home. Back walks out the way it came in.
                     Screen.MySpace -> MySpaceScreen(
-                        onBack = { if (stack.size > 1) pop() else replace(Screen.Shell) },
-                        onEnterTube = { replace(Screen.MhTubeIntro) },
-                        onEnterProfile = { replace(Screen.ProfileIntro) },
+                        onBack = {
+                            doorAtProfiles = false
+                            if (stack.size > 1) pop() else replace(Screen.Shell)
+                        },
+                        onEnterTube = { doorAtProfiles = false; replace(Screen.MhTubeIntro) },
+                        onEnterProfile = { doorAtProfiles = false; replace(Screen.ProfileIntro) },
+                        startAtProfiles = doorAtProfiles,
                     )
 
                     // A PROFILE'S OWN INTRO (owner, 2026-12-10): the MovieHouse ident in
@@ -1220,7 +1226,12 @@ class MainActivity : FragmentActivity() {
                                 onOpen = { c -> warm(c); push(Screen.Detail(c.type, c.id, if (c.isMovieBox) c else null)) },
                                 onSearch = { tab = Tab.SEARCH },
                                 onNotifications = { push(Screen.Notifications) },
-                                onProfile = { tab = Tab.PROFILE },
+                                onProfile = {
+                                    // Quick-switch: the door, straight at the profiles.
+                                    doorAtProfiles = true
+                                    mySpaceFromTab = false
+                                    push(Screen.MySpace)
+                                },
                                 onScrolling = { scrolling = it },
                                 // A SHORT SHELF OPENS CLIPS, AND BACK COMES STRAIGHT BACK
                                 // (owner, 2026-09-20). *“ট্যাপ করলে Clips খুলবে, Back করলে ঠিক

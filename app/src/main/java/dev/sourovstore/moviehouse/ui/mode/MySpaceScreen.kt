@@ -153,8 +153,11 @@ fun MySpaceScreen(
     onBack: () -> Unit,
     onEnterTube: () -> Unit,
     onEnterProfile: (MhProfile) -> Unit,
+    startAtProfiles: Boolean = false,
 ) {
-    var step by remember { mutableStateOf(MySpaceStep.MODES) }
+    var step by remember {
+        mutableStateOf(if (startAtProfiles) MySpaceStep.PROFILES else MySpaceStep.MODES)
+    }
     var manage by remember { mutableStateOf(false) }
     var pinPurpose by remember { mutableStateOf<PinPurpose?>(null) }
     var editing by remember { mutableStateOf<MhProfile?>(null) }
