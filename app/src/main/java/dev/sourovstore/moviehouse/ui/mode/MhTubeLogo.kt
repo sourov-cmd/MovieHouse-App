@@ -6,8 +6,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 /**
  * MH Tube's accent: the MovieHouse brand red (owner, 2026-12-10 — brand
@@ -17,14 +19,11 @@ import androidx.compose.ui.graphics.Path
 val MhTubeAccent = Color(0xFFE50914)
 
 /**
- * THE MH TUBE LOGO MARK (owner, 2026-12-10 — design note step 3)
- * =============================================================================
- * A rounded screen with a play triangle, drawn — no artwork file. This is the
- * mode's ONE identity: the picker tile and the intro both draw this same mark,
- * so the logo the owner approves (or replaces) changes in exactly one place.
- *
- * PLACEHOLDER until the owner approves final artwork: approved artwork replaces
- * this drawing without touching the picker or intro mechanics.
+ * THE MH TUBE LOGO (owner, 2026-12-10 — a professional mark, also the
+ * mode's intro ident): a deep-red gradient screen with a lit top edge, a
+ * soft gloss sweep and the white play triangle seated with its own shadow.
+ * One drawing, used by the My Space tile, the intro and the Tube shell, so
+ * the identity is the same everywhere it appears.
  */
 @Composable
 fun MhTubeLogoMark(
@@ -34,21 +33,72 @@ fun MhTubeLogoMark(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
+        val screenW = w * 0.92f
+        val screenH = h * 0.70f
+        val left = (w - screenW) / 2f
+        val top = (h - screenH) / 2f
+        val corner = CornerRadius(screenH * 0.30f, screenH * 0.30f)
+
+        // Soft shadow under the screen.
         drawRoundRect(
-            color = accent,
-            size = Size(w, h * 0.78f),
-            topLeft = Offset(0f, h * 0.11f),
-            cornerRadius = CornerRadius(14f, 14f),
+            color = Color.Black.copy(alpha = 0.45f),
+            topLeft = Offset(left, top + screenH * 0.07f),
+            size = Size(screenW, screenH),
+            cornerRadius = corner,
         )
-        val cx = w / 2f
-        val cy = h / 2f
-        val r = h * 0.16f
-        val path = Path().apply {
-            moveTo(cx - r * 0.7f, cy - r)
-            lineTo(cx - r * 0.7f, cy + r)
-            lineTo(cx + r, cy)
+        // The screen: brand-red gradient, lit from the top-left.
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFFF2E3B),
+                    accent,
+                    Color(0xFF8F040D),
+                ),
+                start = Offset(left, top),
+                end = Offset(left + screenW, top + screenH),
+            ),
+            topLeft = Offset(left, top),
+            size = Size(screenW, screenH),
+            cornerRadius = corner,
+        )
+        // Gloss sweep across the upper half.
+        val gloss = Path().apply {
+            moveTo(left, top + screenH * 0.34f)
+            quadraticBezierTo(
+                left + screenW * 0.5f, top - screenH * 0.10f,
+                left + screenW, top + screenH * 0.30f,
+            )
+            lineTo(left + screenW, top)
+            lineTo(left, top)
             close()
         }
-        drawPath(path, Color.White)
+        drawPath(gloss, color = Color.White.copy(alpha = 0.16f))
+        // Lit top edge.
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.35f),
+            topLeft = Offset(left, top),
+            size = Size(screenW, screenH),
+            cornerRadius = corner,
+            style = Stroke(width = h * 0.012f),
+        )
+        // The play triangle, with its own soft shadow.
+        val cx = w / 2f
+        val cy = h / 2f
+        val triH = screenH * 0.44f
+        val triW = triH * 0.82f
+        val shadow = Path().apply {
+            moveTo(cx - triW * 0.38f, cy - triH / 2f + h * 0.018f)
+            lineTo(cx - triW * 0.38f, cy + triH / 2f + h * 0.018f)
+            lineTo(cx + triW * 0.62f, cy + h * 0.018f)
+            close()
+        }
+        drawPath(shadow, color = Color.Black.copy(alpha = 0.35f))
+        val tri = Path().apply {
+            moveTo(cx - triW * 0.38f, cy - triH / 2f)
+            lineTo(cx - triW * 0.38f, cy + triH / 2f)
+            lineTo(cx + triW * 0.62f, cy)
+            close()
+        }
+        drawPath(tri, color = Color.White)
     }
 }

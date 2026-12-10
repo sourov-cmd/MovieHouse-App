@@ -95,7 +95,7 @@ suspend fun mbFill(rail: MovieBoxClient.Rail, page: Int, have: Set<String>): Pai
 @Composable
 fun MovieBoxHomeRail(rail: MovieBoxClient.Rail, onOpen: (Card) -> Unit) {
     var cards by remember(rail.id) { mutableStateOf(MbMemory.homeCards(rail.id)) }
-    LaunchedEffect(rail.id, Settings.familyMode) {
+    LaunchedEffect(rail.id, Settings.familyModeEffective) {
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = runCatching { MovieBoxClient.cataloguePage(rail, 1) }.getOrNull() ?: return@LaunchedEffect
         // Which kinds this shelf may draw. This line is the fix for a bug the recipe
@@ -286,7 +286,7 @@ fun MovieBoxGrid(
         loading = false
     }
 
-    LaunchedEffect(key, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(key, Settings.familyModeEffective) { if (cards.isEmpty()) loadNext() }
     // What the grid draws: the loaded titles, in the order the chip row asks for.
     val shown = remember(cards, order) { MbShelfOrder.sortOf(cards, order) }
 

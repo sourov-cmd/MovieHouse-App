@@ -304,7 +304,7 @@ private fun MbHomePage(
     val gridState = rememberLazyListState()
     val active = if (openRail == null) listState else gridState
     LaunchedEffect(active.isScrollInProgress) { onScrolling(active.isScrollInProgress) }
-    LaunchedEffect(Settings.familyMode) { MbMemory.syncFamilyMode(Settings.familyMode) }
+    LaunchedEffect(Settings.familyModeEffective) { MbMemory.syncFamilyMode(Settings.familyModeEffective) }
 
     Box(Modifier.fillMaxSize().background(MhBg)) {
         val rail = openRail
@@ -773,7 +773,7 @@ private fun ClipsShelfRow(
         mutableStateOf(MbMemory.cardsOf(shelf.id).ifEmpty { MbMemory.homeCards(shelf.id) })
     }
     var more by remember(shelf.id) { mutableStateOf(MbMemory.moreOf(shelf.id)) }
-    LaunchedEffect(shelf.id, Settings.familyMode) {
+    LaunchedEffect(shelf.id, Settings.familyModeEffective) {
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = keepAsking("clips:" + shelf.id) { MovieBoxClient.cataloguePage(shelf, 1) }
             ?: return@LaunchedEffect
@@ -1015,7 +1015,7 @@ private fun MbHero(
     onOpen: (Card) -> Unit,
 ) {
     var cards by remember(rail.id) { mutableStateOf(MbMemory.homeCards(rail.id)) }
-    LaunchedEffect(rail.id, Settings.familyMode) {
+    LaunchedEffect(rail.id, Settings.familyModeEffective) {
         if (cards.isNotEmpty()) return@LaunchedEffect
         val got = keepAsking("hero:" + rail.id) { MovieBoxClient.cataloguePage(rail, 1) }
             ?: return@LaunchedEffect
@@ -1226,7 +1226,7 @@ private fun MbRail(
         loading = false
     }
 
-    LaunchedEffect(rail.id, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(rail.id, Settings.familyModeEffective) { if (cards.isEmpty()) loadNext() }
     // One unhurried retry per failure: long enough for their host rotation to move on,
     // short enough that a viewer holding at the end of the shelf sees it fill.
     LaunchedEffect(rail.id, failedAt) {
@@ -1403,7 +1403,7 @@ private fun LibCategoryShelf(
         }
         loading = false
     }
-    LaunchedEffect(key, Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(key, Settings.familyModeEffective) { if (cards.isEmpty()) loadNext() }
     LaunchedEffect(key) {
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (more && !loading && last >= cards.size - 5) loadNext() }

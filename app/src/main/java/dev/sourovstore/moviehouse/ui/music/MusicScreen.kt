@@ -89,7 +89,7 @@ private fun MusicGrid(topInset: Dp, bottomInset: Dp, onOpen: (Card) -> Unit) {
         loading = false
     }
 
-    LaunchedEffect(Settings.familyMode) { if (cards.isEmpty()) loadNext() }
+    LaunchedEffect(Settings.familyModeEffective) { if (cards.isEmpty()) loadNext() }
 
     Box(Modifier.fillMaxSize().background(MhBg)) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {

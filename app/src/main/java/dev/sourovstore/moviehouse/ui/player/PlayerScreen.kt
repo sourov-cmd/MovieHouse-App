@@ -872,7 +872,7 @@ fun PlayerScreen(
                 // a search made before the switch was turned on, or from a handoff. The
                 // certificate travels with the play answer, so it is checked here too, and
                 // this check is the one nothing can walk around.
-                if (Settings.familyMode && it.mature) {
+                if (Settings.familyModeEffective && it.mature) {
                     failed = true
                     status = "This title is rated " + (it.certification ?: "adult") +
                         ".\nFamily Mode is on, so it will not play."

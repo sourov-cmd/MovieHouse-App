@@ -68,7 +68,7 @@ fun SettingsScreen(
             var asking by remember { mutableStateOf(false) }
             AdultOnHomeRow(
                 value = Settings.adultConsent,
-                blockedByFamilyMode = Settings.familyMode,
+                blockedByFamilyMode = Settings.familyModeEffective,
                 onChange = { want ->
                     if (!want) Settings.updateAdultConsent(false)
                     else if (Settings.adultAgeConfirmed) Settings.updateAdultConsent(true)

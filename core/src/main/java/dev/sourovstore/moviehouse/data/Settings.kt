@@ -187,6 +187,15 @@ object Settings {
     var familyMode by mutableStateOf(false); private set
 
     /**
+     * What the catalogue actually obeys: the viewer's own family-mode
+     * switch, OR the Kids profile being active (owner, 2026-12-10 — in
+     * Kids, adult material must not show). The settings toggle still
+     * edits the base switch; Kids forces it on without touching it.
+     */
+    val familyModeEffective: Boolean
+        get() = familyMode || ProfileStore.active?.kind == ProfileKind.KIDS
+
+    /**
      * Whether this account has asked to see 18+ material on the front page.
      * =========================================================================
      * The owner's requirement, 2026-09-14: their 18+ categories belong on the home page

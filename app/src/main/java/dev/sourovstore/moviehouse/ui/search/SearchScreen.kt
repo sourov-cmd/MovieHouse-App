@@ -174,7 +174,7 @@ fun SearchScreen(
 
     /** What the origin may show a viewer here, under this account's own switches. */
     fun adultAllowed(): Boolean =
-        !Settings.familyMode && Settings.adultConsent && Settings.adultAgeConfirmed
+        !Settings.familyModeEffective && Settings.adultConsent && Settings.adultAgeConfirmed
 
     /** One page of their search, as cards — editions kept apart (owner's rule, 2026-09-14). */
     suspend fun originPage(q: String, which: String, at: Int, have: Set<String>): List<Card> {

@@ -189,7 +189,7 @@ fun HomeScreen(
                     // coming back from a title lands on the same shelves at the same
                     // height instead of a page of placeholders refilling itself.
                     val loaded = HomeMemory.extraRows
-                    LaunchedEffect(Settings.familyMode) { HomeMemory.syncFamilyMode(Settings.familyMode) }
+                    LaunchedEffect(Settings.familyModeEffective) { HomeMemory.syncFamilyMode(Settings.familyModeEffective) }
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                         item {
                             // The gateway sends twelve of these, half of them made in the
@@ -213,7 +213,7 @@ fun HomeScreen(
                         }
                         items(feed.rows) { r -> PagedRail(r, onOpen) }
                         items(feed.more) { ref ->
-                            LaunchedEffect(ref.id, Settings.familyMode) {
+                            LaunchedEffect(ref.id, Settings.familyModeEffective) {
                                 if (loaded[ref.id] == null) {
                                     runCatching { Api.row(ref.id) }.onSuccess { loaded[ref.id] = it }
                                 }
@@ -596,7 +596,7 @@ private fun BrowseGrid(
     var mbMore by remember(type, genreId) { mutableStateOf(true) }
     val items = ours + extra
 
-    LaunchedEffect(type, genreId, page, Settings.familyMode, fills) {
+    LaunchedEffect(type, genreId, page, Settings.familyModeEffective, fills) {
         loading = true
         runCatching { Api.browse(type, genreId, null, "popularity.desc", page) }.onSuccess { r ->
             ours = if (page == 1) r.items else ours + r.items
@@ -673,7 +673,7 @@ private fun CategorySheet(
             // mention of where their titles come from. Under Family Mode the 18+ block is
             // not listed at all: an entry a child can see is an entry a child can press.
             val mbExtra = mbRails.filter { !it.adult && it.extra }
-            val mbAdult = if (Settings.familyMode) emptyList() else mbRails.filter { it.adult }
+            val mbAdult = if (Settings.familyModeEffective) emptyList() else mbRails.filter { it.adult }
             if (mbExtra.isNotEmpty()) {
                 items(mbExtra) { r -> CatRow(r.title) { onPickMb(r) } }
             }

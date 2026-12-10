@@ -588,7 +588,7 @@ class MainActivity : FragmentActivity() {
                 var reload by remember { mutableStateOf(0) }
 
                 // Family Mode changes what the server is allowed to send, so the feed is refetched.
-                LaunchedEffect(reload, Settings.familyMode) {
+                LaunchedEffect(reload, Settings.familyModeEffective) {
                     feed = null
                     runCatching { Api.home() }.onSuccess { feed = it }
                 }

@@ -494,7 +494,7 @@ fun ClipsScreen(
         }
     }
 
-    LaunchedEffect(Settings.familyMode, retries) {
+    LaunchedEffect(Settings.familyModeEffective, retries) {
         if (feed.isEmpty()) {
             working = true
             // A SHELF'S OWN FEED IS LEFT ALONE (owner, 2026-09-20)

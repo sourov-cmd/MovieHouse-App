@@ -378,10 +378,12 @@ fun MySpaceScreen(
 }
 
 /**
- * The living branded background (owner: animation and effects are
- * mandatory): two slow-drifting glows in the brand colour — the second
- * takes the active profile's colour on the profiles step — over the deep
- * app background, with a soft vignette. GPU-cheap: two radial gradients.
+ * The living branded background (owner, 2026-12-10): a red wash that starts
+ * at the top and fades away as it comes down — strong at the crown, almost
+ * nothing at the floor — with the colours themselves slowly moving: the
+ * wash breathes, a second deeper glow drifts across the top, and quiet
+ * light motes rise through it. On the profiles step the drifting glow
+ * takes the active profile's colour.
  */
 @Composable
 private fun AnimatedBrandBackdrop(tint: Color) {
@@ -390,16 +392,16 @@ private fun AnimatedBrandBackdrop(tint: Color) {
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            animation = tween(durationMillis = 11000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "mySpaceDrift",
     )
     val breathe by transition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 0.85f,
+        initialValue = 0.72f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            animation = tween(durationMillis = 5200, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "mySpaceBreathe",
@@ -407,36 +409,51 @@ private fun AnimatedBrandBackdrop(tint: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val radius = size.maxDimension * 0.8f
-        val c1 = Offset(w * (0.25f + 0.2f * drift), h * 0.22f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(MhRed.copy(alpha = 0.32f * breathe), Color.Transparent),
-                center = c1,
-                radius = radius,
+        // The wash: red at the top, opacity falling away down the screen.
+        // Its reach breathes a little, so the colour itself is alive.
+        val reach = 0.52f + 0.10f * drift
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to MhRed.copy(alpha = 0.42f * breathe),
+                    reach * 0.45f to MhRed.copy(alpha = 0.20f * breathe),
+                    reach to MhRed.copy(alpha = 0.05f),
+                    1f to Color.Transparent,
+                ),
             ),
-            radius = radius,
-            center = c1,
         )
-        val c2 = Offset(w * (0.85f - 0.25f * drift), h * 0.78f)
+        // A deeper glow drifting across the crown.
+        val radius = size.maxDimension * 0.72f
+        val crown = Offset(w * (0.18f + 0.64f * drift), -h * 0.06f)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(tint.copy(alpha = 0.22f * breathe), Color.Transparent),
-                center = c2,
+                colors = listOf(tint.copy(alpha = 0.30f * breathe), Color.Transparent),
+                center = crown,
                 radius = radius,
             ),
             radius = radius,
-            center = c2,
+            center = crown,
+        )
+        // A faint floor glow so the bottom is not dead black.
+        val floor = Offset(w * (0.82f - 0.5f * drift), h * 1.04f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(MhRed.copy(alpha = 0.10f), Color.Transparent),
+                center = floor,
+                radius = radius * 0.8f,
+            ),
+            radius = radius * 0.8f,
+            center = floor,
         )
         // Rising light motes — quiet, slow, never busy.
-        for (i in 0 until 14) {
+        for (i in 0 until 16) {
             val seed = i * 0.618f
             val x = w * ((seed * 7.13f) % 1f)
             val rise = ((seed + drift * 0.35f) % 1f)
             val y = h * (1f - rise)
             val twinkle = 0.25f + 0.55f * (0.5f + 0.5f * sin((drift * 6.28f + i).toDouble()).toFloat())
             drawCircle(
-                color = Color.White.copy(alpha = 0.10f * twinkle),
+                color = Color.White.copy(alpha = 0.09f * twinkle),
                 radius = 2.2f + (i % 3),
                 center = Offset(x, y),
             )
@@ -458,7 +475,8 @@ private fun RiseIn(index: Int, content: @Composable () -> Unit) {
     Box(
         Modifier
             .alpha(rise.value.coerceIn(0f, 1f))
-            .offset(y = ((1f - rise.value) * 56).dp),
+            .scale(0.82f + 0.18f * rise.value.coerceIn(0f, 1f))
+            .offset(y = ((1f - rise.value) * 64).dp),
     ) {
         content()
     }
@@ -498,7 +516,14 @@ private fun ModeStep(onMovieHouse: () -> Unit, onTube: () -> Unit) {
                     accent = MhRed,
                     onClick = onMovieHouse,
                 ) {
-                    Text("MH", color = MhTextPrimary, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    // The real MovieHouse logo, not letters (owner, 2026-12-10).
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(
+                            dev.sourovstore.moviehouse.R.drawable.mh_glyph,
+                        ),
+                        contentDescription = "MovieHouse",
+                        modifier = Modifier.size(88.dp),
+                    )
                 }
             }
             RiseIn(3) {
@@ -508,7 +533,7 @@ private fun ModeStep(onMovieHouse: () -> Unit, onTube: () -> Unit) {
                     accent = MhRed,
                     onClick = onTube,
                 ) {
-                    MhTubeLogoMark(accent = MhRed, modifier = Modifier.size(64.dp))
+                    MhTubeLogoMark(accent = MhRed, modifier = Modifier.size(96.dp))
                 }
             }
         }
@@ -651,20 +676,53 @@ private fun ProfileTile(
             Box(
                 Modifier
                     .size(96.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(
-                        Brush.verticalGradient(
-                            listOf(colour, colour.copy(alpha = 0.62f)),
+                        Brush.linearGradient(
+                            colors = listOf(
+                                colour,
+                                colour.copy(alpha = 0.78f),
+                                colour.copy(alpha = 0.45f),
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(260f, 300f),
                         ),
+                    )
+                    .border(
+                        1.dp,
+                        Color.White.copy(alpha = 0.22f),
+                        RoundedCornerShape(22.dp),
                     )
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {
+                // Gloss sweep + a soft light pool behind the icon, so the
+                // avatar reads as a designed face, not a flat colour tile.
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.28f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.30f, size.height * 0.22f),
+                            radius = size.maxDimension * 0.75f,
+                        ),
+                        radius = size.maxDimension * 0.75f,
+                        center = Offset(size.width * 0.30f, size.height * 0.22f),
+                    )
+                }
                 Icon(
                     profileIcon(profile.icon),
                     contentDescription = profile.name,
-                    tint = Color.White.copy(alpha = if (sealed) 0.55f else 0.95f),
-                    modifier = Modifier.size(46.dp),
+                    tint = Color.Black.copy(alpha = 0.28f),
+                    modifier = Modifier.size(50.dp).offset(y = 2.dp),
+                )
+                Icon(
+                    profileIcon(profile.icon),
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = if (sealed) 0.55f else 0.97f),
+                    modifier = Modifier.size(50.dp),
                 )
             }
             if (profile.locked || sealed) {
@@ -711,7 +769,8 @@ private fun ProfileTile(
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(96.dp),
+            maxLines = 2,
+            modifier = Modifier.width(104.dp),
         )
         if (sealed) {
             Text("Tap to set up", color = MhTextSecondary, fontSize = 11.sp)

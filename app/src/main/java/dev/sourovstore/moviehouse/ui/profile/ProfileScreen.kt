@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.sourovstore.moviehouse.account.Account
+import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.ui.common.IconBell
 import dev.sourovstore.moviehouse.ui.common.IconChevron
@@ -144,21 +145,41 @@ fun ProfileScreen(
                     .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // The ACTIVE PROFILE's face and name (owner, 2026-12-10):
+                    // whoever entered, that profile is who this space belongs
+                    // to — no longer just the mail's first letter. The name
+                    // is never cut: it wraps instead of ellipsising.
+                    val activeProfile = ProfileStore.active
                     Box(
-                        Modifier.size(56.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(MhRed, MhRedDark)))
-                            .border(2.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                        Modifier.size(60.dp).clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        activeProfile?.let { Color(it.colourArgb) } ?: MhRed,
+                                        (activeProfile?.let { Color(it.colourArgb) } ?: MhRed)
+                                            .copy(alpha = 0.55f),
+                                    ),
+                                ),
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (initial != null) Text(initial, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        else IconProfile(30.dp, Color.White, filled = true)
+                        IconProfile(32.dp, Color.White, filled = true)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            email ?: "Your account", color = Color.White, fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            activeProfile?.name ?: email ?: "Your account",
+                            color = Color.White, fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 2,
                         )
+                        if (activeProfile != null && email != null) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                email, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         Text(
                             (Account.entitlement?.plan ?: "free").replaceFirstChar { it.uppercase() } + " plan",
@@ -272,7 +293,7 @@ fun ProfileScreen(
             }
         }
         item {
-            if (Settings.familyMode) {
+            if (Settings.familyModeEffective) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
