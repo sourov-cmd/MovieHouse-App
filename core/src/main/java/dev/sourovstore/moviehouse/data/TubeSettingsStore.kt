@@ -40,6 +40,8 @@ object TubeSettingsStore {
     private val _saveHistory = mutableStateOf(true)
     private val _musicAudio = mutableStateOf(AUDIO_BEST)
     private val _notifyUploads = mutableStateOf(true)
+    private val _autoplayNext = mutableStateOf(true)
+    private val _playbackSpeed = mutableStateOf(1f)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -56,6 +58,12 @@ object TubeSettingsStore {
     /** New uploads from followed channels are noted into Notifications. */
     val notifyUploads: Boolean get() = _notifyUploads.value
 
+    /** A finished video moves on to the first related video by itself. */
+    val autoplayNext: Boolean get() = _autoplayNext.value
+
+    /** The speed a watch page opens at; a pick on the page is kept here. */
+    val playbackSpeed: Float get() = _playbackSpeed.value
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         _preferredQuality.value = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
@@ -63,6 +71,9 @@ object TubeSettingsStore {
         _saveHistory.value = sp.getBoolean(K_SAVE_HISTORY, true)
         _musicAudio.value = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
         _notifyUploads.value = sp.getBoolean(K_NOTIFY_UPLOADS, true)
+        _autoplayNext.value = sp.getBoolean(K_AUTOPLAY_NEXT, true)
+        _playbackSpeed.value = sp.getFloat(K_PLAYBACK_SPEED, 1f)
+            .takeIf { it in SPEEDS } ?: 1f
     }
 
     fun setPreferredQuality(quality: String) {
@@ -91,6 +102,22 @@ object TubeSettingsStore {
         _notifyUploads.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_NOTIFY_UPLOADS, on).apply()
     }
+
+    fun setAutoplayNext(on: Boolean) {
+        _autoplayNext.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_AUTOPLAY_NEXT, on).apply()
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        if (speed !in SPEEDS) return
+        _playbackSpeed.value = speed
+        if (::sp.isInitialized) sp.edit().putFloat(K_PLAYBACK_SPEED, speed).apply()
+    }
+
+    /** "1x", "0.5x", "1.25x" — the label the speed chips and settings show. */
+    fun speedLabel(speed: Float): String =
+        (if (speed == speed.toInt().toFloat()) speed.toInt().toString()
+        else speed.toString().trimEnd('0').trimEnd('.')) + "x"
 
     /**
      * The stream a watch page opens with for this answer: the first video
@@ -124,4 +151,9 @@ object TubeSettingsStore {
     private const val K_SAVE_HISTORY = "save_history"
     private const val K_MUSIC_AUDIO = "music_audio"
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
+    private const val K_AUTOPLAY_NEXT = "autoplay_next"
+    private const val K_PLAYBACK_SPEED = "playback_speed"
+
+    /** The speeds the watch page offers, slowest first. */
+    val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 }

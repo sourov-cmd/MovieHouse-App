@@ -1,0 +1,106 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.Locale
+
+/** The viewer's own mark on a video: a like, a dislike, or neither. */
+enum class TubeReaction { LIKE, DISLIKE }
+
+/**
+ * MH TUBE — LIKED / DISLIKED VIDEOS (owner, 2026-12-10 — night queue 1,
+ * watch page comments + like/dislike)
+ * =============================================================================
+ * The Like / Dislike buttons on the watch page are LOCAL marks, in the
+ * same SharedPreferences + Compose-state style as [TubeLikeStore]: MH
+ * Tube signs into no YouTube account, so there is no YouTube-side
+ * engagement to make. What YouTube does publish to a visitor — the like
+ * count — is shown as printed ([TubeWatchNext.likeCountText]); the
+ * dislike count is not published, so none is shown and none is invented
+ * (Flow reads it from a third-party counter; that is not a YouTube
+ * answer and this app does not call it).
+ *
+ * One video holds at most one mark: liking a disliked video moves the
+ * mark, tapping the same mark again clears it. The marks are the
+ * [reactions] state, so the buttons recompose the moment a mark changes.
+ * Liked Shorts keep their own store ([TubeLikeStore]) — a Short's like
+ * feeds the Library rows, a video's mark is only the button's state, so
+ * the two are not mixed. Not in the Sync copy yet: the copy's shape is
+ * versioned, and reactions join it in the Sync piece that bumps it.
+ */
+object TubeReactionStore {
+    private lateinit var sp: SharedPreferences
+
+    /** The viewer's marks, video id to reaction, as Compose state. */
+    var reactions: Map<String, TubeReaction> by mutableStateOf(emptyMap())
+        private set
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        reactions = sp.getStringSet(K_MARKS, emptySet()).orEmpty().mapNotNull { entry ->
+            val parts = entry.split(SEP, limit = 2)
+            val reaction = when (parts.getOrNull(1)) {
+                "L" -> TubeReaction.LIKE
+                "D" -> TubeReaction.DISLIKE
+                else -> null
+            }
+            if (parts[0].isBlank() || reaction == null) null else parts[0] to reaction
+        }.toMap()
+    }
+
+    fun reactionFor(videoId: String): TubeReaction? = reactions[videoId]
+
+    /**
+     * Marks [videoId] with [reaction], moves an opposite mark, or clears
+     * the mark when it is already [reaction] — and persists it.
+     */
+    fun toggle(videoId: String, reaction: TubeReaction) {
+        if (videoId.isBlank()) return
+        val marks = reactions.toMutableMap()
+        if (marks[videoId] == reaction) marks.remove(videoId) else marks[videoId] = reaction
+        reactions = marks
+        persist()
+    }
+
+    /** Clears every mark (the settings screen's clear action). */
+    fun clear() {
+        if (reactions.isEmpty()) return
+        reactions = emptyMap()
+        persist()
+    }
+
+    private fun persist() {
+        if (::sp.isInitialized) {
+            sp.edit().putStringSet(
+                K_MARKS,
+                reactions.map { (id, reaction) ->
+                    id + SEP + if (reaction == TubeReaction.LIKE) "L" else "D"
+                }.toSet(),
+            ).apply()
+        }
+    }
+
+    private const val PREF = "mh_tube_reactions"
+    private const val K_MARKS = "marks"
+    /** A separator no video id carries, between the id and its mark. */
+    private const val SEP = "\u0001"
+}
+
+/**
+ * The like count to print beside the Like button. YouTube prints the
+ * count rounded ("1.2K"), and the viewer's own local like is not in it.
+ * Only an exact printed count ("345", "1,234") can honestly gain the
+ * viewer's one; a rounded count stays as printed rather than pretending
+ * at a precision it does not have, and no count at all with a local like
+ * prints "1" — the one mark this device knows about.
+ */
+fun tubeLikeCountText(printed: String?, likedByViewer: Boolean): String? {
+    val base = printed?.trim()?.takeIf { it.isNotBlank() }
+    if (!likedByViewer) return base
+    if (base == null) return "1"
+    val exact = base.replace(",", "").toLongOrNull() ?: return base
+    return "%,d".format(Locale.US, exact + 1)
+}

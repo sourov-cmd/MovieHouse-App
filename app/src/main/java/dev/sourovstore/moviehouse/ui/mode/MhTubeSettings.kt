@@ -39,6 +39,7 @@ import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
+import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -111,6 +112,23 @@ fun TubeSettingsScreen(
             onPick = { TubeSettingsStore.setPreferredQuality(it) },
         )
         TubeSettingsSwitchRow(
+            title = "Autoplay next video",
+            body = "When a video ends, the first related video starts by itself.",
+            checked = TubeSettingsStore.autoplayNext,
+            onChange = { TubeSettingsStore.setAutoplayNext(it) },
+        )
+        TubeSettingsChoiceRow(
+            title = "Playback speed",
+            body = "The speed a video opens at. A pick on the watch page is kept here.",
+            options = TubeSettingsStore.SPEEDS.map { TubeSettingsStore.speedLabel(it) },
+            selected = TubeSettingsStore.speedLabel(TubeSettingsStore.playbackSpeed),
+            onPick = { label ->
+                TubeSettingsStore.SPEEDS
+                    .firstOrNull { TubeSettingsStore.speedLabel(it) == label }
+                    ?.let { TubeSettingsStore.setPlaybackSpeed(it) }
+            },
+        )
+        TubeSettingsSwitchRow(
             title = "Loop Shorts",
             body = "Play each Short again until you swipe on.",
             checked = TubeSettingsStore.loopShorts,
@@ -171,6 +189,19 @@ fun TubeSettingsScreen(
                     confirming = null
                 } else {
                     confirming = "likes"
+                }
+            },
+        )
+        TubeSettingsClearRow(
+            title = "Clear liked and disliked videos",
+            countText = "${TubeReactionStore.reactions.size} videos",
+            confirming = confirming == "reactions",
+            onTap = {
+                if (confirming == "reactions") {
+                    TubeReactionStore.clear()
+                    confirming = null
+                } else {
+                    confirming = "reactions"
                 }
             },
         )

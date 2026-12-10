@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +44,9 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeHomeChip
+import dev.sourovstore.moviehouse.data.TubeHomeChips
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -74,6 +78,15 @@ import kotlinx.coroutines.launch
  * A failed first load says so plainly with a Retry button; a feed that comes
  * back with no rows says so too. Nothing here pretends at content.
  *
+ * Above the feed sits the filter chip row (Flow parity, 2026-12-10 night
+ * queue 1): All / New to you / Recently uploaded / Live / Watched, in the
+ * arrangement the owner saw in Flow. The chips filter the loaded feed
+ * ([TubeHomeChips] — New to you and Watched read the local history);
+ * they do not ask YouTube for a different feed, and Flow's interest
+ * chips and Mixes are not faked without a recommendation source. A chip
+ * showing almost nothing pages the feed on a bounded number of times
+ * looking for more, then says so plainly with a Load more button.
+ *
  * When YouTube serves this network an empty home (a fresh visitor on some
  * networks gets zero videos — measured 2026-12-10), [TubeClient.homeFeed]
  * falls back to the Explore destinations and marks the feed; the flag is
@@ -93,6 +106,11 @@ fun TubeHomeFeed(
     var loading by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeHomeMemory.failed) }
+    // The picked filter chip, kept across tab switches like the feed.
+    var chip by remember { mutableStateOf(TubeHomeMemory.chip) }
+    // Extra pages fetched only to fill a thin chip view, per chip pick —
+    // bounded, so a chip with nothing to show never pages forever.
+    var chipPages by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     suspend fun loadFirst() {
@@ -130,7 +148,26 @@ fun TubeHomeFeed(
         paging = false
     }
 
+    // What the picked chip shows out of the loaded feed. The history ids
+    // are Compose state, so watching a video moves it between New to you
+    // and Watched without a reload.
+    val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
+    val displayed = TubeHomeChips.filter(items, chip, watchedIds)
+
     LaunchedEffect(Unit) { loadFirst() }
+
+    // A thin chip view pages the feed on, at most three extra pages per
+    // pick, looking for rows the chip can show (a Live row, a recent
+    // upload). The counter is spent before the fetch, so a failed page
+    // cannot loop.
+    LaunchedEffect(chip, displayed.size, continuation) {
+        if (chip != TubeHomeChip.ALL && displayed.size < 3 &&
+            continuation != null && chipPages < 3 && !loading
+        ) {
+            chipPages++
+            loadMore()
+        }
+    }
 
     // Where the list stood, so a tab switch lands back on the same row.
     val listState = rememberLazyListState(
@@ -142,53 +179,160 @@ fun TubeHomeFeed(
         TubeHomeMemory.scrollOffset = listState.firstVisibleItemScrollOffset
     }
     // One page ahead of the finger: the next page is fetched while four rows
-    // are still unread rather than when the list ends.
-    LaunchedEffect(listState, items.size) {
+    // are still unread rather than when the list ends. Counted on the rows
+    // the chip shows, so a filtered view pages too.
+    LaunchedEffect(listState, displayed.size) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         }.collect { last ->
-            if (items.isNotEmpty() && last >= items.size - 4) loadMore()
+            if (displayed.isNotEmpty() && last >= displayed.size - 4) loadMore()
         }
     }
+    // A new chip starts at the top — the list is shared, so the old scroll
+    // place would otherwise carry over into the filtered rows. Only on a
+    // change, never on the first composition (the Categories pattern).
+    var previousChip by remember { mutableStateOf<TubeHomeChip?>(null) }
+    LaunchedEffect(chip) {
+        if (previousChip != null && previousChip != chip) {
+            listState.scrollToItem(0)
+        }
+        previousChip = chip
+    }
 
-    Box(
+    Column(
         Modifier
             .fillMaxSize()
             .background(MhBg),
-        contentAlignment = Alignment.Center,
     ) {
-        when {
-            loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-            failed -> TubeFeedError(onRetry = { scope.launch { loadFirst() } })
-            items.isEmpty() -> TubeFeedEmpty()
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(items, key = { it.key() }) { item ->
-                    when (item) {
-                        is TubeFeedItem.Video -> TubeVideoRow(item.video) { onOpenVideo(item.video) }
-                        is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
-                        is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
-                    }
+        // The filter chips, in Flow's arrangement; the picked one wears
+        // the Tube accent (the Categories pill shape).
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+        ) {
+            items(TubeHomeChip.entries, key = { it.name }) { entry ->
+                val picked = chip == entry
+                Box(
+                    Modifier
+                        .padding(start = 12.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (picked) MhTubeAccent else MhCard)
+                        .clickable {
+                            chip = entry
+                            TubeHomeMemory.chip = entry
+                            chipPages = 0
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = entry.label,
+                        color = if (picked) Color.White else MhTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                    )
                 }
-                if (paging) {
-                    item {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                color = MhTubeAccent,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
-                            )
+            }
+            item { Spacer(Modifier.width(12.dp)) }
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                failed -> TubeFeedError(onRetry = { scope.launch { loadFirst() } })
+                items.isEmpty() -> TubeFeedEmpty()
+                displayed.isEmpty() -> TubeChipEmpty(
+                    chip = chip,
+                    canLoadMore = continuation != null,
+                    paging = paging,
+                    onLoadMore = { scope.launch { loadMore() } },
+                )
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(displayed, key = { it.key() }) { item ->
+                        when (item) {
+                            is TubeFeedItem.Video -> TubeVideoRow(item.video) { onOpenVideo(item.video) }
+                            is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
+                            is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }
                     }
+                    if (paging) {
+                        item {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = MhTubeAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(8.dp)) }
                 }
-                item { Spacer(Modifier.height(8.dp)) }
+            }
+        }
+    }
+}
+
+/** The picked chip has nothing to show in the loaded feed: plain words, and a way to look deeper. */
+@Composable
+private fun TubeChipEmpty(
+    chip: TubeHomeChip,
+    canLoadMore: Boolean,
+    paging: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = when (chip) {
+                TubeHomeChip.LIVE -> "No live videos in this feed"
+                TubeHomeChip.WATCHED -> "Nothing watched from this feed yet"
+                TubeHomeChip.RECENTLY_UPLOADED -> "Nothing uploaded this week in this feed"
+                else -> "Nothing here yet"
+            },
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (canLoadMore) {
+                "Load more of the feed to keep looking."
+            } else {
+                "The feed has no more pages to look through."
+            },
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        if (canLoadMore) {
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onLoadMore,
+                enabled = !paging,
+                colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+            ) {
+                Text(
+                    if (paging) "Loading" else "Load more",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
@@ -443,6 +587,8 @@ internal object TubeHomeMemory {
         private set
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
+    /** The picked filter chip, so a tab switch keeps the same view. */
+    var chip: TubeHomeChip = TubeHomeChip.ALL
 
     fun put(items: List<TubeFeedItem>, continuation: String?, failed: Boolean, fallback: Boolean = false) {
         this.items = items

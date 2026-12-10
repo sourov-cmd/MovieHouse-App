@@ -70,6 +70,7 @@ import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
@@ -440,6 +441,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's liked Shorts (queue step 5, Shorts tab): the local
         // Like store, so the button shows the saved state.
         TubeLikeStore.init(applicationContext)
+        // MH Tube's liked/disliked videos (night queue 1, watch page):
+        // the local marks, so the Like/Dislike buttons show the saved state.
+        TubeReactionStore.init(applicationContext)
         // MH Tube's watch history (queue step 5, Library screen): the
         // local history store, so the Library tab shows what was watched.
         TubeHistoryStore.init(applicationContext)

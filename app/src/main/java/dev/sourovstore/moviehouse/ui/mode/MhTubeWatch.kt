@@ -1,6 +1,9 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,7 +24,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
@@ -53,25 +63,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
+import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeNoteSubject
 import dev.sourovstore.moviehouse.data.TubePlayback
+import dev.sourovstore.moviehouse.data.TubeReaction
+import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.data.tubeLikeCountText
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -106,8 +126,14 @@ import kotlinx.coroutines.launch
  * exists to prevent. A ciphered stream is never offered: it has no plain URL
  * and the decipher step does not exist yet.
  *
- * Deliberately NOT here yet: speed and subtitles are not — they land with
- * the fullscreen player. Quality is a choice of the streams the play call
+ * Fullscreen, speed, subtitles and autoplay-next land here (night
+ * queue 1): the picture takes the whole screen in landscape with its
+ * own controls (tap shows/hides them, Back steps out of fullscreen
+ * first), the speed pick is kept in the Tube's settings, a caption
+ * track from the player answer rides merged into the stream as
+ * WebVTT and is drawn over the picture, and a finished video moves
+ * to the first related video when autoplay is on in settings.
+ * Quality is a choice of the streams the play call
  * returned (Auto + each quality label), and the opening pick follows the
  * viewer's preferred quality in the Tube's settings (queue step 5,
  * settings screen) — Auto opens the best, as before. Live videos: the play
@@ -122,7 +148,13 @@ import kotlinx.coroutines.launch
  * the editor that writes the viewer's own note on this video, stamping the
  * current play position into it; a moment tap on the Notes screen reopens
  * this page at that position ([startPositionMs]).
- * Like/dislike and comments land with their screens in step 5.
+ * Like/dislike and comments land here (night queue 1): the like count
+ * YouTube prints to a visitor, the viewer's own local mark
+ * ([TubeReactionStore] — no YouTube account, so no YouTube-side
+ * engagement, and no dislike count, which YouTube does not publish),
+ * and the comments read through the token the watch-next answer
+ * carries — a preview first, the full list on tap, paging by token.
+ * Writing a comment or a reply needs an account and is not offered.
  * Equalizer lands here too (queue step 5, equalizer screen): the EQ button
  * opens the page whose pick shapes this player's sound, through
  * [TubeEq.attach] on the player's audio session.
@@ -162,6 +194,24 @@ fun TubeWatchScreen(
     // the scanner while this phone keeps playing.
     var playOnOpen by remember(videoId) { mutableStateOf(false) }
     var playOnPositionMs by remember(videoId) { mutableLongStateOf(0L) }
+    // Engagement (night queue 1): the printed like/comment counts and the
+    // comments themselves, from the watch-next answer and its token.
+    var likeCountText by remember(videoId) { mutableStateOf<String?>(null) }
+    var commentCountText by remember(videoId) { mutableStateOf<String?>(null) }
+    var comments by remember(videoId) { mutableStateOf<List<TubeComment>>(emptyList()) }
+    var commentsToken by remember(videoId) { mutableStateOf<String?>(null) }
+    var commentsLoading by remember(videoId) { mutableStateOf(false) }
+    var commentsFailed by remember(videoId) { mutableStateOf(false) }
+    var commentsExpanded by remember(videoId) { mutableStateOf(false) }
+    // Fullscreen player (night queue 1): the picture alone, landscape,
+    // with its own controls; speed and the caption pick ride along.
+    var fullscreen by remember(videoId) { mutableStateOf(false) }
+    var controlsVisible by remember(videoId) { mutableStateOf(true) }
+    var speed by remember(videoId) { mutableStateOf(TubeSettingsStore.playbackSpeed) }
+    var captionTrack by remember(videoId) { mutableStateOf<TubeCaptionTrack?>(null) }
+    var cueText by remember(videoId) { mutableStateOf("") }
+    // Autoplay-next fires once per video, never in a loop at the end.
+    var endedFired by remember(videoId) { mutableStateOf(false) }
 
     suspend fun loadWatch() {
         loading = true
@@ -175,6 +225,18 @@ fun TubeWatchScreen(
             playback = got
             related = next?.related.orEmpty()
             relatedToken = next?.continuation
+            likeCountText = next?.likeCountText
+            commentCountText = next?.commentCountText
+            comments = emptyList()
+            commentsToken = next?.commentsContinuation
+            commentsFailed = false
+            commentsExpanded = false
+            captionTrack = null
+            cueText = ""
+            endedFired = false
+            // The first comments page loads beside the page, not in front
+            // of it — the preview fills in when it answers.
+            if (commentsToken != null) scope.launch { loadCommentsPage() }
             // The opening quality is the viewer's setting (TubeSettingsStore):
             // the first stream at the preferred height, or Auto (null) when
             // the viewer asked for Auto or the answer has no such stream —
@@ -193,6 +255,36 @@ fun TubeWatchScreen(
             failed = true
         }
         loading = false
+    }
+
+    suspend fun loadCommentsPage() {
+        if (commentsLoading) return
+        commentsLoading = true
+        // A page can answer with a header and no comments yet a token
+        // for the next — page on a bounded few times rather than showing
+        // an empty section while more pages exist.
+        var attempts = 0
+        while (attempts < 3) {
+            attempts++
+            val token = commentsToken ?: break
+            val page = TubeClient.comments(token)
+            if (page == null) {
+                if (comments.isEmpty()) {
+                    // A failed first page says so, with a Retry that
+                    // really reloads; a failed later page keeps its
+                    // token, so the Load more button is itself the retry.
+                    commentsFailed = true
+                }
+                break
+            }
+            val have = comments.map { it.commentId }.toSet()
+            comments = comments + page.comments.filterNot { it.commentId in have }
+            commentsToken = page.continuation
+            page.countText?.let { commentCountText = it }
+            commentsFailed = false
+            if (comments.isNotEmpty() || commentsToken == null) break
+        }
+        commentsLoading = false
     }
 
     suspend fun loadMoreRelated() {
@@ -229,12 +321,25 @@ fun TubeWatchScreen(
     }
     val playbackRef = rememberUpdatedState(playback)
     val playedRef = rememberUpdatedState(playedSeconds)
+    val relatedRef = rememberUpdatedState(related)
+    val openVideoRef = rememberUpdatedState(onOpenVideo)
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED && !endedFired &&
+                    TubeSettingsStore.autoplayNext
+                ) {
+                    // Autoplay-next: the first related video that is not
+                    // this one starts by itself (settings switch).
+                    val next = relatedRef.value.firstOrNull { it.videoId != videoId }
+                    if (next != null) {
+                        endedFired = true
+                        openVideoRef.value(next.videoId, next.title)
+                    }
+                }
                 if (state == Player.STATE_READY) {
                     playError = false
                     // The equalizer (queue step 5, equalizer screen): the
@@ -248,6 +353,12 @@ fun TubeWatchScreen(
                 playError = true
                 buffering = false
             }
+            override fun onCues(cueGroup: CueGroup) {
+                cueText = cueGroup.cues.joinToString("\n") {
+                    it.text?.toString().orEmpty()
+                }.trim()
+            }
+
         }
         player.addListener(listener)
         onDispose {
@@ -282,20 +393,62 @@ fun TubeWatchScreen(
         }
     }
 
+    // Fullscreen: landscape, system bars away; leaving restores both
+    // (the Live player's pattern). Back steps out of fullscreen first.
+    val activity = context as? Activity
+    LaunchedEffect(fullscreen) {
+        val a = activity ?: return@LaunchedEffect
+        val controller = WindowInsetsControllerCompat(a.window, a.window.decorView)
+        if (fullscreen) {
+            a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controlsVisible = true
+        } else {
+            a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.let {
+                WindowInsetsControllerCompat(it.window, it.window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+    LaunchedEffect(fullscreen, controlsVisible, isPlaying) {
+        if (fullscreen && controlsVisible && isPlaying) {
+            delay(3200)
+            controlsVisible = false
+        }
+    }
+    // The speed pick shapes this player and is kept for the next video.
+    LaunchedEffect(speed, playback) { player.setPlaybackSpeed(speed) }
+
     // A new answer, or a new quality pick, (re)starts the player — from where
     // it had got to when only the quality changed.
-    LaunchedEffect(playback, chosenQuality) {
+    var sourceStarted by remember(videoId) { mutableStateOf(false) }
+    LaunchedEffect(playback, chosenQuality, captionTrack) {
         val pb = playback ?: return@LaunchedEffect
-        val source = tubeMediaSource(pb, chosenQuality) ?: run {
+        val source = tubeMediaSource(pb, chosenQuality, captionTrack) ?: run {
             playError = true
             return@LaunchedEffect
         }
         val resumeAt = player.currentPosition.takeIf { it > 0 } ?: startPositionMs
+        // A quality or caption change keeps the viewer's play/pause
+        // choice; only the first start plays by itself.
+        val playWhenReady = if (sourceStarted) player.playWhenReady else true
         playError = false
+        cueText = ""
         player.setMediaSource(source)
         player.prepare()
         if (resumeAt > 0) player.seekTo(resumeAt)
-        player.playWhenReady = true
+        player.playWhenReady = playWhenReady
+        sourceStarted = true
     }
 
     Column(
@@ -306,10 +459,14 @@ fun TubeWatchScreen(
         // The picture, pinned above the scrolling content like the MovieHouse
         // watch page's small player — it never scrolls away with the list.
         Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .background(Color.Black),
+            if (fullscreen) {
+                Modifier.fillMaxSize().background(Color.Black)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(Color.Black)
+            },
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -318,6 +475,28 @@ fun TubeWatchScreen(
                 update = { it.keepScreenOn = isPlaying },
                 modifier = Modifier.fillMaxSize(),
             )
+            if (fullscreen) {
+                // A tap on the picture shows or hides the controls.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clickable { controlsVisible = !controlsVisible },
+                )
+            }
+            if (captionTrack != null && cueText.isNotBlank()) {
+                Text(
+                    text = cueText,
+                    color = Color.White,
+                    fontSize = if (fullscreen) 18.sp else 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 24.dp, vertical = if (fullscreen) 64.dp else 12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
             if (buffering && !playError) {
                 CircularProgressIndicator(
                     color = Color.White,
@@ -365,15 +544,16 @@ fun TubeWatchScreen(
                     )
                 }
             }
-            // Back, top-left over the picture.
-            Box(
+            // Back, top-left over the picture. In fullscreen it steps
+            // out of fullscreen first, and hides with the controls.
+            if (!fullscreen || controlsVisible) Box(
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { onBack() },
+                    .clickable { if (fullscreen) fullscreen = false else onBack() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -383,8 +563,90 @@ fun TubeWatchScreen(
                     modifier = Modifier.size(20.dp),
                 )
             }
+            if (fullscreen && controlsVisible) {
+                // The fullscreen controls: play/pause, seek, speed,
+                // captions and the way out, over the picture's foot.
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    Text(fmtTime(positionMs), color = Color.White, fontSize = 12.sp)
+                    var fsSeeking by remember { mutableStateOf(false) }
+                    var fsSeekTo by remember { mutableLongStateOf(0L) }
+                    Slider(
+                        value = if (fsSeeking) fsSeekTo.toFloat() else positionMs.toFloat(),
+                        onValueChange = { fsSeeking = true; fsSeekTo = it.toLong() },
+                        onValueChangeFinished = {
+                            player.seekTo(fsSeekTo)
+                            fsSeeking = false
+                        },
+                        valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MhTubeAccent,
+                            activeTrackColor = MhTubeAccent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(fmtTime(durationMs), color = Color.White, fontSize = 12.sp)
+                    // Speed cycles through the offered speeds.
+                    Box(
+                        Modifier
+                            .clickable {
+                                val speeds = TubeSettingsStore.SPEEDS
+                                val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+                                speed = next
+                                TubeSettingsStore.setPlaybackSpeed(next)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            TubeSettingsStore.speedLabel(speed),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    // Captions cycle Off -> each track the answer offers.
+                    val tracks = playback?.captions.orEmpty()
+                    if (tracks.isNotEmpty()) {
+                        IconButton(onClick = {
+                            val idx = tracks.indexOf(captionTrack)
+                            captionTrack = if (idx + 1 >= tracks.size) null else tracks[idx + 1]
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.ClosedCaption,
+                                contentDescription = "Subtitles",
+                                tint = if (captionTrack != null) MhTubeAccent else Color.White,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { fullscreen = false }) {
+                        Icon(
+                            imageVector = Icons.Rounded.FullscreenExit,
+                            contentDescription = "Exit fullscreen",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
         }
 
+        if (!fullscreen) {
         // The control bar: play/pause, the time, and the seek line.
         Row(
             Modifier
@@ -427,8 +689,16 @@ fun TubeWatchScreen(
                 text = fmtTime(durationMs),
                 color = MhTextSecondary,
                 fontSize = 12.sp,
-                modifier = Modifier.padding(end = 8.dp),
+                modifier = Modifier.padding(end = 2.dp),
             )
+            IconButton(onClick = { fullscreen = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.Fullscreen,
+                    contentDescription = "Fullscreen",
+                    tint = MhTextPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
 
         Box(
@@ -506,6 +776,23 @@ fun TubeWatchScreen(
                                             onPick = { chosenQuality = it },
                                         )
                                     }
+                                    // Speed: the offered speeds, the pick
+                                    // kept in settings for the next video.
+                                    Spacer(Modifier.height(10.dp))
+                                    TubeSpeedRow(speed = speed) { picked ->
+                                        speed = picked
+                                        TubeSettingsStore.setPlaybackSpeed(picked)
+                                    }
+                                    // Subtitles: Off, then each caption
+                                    // track the answer offers. No tracks,
+                                    // no row — nothing pretends at them.
+                                    if (pb.captions.isNotEmpty()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        TubeCaptionRow(
+                                            tracks = pb.captions,
+                                            chosen = captionTrack,
+                                        ) { captionTrack = it }
+                                    }
                                     // Save: this video into one of the viewer's
                                     // own local lists (queue step 5, playlist
                                     // screen) — the sheet holds the lists.
@@ -525,6 +812,68 @@ fun TubeWatchScreen(
                                             .fillMaxWidth()
                                             .horizontalScroll(rememberScrollState()),
                                     ) {
+                                        // Like / Dislike: the viewer's own
+                                        // local mark (TubeReactionStore),
+                                        // beside the count YouTube prints.
+                                        // No dislike count is shown —
+                                        // YouTube does not publish one to
+                                        // a visitor.
+                                        val reaction = TubeReactionStore.reactions[videoId]
+                                        Button(
+                                            onClick = {
+                                                TubeReactionStore.toggle(videoId, TubeReaction.LIKE)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (reaction == TubeReaction.LIKE) {
+                                                    Icons.Filled.ThumbUp
+                                                } else {
+                                                    Icons.Outlined.ThumbUp
+                                                },
+                                                contentDescription = "Like",
+                                                tint = if (reaction == TubeReaction.LIKE) {
+                                                    MhTubeAccent
+                                                } else {
+                                                    MhTextPrimary
+                                                },
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = tubeLikeCountText(
+                                                    likeCountText,
+                                                    reaction == TubeReaction.LIKE,
+                                                ) ?: "Like",
+                                                color = MhTextPrimary,
+                                                fontSize = 14.sp,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = {
+                                                TubeReactionStore.toggle(videoId, TubeReaction.DISLIKE)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (reaction == TubeReaction.DISLIKE) {
+                                                    Icons.Filled.ThumbDown
+                                                } else {
+                                                    Icons.Outlined.ThumbDown
+                                                },
+                                                contentDescription = "Dislike",
+                                                tint = if (reaction == TubeReaction.DISLIKE) {
+                                                    MhTubeAccent
+                                                } else {
+                                                    MhTextPrimary
+                                                },
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Dislike", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
                                         Button(
                                             onClick = { saveOpen = true },
                                             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
@@ -557,6 +906,21 @@ fun TubeWatchScreen(
                                         }
                                     }
                                 }
+                            }
+                            item {
+                                TubeCommentsSection(
+                                    comments = comments,
+                                    countText = commentCountText,
+                                    loading = commentsLoading,
+                                    failed = commentsFailed,
+                                    expanded = commentsExpanded,
+                                    hasMore = commentsToken != null,
+                                    onExpand = { commentsExpanded = true },
+                                    onCollapse = { commentsExpanded = false },
+                                    onRetry = { scope.launch { loadCommentsPage() } },
+                                    onLoadMore = { scope.launch { loadCommentsPage() } },
+                                    onOpenChannel = onOpenChannel,
+                                )
                             }
                             item {
                                 Text(
@@ -611,6 +975,8 @@ fun TubeWatchScreen(
                 }
             }
         }
+
+        } // if (!fullscreen)
 
         // The Save sheet, over the page: the video as the play call knows
         // it. It only opens once the answer has arrived, so pb is set.
@@ -682,19 +1048,47 @@ fun TubeWatchScreen(
  * video, or an answer with only ciphered streams). Shared with the Shorts
  * reel, which plays the same answers one short at a time.
  */
-internal fun tubeMediaSource(pb: TubePlayback, chosen: TubeStream?): androidx.media3.exoplayer.source.MediaSource? {
+internal fun tubeMediaSource(
+    pb: TubePlayback,
+    chosen: TubeStream?,
+    caption: TubeCaptionTrack? = null,
+): androidx.media3.exoplayer.source.MediaSource? {
     val factory = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
     fun single(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
+    // With a caption track picked, the picture's item carries it as a
+    // WebVTT subtitle configuration and DefaultMediaSourceFactory
+    // merges the timed text in — the MovieHouse player's own shape.
+    // Without one, the plain progressive source is untouched (the
+    // Shorts reel calls this with no caption, exactly as before).
+    fun picture(url: String): androidx.media3.exoplayer.source.MediaSource {
+        if (caption == null) return single(url)
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(
+                        android.net.Uri.parse(caption.vttUrl()),
+                    )
+                        .setMimeType(MimeTypes.TEXT_VTT)
+                        .setLanguage(caption.languageCode)
+                        .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
+                        .build(),
+                ),
+            )
+            .build()
+        return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
+            .createMediaSource(item)
+    }
     val video = chosen ?: pb.bestMuxed
     if (video != null && video.playable) {
-        val videoSource = single(video.url!!)
+        val videoSource = picture(video.url!!)
         if (video.isMuxed) return videoSource
         val audio = pb.bestAudio ?: return videoSource
         return MergingMediaSource(videoSource, single(audio.url!!))
     }
     // No muxed stream at all: best separate picture + sound.
     val v = pb.bestVideoOnly ?: return null
-    val videoSource = single(v.url!!)
+    val videoSource = picture(v.url!!)
     val audio = pb.bestAudio ?: return videoSource
     return MergingMediaSource(videoSource, single(audio.url!!))
 }
@@ -736,6 +1130,59 @@ private fun TubeQualityChip(label: String, selected: Boolean, onPick: () -> Unit
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
+    }
+}
+
+/** Speed chips: every offered speed, the pick in the Tube accent. */
+@Composable
+private fun TubeSpeedRow(speed: Float, onPick: (Float) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Speed",
+            color = MhTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(end = 10.dp),
+        )
+        TubeSettingsStore.SPEEDS.forEach { option ->
+            TubeQualityChip(
+                label = TubeSettingsStore.speedLabel(option),
+                selected = speed == option,
+            ) { onPick(option) }
+        }
+    }
+}
+
+/** Subtitle chips: Off first, then each caption track the answer offers. */
+@Composable
+private fun TubeCaptionRow(
+    tracks: List<TubeCaptionTrack>,
+    chosen: TubeCaptionTrack?,
+    onPick: (TubeCaptionTrack?) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Subtitles",
+            color = MhTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(end = 10.dp),
+        )
+        TubeQualityChip(label = "Off", selected = chosen == null) { onPick(null) }
+        tracks.forEach { track ->
+            TubeQualityChip(
+                label = track.label,
+                selected = chosen == track,
+            ) { onPick(track) }
+        }
     }
 }
 
@@ -849,4 +1296,179 @@ private fun formatViews(n: Long): String? = when {
     n >= 1_000_000 -> "%.1fM views".format(n / 1_000_000.0)
     n >= 1_000 -> "%.1fK views".format(n / 1_000.0)
     else -> "$n views"
+}
+
+/**
+ * The comments under the video (night queue 1): a preview of the first
+ * comment, the full list on tap, then paging by token. Read-only — MH
+ * Tube signs into no YouTube account, so there is no comment box and no
+ * reply button pretending at one; a comment's reply count is shown as
+ * printed, and opening the replies is its own later piece.
+ */
+@Composable
+private fun TubeCommentsSection(
+    comments: List<TubeComment>,
+    countText: String?,
+    loading: Boolean,
+    failed: Boolean,
+    expanded: Boolean,
+    hasMore: Boolean,
+    onExpand: () -> Unit,
+    onCollapse: () -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(
+            text = listOfNotNull("Comments", countText?.takeIf { it.isNotBlank() })
+                .joinToString("  "),
+            color = MhTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        when {
+            failed && comments.isEmpty() -> {
+                Text(
+                    text = "Comments could not be loaded.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                ) {
+                    Text("Retry", color = MhTextPrimary, fontSize = 14.sp)
+                }
+            }
+            comments.isEmpty() && loading -> {
+                CircularProgressIndicator(
+                    color = MhTubeAccent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            comments.isEmpty() -> {
+                Text(
+                    text = "No comments to show for this video.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                )
+            }
+            !expanded -> {
+                TubeCommentRow(comments.first(), onOpenChannel)
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onExpand,
+                    colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                ) {
+                    Text("Show all comments", color = MhTextPrimary, fontSize = 14.sp)
+                }
+            }
+            else -> {
+                comments.forEach { comment ->
+                    TubeCommentRow(comment, onOpenChannel)
+                    Spacer(Modifier.height(14.dp))
+                }
+                Row {
+                    if (hasMore) {
+                        Button(
+                            onClick = onLoadMore,
+                            enabled = !loading,
+                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                        ) {
+                            Text(
+                                text = if (loading) "Loading" else "Load more comments",
+                                color = MhTextPrimary,
+                                fontSize = 14.sp,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Button(
+                        onClick = onCollapse,
+                        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                    ) {
+                        Text("Show less", color = MhTextPrimary, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One comment: avatar, author and time, the text, its printed counts. */
+@Composable
+private fun TubeCommentRow(
+    comment: TubeComment,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(MhCard)
+                .then(
+                    if (!comment.authorChannelId.isNullOrBlank()) {
+                        Modifier.clickable {
+                            onOpenChannel(comment.authorChannelId, comment.authorName)
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!comment.authorAvatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = comment.authorAvatarUrl,
+                    contentDescription = comment.authorName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = comment.authorName.trim().firstOrNull()?.uppercase() ?: "?",
+                    color = MhTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = listOfNotNull(
+                    comment.authorName.takeIf { it.isNotBlank() },
+                    comment.publishedText.takeIf { it.isNotBlank() },
+                    if (comment.isPinned) "Pinned" else null,
+                ).joinToString(" • "),
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = comment.text,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+            )
+            val counts = listOfNotNull(
+                comment.likeCountText.takeIf { it.isNotBlank() }?.let { "$it likes" },
+                comment.replyCountText.takeIf { it.isNotBlank() },
+            ).joinToString(" • ")
+            if (counts.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = counts,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
 }
