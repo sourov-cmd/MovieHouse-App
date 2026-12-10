@@ -68,6 +68,7 @@ import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNoteStore
+import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
@@ -91,6 +92,7 @@ import dev.sourovstore.moviehouse.ui.clips.ClipsScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeIntroScreen
 import dev.sourovstore.moviehouse.ui.mode.MhTubeShellScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeCategoriesScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeOnboardingScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeChannelScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeLocalPlaylistScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeEqualizerScreen
@@ -465,6 +467,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's equalizer (queue step 5, equalizer screen): the
         // viewer's sound-shaping pick, so the Tube players apply it.
         TubeEqStore.init(applicationContext)
+        // MH Tube's onboarding (Flow parity, night queue 1): whether the
+        // first-run topics flow has been through, and the topics picked.
+        TubeOnboardingStore.init(applicationContext)
         // DEBUG-only: the emulator walk relaunches with this extra to
         // photograph the real update dialog (see Updater.seedLatestForDebug).
         // The cycle walk also passes the REAL current release's url, hash
@@ -1004,7 +1009,27 @@ class MainActivity : FragmentActivity() {
                     // MH TUBE INTRO (owner, 2026-12-10 — queue step 2, see ui.mode.MhTubeIntroScreen):
                     // plays only when entering MH Tube, never while moving inside it. After it,
                     // the Tube home shell (queue step 3).
-                    Screen.MhTubeIntro -> MhTubeIntroScreen { replace(Screen.MhTubeShell) }
+                    Screen.MhTubeIntro -> MhTubeIntroScreen {
+                        // First entry only: the topics + notifications flow
+                        // (Flow parity, night queue 1) before the Tube home.
+                        replace(
+                            if (TubeOnboardingStore.done) Screen.MhTubeShell
+                            else Screen.MhTubeOnboarding(),
+                        )
+                    }
+
+                    // MH TUBE ONBOARDING (owner, 2026-12-10 — Flow parity,
+                    // night queue 1, see ui.mode.MhTubeOnboarding): finishing
+                    // or skipping lands on the Tube home; editing from the
+                    // Tube settings returns to the settings page.
+                    is Screen.MhTubeOnboarding -> TubeOnboardingScreen(
+                        topInset = topInset,
+                        editing = cur.editing,
+                        onFinished = {
+                            if (cur.editing) pop() else replace(Screen.MhTubeShell)
+                        },
+                        onCancel = { pop() },
+                    )
 
                     // MH TUBE SHELL (owner, 2026-12-10 — queue step 3, see ui.mode.MhTubeShell):
                     // the mode's own home: Flow's bottom-tab arrangement, empty states until
@@ -1137,6 +1162,7 @@ class MainActivity : FragmentActivity() {
                         onBack = { pop() },
                         onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
                         onOpenSync = { push(Screen.MhTubeSync) },
+                        onOpenTopics = { push(Screen.MhTubeOnboarding(editing = true)) },
                     )
 
                     // MH TUBE CATEGORIES (owner, 2026-12-10 — queue step 5,

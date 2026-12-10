@@ -1,0 +1,115 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
+
+/**
+ * MH TUBE — ONBOARDING TOPICS (owner, 2026-12-10 — Flow parity, night queue 1)
+ * =============================================================================
+ * The first entry into MH Tube asks what the viewer enjoys — the step the
+ * owner saw in Flow's onboarding (topic sections, pick at least three,
+ * a notifications step, Skip) — rebuilt in our own design and code.
+ *
+ * Honest mapping, stated plainly: MH Tube is a visitor, so there is no
+ * YouTube-side taste profile to teach. A picked topic therefore becomes a
+ * chip on the Home feed, and that chip loads real videos for the topic's
+ * [TubeTopic.query] through the same search door the Search screen uses.
+ * Nothing here pretends the picks retrain YouTube's own home feed; the
+ * viewer's picks are kept on this device only, like every other Tube list,
+ * and can be changed later from the Tube settings.
+ */
+enum class TubeTopic(
+    val label: String,
+    val section: String,
+    /** What the Home topic chip asks YouTube for, through the search door. */
+    val query: String,
+) {
+    MOVIES("Movies & trailers", "Watch", "movie trailers"),
+    COMEDY("Comedy", "Watch", "comedy videos"),
+    MUSIC("Music", "Watch", "music videos"),
+    LIVE("Live now", "Watch", "live stream"),
+    GAMING("Gaming", "Play & follow", "gaming videos"),
+    SPORTS("Sports", "Play & follow", "sports highlights"),
+    CRICKET("Cricket", "Play & follow", "cricket highlights"),
+    FOOTBALL("Football", "Play & follow", "football highlights"),
+    NEWS("News", "Learn & keep up", "latest news"),
+    LEARNING("Learning", "Learn & keep up", "learn something new"),
+    TECH("Technology", "Learn & keep up", "technology reviews"),
+    SCIENCE("Science", "Learn & keep up", "science explained"),
+    COOKING("Cooking", "Every day", "cooking recipes"),
+    TRAVEL("Travel", "Every day", "travel videos"),
+    FASHION("Fashion & beauty", "Every day", "fashion and beauty"),
+    FITNESS("Fitness", "Every day", "fitness workouts"),
+}
+
+/** The topic catalogue's pure rules — no Android, checked by plain tests. */
+object TubeTopics {
+
+    /** The first run asks for at least this many picks (Skip stays open). */
+    const val MIN_PICKS = 3
+
+    /** The sections in their shown order, each with its topics in order. */
+    val sections: List<Pair<String, List<TubeTopic>>> =
+        TubeTopic.entries.groupBy { it.section }.entries.map { it.key to it.value }
+
+    /**
+     * Whether the topics step may move on: the first run needs [MIN_PICKS]
+     * picks, while editing later from Settings may save any number —
+     * including none, which simply takes the topic chips off Home.
+     */
+    fun canContinue(pickedCount: Int, editing: Boolean): Boolean =
+        editing || pickedCount >= MIN_PICKS
+
+    /** Stored topic names back to topics; a name this build does not know is dropped. */
+    fun decode(names: Collection<String>): Set<TubeTopic> =
+        names.mapNotNull { name -> TubeTopic.entries.firstOrNull { it.name == name } }.toSet()
+
+    /** The picked topics in catalogue order, however they were picked. */
+    fun inOrder(picked: Set<TubeTopic>): List<TubeTopic> =
+        TubeTopic.entries.filter { it in picked }
+}
+
+/**
+ * Whether onboarding has been through, and the topics picked in it —
+ * SharedPreferences + Compose state, the [TubeSettingsStore] pattern.
+ * [complete] is the only way in: finishing the steps and skipping both
+ * land here, so the first-run flow shows exactly once.
+ */
+object TubeOnboardingStore {
+    private lateinit var sp: SharedPreferences
+
+    private val _done = mutableStateOf(false)
+    private val _topics = mutableStateOf<Set<TubeTopic>>(emptySet())
+
+    /** The first-run flow has been finished or skipped on this device. */
+    val done: Boolean get() = _done.value
+
+    /** The viewer's picked topics; empty when onboarding was skipped. */
+    val topics: Set<TubeTopic> get() = _topics.value
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        _done.value = sp.getBoolean(K_DONE, false)
+        _topics.value = TubeTopics.decode(sp.getStringSet(K_TOPICS, emptySet()) ?: emptySet())
+    }
+
+    /** Finish (or re-save from Settings) with [picked]; onboarding does not show again. */
+    fun complete(picked: Set<TubeTopic>) {
+        _topics.value = picked
+        _done.value = true
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putBoolean(K_DONE, true)
+                .putStringSet(K_TOPICS, picked.map { it.name }.toSet())
+                .apply()
+        }
+    }
+
+    /** Skip the first run: no topics, and it does not show again. */
+    fun skip() = complete(emptySet())
+
+    private const val PREF = "mh_tube_onboarding"
+    private const val K_DONE = "done"
+    private const val K_TOPICS = "topics"
+}

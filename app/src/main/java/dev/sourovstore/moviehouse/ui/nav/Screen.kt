@@ -68,6 +68,16 @@ internal sealed interface Screen {
     data object MhTubeShell : Screen
 
     /**
+     * MH Tube's onboarding (owner, 2026-12-10 — Flow parity, night queue 1,
+     * see ui.mode.MhTubeOnboarding): the topics step and the notifications
+     * step on the first entry into MH Tube, after its intro; [editing] is
+     * the same topics step opened later from the Tube settings. It needs a
+     * session, so a sign-out collapses it back to Auth like every other
+     * inside screen.
+     */
+    data class MhTubeOnboarding(val editing: Boolean = false) : Screen
+
+    /**
      * One MH Tube video playing (owner, 2026-12-10 — queue step 5, see
      * ui.mode.MhTubeWatch): the player call + related videos, on the
      * innertube client. It needs a session, so a sign-out collapses it back
@@ -317,7 +327,7 @@ internal sealed interface Screen {
                 MhTubePost("UgkxXXXX"), MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
                 MhTubeSettings, MhTubeCategories, MhTubeNotifications,
-                MhTubeNotes, MhTubeRecap, MhTubeEqualizer, MhTubeSync,
+                MhTubeNotes, MhTubeRecap, MhTubeEqualizer, MhTubeSync, MhTubeOnboarding(),
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */
@@ -364,6 +374,7 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.MhTubeLocalPlaylist -> "tubelocalplaylist:${s.playlistId}"
     is Screen.MhTubeMusicArtist -> "tubemusicartist:${s.browseId}"
     is Screen.MhTubeMusicAlbum -> "tubemusicalbum:${s.browseId}"
+    is Screen.MhTubeOnboarding -> "tubeonboarding:${s.editing}"
     else -> s::class.simpleName ?: "screen"
 }
 

@@ -213,6 +213,36 @@ fun TubeWatchScreen(
     // Autoplay-next fires once per video, never in a loop at the end.
     var endedFired by remember(videoId) { mutableStateOf(false) }
 
+    suspend fun loadCommentsPage() {
+        if (commentsLoading) return
+        commentsLoading = true
+        // A page can answer with a header and no comments yet a token
+        // for the next — page on a bounded few times rather than showing
+        // an empty section while more pages exist.
+        var attempts = 0
+        while (attempts < 3) {
+            attempts++
+            val token = commentsToken ?: break
+            val page = TubeClient.comments(token)
+            if (page == null) {
+                if (comments.isEmpty()) {
+                    // A failed first page says so, with a Retry that
+                    // really reloads; a failed later page keeps its
+                    // token, so the Load more button is itself the retry.
+                    commentsFailed = true
+                }
+                break
+            }
+            val have = comments.map { it.commentId }.toSet()
+            comments = comments + page.comments.filterNot { it.commentId in have }
+            commentsToken = page.continuation
+            page.countText?.let { commentCountText = it }
+            commentsFailed = false
+            if (comments.isNotEmpty() || commentsToken == null) break
+        }
+        commentsLoading = false
+    }
+
     suspend fun loadWatch() {
         loading = true
         failed = false
@@ -255,36 +285,6 @@ fun TubeWatchScreen(
             failed = true
         }
         loading = false
-    }
-
-    suspend fun loadCommentsPage() {
-        if (commentsLoading) return
-        commentsLoading = true
-        // A page can answer with a header and no comments yet a token
-        // for the next — page on a bounded few times rather than showing
-        // an empty section while more pages exist.
-        var attempts = 0
-        while (attempts < 3) {
-            attempts++
-            val token = commentsToken ?: break
-            val page = TubeClient.comments(token)
-            if (page == null) {
-                if (comments.isEmpty()) {
-                    // A failed first page says so, with a Retry that
-                    // really reloads; a failed later page keeps its
-                    // token, so the Load more button is itself the retry.
-                    commentsFailed = true
-                }
-                break
-            }
-            val have = comments.map { it.commentId }.toSet()
-            comments = comments + page.comments.filterNot { it.commentId in have }
-            commentsToken = page.continuation
-            page.countText?.let { commentCountText = it }
-            commentsFailed = false
-            if (comments.isNotEmpty() || commentsToken == null) break
-        }
-        commentsLoading = false
     }
 
     suspend fun loadMoreRelated() {
@@ -1412,13 +1412,9 @@ private fun TubeCommentRow(
                 .clip(CircleShape)
                 .background(MhCard)
                 .then(
-                    if (!comment.authorChannelId.isNullOrBlank()) {
-                        Modifier.clickable {
-                            onOpenChannel(comment.authorChannelId, comment.authorName)
-                        }
-                    } else {
-                        Modifier
-                    },
+                    comment.authorChannelId?.takeIf { it.isNotBlank() }?.let { channelId ->
+                        Modifier.clickable { onOpenChannel(channelId, comment.authorName) }
+                    } ?: Modifier,
                 ),
             contentAlignment = Alignment.Center,
         ) {

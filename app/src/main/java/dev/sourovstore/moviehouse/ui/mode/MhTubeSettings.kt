@@ -39,6 +39,8 @@ import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
+import dev.sourovstore.moviehouse.data.TubeOnboardingStore
+import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
@@ -74,6 +76,7 @@ fun TubeSettingsScreen(
     onBack: () -> Unit,
     onOpenEqualizer: () -> Unit = {},
     onOpenSync: () -> Unit = {},
+    onOpenTopics: () -> Unit = {},
 ) {
     // Which clear action is waiting for its second, confirming tap.
     var confirming by remember { mutableStateOf<String?>(null) }
@@ -102,6 +105,15 @@ fun TubeSettingsScreen(
                 fontWeight = FontWeight.Bold,
             )
         }
+
+        TubeSettingsSection("Personalisation")
+        TubeSettingsNavRow(
+            title = "Your topics",
+            body = TubeTopics.inOrder(TubeOnboardingStore.topics)
+                .joinToString(", ") { it.label }
+                .ifBlank { "No topics picked — they sit as chips on your Home feed." },
+            onTap = onOpenTopics,
+        )
 
         TubeSettingsSection("Playback")
         TubeSettingsChoiceRow(

@@ -47,7 +47,10 @@ import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeHomeChip
 import dev.sourovstore.moviehouse.data.TubeHomeChips
+import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
+import dev.sourovstore.moviehouse.data.TubeTopic
+import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -87,6 +90,13 @@ import kotlinx.coroutines.launch
  * showing almost nothing pages the feed on a bounded number of times
  * looking for more, then says so plainly with a Load more button.
  *
+ * After the filter chips sit the viewer's onboarding topics (night queue
+ * 1): a picked topic is a chip of its own, and tapping it loads that
+ * topic's videos through the search door ([TubeTopic.query]) with its own
+ * paging — the honest visitor shape of personalisation, since there is no
+ * YouTube-side taste profile to teach. Tapping a filter chip returns to
+ * the home feed. Topic pages are kept per topic in [TubeHomeMemory].
+ *
  * When YouTube serves this network an empty home (a fresh visitor on some
  * networks gets zero videos — measured 2026-12-10), [TubeClient.homeFeed]
  * falls back to the Explore destinations and marks the feed; the flag is
@@ -111,6 +121,17 @@ fun TubeHomeFeed(
     // Extra pages fetched only to fill a thin chip view, per chip pick —
     // bounded, so a chip with nothing to show never pages forever.
     var chipPages by remember { mutableStateOf(0) }
+    // The picked onboarding topic, when its chip is the one showing. A topic
+    // removed later in Settings stops showing here at once.
+    var topic by remember { mutableStateOf(TubeHomeMemory.topic) }
+    val pickedTopics = TubeTopics.inOrder(TubeOnboardingStore.topics)
+    val activeTopic = topic?.takeIf { it in pickedTopics }
+    val topicCache = activeTopic?.let { TubeHomeMemory.topicPages[it] }
+    var topicItems by remember(activeTopic) { mutableStateOf(topicCache?.items ?: emptyList()) }
+    var topicContinuation by remember(activeTopic) { mutableStateOf(topicCache?.continuation) }
+    var topicLoading by remember(activeTopic) { mutableStateOf(false) }
+    var topicPaging by remember(activeTopic) { mutableStateOf(false) }
+    var topicFailed by remember(activeTopic) { mutableStateOf(topicCache?.failed ?: false) }
     val scope = rememberCoroutineScope()
 
     suspend fun loadFirst() {
@@ -148,20 +169,60 @@ fun TubeHomeFeed(
         paging = false
     }
 
+    suspend fun loadTopic(wanted: TubeTopic) {
+        if (topicLoading || topicItems.isNotEmpty()) return
+        topicLoading = true
+        topicFailed = false
+        val got = TubeClient.search(wanted.query)
+        val rows = got?.items ?: emptyList()
+        val token = got?.continuation
+        TubeHomeMemory.putTopic(wanted, rows, token, failed = got == null)
+        // The viewer may have moved to another chip while this loaded;
+        // the cache above keeps the page either way.
+        if (TubeHomeMemory.topic == wanted) {
+            topicItems = rows
+            topicContinuation = token
+            topicFailed = got == null
+        }
+        topicLoading = false
+    }
+
+    suspend fun loadTopicMore(wanted: TubeTopic) {
+        val token = topicContinuation ?: return
+        if (topicPaging || topicLoading || topicItems.isEmpty()) return
+        topicPaging = true
+        val got = TubeClient.search(wanted.query, token)
+        if (got != null) {
+            val have = topicItems.map { it.key() }.toSet()
+            val rows = topicItems + got.items.filterNot { it.key() in have }
+            TubeHomeMemory.putTopic(wanted, rows, got.continuation, failed = false)
+            if (TubeHomeMemory.topic == wanted) {
+                topicItems = rows
+                topicContinuation = got.continuation
+            }
+        }
+        topicPaging = false
+    }
+
     // What the picked chip shows out of the loaded feed. The history ids
     // are Compose state, so watching a video moves it between New to you
     // and Watched without a reload.
     val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
-    val displayed = TubeHomeChips.filter(items, chip, watchedIds)
+    val displayed = if (activeTopic != null) topicItems
+        else TubeHomeChips.filter(items, chip, watchedIds)
 
     LaunchedEffect(Unit) { loadFirst() }
+    LaunchedEffect(activeTopic) {
+        val wanted = activeTopic ?: return@LaunchedEffect
+        if (topicItems.isEmpty() && !topicFailed) loadTopic(wanted)
+    }
 
     // A thin chip view pages the feed on, at most three extra pages per
     // pick, looking for rows the chip can show (a Live row, a recent
     // upload). The counter is spent before the fetch, so a failed page
     // cannot loop.
     LaunchedEffect(chip, displayed.size, continuation) {
-        if (chip != TubeHomeChip.ALL && displayed.size < 3 &&
+        if (activeTopic == null && chip != TubeHomeChip.ALL && displayed.size < 3 &&
             continuation != null && chipPages < 3 && !loading
         ) {
             chipPages++
@@ -181,22 +242,31 @@ fun TubeHomeFeed(
     // One page ahead of the finger: the next page is fetched while four rows
     // are still unread rather than when the list ends. Counted on the rows
     // the chip shows, so a filtered view pages too.
-    LaunchedEffect(listState, displayed.size) {
+    LaunchedEffect(listState, displayed.size, activeTopic) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         }.collect { last ->
-            if (displayed.isNotEmpty() && last >= displayed.size - 4) loadMore()
+            if (displayed.isNotEmpty() && last >= displayed.size - 4) {
+                val wanted = activeTopic
+                if (wanted != null) loadTopicMore(wanted) else loadMore()
+            }
         }
     }
     // A new chip starts at the top — the list is shared, so the old scroll
     // place would otherwise carry over into the filtered rows. Only on a
     // change, never on the first composition (the Categories pattern).
     var previousChip by remember { mutableStateOf<TubeHomeChip?>(null) }
-    LaunchedEffect(chip) {
-        if (previousChip != null && previousChip != chip) {
+    var previousTopic by remember { mutableStateOf<TubeTopic?>(null) }
+    var topicSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(chip, activeTopic) {
+        if ((previousChip != null && previousChip != chip) ||
+            (topicSeen && previousTopic != activeTopic)
+        ) {
             listState.scrollToItem(0)
         }
         previousChip = chip
+        previousTopic = activeTopic
+        topicSeen = true
     }
 
     Column(
@@ -212,7 +282,7 @@ fun TubeHomeFeed(
                 .padding(vertical = 8.dp),
         ) {
             items(TubeHomeChip.entries, key = { it.name }) { entry ->
-                val picked = chip == entry
+                val picked = activeTopic == null && chip == entry
                 Box(
                     Modifier
                         .padding(start = 12.dp)
@@ -221,7 +291,31 @@ fun TubeHomeFeed(
                         .clickable {
                             chip = entry
                             TubeHomeMemory.chip = entry
+                            topic = null
+                            TubeHomeMemory.topic = null
                             chipPages = 0
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = entry.label,
+                        color = if (picked) Color.White else MhTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+            items(pickedTopics, key = { "topic:" + it.name }) { entry ->
+                val picked = activeTopic == entry
+                Box(
+                    Modifier
+                        .padding(start = 12.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (picked) MhTubeAccent else MhCard)
+                        .clickable {
+                            topic = entry
+                            TubeHomeMemory.topic = entry
                         }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
@@ -244,9 +338,17 @@ fun TubeHomeFeed(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-                failed -> TubeFeedError(onRetry = { scope.launch { loadFirst() } })
-                items.isEmpty() -> TubeFeedEmpty()
+                activeTopic != null && topicLoading ->
+                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                activeTopic != null && topicFailed -> TubeFeedError(
+                    onRetry = { scope.launch { loadTopic(activeTopic) } },
+                )
+                activeTopic != null && displayed.isEmpty() -> TubeTopicEmpty(activeTopic)
+                loading && activeTopic == null ->
+                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                failed && activeTopic == null ->
+                    TubeFeedError(onRetry = { scope.launch { loadFirst() } })
+                items.isEmpty() && activeTopic == null -> TubeFeedEmpty()
                 displayed.isEmpty() -> TubeChipEmpty(
                     chip = chip,
                     canLoadMore = continuation != null,
@@ -264,7 +366,7 @@ fun TubeHomeFeed(
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }
                     }
-                    if (paging) {
+                    if (paging || topicPaging) {
                         item {
                             Box(
                                 Modifier
@@ -519,6 +621,28 @@ internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
     }
 }
 
+/** A topic chip answered with no rows: plain words, no pretence. */
+@Composable
+private fun TubeTopicEmpty(topic: TubeTopic) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "No videos for ${topic.label}",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "YouTube answered, but this topic came back empty.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+    }
+}
+
 /** The first load failed (no network, or YouTube did not answer): plain words + Retry. */
 @Composable
 private fun TubeFeedError(onRetry: () -> Unit) {
@@ -589,6 +713,15 @@ internal object TubeHomeMemory {
     var scrollOffset: Int = 0
     /** The picked filter chip, so a tab switch keeps the same view. */
     var chip: TubeHomeChip = TubeHomeChip.ALL
+    /** The picked onboarding topic chip, when one is showing instead. */
+    var topic: TubeTopic? = null
+    /** Loaded topic pages, kept per topic like the Categories destinations. */
+    var topicPages: Map<TubeTopic, TubeTopicCache> = emptyMap()
+        private set
+
+    fun putTopic(topic: TubeTopic, items: List<TubeFeedItem>, continuation: String?, failed: Boolean) {
+        topicPages = topicPages + (topic to TubeTopicCache(items, continuation, failed))
+    }
 
     fun put(items: List<TubeFeedItem>, continuation: String?, failed: Boolean, fallback: Boolean = false) {
         this.items = items
@@ -597,3 +730,10 @@ internal object TubeHomeMemory {
         this.fallback = fallback
     }
 }
+
+/** One topic chip's loaded page, kept per topic in [TubeHomeMemory]. */
+internal data class TubeTopicCache(
+    val items: List<TubeFeedItem> = emptyList(),
+    val continuation: String? = null,
+    val failed: Boolean = false,
+)
