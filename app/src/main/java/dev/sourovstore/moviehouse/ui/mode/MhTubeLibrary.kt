@@ -81,9 +81,10 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * - Recap ([TubeWatchStatsStore]): what was actually watched and
  *   listened to, folded from the local watch-time ledger — a tap opens
  *   the Recap screen; the line shows this month so far.
- * - Downloads: an honest empty state. Nothing downloads yet in MH Tube;
- *   the Downloads screen lands later in step 5, on the feature map's
- *   Library + DownloadsScreen shape.
+ * - Downloads ([TubeDownloadsSection], night queue 1): videos saved for
+ *   offline through the app's own download engine, with the engine's own
+ *   progress and Pause / Resume / Delete; a finished one opens on the
+ *   watch page and plays from the saved copy without the network.
  *
  * The scroll place survives a tab switch ([TubeLibraryMemory], the Home
  * feed's shape); the rows themselves come from the stores' Compose state,
@@ -269,11 +270,12 @@ fun TubeLibraryScreen(
             }
         }
 
-        // Downloads — nothing downloads yet in MH Tube.
+        // Downloads (night queue 1): the Tube's own shelf on the app's
+        // download engine — progress, pause/resume/delete, offline play.
         item {
             Spacer(Modifier.height(16.dp))
             TubeLibrarySectionHeader(title = "Downloads")
-            TubeLibraryEmptyLine("Downloads will live here once offline saving arrives.")
+            TubeDownloadsSection(onOpenVideo = onOpenVideo)
             Spacer(Modifier.height(16.dp))
         }
     }

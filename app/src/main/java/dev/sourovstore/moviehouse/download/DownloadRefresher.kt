@@ -104,6 +104,41 @@ object DownloadRefresher {
             synchronized(attempts) { attempts[id] = used }
             runCatching { prefs(context).edit().putInt(id, used).apply() }
         }
+        // MH Tube (night queue 1): the googlevideo URL is signed and dies
+        // within hours, so a failed Tube download is revived the same way —
+        // ask the player door again, take the same quality muxed stream
+        // (never another quality, never a silent picture-only one), re-add
+        // the same id with the fresh URL under the same cache key, and the
+        // bytes already on disk carry on.
+        if (meta.type == "tube") {
+            val videoId = meta.tubeVideoId.ifBlank {
+                dev.sourovstore.moviehouse.data.TubeDownloadRules.videoIdOf(id).orEmpty()
+            }
+            if (videoId.isBlank()) return false
+            val answer = runCatching {
+                dev.sourovstore.moviehouse.data.TubeClient.player(videoId)
+            }.getOrNull() ?: return false
+            val itag = dev.sourovstore.moviehouse.data.TubeDownloadRules.itagOf(id) ?: 0
+            val freshStream = dev.sourovstore.moviehouse.data.TubeDownloadRules.refreshPick(
+                answer.streams, itag, meta.chosenHeight,
+            ) ?: return false
+            val freshUrl = freshStream.url ?: return false
+            runCatching {
+                Downloads.add(
+                    context,
+                    androidx.media3.exoplayer.offline.DownloadRequest.Builder(
+                        id, android.net.Uri.parse(freshUrl),
+                    )
+                        .setMimeType(download.request.mimeType)
+                        .setData(download.request.data)
+                        .setCustomCacheKey(download.request.customCacheKey ?: id)
+                        .build(),
+                )
+            }
+            Downloads.resume(context, id)
+            return true
+        }
+
         val prefix = prefixOf(download.request.uri.toString())
 
         val fresh = ArrayList<PlaySource>()

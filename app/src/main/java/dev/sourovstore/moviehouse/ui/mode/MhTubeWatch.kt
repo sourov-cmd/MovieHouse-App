@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
@@ -66,6 +67,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.offline.Download
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.PlaybackException
@@ -92,6 +95,9 @@ import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.tubeLikeCountText
+import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.Downloads
+import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -161,7 +167,14 @@ import kotlinx.coroutines.launch
  * Play on lands here too (queue step 5, play-on screen): the Play on button
  * opens the sheet that hands this video to another device at the place
  * reached — a QR code of the watch link, plus Share and Copy.
+ * Download lands here too (night queue 1): the Download button opens the
+ * quality sheet ([TubeDownloadSheet]) and the video is saved through the
+ * app's own download engine. A finished copy is what Auto plays — straight
+ * from the saved file, no network — and when the play call cannot answer
+ * at all (offline), the saved copy still opens this page and plays; a
+ * quality chip tap is the viewer asking for the network stream instead.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun TubeWatchScreen(
     videoId: String,
@@ -193,6 +206,10 @@ fun TubeWatchScreen(
     // when the button is tapped, so the QR code does not change under
     // the scanner while this phone keeps playing.
     var playOnOpen by remember(videoId) { mutableStateOf(false) }
+    // Download (night queue 1): the quality sheet, and whether a finished
+    // saved copy is what Auto plays on this page.
+    var downloadOpen by remember(videoId) { mutableStateOf(false) }
+    var offlineCopy by remember(videoId) { mutableStateOf(false) }
     var playOnPositionMs by remember(videoId) { mutableLongStateOf(0L) }
     // Engagement (night queue 1): the printed like/comment counts and the
     // comments themselves, from the watch-next answer and its token.
@@ -320,7 +337,13 @@ fun TubeWatchScreen(
             // the viewer asked for Auto or the answer has no such stream —
             // the player then opens the best it has, as it always did. A
             // quality chip tap after this still wins for this video.
-            chosenQuality = TubeSettingsStore.preferredStream(got)
+            // A finished saved copy is what Auto plays (night queue 1):
+            // no network, no data spent. The quality pick stays Auto so
+            // the saved file is the one that opens; a chip tap after this
+            // is the viewer asking for the network stream instead.
+            offlineCopy = TubeDownloads.completedFor(context, videoId) != null
+            chosenQuality = if (offlineCopy) null
+                else TubeSettingsStore.preferredStream(got)
             // The viewer opened this video: it goes into the local watch
             // history (Library tab), newest first — unless the viewer
             // switched history off in the Tube's settings. Recorded on the
@@ -330,7 +353,30 @@ fun TubeWatchScreen(
                 TubeHistoryStore.record(videoId, got.title, got.channelName, got.thumbnailUrl)
             }
         } else {
-            failed = true
+            // No answer from YouTube — but a finished saved copy still
+            // opens and plays (night queue 1). The page is built from
+            // what the download itself carries; related, comments and
+            // captions are network things and honestly absent.
+            val saved = TubeDownloads.completedFor(context, videoId)
+            val meta = saved?.let { DownloadMeta.fromBytes(it.request.data) }
+            if (saved != null && meta != null) {
+                playback = TubePlayback(
+                    videoId = videoId,
+                    title = meta.title,
+                    channelName = meta.tubeChannel,
+                    channelId = null,
+                    lengthSeconds = meta.durationSec.toLong(),
+                    viewCount = 0,
+                    isLive = false,
+                    streams = emptyList(),
+                    thumbnailUrl = meta.poster,
+                )
+                offlineCopy = true
+                chosenQuality = null
+                failed = false
+            } else {
+                failed = true
+            }
         }
         loading = false
     }
@@ -480,9 +526,16 @@ fun TubeWatchScreen(
     // A new answer, or a new quality pick, (re)starts the player — from where
     // it had got to when only the quality changed.
     var sourceStarted by remember(videoId) { mutableStateOf(false) }
-    LaunchedEffect(playback, chosenQuality, captionTrack) {
+    LaunchedEffect(playback, chosenQuality, captionTrack, offlineCopy) {
         val pb = playback ?: return@LaunchedEffect
-        val source = tubeMediaSource(pb, chosenQuality, captionTrack) ?: run {
+        // Auto with a finished saved copy plays the file itself, never
+        // the network (night queue 1). A quality or caption pick is the
+        // viewer asking for the network stream, so it wins.
+        val saved = if (offlineCopy && chosenQuality == null && captionTrack == null) {
+            TubeDownloads.completedFor(context, videoId)
+        } else null
+        val source = (saved?.let { TubeDownloads.offlineSource(it) }
+            ?: tubeMediaSource(pb, chosenQuality, captionTrack)) ?: run {
             playError = true
             return@LaunchedEffect
         }
@@ -782,6 +835,17 @@ fun TubeWatchScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (offlineCopy && chosenQuality == null &&
+                                        captionTrack == null
+                                    ) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "Playing downloaded copy",
+                                            color = MhTubeAccent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
                                     // The channel itself: a tap opens the
                                     // channel screen (queue step 5, fourth
                                     // screen), where Subscribe lives as a
@@ -952,6 +1016,49 @@ fun TubeWatchScreen(
                                         ) {
                                             Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
                                         }
+                                        // Download (night queue 1): save
+                                        // this video for offline. The label
+                                        // is the engine's own state, so a
+                                        // saved or saving video says so
+                                        // instead of offering a second copy.
+                                        val dlRevision = Downloads.revision
+                                        val dlState = remember(dlRevision, videoId) {
+                                            TubeDownloads.forVideo(context, videoId)
+                                                .firstOrNull()
+                                        }
+                                        if (pb.muxedStreams.isNotEmpty() || dlState != null) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Button(
+                                                onClick = { downloadOpen = true },
+                                                enabled = pb.muxedStreams.isNotEmpty(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Download,
+                                                    contentDescription = "Download",
+                                                    tint = if (dlState?.state ==
+                                                        Download.STATE_COMPLETED
+                                                    ) MhTubeAccent else MhTextPrimary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = when (dlState?.state) {
+                                                        Download.STATE_COMPLETED -> "Downloaded"
+                                                        Download.STATE_DOWNLOADING -> {
+                                                            val pct = dlState.percentDownloaded
+                                                            if (!pct.isNaN() && pct >= 0f) {
+                                                                "Downloading ${pct.toInt()}%"
+                                                            } else "Downloading"
+                                                        }
+                                                        Download.STATE_QUEUED -> "Queued"
+                                                        else -> "Download"
+                                                    },
+                                                    color = MhTextPrimary,
+                                                    fontSize = 14.sp,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1095,6 +1202,17 @@ fun TubeWatchScreen(
                 title = pbForPlayOn.title.ifBlank { titleHint },
                 positionMs = playOnPositionMs,
                 onDismiss = { playOnOpen = false },
+            )
+        }
+
+        // The Download sheet, over the page: the muxed qualities with
+        // their sizes (night queue 1). It only opens once the answer has
+        // arrived, so pb is set.
+        val pbForDownload = playback
+        if (downloadOpen && pbForDownload != null) {
+            TubeDownloadSheet(
+                playback = pbForDownload,
+                onDismiss = { downloadOpen = false },
             )
         }
     }

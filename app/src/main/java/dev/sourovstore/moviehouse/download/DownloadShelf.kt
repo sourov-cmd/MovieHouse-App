@@ -219,13 +219,24 @@ object DownloadShelf {
         return expired.size
     }
 
-    /** The shelf: this viewer's downloads only. */
+    /**
+     * The shelf: this viewer's downloads only. MH Tube downloads (night
+     * queue 1) are never on it — their shelf is the Tube Library, and the
+     * account sync reads this same list, so a Tube video is never told to
+     * the MovieHouse account either.
+     */
     fun mine(all: List<Download>, viewer: String = viewer()): List<Download> =
-        all.filter { ShelfRules.visible(tag(it.request.id), viewer) }
+        all.filter {
+            dev.sourovstore.moviehouse.data.TubeDownloadRules.videoIdOf(it.request.id) == null &&
+                ShelfRules.visible(tag(it.request.id), viewer)
+        }
 
     /** True when the phone holds downloads that another account took. */
     fun hasOthers(all: List<Download>, viewer: String = viewer()): Boolean =
-        all.any { ShelfRules.belongsToSomeoneElse(tag(it.request.id), viewer) }
+        all.any {
+            dev.sourovstore.moviehouse.data.TubeDownloadRules.videoIdOf(it.request.id) == null &&
+                ShelfRules.belongsToSomeoneElse(tag(it.request.id), viewer)
+        }
 
     fun expiryText(id: String, nowMs: Long = System.currentTimeMillis()): String? =
         ShelfRules.expiryText(tag(id), nowMs)

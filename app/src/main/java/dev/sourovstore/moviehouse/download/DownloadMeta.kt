@@ -57,6 +57,14 @@ data class DownloadMeta(
     val durationSec: Int = 0,
     val headers: Map<String, String> = emptyMap(),
     val createdAt: Long = 0,
+    /**
+     * MH Tube downloads (type "tube", night queue 1): the YouTube video id
+     * and its channel, so a dead signed URL can be revived from a fresh
+     * player answer and the Library row can name the channel offline.
+     * Blank on every MovieHouse download; older builds ignore the fields.
+     */
+    val tubeVideoId: String = "",
+    val tubeChannel: String = "",
 ) {
     /** "Mirzapur · S2 E4" or just the film's name. What the shelf shows as a heading. */
     val display: String
