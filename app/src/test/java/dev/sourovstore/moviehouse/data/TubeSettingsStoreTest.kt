@@ -60,4 +60,32 @@ class TubeSettingsStoreTest {
         assertTrue(TubeSettingsStore.autoplayNext)
         assertEquals(1f, TubeSettingsStore.playbackSpeed)
     }
+
+    @Test
+    fun `navigation and content defaults are the shape the shell and feed already had`() {
+        assertEquals(TubeSettingsStore.NAV_LABELS_ALWAYS, TubeSettingsStore.navLabels)
+        assertTrue(TubeSettingsStore.showShortsTab)
+        assertTrue(TubeSettingsStore.showMusicTab)
+        assertFalse(TubeSettingsStore.hideShortsInFeed)
+        assertFalse(TubeSettingsStore.hideLiveInFeed)
+        assertFalse(TubeSettingsStore.hideWatchedInFeed)
+    }
+
+    @Test
+    fun `navigation and content picks survive a re-init, a bad label pick is refused`() {
+        TubeSettingsStore.setNavLabels(TubeSettingsStore.NAV_LABELS_NEVER)
+        TubeSettingsStore.setShowShortsTab(false)
+        TubeSettingsStore.setShowMusicTab(false)
+        TubeSettingsStore.setHideShortsInFeed(true)
+        TubeSettingsStore.setHideLiveInFeed(true)
+        TubeSettingsStore.setHideWatchedInFeed(true)
+        TubeSettingsStore.setNavLabels("Sometimes")
+        TubeSettingsStore.init(context)
+        assertEquals(TubeSettingsStore.NAV_LABELS_NEVER, TubeSettingsStore.navLabels)
+        assertFalse(TubeSettingsStore.showShortsTab)
+        assertFalse(TubeSettingsStore.showMusicTab)
+        assertTrue(TubeSettingsStore.hideShortsInFeed)
+        assertTrue(TubeSettingsStore.hideLiveInFeed)
+        assertTrue(TubeSettingsStore.hideWatchedInFeed)
+    }
 }

@@ -24,6 +24,11 @@ import androidx.compose.runtime.setValue
  * Background play & PiP landed with the player work (night queue 1), so
  * their switches live here now — background play off by default, like
  * MovieHouse's own, PiP on by default, like MovieHouse's own.
+ * The settings sub-pages (night queue 1) added the bottom-bar shape
+ * (labels, Shorts/Music tabs shown or hidden — Home, Subscriptions and
+ * Library always stay, Flow's rule) and the Home feed's standing content
+ * filters (hide Shorts / live / watched rows); every default is exactly
+ * the shape the shell and feed already had.
  * Notifications landed with its screen
  * (queue step 5), so its switch lives here now — and the Equalizer row
  * landed with its screen the same way.
@@ -45,6 +50,12 @@ object TubeSettingsStore {
     private val _backgroundPlay = mutableStateOf(false)
     private val _pictureInPicture = mutableStateOf(true)
     private val _lockScreenPlayer = mutableStateOf(false)
+    private val _navLabels = mutableStateOf(NAV_LABELS_ALWAYS)
+    private val _showShortsTab = mutableStateOf(true)
+    private val _showMusicTab = mutableStateOf(true)
+    private val _hideShortsInFeed = mutableStateOf(false)
+    private val _hideLiveInFeed = mutableStateOf(false)
+    private val _hideWatchedInFeed = mutableStateOf(false)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -76,6 +87,24 @@ object TubeSettingsStore {
     /** Locking the phone mid-video shows the whole-screen lock player. */
     val lockScreenPlayer: Boolean get() = _lockScreenPlayer.value
 
+    /** Bottom-bar labels: always, only on the picked tab, or never. */
+    val navLabels: String get() = _navLabels.value
+
+    /** The Shorts tab sits in the bottom bar (Home/Subscriptions/Library always do). */
+    val showShortsTab: Boolean get() = _showShortsTab.value
+
+    /** The Music tab sits in the bottom bar. */
+    val showMusicTab: Boolean get() = _showMusicTab.value
+
+    /** Shorts rows are left out of the Home feed (the Shorts tab is untouched). */
+    val hideShortsInFeed: Boolean get() = _hideShortsInFeed.value
+
+    /** Live rows are left out of the Home feed, unless the Live chip is tapped. */
+    val hideLiveInFeed: Boolean get() = _hideLiveInFeed.value
+
+    /** Watched rows are left out of the Home feed, unless the Watched chip is tapped. */
+    val hideWatchedInFeed: Boolean get() = _hideWatchedInFeed.value
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         _preferredQuality.value = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
@@ -89,6 +118,13 @@ object TubeSettingsStore {
         _backgroundPlay.value = sp.getBoolean(K_BACKGROUND_PLAY, false)
         _pictureInPicture.value = sp.getBoolean(K_PICTURE_IN_PICTURE, true)
         _lockScreenPlayer.value = sp.getBoolean(K_LOCK_SCREEN_PLAYER, false)
+        _navLabels.value = sp.getString(K_NAV_LABELS, NAV_LABELS_ALWAYS)
+            ?.takeIf { it in NAV_LABEL_OPTIONS } ?: NAV_LABELS_ALWAYS
+        _showShortsTab.value = sp.getBoolean(K_SHOW_SHORTS_TAB, true)
+        _showMusicTab.value = sp.getBoolean(K_SHOW_MUSIC_TAB, true)
+        _hideShortsInFeed.value = sp.getBoolean(K_HIDE_SHORTS_FEED, false)
+        _hideLiveInFeed.value = sp.getBoolean(K_HIDE_LIVE_FEED, false)
+        _hideWatchedInFeed.value = sp.getBoolean(K_HIDE_WATCHED_FEED, false)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -136,6 +172,37 @@ object TubeSettingsStore {
     fun setLockScreenPlayer(on: Boolean) {
         _lockScreenPlayer.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_LOCK_SCREEN_PLAYER, on).apply()
+    }
+
+    fun setNavLabels(option: String) {
+        if (option !in NAV_LABEL_OPTIONS) return
+        _navLabels.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_NAV_LABELS, option).apply()
+    }
+
+    fun setShowShortsTab(on: Boolean) {
+        _showShortsTab.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHOW_SHORTS_TAB, on).apply()
+    }
+
+    fun setShowMusicTab(on: Boolean) {
+        _showMusicTab.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_SHOW_MUSIC_TAB, on).apply()
+    }
+
+    fun setHideShortsInFeed(on: Boolean) {
+        _hideShortsInFeed.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_HIDE_SHORTS_FEED, on).apply()
+    }
+
+    fun setHideLiveInFeed(on: Boolean) {
+        _hideLiveInFeed.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_HIDE_LIVE_FEED, on).apply()
+    }
+
+    fun setHideWatchedInFeed(on: Boolean) {
+        _hideWatchedInFeed.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_HIDE_WATCHED_FEED, on).apply()
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -186,6 +253,18 @@ object TubeSettingsStore {
     private const val K_BACKGROUND_PLAY = "background_play"
     private const val K_PICTURE_IN_PICTURE = "picture_in_picture"
     private const val K_LOCK_SCREEN_PLAYER = "lock_screen_player"
+    private const val K_NAV_LABELS = "nav_labels"
+    private const val K_SHOW_SHORTS_TAB = "show_shorts_tab"
+    private const val K_SHOW_MUSIC_TAB = "show_music_tab"
+    private const val K_HIDE_SHORTS_FEED = "hide_shorts_feed"
+    private const val K_HIDE_LIVE_FEED = "hide_live_feed"
+    private const val K_HIDE_WATCHED_FEED = "hide_watched_feed"
+
+    const val NAV_LABELS_ALWAYS = "Always"
+    const val NAV_LABELS_SELECTED = "Selected only"
+    const val NAV_LABELS_NEVER = "Never"
+    val NAV_LABEL_OPTIONS: List<String> =
+        listOf(NAV_LABELS_ALWAYS, NAV_LABELS_SELECTED, NAV_LABELS_NEVER)
 
     /** The speeds the watch page offers, slowest first. */
     val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)

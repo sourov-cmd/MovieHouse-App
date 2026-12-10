@@ -14,6 +14,7 @@ class TubeHomeChipsTest {
         id: String,
         published: String? = null,
         live: Boolean = false,
+        short: Boolean = false,
     ) = TubeFeedItem.Video(
         TubeVideo(
             videoId = id,
@@ -25,6 +26,7 @@ class TubeHomeChipsTest {
             viewCountText = null,
             publishedText = published,
             isLive = live,
+            isShort = short,
         ),
     )
 
@@ -86,6 +88,43 @@ class TubeHomeChipsTest {
         assertEquals(
             listOf("s"),
             ids(TubeHomeChips.filter(rows, TubeHomeChip.RECENTLY_UPLOADED, emptySet())),
+        )
+    }
+
+    @Test
+    fun `content filters hide shorts live and watched but never channel rows`() {
+        val rows = feed + video("short1", "1 hour ago", short = true)
+        val kept = TubeHomeChips.applyContentFilters(
+            rows, TubeHomeChip.ALL, setOf("seen"),
+            hideShorts = true, hideLive = true, hideWatched = true,
+        )
+        assertEquals(listOf("old", "fresh", "week", "month"), ids(kept))
+        // The channel row survives: the filters name video kinds only.
+        assertEquals(1, kept.filterIsInstance<TubeFeedItem.Channel>().size)
+    }
+
+    @Test
+    fun `an explicit live or watched chip wins over its own filter`() {
+        val live = TubeHomeChips.applyContentFilters(
+            feed, TubeHomeChip.LIVE, setOf("seen"),
+            hideShorts = false, hideLive = true, hideWatched = true,
+        )
+        assertEquals(listOf("live1"), ids(live))
+        val watched = TubeHomeChips.applyContentFilters(
+            feed, TubeHomeChip.WATCHED, setOf("seen"),
+            hideShorts = false, hideLive = true, hideWatched = true,
+        )
+        assertEquals(listOf("seen"), ids(watched))
+    }
+
+    @Test
+    fun `no content filter on keeps every row`() {
+        assertEquals(
+            feed,
+            TubeHomeChips.applyContentFilters(
+                feed, null, setOf("seen"),
+                hideShorts = false, hideLive = false, hideWatched = false,
+            ),
         )
     }
 }

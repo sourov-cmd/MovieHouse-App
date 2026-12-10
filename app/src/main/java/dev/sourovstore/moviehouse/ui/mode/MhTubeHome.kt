@@ -49,6 +49,7 @@ import dev.sourovstore.moviehouse.data.TubeHomeChip
 import dev.sourovstore.moviehouse.data.TubeHomeChips
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTopic
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -208,8 +209,18 @@ fun TubeHomeFeed(
     // are Compose state, so watching a video moves it between New to you
     // and Watched without a reload.
     val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
-    val displayed = if (activeTopic != null) topicItems
-        else TubeHomeChips.filter(items, chip, watchedIds)
+    // The standing content filters from Settings (hide Shorts / live /
+    // watched) sit over whichever rows are showing; an explicit Live or
+    // Watched chip pick wins over its own filter (see TubeHomeChips).
+    val displayed = TubeHomeChips.applyContentFilters(
+        items = if (activeTopic != null) topicItems
+            else TubeHomeChips.filter(items, chip, watchedIds),
+        chip = if (activeTopic != null) null else chip,
+        watchedIds = watchedIds,
+        hideShorts = TubeSettingsStore.hideShortsInFeed,
+        hideLive = TubeSettingsStore.hideLiveInFeed,
+        hideWatched = TubeSettingsStore.hideWatchedInFeed,
+    )
 
     LaunchedEffect(Unit) { loadFirst() }
     LaunchedEffect(activeTopic) {

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.widget.TubeWidgetNav
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -72,9 +73,12 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * =============================================================================
  * The mode's own home scaffold: its own top bar (logo mark + "MH Tube", categories,
  * search, notifications, settings, mode switch) and its own bottom navigation in Flow's arrangement — Home,
- * Shorts, Music, Subscriptions, Library, in that order, always present (Flow:
+ * Shorts, Music, Subscriptions, Library, in that order (Flow:
  * visibleFlowTabs, default order 0–4; Subscriptions and Library cannot be
- * hidden there). Search is NOT a bar tab: like Flow, it is a page over the
+ * hidden there). Settings can hide the Shorts and Music tabs and choose
+ * whether labels always show, show on the picked tab only, or never show;
+ * Home, Subscriptions and Library always stay, and every default is the
+ * full bar with labels this shell always had. Search is NOT a bar tab: like Flow, it is a page over the
  * tab it was opened from, reached from the top bar, and tapping any bar tab
  * closes it again.
  *
@@ -147,6 +151,20 @@ fun MhTubeShellScreen(
     val tab = TubeTab.entries[tabIndex]
     var searchOpen by rememberSaveable { mutableStateOf(false) }
 
+    // The bar the viewer shaped in Settings: Shorts and Music can be
+    // hidden, Home/Subscriptions/Library cannot (Flow's rule). A tab
+    // hidden while it was showing falls back to Home, never to a dead end.
+    val visibleTabs = TubeTab.entries.filter { entry ->
+        when (entry) {
+            TubeTab.SHORTS -> TubeSettingsStore.showShortsTab
+            TubeTab.MUSIC -> TubeSettingsStore.showMusicTab
+            else -> true
+        }
+    }
+    LaunchedEffect(visibleTabs) {
+        if (tab !in visibleTabs) tabIndex = TubeTab.HOME.ordinal
+    }
+
     // A home-screen widget tap asked for a tab (or Search): apply it once and
     // clear it, whether the shell was already showing or the tap brought it
     // forward (see widget/MhTubeWidgets).
@@ -155,8 +173,24 @@ fun MhTubeShellScreen(
         TubeWidgetNav.shellRequest = null
         when (want) {
             TubeWidgetDestination.SEARCH -> searchOpen = true
-            TubeWidgetDestination.SHORTS -> { searchOpen = false; tabIndex = TubeTab.SHORTS.ordinal }
-            TubeWidgetDestination.MUSIC -> { searchOpen = false; tabIndex = TubeTab.MUSIC.ordinal }
+            // A widget tap for a tab the viewer hid lands on Home — the
+            // hidden tab is never rendered (see visibleTabs above).
+            TubeWidgetDestination.SHORTS -> {
+                searchOpen = false
+                tabIndex = if (TubeSettingsStore.showShortsTab) {
+                    TubeTab.SHORTS.ordinal
+                } else {
+                    TubeTab.HOME.ordinal
+                }
+            }
+            TubeWidgetDestination.MUSIC -> {
+                searchOpen = false
+                tabIndex = if (TubeSettingsStore.showMusicTab) {
+                    TubeTab.MUSIC.ordinal
+                } else {
+                    TubeTab.HOME.ordinal
+                }
+            }
             TubeWidgetDestination.SUBSCRIPTIONS -> {
                 searchOpen = false; tabIndex = TubeTab.SUBSCRIPTIONS.ordinal
             }
@@ -324,11 +358,12 @@ fun MhTubeShellScreen(
             }
         }
 
-        // Flow's arrangement: a full-width bar, labels always shown. The bar
+        // Flow's arrangement: a full-width bar; labels follow the viewer's
+        // Settings pick (always by default, as this bar always was). The bar
         // pads itself above the system navigation bar (NavigationBar's own
         // window insets), so no manual bottom inset is added here.
         NavigationBar(containerColor = MhSurface) {
-            TubeTab.entries.forEach { entry ->
+            visibleTabs.forEach { entry ->
                 val selected = !searchOpen && tab == entry
                 NavigationBarItem(
                     selected = selected,
@@ -339,14 +374,21 @@ fun MhTubeShellScreen(
                     icon = {
                         TubeTabIcon(entry, if (selected) Color.White else MhTextSecondary, selected, 24.dp)
                     },
-                    label = {
-                        Text(
-                            text = entry.label(),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                        )
+                    label = if (TubeSettingsStore.navLabels ==
+                        TubeSettingsStore.NAV_LABELS_NEVER
+                    ) {
+                        null
+                    } else {
+                        {
+                            Text(
+                                text = entry.label(),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
                     },
-                    alwaysShowLabel = true,
+                    alwaysShowLabel = TubeSettingsStore.navLabels ==
+                        TubeSettingsStore.NAV_LABELS_ALWAYS,
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color.White,
                         selectedTextColor = Color.White,

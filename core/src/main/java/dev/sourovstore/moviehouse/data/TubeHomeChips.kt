@@ -53,6 +53,35 @@ object TubeHomeChips {
             .map { it.first }
     }
 
+    /**
+     * The standing content filters from Settings, applied to the rows a
+     * chip (or a topic) is about to show. Channel and playlist rows are
+     * never hidden — the filters name video kinds only. An explicit chip
+     * pick wins over its own filter: tapping Live shows live rows even
+     * with "hide live" on, and Watched likewise, because the tap is the
+     * viewer asking for exactly those rows.
+     */
+    fun applyContentFilters(
+        items: List<TubeFeedItem>,
+        chip: TubeHomeChip?,
+        watchedIds: Set<String>,
+        hideShorts: Boolean,
+        hideLive: Boolean,
+        hideWatched: Boolean,
+    ): List<TubeFeedItem> {
+        if (!hideShorts && !hideLive && !hideWatched) return items
+        return items.filter { item ->
+            val video = (item as? TubeFeedItem.Video)?.video ?: return@filter true
+            when {
+                hideShorts && video.isShort -> false
+                hideLive && video.isLive && chip != TubeHomeChip.LIVE -> false
+                hideWatched && video.videoId in watchedIds &&
+                    chip != TubeHomeChip.WATCHED -> false
+                else -> true
+            }
+        }
+    }
+
     private fun List<TubeFeedItem>.videosWhere(
         keep: (TubeVideo) -> Boolean,
     ): List<TubeFeedItem> =
