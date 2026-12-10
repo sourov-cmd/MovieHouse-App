@@ -184,6 +184,7 @@ fun TubeCategoriesScreen(
     var musicLoading by remember(selected) { mutableStateOf(false) }
     var musicPaging by remember(selected) { mutableStateOf(false) }
     var currentSong by remember(selected) { mutableStateOf<TubeSong?>(null) }
+    var queueSongs by remember(selected) { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember(selected) { mutableStateOf(false) }
     val audioControl = remember(selected) { TubeAudioControl() }
 
@@ -392,6 +393,7 @@ fun TubeCategoriesScreen(
                                     if (currentSong?.videoId == song.videoId) {
                                         audioControl.togglePlay?.invoke()
                                     } else {
+                                        queueSongs = shelf.songs
                                         currentSong = song
                                     }
                                 },
@@ -507,6 +509,8 @@ fun TubeCategoriesScreen(
                 onClose = { currentSong = null },
                 onPlayingChanged = { isPlaying = it },
                 control = audioControl,
+                queueSongs = queueSongs,
+                onSongChange = { currentSong = it },
             )
         }
     }

@@ -1,6 +1,7 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,13 +12,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +59,10 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeLyricLine
+import dev.sourovstore.moviehouse.data.TubeLyrics
+import dev.sourovstore.moviehouse.data.TubeMusicQueue
+import dev.sourovstore.moviehouse.data.TubeRepeatMode
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeSong
@@ -86,9 +102,15 @@ class TubeAudioControl {
  * player answer, like the watch page's. A song with no audio stream says so
  * in the bar instead of spinning.
  *
- * The Music tab keeps its own copy of this same behaviour (it was proven
- * first and is not touched); this shared one serves the pages that came
- * after it, so the third copy is not written again.
+ * Queue + full player + lyrics (night queue 1): the host passes the list
+ * the song was tapped in ([queueSongs] — a shelf, top songs, an album's
+ * tracks) and is told through [onSongChange] when the queue moves, so a
+ * song ending plays the next in that list instead of stopping. Tapping
+ * the bar opens the full player: seek, previous/next, repeat
+ * (off/all/one), the synced lyrics read from the song's own caption
+ * track ([TubeClient.lyrics] — no track, no lyrics, said plainly), and
+ * the queue list itself. The Music tab now uses this same player, so
+ * there is one music player, not two.
  */
 @Composable
 fun TubeAudioMiniPlayer(
@@ -96,11 +118,20 @@ fun TubeAudioMiniPlayer(
     onClose: () -> Unit,
     onPlayingChanged: (Boolean) -> Unit = {},
     control: TubeAudioControl? = null,
+    queueSongs: List<TubeSong> = emptyList(),
+    onSongChange: (TubeSong) -> Unit = {},
 ) {
     val context = LocalContext.current
 
     var songLoading by remember { mutableStateOf(false) }
     var songError by remember { mutableStateOf(false) }
+    var fullOpen by remember { mutableStateOf(false) }
+    var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
+    var lyricLines by remember { mutableStateOf<List<TubeLyricLine>>(emptyList()) }
+    var lyricsLoading by remember { mutableStateOf(false) }
+
+    // The queue the current song sits in: the host's list, or itself alone.
+    val queue = song?.let { TubeMusicQueue.of(queueSongs, it) }
 
     // This bar's own audio player: no surface, sound only. Built once for
     // the bar and released when the bar goes, so leaving the page stops it.
@@ -131,6 +162,38 @@ fun TubeAudioMiniPlayer(
         playedSeconds = 0
     }
 
+    // Moving in the queue. The refs keep the player's ended-callback
+    // reading the latest queue/repeat, not the ones from when the bar was
+    // built. Repeat-one on its own end seeks back to 0 here; every other
+    // move is the host's song change, which reloads through the effect
+    // below exactly like a row tap.
+    val queueRef = rememberUpdatedState(queue)
+    val repeatRef = rememberUpdatedState(repeat)
+    val onSongChangeRef = rememberUpdatedState(onSongChange)
+    fun advance(auto: Boolean) {
+        val q = queueRef.value ?: return
+        val next = q.next(repeatRef.value, auto) ?: return
+        val target = next.current ?: return
+        if (next.index == q.index) {
+            player.seekTo(0)
+            player.play()
+        } else {
+            onSongChangeRef.value(target)
+        }
+    }
+    fun goPrevious() {
+        val q = queueRef.value ?: return
+        val prev = q.previous()
+        // Past the first seconds, Previous restarts this song first —
+        // the usual music-player behaviour.
+        if (prev == null || player.currentPosition > 3000) {
+            player.seekTo(0)
+            player.play()
+        } else {
+            prev.current?.let { onSongChangeRef.value(it) }
+        }
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) {
@@ -139,6 +202,9 @@ fun TubeAudioMiniPlayer(
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
+                // The song ended by itself: the queue decides what is
+                // next (or that playback stops at the end of the list).
+                if (state == Player.STATE_ENDED) advance(auto = true)
                 if (state == Player.STATE_READY) {
                     songError = false
                     // The equalizer (queue step 5, equalizer screen): the
@@ -185,6 +251,8 @@ fun TubeAudioMiniPlayer(
         val s = song ?: return@LaunchedEffect
         songLoading = true
         songError = false
+        lyricLines = emptyList()
+        lyricsLoading = true
         val pb = TubeClient.player(s.videoId)
         val audio = pb?.let { TubeSettingsStore.preferredAudio(it) }
         val audioUrl = audio?.url
@@ -201,6 +269,12 @@ fun TubeAudioMiniPlayer(
             songError = true
         }
         songLoading = false
+        // Lyrics ride the same player answer's caption track; fetched
+        // after playback starts so they never delay the song. A song
+        // change cancels this effect, so a slow answer for the old song
+        // can never land under the new one.
+        lyricLines = if (pb != null) TubeClient.lyrics(pb) else emptyList()
+        lyricsLoading = false
     }
 
     // Nothing to show until a song is picked.
@@ -231,7 +305,8 @@ fun TubeAudioMiniPlayer(
                 Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(MhBg),
+                    .background(MhBg)
+                    .clickable { fullOpen = true },
             ) {
                 if (!s.thumbnailUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -243,7 +318,7 @@ fun TubeAudioMiniPlayer(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).clickable { fullOpen = true }) {
                 Text(
                     text = if (songError) "Could not play this song" else s.title,
                     color = MhTextPrimary,
@@ -280,13 +355,326 @@ fun TubeAudioMiniPlayer(
                     modifier = Modifier.size(28.dp),
                 )
             }
-            IconButton(onClick = { player.stop(); onClose() }) {
+            if (queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL)) {
+                        IconButton(onClick = { advance(auto = false) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next song",
+                                tint = MhTextPrimary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { player.stop(); fullOpen = false; onClose() }) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Stop",
                     tint = MhTextSecondary,
                     modifier = Modifier.size(20.dp),
                 )
+            }
+        }
+    }
+
+    if (fullOpen) {
+        TubeFullPlayerDialog(
+            song = s,
+            queue = queue,
+            isPlaying = isPlaying,
+            songLoading = songLoading || buffering,
+            songError = songError,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            repeat = repeat,
+            lyricLines = lyricLines,
+            lyricsLoading = lyricsLoading,
+            onDismiss = { fullOpen = false },
+            onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
+            onSeek = { player.seekTo(it) },
+            onPrevious = { goPrevious() },
+            onNext = { advance(auto = false) },
+            onCycleRepeat = {
+                repeat = when (repeat) {
+                    TubeRepeatMode.OFF -> TubeRepeatMode.ALL
+                    TubeRepeatMode.ALL -> TubeRepeatMode.ONE
+                    TubeRepeatMode.ONE -> TubeRepeatMode.OFF
+                }
+            },
+            onJumpTo = { i ->
+                val target = queue?.jumpTo(i)?.current
+                if (target != null && target.videoId != s.videoId) onSongChange(target)
+            },
+        )
+    }
+}
+
+/**
+ * The full music player, opened by tapping the mini bar: big poster,
+ * title/artist, a seek line with the times, previous / play-pause /
+ * next, the repeat pick (off -> all -> one), then the synced lyrics and
+ * the queue. Lyrics highlight the line being sung and follow it; tapping
+ * a line seeks to it. A song with no caption track says so plainly —
+ * lyrics are never invented or fetched from a third party.
+ */
+@Composable
+private fun TubeFullPlayerDialog(
+    song: TubeSong,
+    queue: TubeMusicQueue?,
+    isPlaying: Boolean,
+    songLoading: Boolean,
+    songError: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    repeat: TubeRepeatMode,
+    lyricLines: List<TubeLyricLine>,
+    lyricsLoading: Boolean,
+    onDismiss: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onJumpTo: (Int) -> Unit,
+) {
+    var showQueue by remember { mutableStateOf(false) }
+    // While the finger drags the seek line, the line follows the finger,
+    // not the clock; the seek lands when the finger lifts.
+    var seekDrag by remember { mutableStateOf<Float?>(null) }
+    val shownMs = seekDrag?.toLong() ?: positionMs
+    val activeLine = TubeLyrics.activeIndex(lyricLines, positionMs)
+    val lyricsState = rememberLazyListState()
+    LaunchedEffect(activeLine, showQueue) {
+        if (!showQueue && activeLine > 0) {
+            lyricsState.animateScrollToItem((activeLine - 1).coerceAtLeast(0))
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MhBg,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Now playing",
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close player",
+                            tint = MhTextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .size(180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MhCard),
+                ) {
+                    if (!song.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = song.thumbnailUrl,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = if (songError) "Could not play this song" else song.title,
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (song.artist.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = song.artist,
+                        color = MhTextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Slider(
+                    value = shownMs.toFloat(),
+                    onValueChange = { seekDrag = it },
+                    onValueChangeFinished = {
+                        seekDrag?.let { onSeek(it.toLong()) }
+                        seekDrag = null
+                    },
+                    valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
+                    enabled = durationMs > 0 && !songError,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MhTubeAccent,
+                        activeTrackColor = MhTubeAccent,
+                        inactiveTrackColor = MhCard,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = fmtMusicTime(shownMs),
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = fmtMusicTime(durationMs),
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onCycleRepeat, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = if (repeat == TubeRepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            },
+                            contentDescription = when (repeat) {
+                                TubeRepeatMode.OFF -> "Repeat off"
+                                TubeRepeatMode.ALL -> "Repeat all"
+                                TubeRepeatMode.ONE -> "Repeat one"
+                            },
+                            tint = if (repeat == TubeRepeatMode.OFF) MhTextSecondary else MhTubeAccent,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(onClick = onPrevious, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Previous song",
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onTogglePlay,
+                        enabled = !songLoading && !songError,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onNext,
+                        enabled = queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next song",
+                            tint = MhTextPrimary,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    // Balances the repeat button so play stays centred.
+                    Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Lyrics",
+                        color = if (showQueue) MhTextSecondary else MhTubeAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showQueue = false }
+                            .padding(vertical = 8.dp),
+                    )
+                    Text(
+                        text = "Queue",
+                        color = if (showQueue) MhTubeAccent else MhTextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showQueue = true }
+                            .padding(vertical = 8.dp),
+                    )
+                }
+                Box(Modifier.fillMaxWidth().height(220.dp)) {
+                    when {
+                        showQueue -> {
+                            val songs = queue?.songs.orEmpty()
+                            if (songs.isEmpty()) {
+                                Text(
+                                    text = "Nothing else in the queue",
+                                    color = MhTextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                )
+                            } else {
+                                LazyColumn(Modifier.fillMaxSize()) {
+                                    itemsIndexed(songs, key = { i, s -> "$i:${s.videoId}" }) { i, queued ->
+                                        TubeMusicSongRow(
+                                            song = queued,
+                                            playing = queued.videoId == song.videoId && isPlaying,
+                                            onOpen = { onJumpTo(i) },
+                                            number = i + 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        lyricsLoading -> Text(
+                            text = "Loading lyrics…",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                        lyricLines.isEmpty() -> Text(
+                            text = "No lyrics for this song",
+                            color = MhTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                        else -> LazyColumn(
+                            state = lyricsState,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(lyricLines) { i, line ->
+                                Text(
+                                    text = line.text,
+                                    color = if (i == activeLine) MhTubeAccent else MhTextSecondary,
+                                    fontSize = if (i == activeLine) 16.sp else 14.sp,
+                                    fontWeight = if (i == activeLine) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSeek(line.startMs) }
+                                        .padding(vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -42,10 +42,10 @@ import java.util.concurrent.TimeUnit
  *     homepage has been read.
  *
  * Live chat / chat replay ([liveChat]) landed with the watch
- * page's chat section, on this same plumbing. Not here yet, on
- * purpose: updated_metadata and get_transcript (lyrics) — those
- * land with the screens that need
- * them in queue step 5, on this same [post] plumbing. Engagement that
+ * page's chat section, on this same plumbing; synced lyrics ([lyrics])
+ * read the caption track the player answer carries, fetched as WebVTT.
+ * Not here yet, on purpose: updated_metadata — that lands with the
+ * screen that needs it, on this same [post] plumbing. Engagement that
  * needs an account (liking, subscribing, commenting on YouTube's side)
  * is not here at all: the viewer is a visitor, so those marks are local
  * stores. What a visitor is shown — the like count, the comments — is
@@ -322,6 +322,31 @@ object TubeClient {
         return post("player", TubeIdentity.ANDROID_VR, "\"videoId\":${q(videoId)}")
             ?.let { parsePlayer(it) }
     }
+
+    /**
+     * A song's synced lyrics: the caption track the player answer carried
+     * ([TubeLyrics.pickTrack] over [TubePlayback.captions]), fetched as
+     * WebVTT from the timed-text address YouTube itself served and parsed
+     * into timed lines. Empty when the answer carries no track, the fetch
+     * fails, or the track holds no words — the full player says so plainly
+     * instead of inventing lyrics from anywhere else.
+     */
+    suspend fun lyrics(playback: TubePlayback): List<TubeLyricLine> =
+        withContext(Dispatchers.IO) {
+            val track = TubeLyrics.pickTrack(playback.captions)
+                ?: return@withContext emptyList()
+            runCatching {
+                val req = Request.Builder()
+                    .url(track.vttUrl())
+                    .header("User-Agent", TubeIdentity.WEB.userAgent)
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use emptyList()
+                    val body = res.body?.string() ?: return@use emptyList()
+                    TubeLyrics.parseVtt(body)
+                }
+            }.getOrDefault(emptyList())
+        }
 
     /** The watch page's remainder (related videos). Token for the next page. */
     suspend fun watchNext(videoId: String, continuation: String? = null): TubeWatchNext? {

@@ -130,6 +130,7 @@ fun TubeMusicArtistScreen(
     var paging by remember(browseId) { mutableStateOf(false) }
     var failed by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.failed else false) }
     var currentSong by remember(browseId) { mutableStateOf<TubeSong?>(null) }
+    var queueSongs by remember(browseId) { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember(browseId) { mutableStateOf(false) }
     val audioControl = remember(browseId) { TubeAudioControl() }
     val scope = rememberCoroutineScope()
@@ -288,6 +289,7 @@ fun TubeMusicArtistScreen(
                                     if (currentSong?.videoId == song.videoId) {
                                         audioControl.togglePlay?.invoke()
                                     } else {
+                                        queueSongs = songs
                                         currentSong = song
                                     }
                                 },
@@ -375,6 +377,8 @@ fun TubeMusicArtistScreen(
             onClose = { currentSong = null },
             onPlayingChanged = { isPlaying = it },
             control = audioControl,
+            queueSongs = queueSongs,
+            onSongChange = { currentSong = it },
         )
     }
 }
@@ -473,6 +477,7 @@ fun TubeMusicAlbumScreen(
     var paging by remember(browseId) { mutableStateOf(false) }
     var failed by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.failed else false) }
     var currentSong by remember(browseId) { mutableStateOf<TubeSong?>(null) }
+    var queueSongs by remember(browseId) { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember(browseId) { mutableStateOf(false) }
     val audioControl = remember(browseId) { TubeAudioControl() }
     val scope = rememberCoroutineScope()
@@ -668,6 +673,7 @@ fun TubeMusicAlbumScreen(
                                         if (currentSong?.videoId == song.videoId) {
                                             audioControl.togglePlay?.invoke()
                                         } else {
+                                            queueSongs = songs
                                             currentSong = song
                                         }
                                     },
@@ -721,6 +727,8 @@ fun TubeMusicAlbumScreen(
             onClose = { currentSong = null },
             onPlayingChanged = { isPlaying = it },
             control = audioControl,
+            queueSongs = queueSongs,
+            onSongChange = { currentSong = it },
         )
     }
 }
