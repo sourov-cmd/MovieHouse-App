@@ -224,6 +224,16 @@ internal sealed interface Screen {
      */
     data object MhTubeSync : Screen
 
+    /**
+     * MH Tube's music recognition (owner, 2026-12-10 — night queue 1, see
+     * ui.mode.MhTubeRecognition): the phone listens through the microphone
+     * and the recognised songs are kept in a local history. It needs a
+     * session, so a sign-out collapses it back to Auth like every other
+     * inside screen. Opened from the microphone in the Music tab; Back
+     * returns to the shell.
+     */
+    data object MhTubeRecognition : Screen
+
     /** নতুন কী আছে + সাপোর্ট লিংক। লগইনের আগেও দেখা যায়, ভেতরে কিছুই ফাঁস হয় না। */
     data object WhatsNewPage : Screen {
         override val requiresSession = false
@@ -327,7 +337,7 @@ internal sealed interface Screen {
                 MhTubePost("UgkxXXXX"), MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
                 MhTubeSettings, MhTubeCategories, MhTubeNotifications,
-                MhTubeNotes, MhTubeRecap, MhTubeEqualizer, MhTubeSync, MhTubeOnboarding(),
+                MhTubeNotes, MhTubeRecap, MhTubeEqualizer, MhTubeSync, MhTubeOnboarding(), MhTubeRecognition,
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */

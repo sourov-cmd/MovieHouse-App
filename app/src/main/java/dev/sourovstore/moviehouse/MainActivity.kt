@@ -71,6 +71,7 @@ import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeRecognitionStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeEqStore
@@ -105,6 +106,7 @@ import dev.sourovstore.moviehouse.ui.mode.TubePlaylistScreen
 import dev.sourovstore.moviehouse.ui.mode.TubePostScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSyncScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeRecognitionScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
 import dev.sourovstore.moviehouse.ui.mode.MySpaceScreen
 import dev.sourovstore.moviehouse.ui.music.MusicScreen
@@ -484,6 +486,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's onboarding (Flow parity, night queue 1): whether the
         // first-run topics flow has been through, and the topics picked.
         TubeOnboardingStore.init(applicationContext)
+        // MH Tube's recognised songs (night queue 1, recognition): the
+        // local history, so the Recognize screen shows it from the first frame.
+        TubeRecognitionStore.init(applicationContext)
         // DEBUG-only: the emulator walk relaunches with this extra to
         // photograph the real update dialog (see Updater.seedLatestForDebug).
         // The cycle walk also passes the REAL current release's url, hash
@@ -1065,6 +1070,7 @@ class MainActivity : FragmentActivity() {
                         onOpenNotifications = { push(Screen.MhTubeNotifications) },
                         onOpenNotes = { push(Screen.MhTubeNotes) },
                         onOpenRecap = { push(Screen.MhTubeRecap) },
+                        onOpenRecognition = { push(Screen.MhTubeRecognition) },
                     )
 
                     // MH TUBE WATCH (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeWatch):
@@ -1255,6 +1261,18 @@ class MainActivity : FragmentActivity() {
                     // from the Tube's settings; Back returns to the shell.
                     Screen.MhTubeSync -> TubeSyncScreen(
                         onBack = { pop() },
+                    )
+
+                    // MH TUBE RECOGNIZE MUSIC (owner, 2026-12-10 — night
+                    // queue 1, see ui.mode.MhTubeRecognition): the phone
+                    // listens through the microphone; recognised songs are
+                    // kept in a local history and a row opens its song.
+                    // Opened from the microphone in the Music tab; Back
+                    // returns to the shell.
+                    Screen.MhTubeRecognition -> TubeRecognitionScreen(
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
                     )
 
                     // সেটিংস → পাসওয়ার্ড বদলানো (এখানে ফেরার পথ আছে)

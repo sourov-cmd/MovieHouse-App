@@ -19,7 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +86,7 @@ internal object TubeMusicMemory {
 fun TubeMusicScreen(
     onOpenArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
+    onOpenRecognition: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
 
@@ -151,6 +156,31 @@ fun TubeMusicScreen(
             .fillMaxSize()
             .background(MhBg),
     ) {
+        // The tab's own header: the microphone opens Recognize music
+        // (night queue 1), in Flow's arrangement — it sits on the Music
+        // screen there, not in the shell's top bar.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Music",
+                color = MhTextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onOpenRecognition) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = null,
+                    tint = MhTextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
         Box(
             Modifier
                 .weight(1f)

@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Sign in on TV (2026-10-05): the camera reads the TV's QR code. Asked for only on that page. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Recognize music (MH Tube, 2026-12-11): the microphone listens for the song
+         playing near the phone. Asked for only on that screen; nothing is recorded to a file. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
