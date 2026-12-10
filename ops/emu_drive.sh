@@ -204,11 +204,11 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   tap_text "Sign in" || true
   sleep 9
   shot 01b-after-login; dump 01b-after-login
-  # Mode picker detour (2026-12-10): 01b IS the picker on the new build.
-  # Step into MH Tube for its intro and home feed, then Back (the Tube
-  # shell's Back on its Home tab returns to the picker) and choose
-  # MovieHouse so the rest of the walk runs in the MovieHouse shell
-  # exactly as before.
+  # My Space front-door detour (2026-12-10): 01b IS the door on the new
+  # build (MovieHouse + MH Tube tiles on the animated backdrop). Step into
+  # MH Tube for its intro and home feed, Back to the door, then MovieHouse
+  # raises the profiles; entering Main plays the profile intro in full and
+  # lands in the shell, so the rest of the walk runs exactly as before.
   tap_tile_above "MH Tube" || true
   sleep 1
   shot 01c-mhtube-intro; dump 01c-mhtube-intro
@@ -216,12 +216,20 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   shot 01d-mhtube-home; dump 01d-mhtube-home
   adb shell input keyevent 4
   sleep 2
-  shot 01e-picker-return; dump 01e-picker-return
-  # Back on the picker itself leaves the app (its designed behaviour), so
-  # if the MovieHouse tile is not on screen, relaunch instead: a signed-in
-  # cold start lands in the MovieHouse shell and the walk carries on.
-  if ! tap_tile_above "MovieHouse"; then
-    echo "picker not on screen - relaunching the app"
+  shot 01e-door-return; dump 01e-door-return
+  if tap_tile_above "MovieHouse"; then
+    sleep 3
+    shot 01f-profiles; dump 01f-profiles
+    tap_tile_above "Main" || true
+    sleep 1
+    shot 01g-profile-intro; dump 01g-profile-intro
+    sleep 5
+    shot 01h-after-profile; dump 01h-after-profile
+  else
+    # The door is not on screen (an older build, or Back left the app):
+    # relaunch - a signed-in cold start lands in the shell and the walk
+    # carries on.
+    echo "my space door not on screen - relaunching the app"
     adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
     sleep 8
   fi
