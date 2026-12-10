@@ -206,6 +206,14 @@ object Pip {
          */
         var clips: Controls? = null
 
+        /**
+         * Set by the MH Tube watch page while it is on screen (night queue 1).
+         * That page runs its own small player in MainActivity, so Home from it
+         * floats through here exactly like Clips — same window, same three
+         * buttons, at the video's own shape.
+         */
+        var tube: Controls? = null
+
         interface Controls {
             val playing: Boolean
             val aspect: Float
@@ -227,7 +235,7 @@ object Pip {
          * it is literally in front of everything else — then the Clips feed, and otherwise
          * the app's own player behind the watch page.
          */
-        val current: Controls? get() = fullscreen ?: clips
+        val current: Controls? get() = fullscreen ?: clips ?: tube
 
         val playing: Boolean get() = current?.playing ?: PlaybackHost.playing
         val aspect: Float get() = current?.aspect ?: PlaybackHost.aspect

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +76,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -98,6 +102,8 @@ import dev.sourovstore.moviehouse.data.tubeLikeCountText
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.Downloads
 import dev.sourovstore.moviehouse.download.TubeDownloads
+import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
+import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -122,8 +128,12 @@ import kotlinx.coroutines.launch
  * MovieBox titles (type/id/season/episode, server lists, subtitles) and its
  * design is not to be touched, so the Tube page does not thread through it.
  * The player lives only while this page is showing: leaving the page stops
- * it. Background play and PiP land with the player work later in step 5, on
- * the feature map's VideoPlayerService shape — not here.
+ * it. Background play and PiP land here (night queue 1): Home while a video
+ * plays shrinks the app into the same floating window the film uses
+ * ([Pip.Frontmost.tube], the Tube's own PiP switch), and with Background
+ * play on, leaving the app keeps the sound going under a media session
+ * ([TubeBackgroundPlay]) — with it off, the page pauses when the app
+ * leaves the screen, as a video page should.
  *
  * Which stream plays: the best muxed file (picture + sound together) first.
  * An adaptive video-only stream plays only merged with the best audio-only
@@ -400,6 +410,9 @@ fun TubeWatchScreen(
     val player = remember(videoId) { ExoPlayer.Builder(context).build() }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
+    // The picture's own shape, for the floating window (PiP asks for the
+    // video's shape, not the page's 16:9 box).
+    var videoAspect by remember(videoId) { mutableStateOf(16f / 9f) }
     var playError by remember { mutableStateOf(false) }
 
     // The recap's ledger (queue step 5, recap screen): how long this video
@@ -446,6 +459,12 @@ fun TubeWatchScreen(
             override fun onPlayerError(error: PlaybackException) {
                 playError = true
                 buffering = false
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoAspect = videoSize.width.toFloat() *
+                        videoSize.pixelWidthHeightRatio / videoSize.height
+                }
             }
             override fun onCues(cueGroup: CueGroup) {
                 cueText = cueGroup.cues.joinToString("\n") {
@@ -552,6 +571,77 @@ fun TubeWatchScreen(
         sourceStarted = true
     }
 
+    // Background play + PiP (night queue 1). This page is the frontmost
+    // player while it shows, so the floating window's three buttons act
+    // on it; and its player is registered for the media session, which
+    // comes up only while Background play is on and the video plays.
+    val aspectRef = rememberUpdatedState(videoAspect)
+    DisposableEffect(player) {
+        val controls = object : Pip.Frontmost.Controls {
+            override val playing: Boolean get() = player.isPlaying
+            override val aspect: Float get() = aspectRef.value
+            override val started: Boolean get() = playbackRef.value != null
+            override val wantsToPlay: Boolean
+                get() = player.isPlaying || player.playWhenReady
+            override fun playPause() {
+                if (player.isPlaying || player.playWhenReady) player.pause()
+                else player.play()
+            }
+            override fun nudge(ms: Long) {
+                runCatching {
+                    val d = player.duration
+                    val to = (player.currentPosition + ms).coerceAtLeast(0L)
+                    player.seekTo(if (d > 0) to.coerceAtMost(d - 1_000) else to)
+                }
+            }
+        }
+        Pip.Frontmost.tube = controls
+        onDispose {
+            if (Pip.Frontmost.tube === controls) Pip.Frontmost.tube = null
+            TubeBackgroundPlay.unregister(context, player)
+        }
+    }
+    LaunchedEffect(playback, isPlaying) {
+        val pb = playback
+        if (pb != null) {
+            TubeBackgroundPlay.register(
+                context, player,
+                TubeBackgroundPlay.NowPlaying(
+                    videoId = videoId,
+                    title = pb.title.ifBlank { titleHint },
+                    channelName = pb.channelName,
+                    posterUrl = pb.thumbnailUrl,
+                ),
+            )
+        }
+        if (isPlaying) TubeBackgroundPlay.onPlaying(context)
+        // Keep the floating window's middle button honest.
+        if (Pip.active) Pip.update(videoAspect, isPlaying)
+    }
+    // With Background play off, leaving the app pauses the video (the
+    // floating window is not leaving — it is still on screen).
+    PauseWhenAway(
+        player,
+        keepPlaying = { TubeSettingsStore.backgroundPlay || Pip.active },
+    )
+
+    // In the floating window this page draws the picture and nothing
+    // else — the whole page shrunk into two inches is the fault the
+    // film's window already fixed (see ClipsScreen). The player is not
+    // touched, only which surface it draws on.
+    if (Pip.activeFor(activity)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                factory = { ctx ->
+                    SurfaceView(ctx).also { player.setVideoSurfaceView(it) }
+                },
+                update = { it.keepScreenOn = isPlaying },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -574,7 +664,17 @@ fun TubeWatchScreen(
                     SurfaceView(ctx).also { player.setVideoSurfaceView(it) }
                 },
                 update = { it.keepScreenOn = isPlaying },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    // The floating window grows out of the picture, not
+                    // out of the page (see Pip.sourceRect).
+                    .onGloballyPositioned { coords ->
+                        val r = coords.boundsInWindow()
+                        Pip.sourceRect = android.graphics.Rect(
+                            r.left.toInt(), r.top.toInt(),
+                            r.right.toInt(), r.bottom.toInt(),
+                        )
+                    },
             )
             if (fullscreen) {
                 // A tap on the picture shows or hides the controls.
@@ -792,6 +892,16 @@ fun TubeWatchScreen(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(end = 2.dp),
             )
+            if (TubeSettingsStore.pictureInPicture && Pip.supported(context)) {
+                IconButton(onClick = { Pip.enter(context, videoAspect) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPicture,
+                        contentDescription = "Picture in picture",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
             IconButton(onClick = { fullscreen = true }) {
                 Icon(
                     imageVector = Icons.Rounded.Fullscreen,

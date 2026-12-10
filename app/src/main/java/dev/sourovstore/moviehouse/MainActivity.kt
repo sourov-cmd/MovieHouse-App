@@ -274,6 +274,20 @@ class MainActivity : FragmentActivity() {
          * WatchActivity and float themselves; a watch page left in the background must never
          * make home ask for a window with nothing of its own to show in it.
          */
+        // MH TUBE FLOATS FROM HERE TOO (night queue 1): its watch page lives
+        // in this activity on its own player, so Home while a Tube video
+        // plays shrinks this activity into the window — when the Tube's own
+        // PiP switch is on. With it off, background play (its own switch)
+        // is what keeps the sound going, through its media session.
+        val tube = front.tube
+        if (tube != null) {
+            if (TubeSettingsStore.pictureInPicture && tube.started &&
+                tube.wantsToPlay && pip.supported(this)
+            ) {
+                pip.enter(this, tube.aspect)
+            }
+            return
+        }
         val clips = front.clips
         if (clips != null) {
             if (Settings.pip && clips.started && clips.playing && pip.supported(this)) {

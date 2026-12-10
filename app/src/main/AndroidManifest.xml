@@ -180,6 +180,18 @@
             </intent-filter>
         </service>
 
+        <!-- MH Tube background play (night queue 1 — see ui/mode/MhTubeBackground):
+             the Tube watch page's own player as a Media3 session, only while
+             MH Tube's Background play switch is on. -->
+        <service
+            android:name=".ui.mode.TubePlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
         <!-- The recommendations notification (owner, 2026-09-29 — see notify/PromoNotice):
              a periodic job refreshes its posters, a receiver hears it being swiped away. -->
         <service

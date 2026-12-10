@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,7 +60,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * TubeSettingsStore): the video quality picks the watch page's opening
  * stream, the Shorts loop drives the reel, the music audio picks the mini
  * player's stream, the history switch gates the record calls, and the
- * notifications switch gates the noting of new uploads. The Equalizer row
+ * notifications switch gates the noting of new uploads, and the
+ * Background play / Picture in picture switches drive the watch page's
+ * media session and floating window. The Equalizer row
  * opens the equalizer page, where the pick shapes the Tube players' sound,
  * and the Sync row opens the sync page, where the viewer copies the Tube
  * lists to another device.
@@ -80,6 +83,7 @@ fun TubeSettingsScreen(
 ) {
     // Which clear action is waiting for its second, confirming tap.
     var confirming by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     Column(
         Modifier
@@ -139,6 +143,23 @@ fun TubeSettingsScreen(
                     .firstOrNull { TubeSettingsStore.speedLabel(it) == label }
                     ?.let { TubeSettingsStore.setPlaybackSpeed(it) }
             },
+        )
+        TubeSettingsSwitchRow(
+            title = "Background play",
+            body = "Keep the sound going when you leave the app or lock the screen, " +
+                "with play controls in your notifications.",
+            checked = TubeSettingsStore.backgroundPlay,
+            onChange = { on ->
+                TubeSettingsStore.setBackgroundPlay(on)
+                if (on) TubeBackgroundPlay.onPlaying(context)
+                else TubeBackgroundPlay.onSwitchOff(context)
+            },
+        )
+        TubeSettingsSwitchRow(
+            title = "Picture in picture",
+            body = "Pressing Home while a video plays shrinks it into a floating window.",
+            checked = TubeSettingsStore.pictureInPicture,
+            onChange = { TubeSettingsStore.setPictureInPicture(it) },
         )
         TubeSettingsSwitchRow(
             title = "Loop Shorts",
@@ -288,14 +309,6 @@ fun TubeSettingsScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
 
-        TubeSettingsSection("Coming with later screens")
-        Text(
-            text = "Downloads and Background play & PiP arrive " +
-                "with their screens, and their settings land here with them.",
-            color = MhTextDim,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
         Spacer(Modifier.height(24.dp))
     }
 }

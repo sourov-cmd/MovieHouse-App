@@ -20,11 +20,11 @@ import androidx.compose.runtime.setValue
  * audio player. Nothing here is a dead toggle.
  *
  * Flow's SettingsHost is a divided list of sections — that
- * arrangement is what this screen follows (its sections, our own code);
- * the sections that belong to screens not built yet (Downloads,
- * Background play & PiP) are NOT settings here — they arrive with their
- * screens, and the settings page says so plainly instead of offering
- * toggles that do nothing. Notifications landed with its screen
+ * arrangement is what this screen follows (its sections, our own code).
+ * Background play & PiP landed with the player work (night queue 1), so
+ * their switches live here now — background play off by default, like
+ * MovieHouse's own, PiP on by default, like MovieHouse's own.
+ * Notifications landed with its screen
  * (queue step 5), so its switch lives here now — and the Equalizer row
  * landed with its screen the same way.
  */
@@ -42,6 +42,8 @@ object TubeSettingsStore {
     private val _notifyUploads = mutableStateOf(true)
     private val _autoplayNext = mutableStateOf(true)
     private val _playbackSpeed = mutableStateOf(1f)
+    private val _backgroundPlay = mutableStateOf(false)
+    private val _pictureInPicture = mutableStateOf(true)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -64,6 +66,12 @@ object TubeSettingsStore {
     /** The speed a watch page opens at; a pick on the page is kept here. */
     val playbackSpeed: Float get() = _playbackSpeed.value
 
+    /** Leaving the app keeps the sound going, with media controls. */
+    val backgroundPlay: Boolean get() = _backgroundPlay.value
+
+    /** Home while a video plays shrinks it into the floating window. */
+    val pictureInPicture: Boolean get() = _pictureInPicture.value
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         _preferredQuality.value = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
@@ -74,6 +82,8 @@ object TubeSettingsStore {
         _autoplayNext.value = sp.getBoolean(K_AUTOPLAY_NEXT, true)
         _playbackSpeed.value = sp.getFloat(K_PLAYBACK_SPEED, 1f)
             .takeIf { it in SPEEDS } ?: 1f
+        _backgroundPlay.value = sp.getBoolean(K_BACKGROUND_PLAY, false)
+        _pictureInPicture.value = sp.getBoolean(K_PICTURE_IN_PICTURE, true)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -106,6 +116,16 @@ object TubeSettingsStore {
     fun setAutoplayNext(on: Boolean) {
         _autoplayNext.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_AUTOPLAY_NEXT, on).apply()
+    }
+
+    fun setBackgroundPlay(on: Boolean) {
+        _backgroundPlay.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_BACKGROUND_PLAY, on).apply()
+    }
+
+    fun setPictureInPicture(on: Boolean) {
+        _pictureInPicture.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_PICTURE_IN_PICTURE, on).apply()
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -153,6 +173,8 @@ object TubeSettingsStore {
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
     private const val K_AUTOPLAY_NEXT = "autoplay_next"
     private const val K_PLAYBACK_SPEED = "playback_speed"
+    private const val K_BACKGROUND_PLAY = "background_play"
+    private const val K_PICTURE_IN_PICTURE = "picture_in_picture"
 
     /** The speeds the watch page offers, slowest first. */
     val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
