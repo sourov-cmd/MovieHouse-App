@@ -62,7 +62,7 @@ object TubeTopics {
         editing || pickedCount >= MIN_PICKS
 
     /** Stored topic names back to topics; a name this build does not know is dropped. */
-    fun decode(names: Collection<String>): Set<TubeTopic> =
+    fun decode(names: kotlin.collections.Collection<String>): Set<TubeTopic> =
         names.mapNotNull { name -> TubeTopic.entries.firstOrNull { it.name == name } }.toSet()
 
     /** The picked topics in catalogue order, however they were picked. */
