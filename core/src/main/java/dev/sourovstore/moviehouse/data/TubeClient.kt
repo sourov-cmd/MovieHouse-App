@@ -444,8 +444,12 @@ object TubeClient {
     /** The watch-next answer: related videos from either result column. */
     fun parseNext(root: JsonObject): TubeWatchNext? {
         val twoCol = root.obj("contents")?.obj("twoColumnWatchNextResults") ?: return null
-        val contents = twoCol.obj("results")?.obj("results")?.arr("contents")
-            ?: twoCol.obj("secondaryResults")?.obj("secondaryResults")?.arr("contents")
+        // The secondary (related) column carries its items under "results",
+        // not "contents" — that is the real answer's shape, and the one the
+        // parse test's fixture uses (CI run 48468634860 caught the mismatch).
+        val secondary = twoCol.obj("secondaryResults")?.obj("secondaryResults")
+        val contents = secondary?.let { it.arr("results") ?: it.arr("contents") }
+            ?: twoCol.obj("results")?.obj("results")?.arr("contents")
             ?: return null
         val (items, token) = parseContents(contents)
         return TubeWatchNext(
