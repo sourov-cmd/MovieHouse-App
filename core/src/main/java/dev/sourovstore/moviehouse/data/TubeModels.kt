@@ -159,8 +159,8 @@ data class TubeWatchNext(
  * One comment under a video: who wrote it, what they wrote, and the
  * counts YouTube prints. Read-only — MH Tube signs into no YouTube
  * account, so there is no comment, reply or comment-like to make.
- * [repliesContinuation] is the token behind its replies, kept for the
- * replies piece; null when it has no replies to open.
+ * [repliesContinuation] is the token behind its replies — the watch
+ * page opens them with it; null when it has no replies to open.
  */
 data class TubeComment(
     val commentId: String,

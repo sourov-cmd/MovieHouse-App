@@ -340,6 +340,20 @@ object TubeClient {
             ?.let { parseComments(it) }
     }
 
+    /**
+     * One page of a comment's replies: the token kept on the comment
+     * ([TubeComment.repliesContinuation]) for the first page, then each
+     * page's own token. The same `next` door, as WEB, and the answer is
+     * the same thread shape one level down, so [parseComments] reads it
+     * unchanged — its page token is the continuation item standing in
+     * the replies list itself, never a token nested inside a reply.
+     * Null when the call does not answer.
+     */
+    suspend fun commentReplies(continuation: String): TubeCommentsPage? {
+        return post("next", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
+            ?.let { parseComments(it) }
+    }
+
     /** A channel's header and videos. */
     suspend fun channel(channelId: String): TubeChannelPage? {
         return post("browse", TubeIdentity.WEB, "\"browseId\":${q(channelId)}")

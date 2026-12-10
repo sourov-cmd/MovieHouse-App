@@ -203,6 +203,12 @@ fun TubeWatchScreen(
     var commentsLoading by remember(videoId) { mutableStateOf(false) }
     var commentsFailed by remember(videoId) { mutableStateOf(false) }
     var commentsExpanded by remember(videoId) { mutableStateOf(false) }
+    // Replies (night queue 1): one entry per comment whose replies were
+    // opened, keyed by comment id, so closing and reopening a thread
+    // shows what already loaded instead of asking YouTube again.
+    var repliesByComment by remember(videoId) {
+        mutableStateOf<Map<String, TubeRepliesState>>(emptyMap())
+    }
     // Fullscreen player (night queue 1): the picture alone, landscape,
     // with its own controls; speed and the caption pick ride along.
     var fullscreen by remember(videoId) { mutableStateOf(false) }
@@ -243,6 +249,47 @@ fun TubeWatchScreen(
         commentsLoading = false
     }
 
+    fun updateReplies(commentId: String, change: (TubeRepliesState) -> TubeRepliesState) {
+        val current = repliesByComment[commentId] ?: TubeRepliesState()
+        repliesByComment = repliesByComment + (commentId to change(current))
+    }
+
+    suspend fun loadReplies(comment: TubeComment, more: Boolean) {
+        val state = repliesByComment[comment.commentId] ?: TubeRepliesState()
+        if (state.loading) return
+        val token = (if (more) state.token else comment.repliesContinuation) ?: return
+        updateReplies(comment.commentId) { it.copy(open = true, loading = true, failed = false) }
+        val page = TubeClient.commentReplies(token)
+        if (page == null) {
+            // What already loaded stays; the token is kept, so Retry /
+            // Load more is itself the retry.
+            updateReplies(comment.commentId) { it.copy(loading = false, failed = true) }
+            return
+        }
+        updateReplies(comment.commentId) { current ->
+            val have = current.replies.map { it.commentId }.toSet()
+            current.copy(
+                replies = current.replies + page.comments.filterNot { it.commentId in have },
+                token = page.continuation,
+                loading = false,
+                failed = false,
+                loaded = true,
+            )
+        }
+    }
+
+    fun toggleReplies(comment: TubeComment) {
+        val state = repliesByComment[comment.commentId] ?: TubeRepliesState()
+        if (state.open) {
+            updateReplies(comment.commentId) { it.copy(open = false) }
+        } else {
+            updateReplies(comment.commentId) { it.copy(open = true) }
+            if (!state.loaded && !state.loading) {
+                scope.launch { loadReplies(comment, more = false) }
+            }
+        }
+    }
+
     suspend fun loadWatch() {
         loading = true
         failed = false
@@ -261,6 +308,7 @@ fun TubeWatchScreen(
             commentsToken = next?.commentsContinuation
             commentsFailed = false
             commentsExpanded = false
+            repliesByComment = emptyMap()
             captionTrack = null
             cueText = ""
             endedFired = false
@@ -919,6 +967,17 @@ fun TubeWatchScreen(
                                     onCollapse = { commentsExpanded = false },
                                     onRetry = { scope.launch { loadCommentsPage() } },
                                     onLoadMore = { scope.launch { loadCommentsPage() } },
+                                    repliesByComment = repliesByComment,
+                                    onToggleReplies = { toggleReplies(it) },
+                                    onLoadMoreReplies = { comment ->
+                                        scope.launch { loadReplies(comment, more = true) }
+                                    },
+                                    onRetryReplies = { comment ->
+                                        scope.launch {
+                                            val state = repliesByComment[comment.commentId]
+                                            loadReplies(comment, more = state?.loaded == true)
+                                        }
+                                    },
                                     onOpenChannel = onOpenChannel,
                                 )
                             }
@@ -1300,11 +1359,21 @@ private fun formatViews(n: Long): String? = when {
 
 /**
  * The comments under the video (night queue 1): a preview of the first
- * comment, the full list on tap, then paging by token. Read-only — MH
- * Tube signs into no YouTube account, so there is no comment box and no
- * reply button pretending at one; a comment's reply count is shown as
- * printed, and opening the replies is its own later piece.
+ * comment, the full list on tap, then paging by token. A comment with
+ * replies opens them in place (indented under it, paging by their own
+ * token). Read-only — MH Tube signs into no YouTube account, so there
+ * is no comment box and no reply-writing button pretending at one.
  */
+
+/** One comment's opened replies, kept on the watch page by comment id. */
+private data class TubeRepliesState(
+    val replies: List<TubeComment> = emptyList(),
+    val token: String? = null,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+    val open: Boolean = false,
+    val loaded: Boolean = false,
+)
 @Composable
 private fun TubeCommentsSection(
     comments: List<TubeComment>,
@@ -1317,6 +1386,10 @@ private fun TubeCommentsSection(
     onCollapse: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    repliesByComment: Map<String, TubeRepliesState>,
+    onToggleReplies: (TubeComment) -> Unit,
+    onLoadMoreReplies: (TubeComment) -> Unit,
+    onRetryReplies: (TubeComment) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -1358,7 +1431,10 @@ private fun TubeCommentsSection(
                 )
             }
             !expanded -> {
-                TubeCommentRow(comments.first(), onOpenChannel)
+                TubeCommentRow(
+                    comments.first(), onOpenChannel, repliesByComment,
+                    onToggleReplies, onLoadMoreReplies, onRetryReplies,
+                )
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onExpand,
@@ -1369,7 +1445,10 @@ private fun TubeCommentsSection(
             }
             else -> {
                 comments.forEach { comment ->
-                    TubeCommentRow(comment, onOpenChannel)
+                    TubeCommentRow(
+                        comment, onOpenChannel, repliesByComment,
+                        onToggleReplies, onLoadMoreReplies, onRetryReplies,
+                    )
                     Spacer(Modifier.height(14.dp))
                 }
                 Row {
@@ -1399,71 +1478,155 @@ private fun TubeCommentsSection(
     }
 }
 
-/** One comment: avatar, author and time, the text, its printed counts. */
+/** One comment: avatar, author and time, the text, its printed counts, and its replies when opened. */
 @Composable
 private fun TubeCommentRow(
     comment: TubeComment,
     onOpenChannel: (channelId: String, name: String) -> Unit,
+    repliesByComment: Map<String, TubeRepliesState>,
+    onToggleReplies: (TubeComment) -> Unit,
+    onLoadMoreReplies: (TubeComment) -> Unit,
+    onRetryReplies: (TubeComment) -> Unit,
+    depth: Int = 0,
 ) {
-    Row(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(MhCard)
-                .then(
-                    comment.authorChannelId?.takeIf { it.isNotBlank() }?.let { channelId ->
-                        Modifier.clickable { onOpenChannel(channelId, comment.authorName) }
-                    } ?: Modifier,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!comment.authorAvatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = comment.authorAvatarUrl,
-                    contentDescription = comment.authorName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(
-                    text = comment.authorName.trim().firstOrNull()?.uppercase() ?: "?",
-                    color = MhTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+    val repliesState = repliesByComment[comment.commentId]
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .size(if (depth == 0) 36.dp else 28.dp)
+                    .clip(CircleShape)
+                    .background(MhCard)
+                    .then(
+                        comment.authorChannelId?.takeIf { it.isNotBlank() }?.let { channelId ->
+                            Modifier.clickable { onOpenChannel(channelId, comment.authorName) }
+                        } ?: Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!comment.authorAvatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = comment.authorAvatarUrl,
+                        contentDescription = comment.authorName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = comment.authorName.trim().firstOrNull()?.uppercase() ?: "?",
+                        color = MhTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = listOfNotNull(
-                    comment.authorName.takeIf { it.isNotBlank() },
-                    comment.publishedText.takeIf { it.isNotBlank() },
-                    if (comment.isPinned) "Pinned" else null,
-                ).joinToString(" • "),
-                color = MhTextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = comment.text,
-                color = MhTextPrimary,
-                fontSize = 14.sp,
-            )
-            val counts = listOfNotNull(
-                comment.likeCountText.takeIf { it.isNotBlank() }?.let { "$it likes" },
-                comment.replyCountText.takeIf { it.isNotBlank() },
-            ).joinToString(" • ")
-            if (counts.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = counts,
+                    text = listOfNotNull(
+                        comment.authorName.takeIf { it.isNotBlank() },
+                        comment.publishedText.takeIf { it.isNotBlank() },
+                        if (comment.isPinned) "Pinned" else null,
+                    ).joinToString(" • "),
                     color = MhTextSecondary,
                     fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = comment.text,
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                )
+                // The reply count is the open/close button when the
+                // replies can be opened; without a token it stays a
+                // printed count, never a button that does nothing.
+                val canOpenReplies = comment.repliesContinuation != null && depth < 2
+                val counts = listOfNotNull(
+                    comment.likeCountText.takeIf { it.isNotBlank() }?.let { "$it likes" },
+                    comment.replyCountText.takeIf { it.isNotBlank() && !canOpenReplies },
+                ).joinToString(" • ")
+                if (counts.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = counts,
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+                if (canOpenReplies) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (repliesState?.open == true) {
+                            "Hide replies"
+                        } else {
+                            comment.replyCountText.takeIf { it.isNotBlank() } ?: "View replies"
+                        },
+                        color = MhTubeAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { onToggleReplies(comment) },
+                    )
+                }
+            }
+        }
+        if (repliesState?.open == true) {
+            Column(Modifier.fillMaxWidth().padding(start = 46.dp, top = 10.dp)) {
+                repliesState.replies.forEach { reply ->
+                    TubeCommentRow(
+                        reply, onOpenChannel, repliesByComment,
+                        onToggleReplies, onLoadMoreReplies, onRetryReplies,
+                        depth = depth + 1,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                when {
+                    repliesState.loading -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                color = MhTubeAccent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Loading replies",
+                                color = MhTextSecondary,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
+                    repliesState.failed -> {
+                        Text(
+                            text = "Replies could not be loaded.",
+                            color = MhTextSecondary,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = { onRetryReplies(comment) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                        ) {
+                            Text("Retry", color = MhTextPrimary, fontSize = 14.sp)
+                        }
+                    }
+                    repliesState.loaded && repliesState.replies.isEmpty() -> {
+                        Text(
+                            text = "No replies to show.",
+                            color = MhTextSecondary,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    repliesState.token != null -> {
+                        Button(
+                            onClick = { onLoadMoreReplies(comment) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                        ) {
+                            Text("Load more replies", color = MhTextPrimary, fontSize = 14.sp)
+                        }
+                    }
+                }
             }
         }
     }

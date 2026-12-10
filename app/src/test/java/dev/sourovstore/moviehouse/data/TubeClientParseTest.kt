@@ -206,6 +206,24 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `comment replies parse as threads one level down with their own page token`() {
+        // The replies answer is the comments shape again: threads in
+        // the continuation items, then the list's own next-page token.
+        val page = TubeClient.parseComments(obj(COMMENT_REPLIES_JSON))
+        assertEquals(2, page.comments.size)
+        assertEquals("r1", page.comments[0].commentId)
+        assertEquals("@first", page.comments[0].authorName)
+        assertEquals("First reply", page.comments[0].text)
+        assertEquals("7", page.comments[0].likeCountText)
+        assertEquals("r2", page.comments[1].commentId)
+        assertEquals("Second reply", page.comments[1].text)
+        // A reply carries no replies token of its own here.
+        assertNull(page.comments[0].repliesContinuation)
+        assertEquals("REPLIES_PAGE_2", page.continuation)
+        assertNull(page.countText)
+    }
+
+    @Test
     fun `channel parses header, videos and the continuation token`() {
         val page = TubeClient.parseChannel(obj(CHANNEL_JSON))
         assertEquals("UCch1", page?.channel?.channelId)
@@ -1100,6 +1118,26 @@ class TubeClientParseTest {
         ]}},
         "onResponseReceivedEndpoints":[{"reloadContinuationItemsCommand":{"continuationItems":[
           {"commentThreadRenderer":{"commentViewModel":{"commentViewModel":{"commentKey":"k1"}}}}
+        ]}}]}
+        """
+
+        const val COMMENT_REPLIES_JSON = """
+        {"onResponseReceivedEndpoints":[{"appendContinuationItemsAction":{"continuationItems":[
+          {"commentThreadRenderer":{"comment":{"commentRenderer":{
+            "commentId":"r1",
+            "authorText":{"runs":[{"text":"@first","navigationEndpoint":{"browseEndpoint":{"browseId":"UCfirst"}}}]},
+            "authorThumbnail":{"thumbnails":[{"url":"https://x/r48.jpg","width":48,"height":48}]},
+            "publishedTimeText":{"runs":[{"text":"1 day ago"}]},
+            "contentText":{"runs":[{"text":"First reply"}]},
+            "voteCount":{"simpleText":"7"}
+          }}}},
+          {"commentThreadRenderer":{"comment":{"commentRenderer":{
+            "commentId":"r2",
+            "authorText":{"simpleText":"@second"},
+            "publishedTimeText":{"simpleText":"12 hours ago"},
+            "contentText":{"simpleText":"Second reply"}
+          }}}},
+          {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"REPLIES_PAGE_2"}}}}
         ]}}]}
         """
 
