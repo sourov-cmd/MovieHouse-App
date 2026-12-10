@@ -1,0 +1,198 @@
+package dev.sourovstore.moviehouse.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The sync copy's codec, checked directly — no Android, no network: the
+ * codec is pure JSON over the stores' shapes, so the tests run on the plain
+ * JUnit runner. The stores' merges have their own Robolectric tests
+ * ([TubeSyncMergeTest]).
+ */
+class TubeSyncCodecTest {
+
+    private fun channel(id: String, name: String = "Channel $id") = TubeChannel(
+        channelId = id,
+        name = name,
+        thumbnailUrl = null,
+        subscriberText = null,
+        videoCountText = null,
+    )
+
+    private fun like(id: String, title: String = "Short $id", poster: String? = "https://thumb/$id") =
+        TubeVideo(
+            videoId = id,
+            title = title,
+            channelName = "",
+            channelId = null,
+            thumbnailUrl = poster,
+            durationText = null,
+            viewCountText = null,
+            publishedText = null,
+            isShort = true,
+        )
+
+    private fun history(id: String, at: Long) = TubeHistoryEntry(
+        videoId = id,
+        title = "Video $id",
+        channelName = "Channel",
+        thumbnailUrl = "https://thumb/$id",
+        watchedAt = at,
+    )
+
+    private fun backup(
+        follows: List<TubeChannel> = emptyList(),
+        likes: List<TubeVideo> = emptyList(),
+        history: List<TubeHistoryEntry> = emptyList(),
+        playlists: List<TubeLocalPlaylist> = emptyList(),
+        items: List<TubeLocalPlaylistItem> = emptyList(),
+        notes: List<TubeNote> = emptyList(),
+        sessions: List<TubeWatchSession> = emptyList(),
+    ) = TubeSyncBackup(
+        exportedAt = 1_700_000_000_000L,
+        follows = follows,
+        likes = likes,
+        history = history,
+        playlists = playlists,
+        playlistItems = items,
+        notes = notes,
+        sessions = sessions,
+    )
+
+    @Test
+    fun `a backup round-trips through JSON unchanged`() {
+        val original = backup(
+            follows = listOf(channel("UC1"), channel("UC2", "")),
+            likes = listOf(like("sh1")),
+            history = listOf(history("v1", 1_000L)),
+            playlists = listOf(TubeLocalPlaylist("lp1", "Mix", 2_000L)),
+            items = listOf(
+                TubeLocalPlaylistItem("lp1", "v1", "Video v1", "Channel", null, 3_000L),
+            ),
+            notes = listOf(
+                TubeNote(
+                    kind = TubeNoteKind.VIDEO,
+                    targetId = "v1",
+                    text = "the chorus\nstarts here",
+                    updatedAt = 4_000L,
+                    subject = TubeNoteSubject(
+                        title = "Video v1",
+                        channelName = "Channel",
+                        channelId = "UC1",
+                        thumbnailUrl = "https://thumb/v1",
+                        durationSeconds = 83L,
+                    ),
+                ),
+            ),
+            sessions = listOf(
+                TubeWatchSession("v1", "Video v1", "Channel", null, 60L, 5_000L, false),
+            ),
+        )
+        val decoded = TubeSyncCodec.decode(TubeSyncCodec.encode(original))
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `text that is not a Tube sync copy decodes to null`() {
+        assertNull(TubeSyncCodec.decode("not json at all"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"something-else\",\"version\":1}"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":2}"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\"}"))
+        assertNull(TubeSyncCodec.decode(""))
+    }
+
+    @Test
+    fun `a broken row is dropped and the rest of the copy still reads`() {
+        val text = "{\"app\":\"mh-tube-sync\",\"version\":1,\"exportedAt\":0," +
+            "\"history\":[{\"id\":\"good\",\"title\":\"Good\",\"channel\":\"C\",\"poster\":\"\",\"at\":100}," +
+            "{\"id\":\"bad\",\"title\":\"Bad\"}]}"
+        val decoded = TubeSyncCodec.decode(text)
+        assertNotNull(decoded)
+        assertEquals(listOf("good"), decoded!!.history.map { it.videoId })
+    }
+
+    @Test
+    fun `an item for a list outside the copy is dropped`() {
+        val text = "{\"app\":\"mh-tube-sync\",\"version\":1,\"exportedAt\":0," +
+            "\"playlists\":[{\"id\":\"lp1\",\"name\":\"Mix\",\"createdAt\":10}]," +
+            "\"playlistItems\":[{\"list\":\"lp-nope\",\"id\":\"v1\",\"title\":\"T\",\"channel\":\"C\",\"poster\":\"\",\"at\":20}]}"
+        val decoded = TubeSyncCodec.decode(text)
+        assertNotNull(decoded)
+        assertTrue(decoded!!.playlistItems.isEmpty())
+    }
+
+    @Test
+    fun `the plan counts only what would actually change`() {
+        val current = backup(
+            follows = listOf(channel("UC1"), channel("UC2", "")),
+            likes = listOf(like("sh1"), like("sh2", title = "")),
+            history = listOf(history("v1", 1_000L)),
+            playlists = listOf(TubeLocalPlaylist("lp1", "Mix", 2_000L)),
+            items = listOf(
+                TubeLocalPlaylistItem("lp1", "v1", "Video v1", "Channel", null, 3_000L),
+            ),
+            notes = listOf(
+                TubeNote(TubeNoteKind.VIDEO, "v1", "old", 1_000L),
+            ),
+            sessions = listOf(
+                TubeWatchSession("v1", "Video v1", "Channel", null, 60L, 5_000L, false),
+            ),
+        )
+        val incoming = backup(
+            follows = listOf(
+                channel("UC1"), // already here, same name — nothing
+                channel("UC2", "Named"), // fills the blank name — one
+                channel("UC3"), // new — one
+            ),
+            likes = listOf(
+                like("sh1"), // already here — nothing
+                like("sh2", title = "Found"), // fills the blank title — one
+                like("sh3"), // new — one
+            ),
+            history = listOf(
+                history("v1", 900L), // older than ours — nothing
+                history("v1", 1_100L), // newer — one (same video, one row)
+                history("v2", 1_000L), // new — one
+            ),
+            playlists = listOf(
+                TubeLocalPlaylist("lp1", "Mix", 2_000L), // already here — nothing
+                TubeLocalPlaylist("lp2", "Mix", 2_100L), // new id — one
+            ),
+            items = listOf(
+                TubeLocalPlaylistItem("lp1", "v1", "Video v1", "Channel", null, 3_000L),
+                TubeLocalPlaylistItem("lp1", "v2", "Video v2", "Channel", null, 3_100L),
+                TubeLocalPlaylistItem("lp2", "v9", "Video v9", "Channel", null, 3_200L),
+            ),
+            notes = listOf(
+                TubeNote(TubeNoteKind.VIDEO, "v1", "older", 900L), // older — nothing
+                TubeNote(TubeNoteKind.VIDEO, "v1", "newer", 1_100L), // newer — one
+                TubeNote(TubeNoteKind.CHANNEL, "UC1", "fresh", 1_000L), // new key — one
+            ),
+            sessions = listOf(
+                TubeWatchSession("v1", "Video v1", "Channel", null, 60L, 5_000L, false),
+                TubeWatchSession("v1", "Video v1", "Channel", null, 30L, 6_000L, false),
+                TubeWatchSession("v2", "Video v2", "Channel", null, 10L, 5_000L, true),
+            ),
+        )
+        val plan = TubeSyncCodec.plan(incoming, current)
+        assertEquals(2, plan.follows)
+        assertEquals(2, plan.likes)
+        assertEquals(2, plan.history)
+        assertEquals(1, plan.playlists)
+        assertEquals(2, plan.playlistItems)
+        assertEquals(2, plan.notes)
+        assertEquals(2, plan.sessions)
+        assertEquals(13, plan.total)
+        assertTrue(!plan.isEmpty)
+    }
+
+    @Test
+    fun `an identical copy plans nothing`() {
+        val current = backup(follows = listOf(channel("UC1")))
+        assertTrue(TubeSyncCodec.plan(current, current).isEmpty)
+        assertEquals(0, TubeSyncCodec.plan(current, current).total)
+    }
+}

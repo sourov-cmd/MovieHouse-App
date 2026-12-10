@@ -76,6 +76,40 @@ object TubeFollowStore {
         }
     }
 
+    /**
+     * Merges another device's follows in (the Sync screen, queue step 5):
+     * a channel this device does not follow is followed; a follow whose
+     * name this device never stored takes the incoming name. This
+     * device's own names are never overwritten. Returns how many follows
+     * changed this device — the Sync screen's Done summary.
+     */
+    fun merge(incoming: List<TubeChannel>): Int {
+        var changed = 0
+        val ids = followedIds.toMutableSet()
+        val map = names.toMutableMap()
+        incoming.forEach { ch ->
+            if (ch.channelId.isBlank()) return@forEach
+            if (ch.channelId !in ids) {
+                ids.add(ch.channelId)
+                if (ch.name.isNotBlank()) map[ch.channelId] = ch.name
+                changed++
+            } else if ((map[ch.channelId] ?: "").isBlank() && ch.name.isNotBlank()) {
+                map[ch.channelId] = ch.name
+                changed++
+            }
+        }
+        if (changed == 0) return 0
+        followedIds = ids
+        names = map
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putStringSet(K_IDS, ids)
+                .putStringSet(K_NAMES, map.entries.map { "${it.key}$SEP${it.value}" }.toSet())
+                .apply()
+        }
+        return changed
+    }
+
     /** The followed channels, for the Subscriptions tab (queue step 5, later screen). */
     fun followedChannels(): List<TubeChannel> =
         followedIds.sorted().map { id ->

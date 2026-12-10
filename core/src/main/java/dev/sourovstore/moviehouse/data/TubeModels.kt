@@ -48,6 +48,13 @@ sealed interface TubeFeedItem {
 data class TubeFeed(
     val items: List<TubeFeedItem>,
     val continuation: String?,
+    /**
+     * True when this page came from the Explore-destination fallback
+     * ([TubeClient.homeFeed]), not from FEwhat_to_watch — its token is a
+     * browse continuation, so the next page is [TubeClient.channelMore],
+     * not [TubeClient.homeFeed]. False on every other page.
+     */
+    val fallback: Boolean = false,
 )
 
 data class TubeSearchResult(

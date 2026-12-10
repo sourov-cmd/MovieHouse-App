@@ -91,6 +91,15 @@ import kotlinx.coroutines.launch
  * shorts link out through the system share sheet. Comments are NOT here
  * yet — they land with the watch page's comments work, on the same
  * plumbing, and no button pretends at them.
+ *
+ * The seeding pages the home feed — and when that feed came from the
+ * Explore fallback ([TubeClient.homeFeed] on a network YouTube serves an
+ * empty home to), its token is a browse continuation, so the next pages
+ * come from [TubeClient.channelMore], like the Home tab. A fallback feed
+ * carries no Shorts shelf (measured 2026-12-10: zero shorts in all five
+ * fallback destinations), so on such a network the reel still ends
+ * empty — honestly, the same way it does when the home feed itself
+ * carries no shelf.
  */
 @Composable
 fun TubeShortsScreen(
@@ -98,6 +107,7 @@ fun TubeShortsScreen(
 ) {
     var shorts by remember { mutableStateOf(TubeShortsMemory.shorts) }
     var homeToken by remember { mutableStateOf(TubeShortsMemory.homeContinuation) }
+    var homeFallback by remember { mutableStateOf(TubeShortsMemory.homeFallback) }
     var loading by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeShortsMemory.failed) }
@@ -106,8 +116,13 @@ fun TubeShortsScreen(
     /** One home-feed page, keeping only its Shorts and dropping repeats. */
     suspend fun loadNextPage(): Boolean {
         val token = homeToken
-        val feed = if (token == null) TubeClient.homeFeed() else TubeClient.homeFeed(token)
+        // A fallback feed's token is a browse continuation, not a home
+        // one — it pages with channelMore, like the Home tab.
+        val feed = if (token == null) TubeClient.homeFeed()
+            else if (homeFallback) TubeClient.channelMore(token)
+            else TubeClient.homeFeed(token)
         if (feed == null) return false
+        if (token == null) homeFallback = feed.fallback
         val have = shorts.map { it.videoId }.toSet()
         val fresh = feed.items
             .filterIsInstance<TubeFeedItem.Video>()
@@ -115,7 +130,7 @@ fun TubeShortsScreen(
             .filter { it.isShort && it.videoId !in have }
         shorts = shorts + fresh
         homeToken = feed.continuation
-        TubeShortsMemory.put(shorts, homeToken, failed = false)
+        TubeShortsMemory.put(shorts, homeToken, failed = false, homeFallback)
         return true
     }
 
@@ -135,7 +150,7 @@ fun TubeShortsScreen(
             if (homeToken == null) break
         }
         if (shorts.isEmpty()) failed = true
-        TubeShortsMemory.put(shorts, homeToken, failed)
+        TubeShortsMemory.put(shorts, homeToken, failed, homeFallback)
         loading = false
     }
 
@@ -592,6 +607,9 @@ internal object TubeShortsMemory {
         private set
     var homeContinuation: String? = null
         private set
+    /** True when the home feed being seeded came from the Explore fallback — its token pages with channelMore. */
+    var homeFallback: Boolean = false
+        private set
     var failed: Boolean = false
         private set
     var currentIndex: Int = 0
@@ -604,9 +622,10 @@ internal object TubeShortsMemory {
         if (playback != null) playbacks[videoId] = playback
     }
 
-    fun put(shorts: List<TubeVideo>, homeContinuation: String?, failed: Boolean) {
+    fun put(shorts: List<TubeVideo>, homeContinuation: String?, failed: Boolean, homeFallback: Boolean = false) {
         this.shorts = shorts
         this.homeContinuation = homeContinuation
         this.failed = failed
+        this.homeFallback = homeFallback
     }
 }

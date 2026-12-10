@@ -258,12 +258,51 @@ object TubeClient {
 
     // ------------------------------------------------------------------ feeds
 
-    /** The Home tab feed. Pass the previous page's token for the next page. */
+    /**
+     * The Home tab feed. Pass the previous page's token for the next page.
+     *
+     * When the first page comes back EMPTY — YouTube serves a fresh visitor
+     * on some networks (datacentres included) a home of rich-grid chrome
+     * and zero videos, measured 2026-12-10 — the feed falls back to the
+     * Explore destinations, first page with rows wins: News, then Live,
+     * Sports, Learning, Fashion (measured the same day at 198 / 71 / 30 /
+     * 90 / 83 rows on this network). Gaming's Trending tab is NOT in the
+     * chain: it serves game cards and zero video rows. A fallback page is
+     * marked on the feed ([TubeFeed.fallback]), so the screens page it
+     * with [channelMore] — its token is a browse continuation, not a home
+     * one. When every destination also comes back empty, the feed is
+     * honestly empty and the screens say so; a failed call (null) is NOT
+     * fallen back from — that is the screens' Retry state.
+     */
     suspend fun homeFeed(continuation: String? = null): TubeFeed? {
         val extra = if (continuation == null) "\"browseId\":\"FEwhat_to_watch\""
         else "\"continuation\":${q(continuation)}"
-        return post("browse", TubeIdentity.WEB, extra)?.let { parseHome(it) }
+        val first = post("browse", TubeIdentity.WEB, extra)?.let { parseHome(it) }
+        if (continuation != null || first == null || first.items.isNotEmpty()) return first
+        for ((browseId, params) in HOME_FALLBACK_DESTINATIONS) {
+            val page = exploreDestination(browseId, params)
+            if (page != null && page.items.isNotEmpty()) {
+                return TubeFeed(page.items, page.continuation, fallback = true)
+            }
+        }
+        return first
     }
+
+    /**
+     * The Explore destinations the home feed falls back to, in order —
+     * the browse ids Flow's ExploreDestinations measured (the ids only,
+     * not their code). News carries no params: its selected tab is Top
+     * stories. None of these is a general Home — News is the closest
+     * thing to one, and the broadest by rows — so the order is by rows
+     * measured, and the first page with rows wins.
+     */
+    private val HOME_FALLBACK_DESTINATIONS = listOf(
+        "FEnews_destination" to null,
+        "UC4R8DWoMoI7CAwX8_LjQHig" to null, // Live
+        "UCEgdi0XIXXZ-qJOFPf4JSKw" to null, // Sports
+        "UCtFRv9O2AHqOZjjynzrv-xg" to null, // Learning
+        "UCrpQ4p1Ql_hG8rKXIKM1MOQ" to null, // Fashion
+    )
 
     /** Search. Pass the previous page's token (and no query) for the next page. */
     suspend fun search(query: String, continuation: String? = null): TubeSearchResult? {
@@ -564,21 +603,32 @@ object TubeClient {
      * header, the tabs the answer publishes, and the selected tab's rows
      * — a rich grid or a section list, both walked by [parseContents].
      * The selected tab is the one YouTube marks selected, or the first
-     * when it marks none (Live marks none). A carousel header above the
-     * grid is skipped by the walk, never shown as a row. Null when the
-     * answer carries no tabs at all — the caller then just shows the
-     * empty state.
+     * when it marks none. A carousel header above the grid is skipped by
+     * the walk, never shown as a row. Null when the answer carries no
+     * tabs at all — the caller then just shows the empty state.
      */
     fun parseExplore(root: JsonObject): TubeExplorePage? {
         val title = root.obj("header")?.obj("pageHeaderRenderer")?.obj("pageTitle")?.text()
         // One pass over the tabs, keeping each tab with its own content —
         // a tab whose renderer is neither shape is dropped with its
         // content, so the two lists can never drift apart.
+        // A tab's title is read three ways, in order, because YouTube
+        // serves all three shapes today (measured 2026-12-10): a bare
+        // string ("Sports", the News tabs), {"simpleText"/"runs"} (the
+        // older shape the tests were canned from), and NO title at all —
+        // the channel destinations (Live, Sports, Learning, Fashion)
+        // carry a single selected tab with no title key, so the tab
+        // identifier (the browse id) stands in as its name. Before this
+        // fix every one of those tabs was dropped and the whole page
+        // came back null — the Categories screen's video destinations
+        // would have failed live, and no fallback could be built on them.
         val tabbed = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
             ?.mapNotNull { tab ->
                 val r = (tab as? JsonObject)?.obj("tabRenderer")
                     ?: (tab as? JsonObject)?.obj("expandableTabRenderer") ?: return@mapNotNull null
-                val titleText = r.obj("title")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                val titleText = r.str("title")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: r.obj("title")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: r.str("tabIdentifier")?.takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null
                 val endpoint = r.obj("endpoint")?.obj("browseEndpoint")
                 TubeExploreTab(

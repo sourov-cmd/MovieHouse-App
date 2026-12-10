@@ -53,7 +53,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * stream, the Shorts loop drives the reel, the music audio picks the mini
  * player's stream, the history switch gates the record calls, and the
  * notifications switch gates the noting of new uploads. The Equalizer row
- * opens the equalizer page, where the pick shapes the Tube players' sound.
+ * opens the equalizer page, where the pick shapes the Tube players' sound,
+ * and the Sync row opens the sync page, where the viewer copies the Tube
+ * lists to another device.
  * The clear actions ask once more before they wipe anything (a second tap
  * on the same row), and the counts beside them come from the stores' own
  * state, so they are what the Library tab shows. The "coming later" lines
@@ -63,7 +65,11 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * only — Flow's sectioned arrangement only, nothing copied.
  */
 @Composable
-fun TubeSettingsScreen(onBack: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
+fun TubeSettingsScreen(
+    onBack: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
+) {
     // Which clear action is waiting for its second, confirming tap.
     var confirming by remember { mutableStateOf<String?>(null) }
 
@@ -210,6 +216,13 @@ fun TubeSettingsScreen(onBack: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                     confirming = "notifications"
                 }
             },
+        )
+
+        TubeSettingsSection("Sync")
+        TubeSettingsNavRow(
+            title = "Sync",
+            body = "Copy your follows, history, playlists, notes and more to another device.",
+            onTap = onOpenSync,
         )
 
         TubeSettingsSection("About MH Tube")

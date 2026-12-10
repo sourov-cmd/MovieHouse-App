@@ -389,6 +389,45 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `explore reads a channel destination whose tab carries no title`() {
+        // As YouTube serves the channel destinations today (measured
+        // 2026-12-10): one selected tab, no title key at all — the tab
+        // identifier (the browse id) stands in as its name.
+        val page = TubeClient.parseExplore(obj(EXPLORE_LIVE_TODAY_JSON))
+        assertNull(page?.title)
+        assertEquals(1, page?.tabs?.size)
+        assertEquals("UC4R8DWoMoI7CAwX8_LjQHig", page?.tabs?.get(0)?.title)
+        assertTrue(page?.tabs?.get(0)?.selected == true)
+        assertEquals(2, page?.items?.size)
+        val live = (page?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("lv9", live.videoId)
+        assertTrue(live.isLive)
+        assertNull(live.durationText)
+        assertEquals("LIVE_TODAY_TOKEN", page?.continuation)
+    }
+
+    @Test
+    fun `explore reads bare-string tab titles`() {
+        // As YouTube serves the News destination today (measured
+        // 2026-12-10): the tab titles are plain strings, not
+        // {"simpleText"/"runs"} objects.
+        val page = TubeClient.parseExplore(obj(EXPLORE_NEWS_TODAY_JSON))
+        assertEquals("News", page?.title)
+        assertEquals(3, page?.tabs?.size)
+        assertEquals("Top stories", page?.tabs?.get(0)?.title)
+        assertTrue(page?.tabs?.get(0)?.selected == true)
+        assertEquals("FEnews_destination", page?.tabs?.get(0)?.browseId)
+        assertEquals("EgZ0b3Bfc3Rvcmllcw%3D%3D", page?.tabs?.get(0)?.params)
+        assertEquals("Sports", page?.tabs?.get(1)?.title)
+        assertFalse(page?.tabs?.get(1)?.selected == true)
+        assertEquals(1, page?.items?.size)
+        val first = (page?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("nt1", first.videoId)
+        assertEquals("Top story today", first.title)
+        assertEquals("NEWS_TODAY_TOKEN", page?.continuation)
+    }
+
+    @Test
     fun `music charts parse as a music home of song shelves`() {
         val home = TubeClient.parseMusicHome(obj(MUSIC_CHARTS_JSON))
         assertEquals(1, home?.shelves?.size)
@@ -450,6 +489,61 @@ class TubeClientParseTest {
               }}}},
               {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"LIVE_TOKEN"}}}}
             ]}}
+          }}
+        ]}}}
+        """
+
+        const val EXPLORE_LIVE_TODAY_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "selected":true,
+            "tabIdentifier":"UC4R8DWoMoI7CAwX8_LjQHig",
+            "content":{"richGridRenderer":{"contents":[
+              {"richItemRenderer":{"content":{"videoRenderer":{
+                "videoId":"lv9","title":{"runs":[{"text":"Live stream nine"}]},
+                "ownerText":{"runs":[{"text":"Live Channel"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/lv9/hqdefault.jpg","width":168,"height":94}]},
+                "badges":[{"metadataBadgeRenderer":{"label":"LIVE"}}],
+                "viewCountText":{"simpleText":"3K watching"}
+              }}}},
+              {"richItemRenderer":{"content":{"videoRenderer":{
+                "videoId":"lv8","title":{"runs":[{"text":"Live stream eight"}]},
+                "ownerText":{"runs":[{"text":"Other Channel"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/lv8/hqdefault.jpg","width":168,"height":94}]},
+                "badges":[{"metadataBadgeRenderer":{"label":"LIVE"}}],
+                "viewCountText":{"simpleText":"1K watching"}
+              }}}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"LIVE_TODAY_TOKEN"}}}}
+            ]}}
+          }}
+        ]}}}
+        """
+
+        const val EXPLORE_NEWS_TODAY_JSON = """
+        {"header":{"pageHeaderRenderer":{"pageTitle":{"simpleText":"News"}}},
+         "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "title":"Top stories","selected":true,
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgZ0b3Bfc3Rvcmllcw%3D%3D"}},
+            "content":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"contents":[
+                {"videoRenderer":{
+                  "videoId":"nt1","title":{"runs":[{"text":"Top story today"}]},
+                  "ownerText":{"runs":[{"text":"News Channel"}]},
+                  "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/nt1/hqdefault.jpg","width":168,"height":94}]},
+                  "lengthText":{"simpleText":"8:00"}
+                }}
+              ]}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEWS_TODAY_TOKEN"}}}}
+            ]}}
+          }},
+          {"tabRenderer":{
+            "title":"Sports",
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgZzcG9ydHPSBwIIAg%3D%3D"}}
+          }},
+          {"tabRenderer":{
+            "title":"World",
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgV3b3JsZA%3D%3D"}}
           }}
         ]}}}
         """

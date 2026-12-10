@@ -76,6 +76,25 @@ object TubeWatchStatsStore {
         persist()
     }
 
+    /**
+     * Merges another device's sessions in (the Sync screen, queue step 5):
+     * a session is one video watched from one start time, so a session
+     * this device never saw is added and one it already has is never
+     * duplicated. Returns how many sessions were added — the Sync
+     * screen's Done summary.
+     */
+    fun merge(incoming: List<TubeWatchSession>): Int {
+        val before = sessions.map { it.videoId to it.startedAt }.toSet()
+        val merged = (sessions + incoming.filter { it.videoId.isNotBlank() })
+            .distinctBy { it.videoId to it.startedAt }
+            .sortedByDescending { it.startedAt }.take(MAX)
+        val changed = merged.count { it.videoId to it.startedAt !in before }
+        if (changed == 0) return 0
+        sessions = merged
+        persist()
+        return changed
+    }
+
     private fun read(): List<TubeWatchSession> =
         sp.getStringSet(K_SESSIONS, emptySet()).orEmpty()
             .mapNotNull { decode(it) }

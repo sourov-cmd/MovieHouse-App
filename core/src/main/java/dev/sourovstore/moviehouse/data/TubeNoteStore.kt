@@ -108,6 +108,26 @@ object TubeNoteStore {
         persist()
     }
 
+    /**
+     * Merges another device's notes in (the Sync screen, queue step 5):
+     * one note per target, the newer edit wins — a note this device never
+     * had is added, a note both devices edited keeps the newer text and
+     * subject. Returns how many notes changed this device — the Sync
+     * screen's Done summary.
+     */
+    fun merge(incoming: List<TubeNote>): Int {
+        val before = notes.associateBy { it.key }
+        val merged = (notes + incoming.filter { it.targetId.isNotBlank() })
+            .groupBy { it.key }
+            .mapValues { (_, rows) -> rows.maxBy { it.updatedAt } }
+            .values.sortedByDescending { it.updatedAt }.take(MAX)
+        val changed = merged.count { n -> before[n.key] != n }
+        if (changed == 0) return 0
+        notes = merged
+        persist()
+        return changed
+    }
+
     private fun read(): List<TubeNote> =
         sp.getStringSet(K_ENTRIES, emptySet()).orEmpty()
             .mapNotNull { decode(it) }

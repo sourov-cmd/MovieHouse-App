@@ -73,6 +73,13 @@ import kotlinx.coroutines.launch
  *
  * A failed first load says so plainly with a Retry button; a feed that comes
  * back with no rows says so too. Nothing here pretends at content.
+ *
+ * When YouTube serves this network an empty home (a fresh visitor on some
+ * networks gets zero videos — measured 2026-12-10), [TubeClient.homeFeed]
+ * falls back to the Explore destinations and marks the feed; the flag is
+ * kept in [TubeHomeMemory], and the next pages then come from
+ * [TubeClient.channelMore], because a fallback page's token is a browse
+ * continuation, not a home one.
  */
 @Composable
 fun TubeHomeFeed(
@@ -82,6 +89,7 @@ fun TubeHomeFeed(
 ) {
     var items by remember { mutableStateOf(TubeHomeMemory.items) }
     var continuation by remember { mutableStateOf(TubeHomeMemory.continuation) }
+    var fallback by remember { mutableStateOf(TubeHomeMemory.fallback) }
     var loading by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeHomeMemory.failed) }
@@ -94,11 +102,12 @@ fun TubeHomeFeed(
         if (feed != null) {
             items = feed.items
             continuation = feed.continuation
+            fallback = feed.fallback
             failed = false
         } else {
             failed = true
         }
-        TubeHomeMemory.put(items, continuation, failed)
+        TubeHomeMemory.put(items, continuation, failed, fallback)
         loading = false
     }
 
@@ -106,7 +115,9 @@ fun TubeHomeFeed(
         val token = continuation ?: return
         if (paging || loading || items.isEmpty()) return
         paging = true
-        val feed = TubeClient.homeFeed(token)
+        // A fallback page's token is a browse continuation, not a home
+        // one — it pages with channelMore, like the Categories screen.
+        val feed = if (fallback) TubeClient.channelMore(token) else TubeClient.homeFeed(token)
         if (feed != null) {
             // Continuation pages sometimes repeat the last row of the page
             // before them; drop rows already on screen by their id.
@@ -114,7 +125,7 @@ fun TubeHomeFeed(
             val fresh = feed.items.filterNot { it.key() in have }
             items = items + fresh
             continuation = feed.continuation
-            TubeHomeMemory.put(items, continuation, failed = false)
+            TubeHomeMemory.put(items, continuation, failed = false, fallback = fallback)
         }
         paging = false
     }
@@ -425,14 +436,18 @@ internal object TubeHomeMemory {
         private set
     var continuation: String? = null
         private set
+    /** True when the feed on screen came from the Explore fallback — its token pages with channelMore. */
+    var fallback: Boolean = false
+        private set
     var failed: Boolean = false
         private set
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
 
-    fun put(items: List<TubeFeedItem>, continuation: String?, failed: Boolean) {
+    fun put(items: List<TubeFeedItem>, continuation: String?, failed: Boolean, fallback: Boolean = false) {
         this.items = items
         this.continuation = continuation
         this.failed = failed
+        this.fallback = fallback
     }
 }

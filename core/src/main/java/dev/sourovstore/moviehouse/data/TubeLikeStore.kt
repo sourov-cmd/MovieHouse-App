@@ -82,6 +82,50 @@ object TubeLikeStore {
         persist()
     }
 
+    /**
+     * Merges another device's liked Shorts in (the Sync screen, queue step
+     * 5): a Short this device has not liked is liked; a liked Short whose
+     * title or poster this device never stored takes the incoming ones.
+     * This device's own titles and posters are never overwritten. Returns
+     * how many likes changed this device — the Sync screen's Done summary.
+     */
+    fun merge(incoming: List<TubeVideo>): Int {
+        var changed = 0
+        val ids = likedIds.toMutableSet()
+        val newTitles = titles.toMutableMap()
+        val newPosters = posters.toMutableMap()
+        incoming.forEach { v ->
+            if (v.videoId.isBlank()) return@forEach
+            if (v.videoId !in ids) {
+                ids.add(v.videoId)
+                if (v.title.isNotBlank()) newTitles[v.videoId] = v.title
+                v.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { newPosters[v.videoId] = it }
+                changed++
+            } else {
+                // One like counts once, however many of its blank fields
+                // this copy fills — the codec's plan counts it the same way.
+                var touched = false
+                if ((newTitles[v.videoId] ?: "").isBlank() && v.title.isNotBlank()) {
+                    newTitles[v.videoId] = v.title
+                    touched = true
+                }
+                if ((newPosters[v.videoId] ?: "").isBlank()) {
+                    v.thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
+                        newPosters[v.videoId] = it
+                        touched = true
+                    }
+                }
+                if (touched) changed++
+            }
+        }
+        if (changed == 0) return 0
+        likedIds = ids
+        titles = newTitles
+        posters = newPosters
+        persist()
+        return changed
+    }
+
     /** The liked Shorts as feed videos, for the Library tab. In id order — the
      * store keeps no liked-at time, so no recency order is pretended here. */
     fun likedVideos(): List<TubeVideo> =

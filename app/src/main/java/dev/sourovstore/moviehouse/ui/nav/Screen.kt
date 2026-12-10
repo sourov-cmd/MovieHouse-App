@@ -194,6 +194,17 @@ internal sealed interface Screen {
      */
     data object MhTubeEqualizer : Screen
 
+    /**
+     * MH Tube's sync (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeSync): a copy of this device's Tube lists — follows,
+     * liked Shorts, history, playlists, notes, watch-time sessions — as
+     * one file, sent through the share sheet and merged in from the file
+     * picker. It needs a session, so a sign-out collapses it back to Auth
+     * like every other inside screen. Opened from the Tube's settings;
+     * Back returns to the shell.
+     */
+    data object MhTubeSync : Screen
+
     /** নতুন কী আছে + সাপোর্ট লিংক। লগইনের আগেও দেখা যায়, ভেতরে কিছুই ফাঁস হয় না। */
     data object WhatsNewPage : Screen {
         override val requiresSession = false
@@ -297,7 +308,7 @@ internal sealed interface Screen {
                 MhTubePost("UgkxXXXX"), MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
                 MhTubeSettings, MhTubeCategories, MhTubeNotifications,
-                MhTubeNotes, MhTubeRecap, MhTubeEqualizer,
+                MhTubeNotes, MhTubeRecap, MhTubeEqualizer, MhTubeSync,
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */

@@ -143,6 +143,67 @@ object TubePlaylistStore {
         persist()
     }
 
+    /** Every saved video in every list, for the Sync codec's snapshot. */
+    fun allItems(): List<TubeLocalPlaylistItem> = items.toList()
+
+    /**
+     * Merges another device's lists in (the Sync screen, queue step 5):
+     * a list this device does not have is created with its name — "(copy)"
+     * (then "(copy 2)", ...) when another list already has that name.
+     * Returns how many lists were created — the Sync screen's Done summary.
+     * Lists are matched by id, never by name.
+     */
+    fun mergeLists(incoming: List<TubeLocalPlaylist>): Int {
+        val before = playlists.associateBy { it.playlistId }
+        val usedNames = playlists.map { it.name }.toMutableSet()
+        val merged = playlists.toMutableList()
+        incoming.forEach { list ->
+            if (list.playlistId.isBlank() || list.playlistId in before) return@forEach
+            val base = list.name.ifBlank { "Playlist" }
+            var name = base
+            var suffix = 0
+            while (name in usedNames) {
+                suffix++
+                name = if (suffix == 1) "$base (copy)" else "$base (copy $suffix)"
+            }
+            merged.add(list.copy(name = name))
+            usedNames.add(name)
+        }
+        val final = merged.sortedByDescending { it.createdAt }.take(MAX_PLAYLISTS)
+        // Counted after the cap, so a list the cap dropped is not counted.
+        val changed = final.count { it.playlistId !in before }
+        if (changed == 0) return 0
+        playlists = final
+        persist()
+        return changed
+    }
+
+    /**
+     * Merges another device's saved videos in (the Sync screen, queue step
+     * 5): a video not yet in its list is added, in the order it was added
+     * there. Call after [mergeLists] — an item whose list this device does
+     * not hold is dropped, never orphaned. Returns how many videos were
+     * added — the Sync screen's Done summary.
+     */
+    fun mergeItems(incoming: List<TubeLocalPlaylistItem>): Int {
+        val knownLists = playlists.map { it.playlistId }.toSet()
+        val before = items.map { it.playlistId to it.videoId }.toSet()
+        val merged = (items + incoming.filter {
+            it.videoId.isNotBlank() && it.playlistId in knownLists
+        })
+            .groupBy { it.playlistId to it.videoId }
+            .mapValues { (_, rows) -> rows.minBy { it.addedAt } }
+            .values
+            .groupBy { it.playlistId }
+            .values.flatMap { rows -> rows.sortedBy { it.addedAt }.take(MAX_VIDEOS) }
+            .sortedBy { it.addedAt }
+        val changed = merged.count { it.playlistId to it.videoId !in before }
+        if (changed == 0) return 0
+        items = merged
+        persist()
+        return changed
+    }
+
     private fun persist() {
         if (::sp.isInitialized) {
             sp.edit()

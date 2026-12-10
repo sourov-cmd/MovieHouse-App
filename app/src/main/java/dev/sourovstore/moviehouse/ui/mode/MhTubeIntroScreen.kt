@@ -6,8 +6,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -44,8 +42,9 @@ import kotlinx.coroutines.launch
  * Per the design note it is short (~1.8 s, inside the 1.5–2 s band) and light,
  * like a Netflix-style ident: the logo grows in with a glow, the "MH Tube"
  * name rises and fades in under it, a short hold, then the whole screen fades
- * out and [onIntroFinished] fires exactly once. A tap anywhere skips to the
- * end at once, so it can never feel long.
+ * out and [onIntroFinished] fires exactly once. It is NEVER skippable
+ * (owner, 2026-12-10, correcting the first version's tap-to-skip): app
+ * intros play in full, here and on the profile intros to come.
  *
  * The logo is the shared [MhTubeLogoMark] — the same mark as the picker tile —
  * and the intro is shown to the owner on a test build before release (design
@@ -83,11 +82,6 @@ fun MhTubeIntroScreen(onIntroFinished: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MhBg)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = finish,
-            )
             .alpha(exitAlpha.value),
         contentAlignment = Alignment.Center,
     ) {

@@ -88,6 +88,25 @@ object TubeHistoryStore {
         persist()
     }
 
+    /**
+     * Merges another device's history in (the Sync screen, queue step 5):
+     * a video this device never watched is added; a video both devices
+     * watched keeps the newer watched time. Returns how many rows changed
+     * this device — the Sync screen's Done summary.
+     */
+    fun merge(incoming: List<TubeHistoryEntry>): Int {
+        val before = history.associateBy { it.videoId }
+        val merged = (history + incoming.filter { it.videoId.isNotBlank() })
+            .groupBy { it.videoId }
+            .mapValues { (_, rows) -> rows.maxBy { it.watchedAt } }
+            .values.sortedByDescending { it.watchedAt }.take(MAX)
+        val changed = merged.count { e -> before[e.videoId] != e }
+        if (changed == 0) return 0
+        history = merged
+        persist()
+        return changed
+    }
+
     private fun read(): List<TubeHistoryEntry> =
         sp.getStringSet(K_ENTRIES, emptySet()).orEmpty()
             .mapNotNull { decode(it) }

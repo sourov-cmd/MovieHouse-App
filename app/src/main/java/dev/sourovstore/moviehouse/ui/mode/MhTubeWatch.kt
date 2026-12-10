@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.ui.mode
 import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,7 +72,6 @@ import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
-import dev.sourovstore.moviehouse.data.TubeWatchNext
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
@@ -125,6 +126,9 @@ import kotlinx.coroutines.launch
  * Equalizer lands here too (queue step 5, equalizer screen): the EQ button
  * opens the page whose pick shapes this player's sound, through
  * [TubeEq.attach] on the player's audio session.
+ * Play on lands here too (queue step 5, play-on screen): the Play on button
+ * opens the sheet that hands this video to another device at the place
+ * reached — a QR code of the watch link, plus Share and Copy.
  */
 @Composable
 fun TubeWatchScreen(
@@ -152,6 +156,12 @@ fun TubeWatchScreen(
     // The Note editor: the viewer's own note on this video, with the
     // current play position to stamp into it (queue step 5, notes screen).
     var noteOpen by remember(videoId) { mutableStateOf(false) }
+    // The Play on sheet: hand this video to another device at the place
+    // reached (queue step 5, play-on screen). The position is captured
+    // when the button is tapped, so the QR code does not change under
+    // the scanner while this phone keeps playing.
+    var playOnOpen by remember(videoId) { mutableStateOf(false) }
+    var playOnPositionMs by remember(videoId) { mutableLongStateOf(0L) }
 
     suspend fun loadWatch() {
         loading = true
@@ -505,8 +515,16 @@ fun TubeWatchScreen(
                                     // EQ: the equalizer page (queue step 5,
                                     // equalizer screen) — its pick shapes this
                                     // player's sound.
+                                    // Play on: hand this video to another
+                                    // device at the place reached (queue
+                                    // step 5, play-on screen) — the sheet
+                                    // holds the QR code and the link.
                                     Spacer(Modifier.height(10.dp))
-                                    Row(Modifier.fillMaxWidth()) {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                    ) {
                                         Button(
                                             onClick = { saveOpen = true },
                                             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
@@ -526,6 +544,16 @@ fun TubeWatchScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = MhCard),
                                         ) {
                                             Text("EQ", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = {
+                                                playOnPositionMs = positionMs
+                                                playOnOpen = true
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
                                         }
                                     }
                                 }
@@ -629,6 +657,19 @@ fun TubeWatchScreen(
                     noteOpen = false
                 },
                 onDismiss = { noteOpen = false },
+            )
+        }
+
+        // The Play on sheet, over the page: the video at the position
+        // captured when the button was tapped. It only opens once the
+        // answer has arrived, so pb is set.
+        val pbForPlayOn = playback
+        if (playOnOpen && pbForPlayOn != null) {
+            TubePlayOnSheet(
+                videoId = videoId,
+                title = pbForPlayOn.title.ifBlank { titleHint },
+                positionMs = playOnPositionMs,
+                onDismiss = { playOnOpen = false },
             )
         }
     }

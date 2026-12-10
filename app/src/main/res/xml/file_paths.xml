@@ -2,4 +2,7 @@
 <paths>
     <!-- Only the single folder the in-app updater writes the APK into. -->
     <files-path name="mh_updates" path="updates/" />
+    <!-- The MH Tube sync copy (queue step 5, MhTubeSync): one JSON file
+         in the cache folder, shared through the share sheet. -->
+    <cache-path name="mh_tube_sync" path="tube-sync/" />
 </paths>

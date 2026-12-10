@@ -61,6 +61,7 @@ import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.AppMode
 import dev.sourovstore.moviehouse.data.ModeStore
+import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
@@ -99,6 +100,7 @@ import dev.sourovstore.moviehouse.ui.mode.TubeRecapScreen
 import dev.sourovstore.moviehouse.ui.mode.TubePlaylistScreen
 import dev.sourovstore.moviehouse.ui.mode.TubePostScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeSyncScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
 import dev.sourovstore.moviehouse.ui.mode.ModePickerScreen
 import dev.sourovstore.moviehouse.ui.music.MusicScreen
@@ -424,6 +426,10 @@ class MainActivity : FragmentActivity() {
         // The mode system (owner, 2026-12-10): which mode the viewer is inside,
         // read beside Settings so the picker and the shell agree from the first frame.
         ModeStore.init(applicationContext)
+        // Profiles (owner, 2026-12-10 — the My Space spec): defaults, customs,
+        // the Private profile and which profile is active, read before any
+        // per-profile store so data scoping agrees from the first frame.
+        ProfileStore.init(applicationContext)
         // MH Tube's innertube client (queue step 4): restores the visitor
         // identity so the mode's calls carry it from the first frame.
         TubeClient.init(applicationContext)
@@ -1088,6 +1094,7 @@ class MainActivity : FragmentActivity() {
                     Screen.MhTubeSettings -> TubeSettingsScreen(
                         onBack = { pop() },
                         onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
+                        onOpenSync = { push(Screen.MhTubeSync) },
                     )
 
                     // MH TUBE CATEGORIES (owner, 2026-12-10 — queue step 5,
@@ -1156,6 +1163,15 @@ class MainActivity : FragmentActivity() {
                     // Opened from the Tube's settings and from the watch
                     // page's EQ button; Back returns to the opener.
                     Screen.MhTubeEqualizer -> TubeEqualizerScreen(
+                        onBack = { pop() },
+                    )
+
+                    // MH TUBE SYNC (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeSync): a copy of this device's
+                    // Tube lists as one file, sent through the share
+                    // sheet and merged in from the file picker. Opened
+                    // from the Tube's settings; Back returns to the shell.
+                    Screen.MhTubeSync -> TubeSyncScreen(
                         onBack = { pop() },
                     )
 
