@@ -101,7 +101,7 @@ enum class TubeCategory(
 }
 
 /** One video destination's loaded page, kept per destination in memory. */
-private data class TubeExploreCache(
+internal data class TubeExploreCache(
     val items: List<TubeFeedItem> = emptyList(),
     val continuation: String? = null,
     val tabs: List<TubeExploreTab> = emptyList(),
