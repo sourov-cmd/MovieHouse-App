@@ -54,11 +54,10 @@ import kotlinx.coroutines.withContext
  * =============================================================================
  * Flow's SyncScreen pairs two devices over the same Wi-Fi with a QR code —
  * a live LAN session with a 6-digit check on both screens. That live
- * pairing is NOT here yet: this app has no LAN server, no camera scan and
- * no key exchange, so this screen does the copy in the way that works
- * today — one file, sent through the system share sheet and merged in
- * from the file picker — and says plainly that the QR pairing comes next.
- * Nothing here pretends at a live sync.
+ * pairing is the section at the bottom of this screen
+ * ([TubeLanSyncSection], 2026-12-11); above it stays the copy that works
+ * anywhere — one file, sent through the system share sheet and merged in
+ * from the file picker.
  *
  * SEND: the whole Tube backup ([TubeSyncCodec.snapshot]) is written to
  * the cache folder as mh-tube-sync.json and shared as a file attachment
@@ -291,22 +290,14 @@ fun TubeSyncScreen(onBack: () -> Unit) {
             TubeSyncPlanRows(done)
         }
 
-        TubeSyncSection("Coming next")
-        Text(
-            text = "Live sync by QR code — two devices on the same Wi-Fi, " +
-                "with a code to check on both screens — comes with the next " +
-                "piece. This copy is a file you send yourself.",
-            color = MhTextDim,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        TubeLanSyncSection()
         Spacer(Modifier.height(24.dp))
     }
 }
 
 /** A section's heading, in the settings screen's dim small style. */
 @Composable
-private fun TubeSyncSection(title: String) {
+internal fun TubeSyncSection(title: String) {
     Text(
         text = title,
         color = MhTextDim,
@@ -333,7 +324,7 @@ private fun TubeSyncCountRow(title: String, count: Int) {
 
 /** One per-collection count of a plan — only rows that change something. */
 @Composable
-private fun TubeSyncPlanRows(plan: TubeSyncPlan) {
+internal fun TubeSyncPlanRows(plan: TubeSyncPlan) {
     if (plan.follows > 0) TubeSyncCountRow("Follows", plan.follows)
     if (plan.likes > 0) TubeSyncCountRow("Liked Shorts", plan.likes)
     if (plan.history > 0) TubeSyncCountRow("History videos", plan.history)
@@ -345,7 +336,7 @@ private fun TubeSyncPlanRows(plan: TubeSyncPlan) {
 
 /** A full-width action button, in the Tube's blue. */
 @Composable
-private fun TubeSyncButton(text: String, enabled: Boolean, onTap: () -> Unit) {
+internal fun TubeSyncButton(text: String, enabled: Boolean, onTap: () -> Unit) {
     Button(
         onClick = onTap,
         enabled = enabled,

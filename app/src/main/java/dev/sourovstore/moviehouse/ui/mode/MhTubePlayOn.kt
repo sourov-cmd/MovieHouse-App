@@ -185,7 +185,7 @@ fun TubePlayOnSheet(
  * sign-in scan). Null when the encoder refuses — the sheet then shows the
  * link as text instead of a broken picture.
  */
-private fun qrBitmap(url: String): Bitmap? = try {
+internal fun qrBitmap(url: String): Bitmap? = try {
     val matrix = QRCodeWriter().encode(
         url,
         BarcodeFormat.QR_CODE,

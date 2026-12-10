@@ -13,12 +13,11 @@ import kotlinx.serialization.json.put
  * MH TUBE — SYNC, FIRST PIECE (owner, 2026-12-10 — queue step 5, sync screen)
  * =============================================================================
  * Flow's SyncScreen pairs two devices over the same Wi-Fi with a QR code —
- * a live LAN WebSocket session, HPKE-encrypted, with a 6-digit check on both
- * screens and a per-collection merge (their sync/ folder, ~7,000 lines:
- * QrCodec, WsServer/WsClient, SyncCrypto, SyncManager, SyncApplier, the
- * CRDT mergers). That live pairing is the next piece: this app has no LAN
- * server, no camera scan and no key exchange yet, and none of it is built
- * here — the Sync screen says so plainly instead of pretending at a QR.
+ * a live LAN session with a 6-digit check on both screens and a
+ * per-collection merge (their sync/ folder, ~7,000 lines). MH Tube's live
+ * pairing landed 2026-12-11 ([TubeLanSync] + the Sync screen's live
+ * section) and carries this same backup, sealed, both ways; this codec is
+ * the copy both routes share.
  *
  * What this piece IS, in our own code: a versioned copy of everything MH
  * Tube keeps on this device — follows, liked Shorts, history, local
