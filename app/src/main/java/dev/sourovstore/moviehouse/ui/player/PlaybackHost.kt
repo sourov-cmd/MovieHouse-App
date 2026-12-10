@@ -1238,6 +1238,18 @@ object PlaybackHost {
         }
     }
 
+    /**
+     * The profile's daily watch-time limit ran out (owner, 2026-12-10):
+     * paused, not closed — the place is kept, exactly like [pauseForClip].
+     */
+    fun pauseForLimit() {
+        val p = exo ?: return
+        if (p.isPlaying || p.playWhenReady) {
+            p.pause()
+            saveProgress()
+        }
+    }
+
     fun resumeFromBackground() {
         if (!wasPlaying || handedOver) return
         wasPlaying = false

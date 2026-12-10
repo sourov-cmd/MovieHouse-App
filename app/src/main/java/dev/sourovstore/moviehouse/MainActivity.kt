@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -122,6 +124,7 @@ import dev.sourovstore.moviehouse.ui.player.PlayerScreen
 import dev.sourovstore.moviehouse.ui.search.SearchScreen
 import dev.sourovstore.moviehouse.ui.settings.SettingsScreen
 import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import dev.sourovstore.moviehouse.ui.theme.MovieHouseTheme
 import dev.sourovstore.moviehouse.ui.profile.ProfileScreen
@@ -554,6 +557,27 @@ class MainActivity : FragmentActivity() {
                 var mySpaceFromTab by remember { mutableStateOf(false) }
                 // The home avatar opens the door straight at the profiles.
                 var doorAtProfiles by remember { mutableStateOf(false) }
+                // The active profile's daily watch limit (owner, 2026-12-10):
+                // while a title plays under a limited profile, the minutes
+                // count; at the limit the film pauses and this overlay shows.
+                var limitHit by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        kotlinx.coroutines.delay(30_000)
+                        val profile = ProfileStore.active ?: continue
+                        if (profile.dailyLimitMinutes <= 0) {
+                            limitHit = false
+                            continue
+                        }
+                        if (PlaybackHost.playing) {
+                            ProfileStore.addWatchSeconds(profile.id, 30)
+                        }
+                        if (ProfileStore.limitReached(profile) && !limitHit) {
+                            PlaybackHost.pauseForLimit()
+                            limitHit = true
+                        }
+                    }
+                }
 
                 // Which tab Clips was opened FROM, or null when it was opened by its own tab in
                 // the bottom bar. A short shelf on the home page sets this to Home, so Back returns
@@ -1550,6 +1574,46 @@ class MainActivity : FragmentActivity() {
                             if (newVersion > 0) Settings.updateSkippedUpdate(newVersion)
                         },
                     )
+                }
+                if (limitHit) {
+                    val profile = ProfileStore.active
+                    Box(
+                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 36.dp),
+                        ) {
+                            Text(
+                                "Time's up for today",
+                                color = Color.White,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                (profile?.name ?: "This profile") +
+                                    " has watched today's limit. It opens again tomorrow.",
+                                color = Color(0xFFB3B3B3),
+                                fontSize = 15.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(28.dp))
+                            Button(
+                                onClick = {
+                                    limitHit = false
+                                    doorAtProfiles = true
+                                    mySpaceFromTab = false
+                                    push(Screen.MySpace)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MhRed),
+                            ) {
+                                Text("Switch profile", color = Color.White)
+                            }
+                        }
+                    }
                 }
                 if (mustSetPassword) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))

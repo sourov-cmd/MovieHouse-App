@@ -65,6 +65,13 @@ data class MhProfile(
     val pinSalt: String? = null,
     val pinHash: String? = null,
     val createdAt: Long = 0L,
+    /**
+     * Daily watch-time limit in minutes (owner, 2026-12-10 — beyond
+     * Netflix's parental controls): 0 means no limit. Set for Kids or any
+     * custom profile; changing it is gated by the account password in the
+     * UI, so the child cannot raise their own limit.
+     */
+    val dailyLimitMinutes: Int = 0,
 ) {
     val locked: Boolean get() = pinHash != null
     val deletable: Boolean get() = kind == ProfileKind.CUSTOM
@@ -273,6 +280,37 @@ object ProfileStore {
         if (profile.kind == ProfileKind.MAIN) "" else "prof:${profile.id}:"
 
     fun activeScopeKey(): String = active?.let { scopeKey(it) } ?: ""
+
+    // ------------------------------------------------------- watch limits
+
+    fun setDailyLimit(id: String, minutes: Int) {
+        profiles = profiles.map { p ->
+            if (p.id != id) p else p.copy(dailyLimitMinutes = minutes.coerceAtLeast(0))
+        }
+        refreshActive()
+        persist()
+    }
+
+    private fun watchKey(profileId: String): String {
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        return "watch:$profileId:$day"
+    }
+
+    /** Seconds watched today under this profile. */
+    fun watchSecondsToday(profileId: String): Int =
+        if (::sp.isInitialized) sp.getInt(watchKey(profileId), 0) else 0
+
+    fun addWatchSeconds(profileId: String, seconds: Int) {
+        if (!::sp.isInitialized || seconds <= 0) return
+        val key = watchKey(profileId)
+        sp.edit().putInt(key, sp.getInt(key, 0) + seconds).apply()
+    }
+
+    /** True when this profile has used up today's limit. */
+    fun limitReached(profile: MhProfile): Boolean =
+        profile.dailyLimitMinutes > 0 &&
+            watchSecondsToday(profile.id) >= profile.dailyLimitMinutes * 60
 
     private fun refreshActive() {
         val id = active?.id ?: return

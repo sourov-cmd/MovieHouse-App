@@ -301,8 +301,9 @@ fun MySpaceScreen(
             ProfileEditorSheet(
                 existing = null,
                 onDismiss = { creating = false },
-                onSave = { name, colour, icon ->
-                    ProfileStore.createCustom(name, colour, icon)
+                onSave = { name, colour, icon, limit ->
+                    val created = ProfileStore.createCustom(name, colour, icon)
+                    if (created != null && limit > 0) ProfileStore.setDailyLimit(created.id, limit)
                     creating = false
                 },
                 onDelete = null,
@@ -325,9 +326,19 @@ fun MySpaceScreen(
             ProfileEditorSheet(
                 existing = profile,
                 onDismiss = { editing = null },
-                onSave = { name, colour, icon ->
-                    ProfileStore.update(profile.id, name, colour, icon)
-                    editing = null
+                onSave = { name, colour, icon, limit ->
+                    if (limit != profile.dailyLimitMinutes) {
+                        // The limit is a parental control: changing it proves
+                        // the account password first, like a PIN change.
+                        passwordGate = {
+                            ProfileStore.update(profile.id, name, colour, icon)
+                            ProfileStore.setDailyLimit(profile.id, limit)
+                            editing = null
+                        }
+                    } else {
+                        ProfileStore.update(profile.id, name, colour, icon)
+                        editing = null
+                    }
                 },
                 onDelete = if (profile.deletable) {
                     {
@@ -844,7 +855,7 @@ private fun PinKey(digit: String, onClick: () -> Unit) {
 private fun ProfileEditorSheet(
     existing: MhProfile?,
     onDismiss: () -> Unit,
-    onSave: (name: String, colour: Long, icon: String) -> Unit,
+    onSave: (name: String, colour: Long, icon: String, limitMinutes: Int) -> Unit,
     onDelete: (() -> Unit)?,
     onSetPin: (() -> Unit)?,
     onRemovePin: (() -> Unit)?,
@@ -852,6 +863,7 @@ private fun ProfileEditorSheet(
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var colour by remember { mutableStateOf(existing?.colourArgb ?: ProfileStore.PALETTE[0]) }
     var icon by remember { mutableStateOf(existing?.icon ?: "person") }
+    var limit by remember { mutableStateOf(existing?.dailyLimitMinutes ?: 0) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -944,9 +956,26 @@ private fun ProfileEditorSheet(
                     }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            Text("Daily watch limit", color = MhTextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(0 to "Off", 30 to "30 min", 60 to "1 hour", 120 to "2 hours", 180 to "3 hours")
+                    .forEach { (minutes, label) ->
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (limit == minutes) MhRed else MhBg)
+                                .clickable { limit = minutes }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                        ) {
+                            Text(label, color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+            }
             Spacer(Modifier.height(24.dp))
             Button(
-                onClick = { onSave(name, colour, icon) },
+                onClick = { onSave(name, colour, icon, limit) },
                 enabled = name.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = MhRed),
                 modifier = Modifier.fillMaxWidth().height(50.dp),
