@@ -155,7 +155,11 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   sleep 1
   tap_text "Continue" || true
   sleep 5
-  tap_text "Password" || tap_editable || true
+  # The password field FIRST by its editable node: tap_text "Password"
+  # substring-matches the clickable "Forgot your password?" link and taps
+  # that instead, which emails a reset code and strands the walk on the
+  # code page (proven by the 2026-12-10 runs' 01a/01b shots and dumps).
+  tap_editable || tap_text "Password" || true
   sleep 1
   adb shell input text "$MH_EMU_PASSWORD"
   adb shell input keyevent 111
