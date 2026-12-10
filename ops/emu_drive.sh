@@ -58,6 +58,42 @@ PY
 
 tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
 
+# Tap a tile whose LABEL text sits BELOW it (the mode picker's tiles: the
+# clickable tile is above its name label, so tapping the label's centre
+# hits dead background - proven by run 48494166898, whose 01c/01d shots
+# never left the picker). Finds the node with exact text $1 and taps at
+# its centre-x, a tile-height above its top edge.
+tap_tile_above() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+want = sys.argv[1].lower()
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    t = re.search(r'text="([^"]*)"', tag)
+    if not t or t.group(1).strip().lower() != want:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    x1, y1, x2, y2 = (int(b.group(i)) for i in range(1, 5))
+    # The tile is about as tall as ~7 label heights; tap well inside it.
+    print((x1 + x2) // 2, y1 - (y2 - y1) * 5)
+    sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_tile_above '$1' -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
 # Tap the centre of the first editable (text field) node on screen.
 tap_editable() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
@@ -173,7 +209,7 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   # shell's Back on its Home tab returns to the picker) and choose
   # MovieHouse so the rest of the walk runs in the MovieHouse shell
   # exactly as before.
-  tap_text "MH Tube" || true
+  tap_tile_above "MH Tube" || true
   sleep 1
   shot 01c-mhtube-intro; dump 01c-mhtube-intro
   sleep 6
@@ -181,8 +217,15 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   adb shell input keyevent 4
   sleep 2
   shot 01e-picker-return; dump 01e-picker-return
-  tap_text "MovieHouse" || true
-  sleep 5
+  # Back on the picker itself leaves the app (its designed behaviour), so
+  # if the MovieHouse tile is not on screen, relaunch instead: a signed-in
+  # cold start lands in the MovieHouse shell and the walk carries on.
+  if ! tap_tile_above "MovieHouse"; then
+    echo "picker not on screen - relaunching the app"
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+    sleep 8
+  fi
+  sleep 3
 fi
 # Home's first-visit widget promo ("Keep MovieHouse one tap away") covers
 # the screen right after sign-in and swallows the walk's taps; the run of
