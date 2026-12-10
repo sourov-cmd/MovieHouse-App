@@ -49,9 +49,7 @@ object Settings {
         dataSaver = sp.getBoolean(K_DATASAVER, false)
         downloadQuality = sp.getString(K_DLQ, "Standard") ?: "Standard"
         streamQuality = sp.getString(K_STQ, "Auto") ?: "Auto"
-        preferredAudio = sp.getString(K_AUDIO, "Original") ?: "Original"
-        audioLanguage = sp.getString(K_AUDIOLANG, "") ?: ""
-        subtitlePick = sp.getString(K_SUBPICK, "") ?: ""
+        loadProfilePrefs()
         // Off by default from 1.2.9, under a new key so the old default cannot survive an
         // update: growing the picture until the file's own bars leave the screen IS a crop,
         // and a film is played at its own shape here unless the viewer asks otherwise.
@@ -59,24 +57,12 @@ object Settings {
         // Off by default. Switching captions on for everybody, unasked, is what made the
         // film reload a few seconds after it started, and a caption nobody chose is not
         // worth one second of loading to anybody.
-        subtitleLanguage = sp.getString(K_SUBS, "Off") ?: "Off"
-        subtitleSize = sp.getString(K_SUBSIZE, "Medium") ?: "Medium"
-        subtitleColor = sp.getString(K_SUBCOLOR, "White") ?: "White"
-        subtitleBg = sp.getBoolean(K_SUBBG, true)
-        subtitleBold = sp.getBoolean(K_SUBBOLD, false)
-        subtitleBgColor = sp.getString(K_SUBBGCOLOR, "#000000") ?: "#000000"
-        subtitleTextOpacity = sp.getInt(K_SUBTEXTOP, 100)
-        subtitleBgOpacity = sp.getInt(K_SUBBGOP, 55)
-        subtitleWindowColor = sp.getString(K_SUBWINCOLOR, "None") ?: "None"
-        subtitleWindowOpacity = sp.getInt(K_SUBWINOP, 50)
+
         nightMode = sp.getBoolean(K_NIGHT, false)
         eqPreset = sp.getInt(K_EQPRESET, -1)
         eqCustom = sp.getString(K_EQCUSTOM, "") ?: ""
         ambient = sp.getBoolean(K_AMBIENT, false)
-        subtitleEdge = sp.getString(K_SUBEDGE, "Outline") ?: "Outline"
-        subtitleEdgeColor = sp.getString(K_SUBEDGECOLOR, "#000000") ?: "#000000"
-        subtitlePosition = sp.getString(K_SUBPOS, "Bottom") ?: "Bottom"
-        subtitleFont = sp.getString(K_SUBFONT, "Default") ?: "Default"
+
         // The fullscreen bars take the glow's old value the first time: a viewer
         // who had Ambient on keeps the picture they had, now split in two.
         ambientBars = if (sp.contains(K_AMBIENTBARS)) sp.getBoolean(K_AMBIENTBARS, false) else ambient
@@ -98,6 +84,34 @@ object Settings {
         clipsCoachDone = sp.getBoolean(K_COACH_CLIPS, false)
         widgetOffered = sp.getBoolean(K_WIDGET, false)
         keepHistory = sp.getBoolean(K_HISTORY, true)
+    }
+
+    /**
+     * (Re)reads the active profile's language and subtitle preferences.
+     * Called from [init] and again whenever a profile is entered, so the
+     * app under a profile speaks that profile's choices.
+     */
+    fun loadProfilePrefs() {
+        if (!::sp.isInitialized) return
+        preferredAudio = sp.getString(scoped(K_AUDIO), "Original") ?: "Original"
+        audioLanguage = sp.getString(scoped(K_AUDIOLANG), "") ?: ""
+        subtitlePick = sp.getString(scoped(K_SUBPICK), "") ?: ""
+        // Off by default: switching captions on for everybody, unasked, is
+        // what made the film reload a few seconds after it started.
+        subtitleLanguage = sp.getString(scoped(K_SUBS), "Off") ?: "Off"
+        subtitleSize = sp.getString(scoped(K_SUBSIZE), "Medium") ?: "Medium"
+        subtitleColor = sp.getString(scoped(K_SUBCOLOR), "White") ?: "White"
+        subtitleBg = sp.getBoolean(scoped(K_SUBBG), true)
+        subtitleBold = sp.getBoolean(scoped(K_SUBBOLD), false)
+        subtitleBgColor = sp.getString(scoped(K_SUBBGCOLOR), "#000000") ?: "#000000"
+        subtitleTextOpacity = sp.getInt(scoped(K_SUBTEXTOP), 100)
+        subtitleBgOpacity = sp.getInt(scoped(K_SUBBGOP), 55)
+        subtitleWindowColor = sp.getString(scoped(K_SUBWINCOLOR), "None") ?: "None"
+        subtitleWindowOpacity = sp.getInt(scoped(K_SUBWINOP), 50)
+        subtitleEdge = sp.getString(scoped(K_SUBEDGE), "Outline") ?: "Outline"
+        subtitleEdgeColor = sp.getString(scoped(K_SUBEDGECOLOR), "#000000") ?: "#000000"
+        subtitlePosition = sp.getString(scoped(K_SUBPOS), "Bottom") ?: "Bottom"
+        subtitleFont = sp.getString(scoped(K_SUBFONT), "Default") ?: "Default"
     }
 
     private const val K_FAMILY = "family_mode"
@@ -157,6 +171,14 @@ object Settings {
     private const val K_RECENTQ = "recent_searches_v1"
     private const val K_CLIPREACT = "clip_reactions"
     private const val K_ASKED = "asked_for"
+
+    /*
+     * PROFILES (owner, 2026-12-10): language and subtitle-appearance
+     * preferences are per profile, Netflix-style. MAIN's scope key is
+     * empty, so the main profile keeps today's exact keys; other profiles
+     * get prefixed keys. [loadProfilePrefs] re-reads them on profile entry.
+     */
+    private fun scoped(k: String) = ProfileStore.activeScopeKey() + k
 
     private fun put(k: String, v: Boolean) { if (::sp.isInitialized) sp.edit().putBoolean(k, v).apply() }
     private fun put(k: String, v: String) { if (::sp.isInitialized) sp.edit().putString(k, v).apply() }
@@ -342,23 +364,23 @@ object Settings {
     fun updateDataSaver(v: Boolean) { dataSaver = v; put(K_DATASAVER, v) }
     fun updateDownloadQuality(v: String) { downloadQuality = v; put(K_DLQ, v) }
     fun updateStreamQuality(v: String) { streamQuality = v; put(K_STQ, v) }
-    fun updatePreferredAudio(v: String) { preferredAudio = v; put(K_AUDIO, v) }
-    fun updateAudioLanguage(v: String) { audioLanguage = v; put(K_AUDIOLANG, v) }
-    fun updateSubtitlePick(v: String) { subtitlePick = v; put(K_SUBPICK, v) }
+    fun updatePreferredAudio(v: String) { preferredAudio = v; put(scoped(K_AUDIO), v) }
+    fun updateAudioLanguage(v: String) { audioLanguage = v; put(scoped(K_AUDIOLANG), v) }
+    fun updateSubtitlePick(v: String) { subtitlePick = v; put(scoped(K_SUBPICK), v) }
     fun updateFillScreen(v: Boolean) { fillScreen = v; put(K_FILLSCREEN2, v) }
-    fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(K_SUBS, v) }
-    fun updateSubtitleSize(v: String) { subtitleSize = v; put(K_SUBSIZE, v) }
-    fun updateSubtitleColor(v: String) { subtitleColor = v; put(K_SUBCOLOR, v) }
-    fun updateSubtitleBg(v: Boolean) { subtitleBg = v; put(K_SUBBG, v) }
-    fun updateSubtitleBold(v: Boolean) { subtitleBold = v; put(K_SUBBOLD, v) }
-    fun updateSubtitleBgColor(v: String) { subtitleBgColor = v; put(K_SUBBGCOLOR, v) }
-    fun updateSubtitleTextOpacity(v: Int) { subtitleTextOpacity = v; put(K_SUBTEXTOP, v) }
-    fun updateSubtitleBgOpacity(v: Int) { subtitleBgOpacity = v; put(K_SUBBGOP, v) }
-    fun updateSubtitleWindowColor(v: String) { subtitleWindowColor = v; put(K_SUBWINCOLOR, v) }
-    fun updateSubtitleWindowOpacity(v: Int) { subtitleWindowOpacity = v; put(K_SUBWINOP, v) }
-    fun updateSubtitleEdge(v: String) { subtitleEdge = v; put(K_SUBEDGE, v) }
-    fun updateSubtitleEdgeColor(v: String) { subtitleEdgeColor = v; put(K_SUBEDGECOLOR, v) }
-    fun updateSubtitlePosition(v: String) { subtitlePosition = v; put(K_SUBPOS, v) }
+    fun updateSubtitleLanguage(v: String) { subtitleLanguage = v; put(scoped(K_SUBS), v) }
+    fun updateSubtitleSize(v: String) { subtitleSize = v; put(scoped(K_SUBSIZE), v) }
+    fun updateSubtitleColor(v: String) { subtitleColor = v; put(scoped(K_SUBCOLOR), v) }
+    fun updateSubtitleBg(v: Boolean) { subtitleBg = v; put(scoped(K_SUBBG), v) }
+    fun updateSubtitleBold(v: Boolean) { subtitleBold = v; put(scoped(K_SUBBOLD), v) }
+    fun updateSubtitleBgColor(v: String) { subtitleBgColor = v; put(scoped(K_SUBBGCOLOR), v) }
+    fun updateSubtitleTextOpacity(v: Int) { subtitleTextOpacity = v; put(scoped(K_SUBTEXTOP), v) }
+    fun updateSubtitleBgOpacity(v: Int) { subtitleBgOpacity = v; put(scoped(K_SUBBGOP), v) }
+    fun updateSubtitleWindowColor(v: String) { subtitleWindowColor = v; put(scoped(K_SUBWINCOLOR), v) }
+    fun updateSubtitleWindowOpacity(v: Int) { subtitleWindowOpacity = v; put(scoped(K_SUBWINOP), v) }
+    fun updateSubtitleEdge(v: String) { subtitleEdge = v; put(scoped(K_SUBEDGE), v) }
+    fun updateSubtitleEdgeColor(v: String) { subtitleEdgeColor = v; put(scoped(K_SUBEDGECOLOR), v) }
+    fun updateSubtitlePosition(v: String) { subtitlePosition = v; put(scoped(K_SUBPOS), v) }
 
     /**
      * The caption lift as a 0..100 slider value (owner, fix round 4: the three
@@ -375,7 +397,7 @@ object Settings {
         }
 
     fun updateSubtitlePositionPct(v: Int) = updateSubtitlePosition(v.coerceIn(0, 100).toString())
-    fun updateSubtitleFont(v: String) { subtitleFont = v; put(K_SUBFONT, v) }
+    fun updateSubtitleFont(v: String) { subtitleFont = v; put(scoped(K_SUBFONT), v) }
 
     /**
      * Bumped whenever the custom font file is saved or removed (fix round 5), so

@@ -60,6 +60,7 @@ object Downloads {
 
     private const val PREFS = "mh_downloads"
     private const val K_HEADERS = "headers"
+    private const val K_PROFILE_TAGS = "profile_tags"
 
     /*
      * A BROWSER USER-AGENT IS WHAT STOPPED EVERY FILM (owner, 2026-09-24)
@@ -114,6 +115,15 @@ object Downloads {
     /** URL prefix → headers that prefix needs. Persisted: a restart must still be able to fetch. */
     private val headerRegistry = LinkedHashMap<String, Map<String, String>>()
 
+    /*
+     * PROFILES (owner, 2026-12-10): which profile each download belongs to,
+     * by download id. A download with no tag is the MAIN profile's — every
+     * download taken before profiles existed, so nothing moves or hides for
+     * an existing user. The shelf shows the active profile's downloads;
+     * deleting a profile (or leaving Guest) removes its downloads and files.
+     */
+    private val profileTags = LinkedHashMap<String, String>()
+
     /** Bumped whenever anything about any download changes, so Compose re-reads the shelf. */
     var revision by mutableStateOf(0); private set
 
@@ -124,6 +134,7 @@ object Downloads {
         val ctx = context.applicationContext
         app = ctx
         loadRegistry(ctx)
+        loadProfileTags(ctx)
         val db = StandaloneDatabaseProvider(ctx)
         val dir = File(ctx.filesDir, "downloads")
         val cache = SimpleCache(dir, NoOpCacheEvictor(), db)
@@ -365,6 +376,12 @@ object Downloads {
     // ---------- commands ----------
 
     fun add(context: Context, request: DownloadRequest) {
+        // The download belongs to the profile that asked for it.
+        val profileId = dev.sourovstore.moviehouse.data.ProfileStore.active?.id
+        if (profileId != null && profileId != dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) {
+            profileTags[request.id] = profileId
+            saveProfileTags()
+        }
         DownloadService.sendAddDownload(context, MhDownloadService::class.java, request, /* foreground= */ false)
         revision += 1
     }
@@ -420,7 +437,46 @@ object Downloads {
         }
         runCatching { OfflineSubs.remove(context, id) }
         failed.remove(id)
+        if (profileTags.remove(id) != null) saveProfileTags()
         revision += 1
+    }
+
+    /** The active profile's downloads, newest first — what the shelf shows. */
+    fun forActiveProfile(): List<Download> {
+        val activeId = dev.sourovstore.moviehouse.data.ProfileStore.active?.id
+            ?: dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID
+        return all().filter { d ->
+            (profileTags[d.request.id] ?: dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) == activeId
+        }
+    }
+
+    /**
+     * Removes every download of one profile, files included (profile
+     * deletion, or the Guest profile cleaning up on exit). MAIN's downloads
+     * are never touched by another profile's cleanup.
+     */
+    fun removeProfileDownloads(profileId: String) {
+        if (profileId == dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) return
+        val ctx = app ?: return
+        val ids = profileTags.filterValues { it == profileId }.keys.toList()
+        ids.forEach { remove(ctx, it) }
+    }
+
+    private fun loadProfileTags(ctx: Context) {
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(K_PROFILE_TAGS, null) ?: return
+        runCatching {
+            val o = org.json.JSONObject(raw)
+            for (key in o.keys()) profileTags[key] = o.getString(key)
+        }
+    }
+
+    private fun saveProfileTags() {
+        val ctx = app ?: return
+        val o = org.json.JSONObject()
+        for ((id, profileId) in profileTags) o.put(id, profileId)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(K_PROFILE_TAGS, o.toString()).apply()
     }
 
     /** Called when the app opens: anything half done starts moving again by itself. */

@@ -103,7 +103,7 @@ fun ProfileScreen(
     val listCount = MyList.items.size
     val rev = Downloads.revision
     val dlCount = remember(rev) {
-        runCatching { Downloads.init(context); Downloads.all().size }.getOrDefault(0)
+        runCatching { Downloads.init(context); Downloads.forActiveProfile().size }.getOrDefault(0)
     }
     val used = remember(rev) { runCatching { Downloads.bytesOnDisk() }.getOrDefault(0L) }
     val free = remember(rev) { runCatching { TransferRate.freeBytes(context) }.getOrDefault(0L) }

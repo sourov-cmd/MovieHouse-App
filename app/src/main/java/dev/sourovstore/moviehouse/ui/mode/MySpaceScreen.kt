@@ -141,9 +141,11 @@ fun enterProfile(profile: MhProfile) {
         val scope = ProfileStore.scopeKey(leaving)
         MyList.wipeProfile(scope)
         Settings.wipeProfileHistory(scope)
+        dev.sourovstore.moviehouse.download.Downloads.removeProfileDownloads(leaving.id)
     }
     ProfileStore.enter(profile.id)
     MyList.reload()
+    Settings.loadProfilePrefs()
 }
 
 @Composable
@@ -331,6 +333,8 @@ fun MySpaceScreen(
                             val scopeKey = ProfileStore.scopeKey(deleted)
                             MyList.wipeProfile(scopeKey)
                             Settings.wipeProfileHistory(scopeKey)
+                            dev.sourovstore.moviehouse.download.Downloads
+                                .removeProfileDownloads(deleted.id)
                         }
                         editing = null
                     }

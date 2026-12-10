@@ -421,14 +421,13 @@ class MainActivity : FragmentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         readIntent(intent)
+        // Profiles first (owner, 2026-12-10 — the My Space spec): which
+        // profile is active decides the data scope Settings loads under.
+        ProfileStore.init(applicationContext)
         Settings.init(applicationContext)
         // The mode system (owner, 2026-12-10): which mode the viewer is inside,
-        // read beside Settings so the picker and the shell agree from the first frame.
+        // read beside Settings so the door and the shell agree from the first frame.
         ModeStore.init(applicationContext)
-        // Profiles (owner, 2026-12-10 — the My Space spec): defaults, customs,
-        // the Private profile and which profile is active, read before any
-        // per-profile store so data scoping agrees from the first frame.
-        ProfileStore.init(applicationContext)
         // MH Tube's innertube client (queue step 4): restores the visitor
         // identity so the mode's calls carry it from the first frame.
         TubeClient.init(applicationContext)

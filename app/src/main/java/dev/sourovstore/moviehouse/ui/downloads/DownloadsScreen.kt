@@ -84,7 +84,7 @@ fun DownloadsScreen(
     // The shelf is this account's shelf: a download taken by another account stays on the
     // phone, untouched, but it is not shown to somebody who does not own it.
     val onPhone = remember(tick, revision, shelfRevision) {
-        if (Downloads.ready) Downloads.all() else emptyList()
+        if (Downloads.ready) Downloads.forActiveProfile() else emptyList()
     }
     val viewer = DownloadShelf.viewer()
     val items = remember(onPhone, viewer, shelfRevision) { DownloadShelf.mine(onPhone, viewer) }

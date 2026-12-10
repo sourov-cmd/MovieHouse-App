@@ -189,7 +189,7 @@ object DownloadShelf {
      */
     fun sync(context: Context, nowMs: Long = System.currentTimeMillis()): Int {
         init(context)
-        val downloads = runCatching { Downloads.all() }.getOrDefault(emptyList())
+        val downloads = runCatching { Downloads.forActiveProfile() }.getOrDefault(emptyList())
         if (downloads.isEmpty() && tags.isEmpty()) return 0
 
         val viewer = viewer()
