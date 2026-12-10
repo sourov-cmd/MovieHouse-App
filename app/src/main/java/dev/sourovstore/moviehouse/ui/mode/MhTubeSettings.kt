@@ -162,6 +162,14 @@ fun TubeSettingsScreen(
             onChange = { TubeSettingsStore.setPictureInPicture(it) },
         )
         TubeSettingsSwitchRow(
+            title = "Lock screen player",
+            body = "Locking the phone while a video plays in the background " +
+                "shows a whole-screen player over the lock screen. " +
+                "Needs Background play on.",
+            checked = TubeSettingsStore.lockScreenPlayer,
+            onChange = { TubeSettingsStore.setLockScreenPlayer(it) },
+        )
+        TubeSettingsSwitchRow(
             title = "Loop Shorts",
             body = "Play each Short again until you swipe on.",
             checked = TubeSettingsStore.loopShorts,

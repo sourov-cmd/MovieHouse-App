@@ -1,6 +1,9 @@
 package dev.sourovstore.moviehouse.ui.mode
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.Build
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -39,6 +42,13 @@ import dev.sourovstore.moviehouse.data.TubeSettingsStore
  * switch off none of this exists: no session, no service, no notification,
  * and the watch page pauses when the app leaves the screen (unless the
  * picture is floating in PiP, which is its own window).
+ *
+ * While the service runs it also hears the screen going off: with the
+ * Lock screen player switch on and a video playing, it asks for the
+ * whole-screen lock player ([MhTubeLockScreenActivity]) so waking the
+ * phone shows that instead of a bare keyguard. The phone may refuse a
+ * background activity start; then the media notification's lock-screen
+ * player is what shows, exactly as before this screen existed.
  */
 @OptIn(UnstableApi::class)
 object TubeBackgroundPlay {
@@ -166,6 +176,31 @@ class TubePlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
 
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            val exo = TubeBackgroundPlay.player
+            if (!tubeLockScreenShouldShow(
+                    backgroundPlay = TubeSettingsStore.backgroundPlay,
+                    lockScreenPlayer = TubeSettingsStore.lockScreenPlayer,
+                    hasPlayer = exo != null,
+                    isPlaying = exo?.isPlaying == true,
+                )
+            ) return
+            runCatching {
+                startActivity(
+                    Intent(this@TubePlaybackService, MhTubeLockScreenActivity::class.java)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        )
+                )
+            }.onFailure {
+                Perf.mark("tube.lock.start failed ${it.javaClass.simpleName}")
+            }
+        }
+    }
+
     // +-10 s as custom commands, for the same reason as the film's
     // session: the phone's media panel draws only play/pause,
     // previous/next and the session's custom actions.
@@ -242,6 +277,18 @@ class TubePlaybackService : MediaSessionService() {
         // is what makes the service post the media notification and go
         // foreground while the video plays.
         session?.let { addSession(it) }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    screenOffReceiver,
+                    IntentFilter(Intent.ACTION_SCREEN_OFF),
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            }
+        }.onFailure { Perf.mark("tube.lock.receiver failed ${it.javaClass.simpleName}") }
         Perf.mark("tube.bg.session up")
     }
 
@@ -267,6 +314,7 @@ class TubePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
         session?.let { runCatching { it.release() } }
         session = null
         running = false

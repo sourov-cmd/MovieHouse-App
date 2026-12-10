@@ -183,6 +183,20 @@
         <!-- MH Tube background play (night queue 1 — see ui/mode/MhTubeBackground):
              the Tube watch page's own player as a Media3 session, only while
              MH Tube's Background play switch is on. -->
+        <!-- MH Tube lock screen player (night queue 1 — see ui/mode/MhTubeLockScreen):
+             whole-screen player over the keyguard, only while Background play and
+             the Lock screen player switch are both on. -->
+        <activity
+            android:name=".ui.mode.MhTubeLockScreenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity="${applicationId}.tubelock"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.MovieHouse.Watch" />
+
         <service
             android:name=".ui.mode.TubePlaybackService"
             android:exported="true"

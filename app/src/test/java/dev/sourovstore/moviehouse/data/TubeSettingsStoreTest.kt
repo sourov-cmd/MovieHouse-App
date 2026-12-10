@@ -47,6 +47,14 @@ class TubeSettingsStoreTest {
     }
 
     @Test
+    fun `lock screen player is off by default and its pick survives a re-init`() {
+        assertFalse(TubeSettingsStore.lockScreenPlayer)
+        TubeSettingsStore.setLockScreenPlayer(true)
+        TubeSettingsStore.init(context)
+        assertTrue(TubeSettingsStore.lockScreenPlayer)
+    }
+
+    @Test
     fun `the other defaults stand`() {
         assertEquals(TubeSettingsStore.QUALITY_AUTO, TubeSettingsStore.preferredQuality)
         assertTrue(TubeSettingsStore.autoplayNext)
