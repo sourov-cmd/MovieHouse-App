@@ -94,14 +94,12 @@ object TubeSettingsStore {
             pb.bestAudio
         }
 
-    companion object {
-        const val QUALITY_AUTO = "Auto"
-        val QUALITIES: List<String> = listOf(QUALITY_AUTO, "1080p", "720p", "480p", "360p")
+    const val QUALITY_AUTO = "Auto"
+    val QUALITIES: List<String> = listOf(QUALITY_AUTO, "1080p", "720p", "480p", "360p")
 
-        const val AUDIO_BEST = "Best"
-        const val AUDIO_DATA_SAVER = "Data saver"
-        val AUDIO_OPTIONS: List<String> = listOf(AUDIO_BEST, AUDIO_DATA_SAVER)
-    }
+    const val AUDIO_BEST = "Best"
+    const val AUDIO_DATA_SAVER = "Data saver"
+    val AUDIO_OPTIONS: List<String> = listOf(AUDIO_BEST, AUDIO_DATA_SAVER)
 
     private const val PREF = "mh_tube_settings"
     private const val K_QUALITY = "preferred_quality"
