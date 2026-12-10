@@ -43,6 +43,8 @@ import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeNotificationStore
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -71,6 +73,10 @@ import kotlinx.coroutines.launch
  * with a plain error and a Retry for that channel alone; the other sections
  * still show. Unfollowing a channel on its page removes it here the next
  * time the tab opens (the follow set is Compose state, so the tab notices).
+ *
+ * Loading a channel's first page also notes its new uploads into
+ * [TubeNotificationStore] (queue step 5, notifications screen) — the first
+ * check of a channel seeds silently, later checks notify what is new.
  *
  * The tab is kept in [TubeSubscriptionsMemory] so switching tabs — or
  * leaving the mode and coming back — does not reload it or lose the scroll
@@ -103,6 +109,14 @@ fun TubeSubscriptionsScreen(
             val page = TubeClient.channel(id)
             if (page != null) {
                 fresh += TubeSubSection(page.channel, page.videos, page.continuation, failed = false)
+                // A first page is also the moment new uploads are noticed:
+                // the store seeds a channel on its first check and notifies
+                // only the videos that appear after it (queue step 5,
+                // notifications screen). Paging (channelMore) never notes —
+                // those are older videos, not new uploads.
+                if (TubeSettingsStore.notifyUploads) {
+                    TubeNotificationStore.noteVideos(page.channel, page.videos)
+                }
             } else {
                 // The channel did not answer: keep its section, marked
                 // failed, with the stored name — the rest still shows.
@@ -127,6 +141,9 @@ fun TubeSubscriptionsScreen(
                 if (it.channel.channelId == id) {
                     TubeSubSection(page.channel, page.videos, page.continuation, failed = false)
                 } else it
+            }
+            if (TubeSettingsStore.notifyUploads) {
+                TubeNotificationStore.noteVideos(page.channel, page.videos)
             }
             failedAll = sections.isNotEmpty() && sections.all { it.failed }
             TubeSubscriptionsMemory.put(followedSorted, sections, failedAll)

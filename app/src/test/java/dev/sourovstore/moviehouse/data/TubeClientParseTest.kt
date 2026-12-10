@@ -151,6 +151,66 @@ class TubeClientParseTest {
         assertEquals("100K views", first?.viewCountText)
         assertEquals("1 week ago", first?.publishedText)
         assertEquals("CH_TOKEN", page?.continuation)
+        // The second tab is the Posts tab: its URL ends in /community,
+        // so its params are the ones the community call uses.
+        assertEquals("TAB_POSTS_PARAMS", page?.postsParams)
+    }
+
+    @Test
+    fun `community posts parse an image post, a poll post and a shared video with the continuation token`() {
+        val page = TubeClient.parseCommunityPosts(obj(COMMUNITY_JSON), "Fallback Channel", "https://x/fallback.jpg")
+        // Four threads in the fixture; the one without a post id is skipped.
+        assertEquals(3, page.posts.size)
+
+        val images = page.posts[0]
+        assertEquals("Ugkxpost1", images.id)
+        assertEquals("A Channel", images.authorName)
+        assertEquals("UCch1", images.authorChannelId)
+        // Thumbnails arrive smallest-first; the largest avatar URL wins.
+        assertEquals("https://x/a88.jpg", images.authorAvatarUrl)
+        assertEquals("Hello community!", images.text)
+        val photos = images.attachment as TubePostAttachment.Images
+        assertEquals(listOf("https://x/p1.jpg", "https://x/p2.jpg"), photos.urls)
+        assertEquals("1.2K", images.likeCountText)
+        assertEquals("45 comments", images.commentCountText)
+        assertEquals("COMMENT_PARAMS_1", images.commentEndpointParams)
+        assertEquals("2 days ago", images.publishedTimeText)
+
+        val poll = page.posts[1]
+        // No author thumbnail on this post: the channel's avatar stands in.
+        assertEquals("https://x/fallback.jpg", poll.authorAvatarUrl)
+        val pollAtt = poll.attachment as TubePostAttachment.Poll
+        assertEquals(2, pollAtt.choices.size)
+        assertEquals("Option A", pollAtt.choices[0].text)
+        assertEquals(0.6f, pollAtt.choices[0].voteRatio)
+        assertEquals("120 votes", pollAtt.choices[0].voteCountText)
+        assertEquals("40%", pollAtt.choices[1].voteCountText)
+        assertEquals("200 votes", pollAtt.totalVotesText)
+        // The reply button's token sits behind the sign-in endpoint here.
+        assertEquals("COMMENT_PARAMS_2", poll.commentEndpointParams)
+
+        val shared = page.posts[2]
+        val video = (shared.attachment as TubePostAttachment.SharedVideo).video
+        assertEquals("sv1", video.videoId)
+        assertEquals("Shared video", video.title)
+        // No reply button on this post: no comment count, no token.
+        assertEquals("", shared.commentCountText)
+        assertNull(shared.commentEndpointParams)
+
+        assertEquals("POSTS_TOKEN", page.continuation)
+    }
+
+    @Test
+    fun `single post page parses the one post and no continuation token`() {
+        val page = TubeClient.parseCommunityPosts(obj(POST_JSON), "", null)
+        assertEquals(1, page.posts.size)
+        val post = page.posts[0]
+        assertEquals("Ugkxonly1", post.id)
+        assertEquals("Solo Channel", post.authorName)
+        assertEquals("Just this post", post.text)
+        assertNull(post.attachment)
+        assertNull(post.authorAvatarUrl)
+        assertNull(page.continuation)
     }
 
     @Test
@@ -799,6 +859,93 @@ class TubeClientParseTest {
               "lengthText":{"simpleText":"3:20"}
             }}}},
             {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CH_TOKEN"}}}}
+          ]}}}},
+          {"tabRenderer":{
+            "title":{"simpleText":"Community"},
+            "endpoint":{
+              "browseEndpoint":{"browseId":"UCch1","params":"TAB_POSTS_PARAMS"},
+              "commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/community"}}
+            },
+            "content":{"sectionListRenderer":{"contents":[]}}
+          }}
+        ]}}}
+        """
+
+        const val COMMUNITY_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+              "postId":"Ugkxpost1",
+              "authorText":{"runs":[{"text":"A Channel","navigationEndpoint":{"browseEndpoint":{"browseId":"UCch1"}}}]},
+              "authorThumbnail":{"thumbnails":[
+                {"url":"https://x/a48.jpg","width":48,"height":48},
+                {"url":"https://x/a88.jpg","width":88,"height":88}]},
+              "contentText":{"runs":[{"text":"Hello community!"}]},
+              "backstageAttachment":{"postMultiImageRenderer":{"images":[
+                {"backstageImageRenderer":{"image":{"thumbnails":[
+                  {"url":"https://x/p1s.jpg","width":320,"height":180},
+                  {"url":"https://x/p1.jpg","width":1280,"height":720}]}}},
+                {"backstageImageRenderer":{"image":{"thumbnails":[
+                  {"url":"https://x/p2.jpg","width":1280,"height":720}]}}}
+              ]}},
+              "voteCount":{"simpleText":"1.2K"},
+              "actionButtons":{"commentActionButtonsRenderer":{"replyButton":{"buttonRenderer":{
+                "text":{"simpleText":"45 comments"},
+                "navigationEndpoint":{"browseEndpoint":{"params":"COMMENT_PARAMS_1"}}
+              }}}},
+              "publishedTimeText":{"simpleText":"2 days ago"}
+            }}}},
+            {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+              "postId":"Ugkxpost2",
+              "authorText":{"simpleText":"A Channel"},
+              "contentText":{"runs":[{"text":"Which one?"}]},
+              "backstageAttachment":{"pollRenderer":{
+                "choices":[
+                  {"text":{"simpleText":"Option A"},"voteRatioIfSelected":0.6,"numVotes":{"simpleText":"120 votes"}},
+                  {"text":{"simpleText":"Option B"},"voteRatioIfSelected":0.4,"votePercentageIfSelected":{"simpleText":"40%"}}
+                ],
+                "totalVotes":{"simpleText":"200 votes"}
+              }},
+              "voteCount":{"simpleText":"300"},
+              "actionButtons":{"commentActionButtonsRenderer":{"replyButton":{"buttonRenderer":{
+                "text":{"simpleText":"10 comments"},
+                "navigationEndpoint":{"signInEndpoint":{"nextEndpoint":{"browseEndpoint":{"params":"COMMENT_PARAMS_2"}}}}
+              }}}},
+              "publishedTimeText":{"simpleText":"5 days ago"}
+            }}}},
+            {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+              "postId":"Ugkxpost3",
+              "authorText":{"simpleText":"A Channel"},
+              "contentText":{"runs":[{"text":"Watch this"}]},
+              "backstageAttachment":{"videoRenderer":{
+                "videoId":"sv1","title":{"runs":[{"text":"Shared video"}]},
+                "ownerText":{"runs":[{"text":"A Channel"}]},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/sv1/hqdefault.jpg","width":168,"height":94}]},
+                "lengthText":{"simpleText":"4:30"},
+                "viewCountText":{"simpleText":"50K views"},
+                "publishedTimeText":{"simpleText":"3 months ago"}
+              }},
+              "voteCount":{"simpleText":"800"},
+              "publishedTimeText":{"simpleText":"1 week ago"}
+            }}}},
+            {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+              "contentText":{"runs":[{"text":"No id here"}]}
+            }}}},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"POSTS_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val POST_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+              "postId":"Ugkxonly1",
+              "authorText":{"simpleText":"Solo Channel"},
+              "contentText":{"runs":[{"text":"Just this post"}]},
+              "voteCount":{"simpleText":"5"},
+              "publishedTimeText":{"simpleText":"1 hour ago"}
+            }}}}
           ]}}}}
         ]}}}
         """

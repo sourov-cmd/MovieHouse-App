@@ -36,7 +36,12 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubeNoteKind
+import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeRecapPeriod
+import dev.sourovstore.moviehouse.data.TubeWatchStats
+import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.common.IconClose
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -66,6 +71,12 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  *   ("New playlist"), a tap opens the list's own detail screen. There is
  *   no YouTube-side list to create while signed out, and no list to show
  *   until a video can be saved into one.
+ * - Notes ([TubeNoteStore]): the viewer's own notes about a video or a
+ *   channel, written on the watch page or a channel page — a tap opens the
+ *   Notes screen, where the full text and its moments live.
+ * - Recap ([TubeWatchStatsStore]): what was actually watched and
+ *   listened to, folded from the local watch-time ledger — a tap opens
+ *   the Recap screen; the line shows this month so far.
  * - Downloads: an honest empty state. Nothing downloads yet in MH Tube;
  *   the Downloads screen lands later in step 5, on the feature map's
  *   Library + DownloadsScreen shape.
@@ -83,10 +94,17 @@ internal object TubeLibraryMemory {
 fun TubeLibraryScreen(
     onOpenVideo: (video: TubeVideo) -> Unit,
     onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
+    onOpenNotes: () -> Unit = {},
+    onOpenRecap: () -> Unit = {},
 ) {
     val history = TubeHistoryStore.history
     val liked = TubeLikeStore.likedVideos()
     val playlists = TubePlaylistStore.playlists
+    val notes = TubeNoteStore.notes
+    // This month's recap, folded here so the row recomposes with the ledger.
+    val monthRecap = TubeWatchStats.summarize(
+        TubeWatchStatsStore.sessions, TubeRecapPeriod.MONTH,
+    )
     var createOpen by remember { mutableStateOf(false) }
 
     if (createOpen) {
@@ -177,6 +195,76 @@ fun TubeLibraryScreen(
             }
         }
 
+        // The viewer's own notes (queue step 5, notes screen): written on
+        // the watch page or a channel page — a tap opens the Notes screen.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(
+                title = "Notes",
+                actionLabel = if (notes.isNotEmpty()) "Open" else null,
+                onAction = onOpenNotes,
+            )
+        }
+        if (notes.isEmpty()) {
+            item {
+                TubeLibraryEmptyLine("No notes yet — tap Note on a video or a channel page to write one.")
+            }
+        } else {
+            item {
+                TubeLibraryNotesRow(
+                    total = notes.size,
+                    videoCount = notes.count { it.kind == TubeNoteKind.VIDEO },
+                    channelCount = notes.count { it.kind == TubeNoteKind.CHANNEL },
+                    onOpen = onOpenNotes,
+                )
+            }
+        }
+
+        // The viewer's own recap (queue step 5, recap screen): what was
+        // actually watched and listened to, folded from the local
+        // watch-time ledger — a tap opens the Recap screen. The line shows
+        // this month so far; with no sessions yet it says so plainly.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(
+                title = "Recap",
+                actionLabel = "Open",
+                onAction = onOpenRecap,
+            )
+        }
+        item {
+            val recapLine = if (monthRecap.sessions == 0) {
+                "No watch time yet — your recap builds as you watch."
+            } else {
+                "This month: ${TubeWatchStats.formatWatchTime(monthRecap.totalSeconds)} watched • " +
+                    "${monthRecap.distinctVideos} ${if (monthRecap.distinctVideos == 1) "video" else "videos"}" +
+                    if (monthRecap.distinctSongs > 0) " • ${monthRecap.distinctSongs} songs" else ""
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenRecap() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Your recap",
+                        color = MhTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = recapLine,
+                        color = MhTextSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
         // Downloads — nothing downloads yet in MH Tube.
         item {
             Spacer(Modifier.height(16.dp))
@@ -214,6 +302,42 @@ private fun TubeLibrarySectionHeader(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.clickable { onAction() },
+            )
+        }
+    }
+}
+
+/** The viewer's notes: how many, split by what they are about — a tap opens the Notes screen. */
+@Composable
+private fun TubeLibraryNotesRow(
+    total: Int,
+    videoCount: Int,
+    channelCount: Int,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "$total notes",
+                color = MhTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOfNotNull(
+                    "$videoCount on videos".takeIf { videoCount > 0 },
+                    "$channelCount on channels".takeIf { channelCount > 0 },
+                ).joinToString(" • "),
+                color = MhTextSecondary,
+                fontSize = 12.sp,
             )
         }
     }

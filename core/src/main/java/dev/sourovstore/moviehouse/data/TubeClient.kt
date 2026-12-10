@@ -49,7 +49,9 @@ import java.util.concurrent.TimeUnit
  * and album pages ([musicArtist], [musicAlbum]) landed with the Music
  * tab's follow-up, the eleventh screen; the Explore destinations
  * ([exploreDestination]) and the music charts ([musicCharts]) landed with
- * the Categories screen, the thirteenth screen.
+ * the Categories screen, the thirteenth screen; the community posts
+ * ([communityPosts], [communityPost]) landed with the community post
+ * screen, the fourteenth screen.
  */
 object TubeClient {
 
@@ -75,6 +77,18 @@ object TubeClient {
     private const val K_VISITOR = "visitor_data"
     private const val K_WEB_VERSION = "web_client_version"
     private val JSON = "application/json".toMediaType()
+
+    /** The posts tab's usual params, when the channel answer published none of its own. */
+    private const val CHANNEL_POSTS_PARAMS = "EgVwb3N0c_IGBAoCSgA="
+
+    /** The browse id a /post/ link resolves to. */
+    private const val POST_DETAIL_BROWSE_ID = "FEpost_detail"
+
+    /** The roots that can hold a posts list's next-page token (see [parseCommunityPosts]). */
+    private val POST_LIST_ROOTS = listOf(
+        "contents", "onResponseReceivedEndpoints",
+        "onResponseReceivedActions", "continuationContents",
+    )
 
     private var sp: SharedPreferences? = null
     private var visitorData: String? = null
@@ -329,6 +343,61 @@ object TubeClient {
     }
 
     /**
+     * A channel's community posts (the channel screen's Community tab,
+     * queue step 5): a browse of the channel with the posts tab's own
+     * params — the tab's params when the channel answer published them
+     * ([TubeChannelPage.postsParams]), the usual posts params otherwise.
+     * [fallbackName] / [fallbackAvatarUrl] stand in where a post leaves
+     * its author fields out; the channel's own name and avatar are the
+     * honest fallback, since the posts are its posts.
+     */
+    suspend fun communityPosts(
+        channelId: String,
+        fallbackName: String = "",
+        fallbackAvatarUrl: String? = null,
+        params: String? = null,
+    ): TubeCommunityPage? {
+        val useParams = params?.takeIf { it.isNotBlank() } ?: CHANNEL_POSTS_PARAMS
+        val extra = "\"browseId\":${q(channelId)},\"params\":${q(useParams)}"
+        return post("browse", TubeIdentity.WEB, extra)
+            ?.let { parseCommunityPosts(it, fallbackName, fallbackAvatarUrl) }
+    }
+
+    /** The next page of a channel's community posts: the browse continuation answer. */
+    suspend fun communityPostsContinuation(
+        continuation: String,
+        fallbackName: String = "",
+        fallbackAvatarUrl: String? = null,
+    ): TubeCommunityPage? {
+        return post("browse", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
+            ?.let { parseCommunityPosts(it, fallbackName, fallbackAvatarUrl) }
+    }
+
+    /**
+     * One post from its /post/ link (Flow's PostScreen route, queue step
+     * 5): resolve_url gives the FEpost_detail browse params for the link,
+     * and the browse of those params holds the post. The answer also
+     * carries the first token of the post's comments — the comments
+     * themselves land with the watch page's comments work, so only the
+     * post is kept here (its comment params are kept on it for that work).
+     * Null when the link resolves to nothing, or the page holds no post.
+     */
+    suspend fun communityPost(postId: String): TubeCommunityPost? {
+        val resolved = post(
+            "navigation/resolve_url", TubeIdentity.WEB,
+            "\"url\":${q("https://www.youtube.com/post/$postId")}",
+        )?.obj("endpoint")?.obj("browseEndpoint")
+        if (resolved?.str("browseId") != POST_DETAIL_BROWSE_ID) return null
+        val params = resolved.str("params") ?: return null
+        val page = post(
+            "browse", TubeIdentity.WEB,
+            "\"browseId\":${q(POST_DETAIL_BROWSE_ID)},\"params\":${q(params)}",
+        )?.let { parseCommunityPosts(it, "", null) } ?: return null
+        val post = page.posts.firstOrNull() ?: return null
+        return post.copy(commentEndpointParams = post.commentEndpointParams ?: params)
+    }
+
+    /**
      * The Music home (browseId FEmusic_home) as WEB_REMIX on
      * music.youtube.com — the step-2 study's music identity. The shelves
      * are songs only; the artist and album pages ([musicArtist],
@@ -533,6 +602,143 @@ object TubeClient {
         return TubeExplorePage(title, tabs, items, token)
     }
 
+    /**
+     * The community posts in a browse answer: `backstagePostThreadRenderer`
+     * rows (the post sits under `post.backstagePostRenderer`) or bare
+     * `postRenderer` rows, wherever they sit — the channel posts page, a
+     * continuation answer, or the single-post page. The next-page token is
+     * read only from the roots that hold the list (`contents` /
+     * `onResponseReceivedEndpoints` / `onResponseReceivedActions` /
+     * `continuationContents`): the header's About panel carries a
+     * `continuationItemRenderer` of its own, and on the last page it is
+     * the only one in the answer. A post without an id is skipped, like
+     * every other renderer.
+     */
+    fun parseCommunityPosts(
+        root: JsonObject,
+        fallbackAuthorName: String,
+        fallbackAuthorAvatarUrl: String?,
+    ): TubeCommunityPage {
+        val posts = mutableListOf<TubeCommunityPost>()
+        fun collect(el: JsonElement?) {
+            when (el) {
+                is JsonArray -> el.forEach(::collect)
+                is JsonObject -> {
+                    val thread = el.obj("backstagePostThreadRenderer")
+                    val renderer = thread?.obj("post")?.obj("backstagePostRenderer")
+                        ?: el.obj("postRenderer")
+                    if (renderer != null) {
+                        parseCommunityPost(renderer, fallbackAuthorName, fallbackAuthorAvatarUrl)
+                            ?.let { posts += it }
+                        return
+                    }
+                    el.values.forEach(::collect)
+                }
+                else -> Unit
+            }
+        }
+        collect(root)
+        var token: String? = null
+        for (key in POST_LIST_ROOTS) {
+            if (token == null) token = findContinuationToken(root[key])
+        }
+        return TubeCommunityPage(posts.distinctBy { it.id }, token)
+    }
+
+    /** The first continuation token under a node, or null when it holds none. */
+    private fun findContinuationToken(el: JsonElement?): String? {
+        when (el) {
+            is JsonArray -> for (e in el) findContinuationToken(e)?.let { return it }
+            is JsonObject -> {
+                el.obj("continuationItemRenderer")?.obj("continuationEndpoint")
+                    ?.obj("continuationCommand")?.str("token")?.let { return it }
+                for (v in el.values) findContinuationToken(v)?.let { return it }
+            }
+            else -> Unit
+        }
+        return null
+    }
+
+    /** One `backstagePostRenderer` → a post, or null when it carries no id. */
+    fun parseCommunityPost(
+        r: JsonObject,
+        fallbackAuthorName: String,
+        fallbackAuthorAvatarUrl: String?,
+    ): TubeCommunityPost? {
+        val id = r.str("postId")?.takeIf { it.isNotBlank() } ?: return null
+        val replyButton = r.obj("actionButtons")?.obj("commentActionButtonsRenderer")
+            ?.obj("replyButton")?.obj("buttonRenderer")
+        val nav = replyButton?.obj("navigationEndpoint")
+        // The comments token behind the reply button — straight from the
+        // browse endpoint, or from behind the sign-in endpoint when the
+        // viewer is a visitor (Flow reads the same two places).
+        val commentParams = nav?.obj("browseEndpoint")?.str("params")
+            ?: nav?.obj("signInEndpoint")?.obj("nextEndpoint")
+                ?.obj("browseEndpoint")?.str("params")
+        // The author's channel: its own endpoint first, else the id behind
+        // the author name's first run.
+        val authorId = r.obj("authorEndpoint")?.obj("browseEndpoint")?.str("browseId")
+            ?: r.obj("authorText")?.firstBrowseId()
+        return TubeCommunityPost(
+            id = id,
+            authorName = r.obj("authorText")?.text()?.takeIf { it.isNotBlank() }
+                ?: fallbackAuthorName,
+            authorChannelId = authorId,
+            authorAvatarUrl = r.obj("authorThumbnail")?.bestThumb() ?: fallbackAuthorAvatarUrl,
+            text = r.obj("contentText")?.text().orEmpty(),
+            attachment = r.obj("backstageAttachment")?.let { parsePostAttachment(it) },
+            likeCountText = r.obj("voteCount")?.text().orEmpty(),
+            commentCountText = replyButton?.obj("text")?.text().orEmpty(),
+            commentEndpointParams = commentParams,
+            publishedTimeText = r.obj("publishedTimeText")?.text().orEmpty(),
+        )
+    }
+
+    /**
+     * What a post carries besides its text. The multi-image case is tested
+     * first on purpose: `postMultiImageRenderer` nests one
+     * `backstageImageRenderer` per photo, so a search that stops at the
+     * first image it finds returns photo one of N and silently drops the
+     * rest (Flow's note, and the bug their app once had). Then a single
+     * image, a poll, a shared video, a shared playlist. Null when the
+     * attachment is a shape we do not show.
+     */
+    private fun parsePostAttachment(node: JsonObject): TubePostAttachment? {
+        node.obj("postMultiImageRenderer")?.arr("images")?.let { images ->
+            val urls = images.mapNotNull { entry ->
+                (entry as? JsonObject)?.obj("backstageImageRenderer")
+                    ?.obj("image")?.bestThumb()
+            }
+            if (urls.isNotEmpty()) return TubePostAttachment.Images(urls)
+        }
+        node.obj("backstageImageRenderer")?.obj("image")?.bestThumb()?.let {
+            return TubePostAttachment.Images(listOf(it))
+        }
+        node.obj("pollRenderer")?.let { poll ->
+            val choices = poll.arr("choices").orEmpty().mapNotNull { entry ->
+                val choice = entry as? JsonObject ?: return@mapNotNull null
+                val text = choice.obj("text")?.text()?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                TubePollChoice(
+                    text = text,
+                    voteRatio = (choice["voteRatioIfSelected"] as? JsonPrimitive)
+                        ?.content?.toFloatOrNull(),
+                    voteCountText = choice.obj("numVotes")?.text()
+                        ?: choice.obj("votePercentageIfSelected")?.text(),
+                    imageUrl = choice.obj("image")?.bestThumb(),
+                )
+            }
+            if (choices.isNotEmpty()) {
+                return TubePostAttachment.Poll(choices, poll.obj("totalVotes")?.text())
+            }
+        }
+        // The attachment node itself carries the video/playlist renderer
+        // keys, so the feed parsers take it as-is.
+        parseVideoRenderer(node)?.let { return TubePostAttachment.SharedVideo(it) }
+        parsePlaylistRenderer(node)?.let { return TubePostAttachment.SharedPlaylist(it) }
+        return null
+    }
+
     /** A channel browse answer: header from the metadata, videos from the first video tab. */
     fun parseChannel(root: JsonObject): TubeChannelPage? {
         val meta = root.obj("metadata")?.obj("channelMetadataRenderer")
@@ -548,18 +754,37 @@ object TubeClient {
         )
         var videos: List<TubeVideo> = emptyList()
         var token: String? = null
+        var postsParams: String? = null
         val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
         if (tabs != null) {
             for (tab in tabs) {
-                val content = (tab as? JsonObject)?.obj("tabRenderer")?.obj("content") ?: continue
+                val r = (tab as? JsonObject)?.obj("tabRenderer")
+                    ?: (tab as? JsonObject)?.obj("expandableTabRenderer") ?: continue
+                // The Posts tab's own params: its kind is resolved from its
+                // URL's last segment ("community" / "posts"), never its
+                // title — the title arrives in the request locale (Flow's
+                // note). The loop does not break on the first video grid:
+                // the Posts tab usually sits after it, and its params are
+                // what the community call needs.
+                if (postsParams == null) {
+                    val endpoint = r.obj("endpoint")
+                    val url = endpoint?.obj("commandMetadata")
+                        ?.obj("webCommandMetadata")?.str("url")
+                    val segment = url?.substringBefore('?')?.trimEnd('/')
+                        ?.substringAfterLast('/')?.lowercase()
+                    if (segment == "community" || segment == "posts") {
+                        postsParams = endpoint?.obj("browseEndpoint")?.str("params")
+                    }
+                }
+                val content = r.obj("content") ?: continue
                 val grid = content.obj("richGridRenderer")?.arr("contents") ?: continue
+                if (videos.isNotEmpty()) continue
                 val parsed = parseContents(grid)
                 videos = parsed.first.filterIsInstance<TubeFeedItem.Video>().map { it.video }
                 token = parsed.second
-                if (videos.isNotEmpty()) break
             }
         }
-        return TubeChannelPage(channel, videos, token)
+        return TubeChannelPage(channel, videos, token, postsParams)
     }
 
     /**

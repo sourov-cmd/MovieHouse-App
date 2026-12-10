@@ -65,8 +65,12 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubeNoteStore
+import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeEqStore
+import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.isMovieBox
 import dev.sourovstore.moviehouse.ui.detail.DetailScreen
 import dev.sourovstore.moviehouse.ui.downloads.DownloadsScreen
@@ -86,9 +90,14 @@ import dev.sourovstore.moviehouse.ui.mode.MhTubeShellScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeCategoriesScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeChannelScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeLocalPlaylistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeEqualizerScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeMusicAlbumScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeMusicArtistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeNotesScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeNotificationsScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeRecapScreen
 import dev.sourovstore.moviehouse.ui.mode.TubePlaylistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubePostScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
 import dev.sourovstore.moviehouse.ui.mode.ModePickerScreen
@@ -433,6 +442,18 @@ class MainActivity : FragmentActivity() {
         // MH Tube's settings (queue step 5, settings screen): the mode's
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)
+        // MH Tube's notifications (queue step 5, notifications screen): the
+        // local new-uploads list, so the shell's bell shows its unread count.
+        TubeNotificationStore.init(applicationContext)
+        // MH Tube's notes (queue step 5, notes screen): the viewer's own
+        // notes about a video or a channel, so the Library tab shows them.
+        TubeNoteStore.init(applicationContext)
+        // MH Tube's recap (queue step 5, recap screen): the local
+        // watch-time ledger, so the Recap screen folds it into periods.
+        TubeWatchStatsStore.init(applicationContext)
+        // MH Tube's equalizer (queue step 5, equalizer screen): the
+        // viewer's sound-shaping pick, so the Tube players apply it.
+        TubeEqStore.init(applicationContext)
         // DEBUG-only: the emulator walk relaunches with this extra to
         // photograph the real update dialog (see Updater.seedLatestForDebug).
         // The cycle walk also passes the REAL current release's url, hash
@@ -954,6 +975,9 @@ class MainActivity : FragmentActivity() {
                         onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                         onOpenSettings = { push(Screen.MhTubeSettings) },
                         onOpenCategories = { push(Screen.MhTubeCategories) },
+                        onOpenNotifications = { push(Screen.MhTubeNotifications) },
+                        onOpenNotes = { push(Screen.MhTubeNotes) },
+                        onOpenRecap = { push(Screen.MhTubeRecap) },
                     )
 
                     // MH TUBE WATCH (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeWatch):
@@ -965,15 +989,18 @@ class MainActivity : FragmentActivity() {
                     is Screen.MhTubeWatch -> TubeWatchScreen(
                         videoId = cur.videoId,
                         titleHint = cur.title,
+                        startPositionMs = cur.startPositionMs,
                         onBack = { pop() },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                        onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
                     )
 
                     // MH TUBE CHANNEL (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeChannel):
                     // header + videos on the innertube client, opened from a channel row
                     // (Home feed, search) or a watch page's channel name. A video row
-                    // pushes the watch page on top; Back returns to where the channel
+                    // pushes the watch page on top; a Community-tab post pushes its
+                    // own page (fourteenth screen); Back returns to where the channel
                     // was opened from.
                     is Screen.MhTubeChannel -> TubeChannelScreen(
                         channelId = cur.channelId,
@@ -981,6 +1008,23 @@ class MainActivity : FragmentActivity() {
                         topInset = topInset,
                         onBack = { pop() },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenPost = { id -> push(Screen.MhTubePost(id)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                    )
+
+                    // MH TUBE POST (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubePost):
+                    // one community post from its /post/ link id, on the innertube client,
+                    // opened from a post in a channel's Community tab. A shared video or
+                    // playlist in the post pushes its own screen on top; Back returns to
+                    // where the post was opened from.
+                    is Screen.MhTubePost -> TubePostScreen(
+                        postId = cur.postId,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                     )
 
                     // MH TUBE PLAYLIST (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubePlaylist):
@@ -1043,6 +1087,7 @@ class MainActivity : FragmentActivity() {
                     // the shell.
                     Screen.MhTubeSettings -> TubeSettingsScreen(
                         onBack = { pop() },
+                        onOpenEqualizer = { push(Screen.MhTubeEqualizer) },
                     )
 
                     // MH TUBE CATEGORIES (owner, 2026-12-10 — queue step 5,
@@ -1062,6 +1107,56 @@ class MainActivity : FragmentActivity() {
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                    )
+
+                    // MH TUBE NOTIFICATIONS (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeNotifications): new uploads from the
+                    // followed channels, grouped by channel — a local list,
+                    // not YouTube's signed-in feed. Opened from the bell in
+                    // the shell's top bar; a video row pushes the watch page
+                    // on top, a channel header its channel screen; Back
+                    // returns to the shell.
+                    Screen.MhTubeNotifications -> TubeNotificationsScreen(
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                    )
+
+                    // MH TUBE NOTES (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeNotes): the viewer's own notes
+                    // about a video or a channel — a local list, not
+                    // YouTube's signed-in feed. Opened from the Notes
+                    // section of the Library tab; a moment tap pushes the
+                    // watch page at that position, a subject tap its video
+                    // or channel; Back returns to the shell.
+                    Screen.MhTubeNotes -> TubeNotesScreen(
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title, at -> push(Screen.MhTubeWatch(id, title, at)) },
+                        onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
+                    )
+
+                    // MH TUBE RECAP (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeRecap): what the viewer actually
+                    // watched and listened to, folded from the local
+                    // watch-time ledger. Opened from the Recap section of
+                    // the Library tab; a video row pushes the watch page;
+                    // Back returns to the shell.
+                    Screen.MhTubeRecap -> TubeRecapScreen(
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
+                    )
+
+                    // MH TUBE EQUALIZER (owner, 2026-12-10 — queue step 5,
+                    // see ui.mode.MhTubeEqualizer): the phone's own
+                    // equalizer on the Tube players' sound — the device's
+                    // preset names, and the viewer's own mix as faders.
+                    // Opened from the Tube's settings and from the watch
+                    // page's EQ button; Back returns to the opener.
+                    Screen.MhTubeEqualizer -> TubeEqualizerScreen(
+                        onBack = { pop() },
                     )
 
                     // সেটিংস → পাসওয়ার্ড বদলানো (এখানে ফেরার পথ আছে)

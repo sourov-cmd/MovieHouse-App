@@ -19,12 +19,14 @@ import androidx.compose.runtime.setValue
  * the history switch gates the record calls in the watch page and the
  * audio player. Nothing here is a dead toggle.
  *
- * Flow's SettingsHost is a divided/hosted list of sections — that
+ * Flow's SettingsHost is a divided list of sections — that
  * arrangement is what this screen follows (its sections, our own code);
  * the sections that belong to screens not built yet (Downloads,
- * Notifications, Equalizer, Background play & PiP) are NOT settings
- * here — they arrive with their screens, and the settings page says so
- * plainly instead of offering toggles that do nothing.
+ * Background play & PiP) are NOT settings here — they arrive with their
+ * screens, and the settings page says so plainly instead of offering
+ * toggles that do nothing. Notifications landed with its screen
+ * (queue step 5), so its switch lives here now — and the Equalizer row
+ * landed with its screen the same way.
  */
 object TubeSettingsStore {
     private lateinit var sp: SharedPreferences
@@ -37,6 +39,7 @@ object TubeSettingsStore {
     private val _loopShorts = mutableStateOf(true)
     private val _saveHistory = mutableStateOf(true)
     private val _musicAudio = mutableStateOf(AUDIO_BEST)
+    private val _notifyUploads = mutableStateOf(true)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -50,12 +53,16 @@ object TubeSettingsStore {
     /** The audio stream the Music tab's mini player opens ("Best" / "Data saver"). */
     val musicAudio: String get() = _musicAudio.value
 
+    /** New uploads from followed channels are noted into Notifications. */
+    val notifyUploads: Boolean get() = _notifyUploads.value
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         _preferredQuality.value = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
         _loopShorts.value = sp.getBoolean(K_LOOP_SHORTS, true)
         _saveHistory.value = sp.getBoolean(K_SAVE_HISTORY, true)
         _musicAudio.value = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
+        _notifyUploads.value = sp.getBoolean(K_NOTIFY_UPLOADS, true)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -78,6 +85,11 @@ object TubeSettingsStore {
         if (option !in AUDIO_OPTIONS) return
         _musicAudio.value = option
         if (::sp.isInitialized) sp.edit().putString(K_MUSIC_AUDIO, option).apply()
+    }
+
+    fun setNotifyUploads(on: Boolean) {
+        _notifyUploads.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_NOTIFY_UPLOADS, on).apply()
     }
 
     /**
@@ -111,4 +123,5 @@ object TubeSettingsStore {
     private const val K_LOOP_SHORTS = "loop_shorts"
     private const val K_SAVE_HISTORY = "save_history"
     private const val K_MUSIC_AUDIO = "music_audio"
+    private const val K_NOTIFY_UPLOADS = "notify_uploads"
 }

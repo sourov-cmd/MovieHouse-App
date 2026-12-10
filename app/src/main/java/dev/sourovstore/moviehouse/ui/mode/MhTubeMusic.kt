@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,9 +58,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -165,12 +168,44 @@ fun TubeMusicScreen(
     val player = remember { ExoPlayer.Builder(context).build() }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
+
+    // The recap's ledger (queue step 5, recap screen): how long this song
+    // actually played — counted while it plays. The refs keep the flush
+    // reading the latest song and count, not the ones from when the tab was
+    // built; a song change flushes the one before it, and the tab going
+    // flushes the last one. The shared mini player does the same, in its
+    // own file — this tab keeps its own proven copy, untouched in behaviour.
+    var playedSeconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            delay(1000)
+            playedSeconds++
+        }
+    }
+    val songRef = rememberUpdatedState(currentSong)
+    val playedRef = rememberUpdatedState(playedSeconds)
+    fun flushSession() {
+        val s = songRef.value
+        val secs = playedRef.value
+        if (s != null && secs >= TubeWatchStatsStore.MIN_SECONDS && TubeSettingsStore.saveHistory) {
+            TubeWatchStatsStore.record(s.videoId, s.title, s.artist, s.thumbnailUrl, secs, isSong = true)
+        }
+        playedSeconds = 0
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) songError = false
+                if (state == Player.STATE_READY) {
+                    songError = false
+                    // The equalizer (queue step 5, equalizer screen): the
+                    // session is real now, so the picked shape can ride
+                    // on it — a no-op when shaping is off, or when this
+                    // tab's player already carries an effect.
+                    TubeEq.attach(player)
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 songError = true
@@ -180,6 +215,8 @@ fun TubeMusicScreen(
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            flushSession()
+            TubeEq.detach(player)
             player.release()
         }
     }
@@ -195,11 +232,13 @@ fun TubeMusicScreen(
         }
     }
 
-    // A new song: the player call, then only its audio stream — the best,
-    // or the lightest when the viewer picked Data saver in the Tube's
-    // settings. A song with no audio stream says so in the bar instead of
-    // spinning.
+    // A new song: the song before it is written into the recap's ledger
+    // first (see flushSession above), then the player call, then only its
+    // audio stream — the best, or the lightest when the viewer picked Data
+    // saver in the Tube's settings. A song with no audio stream says so in
+    // the bar instead of spinning.
     LaunchedEffect(currentSong) {
+        flushSession()
         val song = currentSong ?: return@LaunchedEffect
         songLoading = true
         songError = false

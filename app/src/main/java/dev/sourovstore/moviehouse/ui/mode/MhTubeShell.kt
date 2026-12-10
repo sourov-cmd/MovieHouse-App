@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -38,11 +40,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.data.TubeNotificationStore
+import dev.sourovstore.moviehouse.ui.common.IconBell
 import dev.sourovstore.moviehouse.ui.common.IconGear
 import dev.sourovstore.moviehouse.ui.common.IconHome
 import dev.sourovstore.moviehouse.ui.common.IconMusic
 import dev.sourovstore.moviehouse.ui.common.IconSearch
 import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextDim
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -52,7 +57,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * MH TUBE SHELL (owner, 2026-12-10 — queue step 3)
  * =============================================================================
  * The mode's own home scaffold: its own top bar (logo mark + "MH Tube", categories,
- * search, settings, mode switch) and its own bottom navigation in Flow's arrangement — Home,
+ * search, notifications, settings, mode switch) and its own bottom navigation in Flow's arrangement — Home,
  * Shorts, Music, Subscriptions, Library, in that order, always present (Flow:
  * visibleFlowTabs, default order 0–4; Subscriptions and Library cannot be
  * hidden there). Search is NOT a bar tab: like Flow, it is a page over the
@@ -118,6 +123,9 @@ fun MhTubeShellScreen(
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    onOpenNotes: () -> Unit = {},
+    onOpenRecap: () -> Unit = {},
 ) {
     // The tab as an ordinal: a plain Int the saver handles for sure.
     var tabIndex by rememberSaveable { mutableIntStateOf(TubeTab.HOME.ordinal) }
@@ -167,6 +175,36 @@ fun MhTubeShellScreen(
             }
             IconButton(onClick = { searchOpen = true }) {
                 IconSearch(22.dp, MhTextPrimary)
+            }
+            // The bell opens Notifications (queue step 5, fifteenth screen):
+            // new uploads from the followed channels, grouped by channel.
+            // Its number is the unread count from the notifications store —
+            // it clears when that screen finishes a refresh, so it is only
+            // ever the uploads found since the viewer last looked.
+            Box {
+                IconButton(onClick = onOpenNotifications) {
+                    IconBell(22.dp, MhTextPrimary)
+                }
+                val unread = TubeNotificationStore.unreadCount
+                if (unread > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 5.dp, end = 5.dp)
+                            .clip(CircleShape)
+                            .background(MhRed)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (unread > 9) "9+" else unread.toString(),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             // The gear opens the mode's own settings (queue step 5,
             // settings screen); the switch steps out to the picker.
@@ -232,12 +270,16 @@ fun MhTubeShellScreen(
             } else if (tab == TubeTab.LIBRARY) {
                 // The Library tab renders its real screen (step 5, eighth
                 // screen): watch history, liked Shorts, the viewer's own
-                // local playlists (playlist screen), and an honest empty
-                // state for downloads. A video tap opens the watch page; a
-                // playlist tap opens the local list's detail screen.
+                // local playlists (playlist screen), notes (notes screen),
+                // recap (recap screen), and an honest empty state for
+                // downloads. A video tap opens the watch page; a playlist
+                // tap opens the local list's detail screen; a notes tap
+                // opens the Notes screen; a recap tap opens the Recap screen.
                 TubeLibraryScreen(
                     onOpenVideo = { video -> onOpenVideo(video.videoId, video.title) },
                     onOpenLocalPlaylist = { id, name -> onOpenLocalPlaylist(id, name) },
+                    onOpenNotes = onOpenNotes,
+                    onOpenRecap = onOpenRecap,
                 )
             } else {
                 TubeEmptyState(

@@ -27,10 +27,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.data.TubeEq
+import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.common.IconCheck
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -43,21 +47,23 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * =============================================================================
  * Flow's SettingsHost is a divided list of sections — that arrangement is
  * what this page follows, in our own code: Playback, History & privacy,
- * About, and the screens still to come. Every control here does something
- * real, in a screen that already exists (see TubeSettingsStore): the video
- * quality picks the watch page's opening stream, the Shorts loop drives the
- * reel, the music audio picks the mini player's stream, and the history
- * switch gates the record calls. The clear actions ask once more before
- * they wipe anything (a second tap on the same row), and the counts beside
- * them come from the stores' own state, so they are what the Library tab
- * shows. The "coming later" lines are plain text, not rows — a row would
- * promise a page that does not exist yet.
+ * Notifications, About, and the screens still to come. Every control here
+ * does something real, in a screen that already exists (see
+ * TubeSettingsStore): the video quality picks the watch page's opening
+ * stream, the Shorts loop drives the reel, the music audio picks the mini
+ * player's stream, the history switch gates the record calls, and the
+ * notifications switch gates the noting of new uploads. The Equalizer row
+ * opens the equalizer page, where the pick shapes the Tube players' sound.
+ * The clear actions ask once more before they wipe anything (a second tap
+ * on the same row), and the counts beside them come from the stores' own
+ * state, so they are what the Library tab shows. The "coming later" lines
+ * are plain text, not rows — a row would promise a page that does not exist yet.
  *
  * Player design untouched; app UI English-only, no emojis; our own code
  * only — Flow's sectioned arrangement only, nothing copied.
  */
 @Composable
-fun TubeSettingsScreen(onBack: () -> Unit) {
+fun TubeSettingsScreen(onBack: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
     // Which clear action is waiting for its second, confirming tap.
     var confirming by remember { mutableStateOf<String?>(null) }
 
@@ -107,6 +113,23 @@ fun TubeSettingsScreen(onBack: () -> Unit) {
             selected = TubeSettingsStore.musicAudio,
             onPick = { TubeSettingsStore.setMusicAudio(it) },
         )
+        // Equalizer (queue step 5, equalizer screen): the phone's own
+        // equalizer on the Tube players' sound — the row shows the pick
+        // now playing, and opens the page. The probe is read once for
+        // this visit; a phone offering no equalizer says so here.
+        val eqProbe = remember { TubeEq.probe() }
+        val eqSummary = when {
+            eqProbe == null -> "Not available on this phone"
+            TubeEqStore.preset == TubeEqStore.PRESET_CUSTOM -> "Custom"
+            TubeEqStore.preset >= 0 ->
+                eqProbe.presetNames.getOrElse(TubeEqStore.preset) { "Off" }
+            else -> "Off"
+        }
+        TubeSettingsNavRow(
+            title = "Equalizer",
+            body = "The sound of videos, Shorts and music here — $eqSummary.",
+            onTap = onOpenEqualizer,
+        )
 
         TubeSettingsSection("History & privacy")
         TubeSettingsSwitchRow(
@@ -154,12 +177,46 @@ fun TubeSettingsScreen(onBack: () -> Unit) {
                 }
             },
         )
+        TubeSettingsClearRow(
+            title = "Clear recap stats",
+            countText = "${TubeWatchStatsStore.sessions.size} sessions",
+            confirming = confirming == "recap",
+            onTap = {
+                if (confirming == "recap") {
+                    TubeWatchStatsStore.clear()
+                    confirming = null
+                } else {
+                    confirming = "recap"
+                }
+            },
+        )
+
+        TubeSettingsSection("Notifications")
+        TubeSettingsSwitchRow(
+            title = "New upload notices",
+            body = "New videos from channels you follow appear in Notifications, grouped by channel.",
+            checked = TubeSettingsStore.notifyUploads,
+            onChange = { TubeSettingsStore.setNotifyUploads(it) },
+        )
+        TubeSettingsClearRow(
+            title = "Clear notifications",
+            countText = "${TubeNotificationStore.notifications.size} notifications",
+            confirming = confirming == "notifications",
+            onTap = {
+                if (confirming == "notifications") {
+                    TubeNotificationStore.clear()
+                    confirming = null
+                } else {
+                    confirming = "notifications"
+                }
+            },
+        )
 
         TubeSettingsSection("About MH Tube")
         Text(
             text = "MH Tube browses YouTube as a visitor — it is not signed in to any " +
-                "YouTube account. Follows, likes, history and playlists are kept on " +
-                "this device only.",
+                "YouTube account. Follows, likes, history, playlists and watch-time " +
+                "stats are kept on this device only.",
             color = MhTextSecondary,
             fontSize = 14.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -173,7 +230,7 @@ fun TubeSettingsScreen(onBack: () -> Unit) {
 
         TubeSettingsSection("Coming with later screens")
         Text(
-            text = "Downloads, Notifications, Equalizer, and Background play & PiP arrive " +
+            text = "Downloads and Background play & PiP arrive " +
                 "with their screens, and their settings land here with them.",
             color = MhTextDim,
             fontSize = 14.sp,
@@ -302,5 +359,36 @@ private fun TubeSettingsClearRow(
             color = if (confirming) MhTubeAccent else MhTextSecondary,
             fontSize = 14.sp,
         )
+    }
+}
+
+/**
+ * One row that opens another page: the title and one honest line, the
+ * current value at the end. The Equalizer row is the only one so far.
+ */
+@Composable
+private fun TubeSettingsNavRow(
+    title: String,
+    body: String,
+    onTap: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onTap() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = MhTextPrimary, fontSize = 16.sp)
+            Text(
+                text = body,
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(text = ">", color = MhTextDim, fontSize = 18.sp)
     }
 }

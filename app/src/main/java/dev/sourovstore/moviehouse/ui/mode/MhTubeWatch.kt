@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,9 +60,14 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeNoteKind
+import dev.sourovstore.moviehouse.data.TubeNoteStore
+import dev.sourovstore.moviehouse.data.TubeNoteSubject
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeStream
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeWatchNext
@@ -111,15 +117,24 @@ import kotlinx.coroutines.launch
  * as a local follow.
  * Save lands here (queue step 5, playlist screen): the Save button opens
  * the sheet that adds this video to one of the viewer's own local lists.
+ * Note lands here too (queue step 5, notes screen): the Note button opens
+ * the editor that writes the viewer's own note on this video, stamping the
+ * current play position into it; a moment tap on the Notes screen reopens
+ * this page at that position ([startPositionMs]).
  * Like/dislike and comments land with their screens in step 5.
+ * Equalizer lands here too (queue step 5, equalizer screen): the EQ button
+ * opens the page whose pick shapes this player's sound, through
+ * [TubeEq.attach] on the player's audio session.
  */
 @Composable
 fun TubeWatchScreen(
     videoId: String,
     titleHint: String = "",
+    startPositionMs: Long = 0,
     onBack: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
+    onOpenEqualizer: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -134,6 +149,9 @@ fun TubeWatchScreen(
     var chosenQuality by remember(videoId) { mutableStateOf<TubeStream?>(null) }
     // The Save sheet: which of the viewer's own local lists this video sits in.
     var saveOpen by remember(videoId) { mutableStateOf(false) }
+    // The Note editor: the viewer's own note on this video, with the
+    // current play position to stamp into it (queue step 5, notes screen).
+    var noteOpen by remember(videoId) { mutableStateOf(false) }
 
     suspend fun loadWatch() {
         loading = true
@@ -187,12 +205,34 @@ fun TubeWatchScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf(false) }
+
+    // The recap's ledger (queue step 5, recap screen): how long this video
+    // actually played — counted while it plays, written when the page goes.
+    // The refs keep the dispose block reading the latest answer and count,
+    // not the ones from when the player was built.
+    var playedSeconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            delay(1000)
+            playedSeconds++
+        }
+    }
+    val playbackRef = rememberUpdatedState(playback)
+    val playedRef = rememberUpdatedState(playedSeconds)
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) playError = false
+                if (state == Player.STATE_READY) {
+                    playError = false
+                    // The equalizer (queue step 5, equalizer screen): the
+                    // session is real now, so the picked shape can ride
+                    // on it — attach is a no-op when shaping is off, or
+                    // when this player already carries an effect.
+                    TubeEq.attach(player)
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 playError = true
@@ -202,6 +242,21 @@ fun TubeWatchScreen(
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            // The equalizer goes with the player — its effect is released
+            // here, before the player itself.
+            TubeEq.detach(player)
+            // The video was watched: its played seconds go into the recap's
+            // ledger — unless the viewer switched history off in the Tube's
+            // settings, which stops the recording as well as the History list.
+            val pb = playbackRef.value
+            if (pb != null && playedRef.value >= TubeWatchStatsStore.MIN_SECONDS &&
+                TubeSettingsStore.saveHistory
+            ) {
+                TubeWatchStatsStore.record(
+                    videoId, pb.title, pb.channelName, pb.thumbnailUrl,
+                    playedRef.value, isSong = false,
+                )
+            }
             player.release()
         }
     }
@@ -225,7 +280,7 @@ fun TubeWatchScreen(
             playError = true
             return@LaunchedEffect
         }
-        val resumeAt = player.currentPosition.takeIf { it > 0 } ?: 0L
+        val resumeAt = player.currentPosition.takeIf { it > 0 } ?: startPositionMs
         playError = false
         player.setMediaSource(source)
         player.prepare()
@@ -444,12 +499,34 @@ fun TubeWatchScreen(
                                     // Save: this video into one of the viewer's
                                     // own local lists (queue step 5, playlist
                                     // screen) — the sheet holds the lists.
+                                    // Note: the viewer's own note on this video
+                                    // (queue step 5, notes screen) — the editor
+                                    // stamps the current play position into it.
+                                    // EQ: the equalizer page (queue step 5,
+                                    // equalizer screen) — its pick shapes this
+                                    // player's sound.
                                     Spacer(Modifier.height(10.dp))
-                                    Button(
-                                        onClick = { saveOpen = true },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MhCard),
-                                    ) {
-                                        Text("Save", color = MhTextPrimary, fontSize = 14.sp)
+                                    Row(Modifier.fillMaxWidth()) {
+                                        Button(
+                                            onClick = { saveOpen = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("Save", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = { noteOpen = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("Note", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = onOpenEqualizer,
+                                            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                        ) {
+                                            Text("EQ", color = MhTextPrimary, fontSize = 14.sp)
+                                        }
                                     }
                                 }
                             }
@@ -523,6 +600,35 @@ fun TubeWatchScreen(
                     publishedText = null,
                 ),
                 onDismiss = { saveOpen = false },
+            )
+        }
+
+        // The Note editor, over the page: the video as the play call knows
+        // it, with the position the player has reached. It only opens once
+        // the answer has arrived, so pb is set. Saving blank text deletes
+        // the note — the store's rule, stated in the editor itself.
+        val pbForNote = playback
+        if (noteOpen && pbForNote != null) {
+            TubeNoteEditorDialog(
+                title = pbForNote.title.ifBlank { titleHint },
+                initialText = TubeNoteStore.noteFor(TubeNoteKind.VIDEO, videoId)?.text.orEmpty(),
+                currentPositionMs = positionMs,
+                onSave = { text ->
+                    TubeNoteStore.save(
+                        TubeNoteKind.VIDEO,
+                        videoId,
+                        text,
+                        TubeNoteSubject(
+                            title = pbForNote.title,
+                            channelName = pbForNote.channelName,
+                            channelId = pbForNote.channelId.orEmpty(),
+                            thumbnailUrl = pbForNote.thumbnailUrl.orEmpty(),
+                            durationSeconds = pbForNote.lengthSeconds,
+                        ),
+                    )
+                    noteOpen = false
+                },
+                onDismiss = { noteOpen = false },
             )
         }
     }

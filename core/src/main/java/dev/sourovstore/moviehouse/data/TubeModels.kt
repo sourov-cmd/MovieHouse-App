@@ -119,6 +119,14 @@ data class TubeChannelPage(
     val channel: TubeChannel,
     val videos: List<TubeVideo>,
     val continuation: String?,
+    /**
+     * The Posts tab's own browse params, when the channel answer published
+     * them (the tab's URL ends in /community or /posts — resolved from the
+     * URL, never the title, which arrives in the request locale). The
+     * community call uses these; without them it falls back to the usual
+     * posts params. Null when the channel publishes no Posts tab at all.
+     */
+    val postsParams: String? = null,
 )
 
 /** A playlist's header, its videos, and the token for the next page. */
@@ -225,5 +233,55 @@ data class TubeExplorePage(
     val title: String?,
     val tabs: List<TubeExploreTab>,
     val items: List<TubeFeedItem>,
+    val continuation: String?,
+)
+
+/** One choice of a community poll: its text, its share of the votes when YouTube gives one, and its own count text when it gives that instead. */
+data class TubePollChoice(
+    val text: String,
+    val voteRatio: Float?,
+    val voteCountText: String?,
+    /** The picture of an image poll's choice; null in a text poll. */
+    val imageUrl: String?,
+)
+
+/**
+ * What a community post carries besides its text: several photos (a
+ * single-image post is a one-photo gallery, not a separate layout), a
+ * poll (shown, never voted on — MH Tube signs into no YouTube account),
+ * or a shared video / playlist, which opens its own screen. Null when the
+ * attachment is a shape we do not show.
+ */
+sealed interface TubePostAttachment {
+    data class Images(val urls: List<String>) : TubePostAttachment
+    data class Poll(val choices: List<TubePollChoice>, val totalVotesText: String?) : TubePostAttachment
+    data class SharedVideo(val video: TubeVideo) : TubePostAttachment
+    data class SharedPlaylist(val playlist: TubePlaylist) : TubePostAttachment
+}
+
+/**
+ * One community post: its id (the Ugkx… id behind a /post/ link), the
+ * author, the text, the attachment, and the counts YouTube prints. The
+ * like count is a display string only — there is no YouTube-side like to
+ * make without an account. [commentEndpointParams] is the token the
+ * comments call will need when the watch page's comments work lands; the
+ * comments themselves are not parsed yet.
+ */
+data class TubeCommunityPost(
+    val id: String,
+    val authorName: String,
+    val authorChannelId: String?,
+    val authorAvatarUrl: String?,
+    val text: String,
+    val attachment: TubePostAttachment?,
+    val likeCountText: String,
+    val commentCountText: String,
+    val commentEndpointParams: String?,
+    val publishedTimeText: String,
+)
+
+/** A page of a channel's community posts, with the token for the next page (null = no more pages). */
+data class TubeCommunityPage(
+    val posts: List<TubeCommunityPost>,
     val continuation: String?,
 )

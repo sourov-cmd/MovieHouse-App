@@ -45,6 +45,9 @@ import dev.sourovstore.moviehouse.data.TubeChannelPage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeNoteKind
+import dev.sourovstore.moviehouse.data.TubeNoteStore
+import dev.sourovstore.moviehouse.data.TubeNoteSubject
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.common.IconBack
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -64,17 +67,20 @@ import kotlinx.coroutines.launch
  * a watch page's channel name.
  *
  * Tabs (per the feature map's ChannelScreen: Videos, Community): Videos is
- * the list above; Community is an honest empty state — the community tab's
- * post renderers are not parsed yet, so nothing there pretends at posts.
+ * the list above; Community is the channel's posts ([TubeCommunityList],
+ * queue step 5, fourteenth screen) — a tap on a post opens its own page.
  *
  * Subscribe is a LOCAL follow ([TubeFollowStore]): MH Tube signs into no
  * YouTube account, so there is no YouTube-side subscription to make. The
- * followed channels are what the Subscriptions tab reads later.
+ * followed channels are what the Subscriptions tab reads later. Note lands
+ * here too (queue step 5, notes screen): the Note button under Subscribe
+ * writes the viewer's own note on this channel — why they followed it, or
+ * why they left — read on the Notes screen.
  *
  * Deliberately NOT here yet: in-channel search — it needs the channel
- * search browse params, which are their own piece — and the Community
- * posts themselves. The page is kept in [TubeChannelMemory] so leaving the
- * channel and coming back does not reload it or lose the scroll place.
+ * search browse params, which are their own piece. The page is kept in
+ * [TubeChannelMemory] so leaving the channel and coming back does not
+ * reload it or lose the scroll place.
  */
 private enum class TubeChannelTab { VIDEOS, COMMUNITY }
 
@@ -90,6 +96,9 @@ fun TubeChannelScreen(
     topInset: Dp,
     onBack: () -> Unit,
     onOpenVideo: (videoId: String, title: String) -> Unit,
+    onOpenPost: (postId: String) -> Unit = {},
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
+    onOpenChannel: (channelId: String, name: String) -> Unit = { _, _ -> },
 ) {
     val restored = TubeChannelMemory.channelId == channelId
     var page by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.page else null) }
@@ -99,6 +108,9 @@ fun TubeChannelScreen(
     var paging by remember(channelId) { mutableStateOf(false) }
     var failed by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.failed else false) }
     var tab by remember(channelId) { mutableStateOf(TubeChannelTab.VIDEOS) }
+    // The Note editor: the viewer's own note on this channel (queue step 5,
+    // notes screen). A channel note has no play position to stamp.
+    var noteOpen by remember(channelId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun loadChannel() {
@@ -268,8 +280,29 @@ fun TubeChannelScreen(
                 }
                 Spacer(Modifier.height(8.dp))
 
-                // Tabs: Videos is the list; Community is an honest empty
-                // state until its post renderers are parsed.
+                // Note: the viewer's own note on this channel (queue step 5,
+                // notes screen) — the editor opens over the page.
+                Button(
+                    onClick = { noteOpen = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Text(
+                        text = if (TubeNoteStore.noteFor(TubeNoteKind.CHANNEL, channel.channelId) != null) {
+                            "Edit note"
+                        } else {
+                            "Note"
+                        },
+                        color = MhTextPrimary,
+                        fontSize = 14.sp,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+
+                // Tabs: Videos is the list; Community is the channel's
+                // posts, on the same client (fourteenth screen).
                 Row(Modifier.fillMaxWidth()) {
                     TubeChannelTab.entries.forEach { entry ->
                         val selected = tab == entry
@@ -304,7 +337,16 @@ fun TubeChannelScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
-                        tab == TubeChannelTab.COMMUNITY -> TubeChannelCommunityEmpty()
+                        tab == TubeChannelTab.COMMUNITY -> TubeCommunityList(
+                            channelId = channel.channelId,
+                            channelName = channel.name,
+                            avatarUrl = channel.thumbnailUrl,
+                            postsParams = page?.postsParams,
+                            onOpenPost = onOpenPost,
+                            onOpenVideo = onOpenVideo,
+                            onOpenPlaylist = onOpenPlaylist,
+                            onOpenChannel = onOpenChannel,
+                        )
                         videos.isEmpty() -> TubeChannelNoVideos()
                         else -> LazyColumn(
                             state = listState,
@@ -335,6 +377,34 @@ fun TubeChannelScreen(
                 }
             }
         }
+    }
+
+    // The Note editor, over the page: the channel as the call knows it.
+    // A channel note has no play position to stamp. Saving blank text
+    // deletes the note — the store's rule, stated in the editor itself.
+    val channelForNote = channel
+    if (noteOpen && channelForNote != null) {
+        TubeNoteEditorDialog(
+            title = channelForNote.name,
+            initialText = TubeNoteStore.noteFor(TubeNoteKind.CHANNEL, channelForNote.channelId)?.text.orEmpty(),
+            currentPositionMs = null,
+            onSave = { text ->
+                TubeNoteStore.save(
+                    TubeNoteKind.CHANNEL,
+                    channelForNote.channelId,
+                    text,
+                    TubeNoteSubject(
+                        title = channelForNote.name,
+                        channelName = channelForNote.name,
+                        channelId = channelForNote.channelId,
+                        thumbnailUrl = channelForNote.thumbnailUrl.orEmpty(),
+                        durationSeconds = 0,
+                    ),
+                )
+                noteOpen = false
+            },
+            onDismiss = { noteOpen = false },
+        )
     }
 }
 
@@ -383,29 +453,6 @@ private fun TubeChannelNoVideos() {
         Spacer(Modifier.height(8.dp))
         Text(
             text = "YouTube's answer for this channel brought no videos.",
-            color = MhTextSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/** The Community tab, honestly not connected yet: its post renderers are not parsed. */
-@Composable
-private fun TubeChannelCommunityEmpty() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 32.dp),
-    ) {
-        Text(
-            text = "Community is not here yet",
-            color = MhTextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Community posts will appear here once that tab connects.",
             color = MhTextSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,

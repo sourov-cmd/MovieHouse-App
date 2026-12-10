@@ -52,6 +52,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlayback
@@ -281,7 +282,14 @@ private fun TubeShortPage(
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) playError = false
+                if (state == Player.STATE_READY) {
+                    playError = false
+                    // The equalizer (queue step 5, equalizer screen): the
+                    // session is real now, so the picked shape can ride
+                    // on it — a no-op when shaping is off, or when this
+                    // page's player already carries an effect.
+                    TubeEq.attach(player)
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 playError = true
@@ -291,6 +299,7 @@ private fun TubeShortPage(
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            TubeEq.detach(player)
             player.release()
         }
     }

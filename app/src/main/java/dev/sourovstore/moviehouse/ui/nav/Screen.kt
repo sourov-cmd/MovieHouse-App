@@ -64,8 +64,13 @@ internal sealed interface Screen {
      * innertube client. It needs a session, so a sign-out collapses it back
      * to Auth like every other inside screen. Opened from a Home feed row or
      * from a related row; Back walks back through the videos to the shell.
+     *
+     * [startPositionMs] is where the player opens — 0 for a plain open, a
+     * note's moment when the watch page is opened from the Notes screen
+     * (sixteenth screen); the player seeks there on the first load only,
+     * a quality change afterwards keeps the position it had reached.
      */
-    data class MhTubeWatch(val videoId: String, val title: String = "") : Screen
+    data class MhTubeWatch(val videoId: String, val title: String = "", val startPositionMs: Long = 0) : Screen
 
     /**
      * One MH Tube channel (owner, 2026-12-10 — queue step 5, see
@@ -76,6 +81,15 @@ internal sealed interface Screen {
      * came from.
      */
     data class MhTubeChannel(val channelId: String, val name: String = "") : Screen
+
+    /**
+     * One MH Tube community post (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubePost): the post from its /post/ link id, on the
+     * innertube client. It needs a session, so a sign-out collapses it
+     * back to Auth like every other inside screen. Opened from a post in
+     * a channel's Community tab; Back returns to where it came from.
+     */
+    data class MhTubePost(val postId: String) : Screen
 
     /**
      * One MH Tube playlist (owner, 2026-12-10 — queue step 5, see
@@ -134,6 +148,51 @@ internal sealed interface Screen {
      * shell's top bar; Back returns to the shell.
      */
     data object MhTubeCategories : Screen
+
+    /**
+     * MH Tube's notifications (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeNotifications): new uploads from the followed channels,
+     * grouped by channel — a local list, since MH Tube signs into no
+     * YouTube account and there is no visitor notification feed to call.
+     * It needs a session, so a sign-out collapses it back to Auth like
+     * every other inside screen. Opened from the bell in the shell's top
+     * bar; Back returns to the shell.
+     */
+    data object MhTubeNotifications : Screen
+
+    /**
+     * MH Tube's notes (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeNotes): the viewer's own notes about a video or a
+     * channel — a local list, since MH Tube signs into no YouTube account
+     * and there is no visitor notes feed to call. It needs a session, so a
+     * sign-out collapses it back to Auth like every other inside screen.
+     * Opened from the Notes section of the Library tab; a moment tap
+     * pushes the watch page at that position. Back returns to the shell.
+     */
+    data object MhTubeNotes : Screen
+
+    /**
+     * MH Tube's recap (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeRecap): what the viewer actually watched and listened
+     * to, folded from the local watch-time ledger — a local summary, since
+     * MH Tube signs into no YouTube account and there is no visitor recap
+     * to call. It needs a session, so a sign-out collapses it back to Auth
+     * like every other inside screen. Opened from the Recap section of the
+     * Library tab; a video row pushes the watch page. Back returns to the
+     * shell.
+     */
+    data object MhTubeRecap : Screen
+
+    /**
+     * MH Tube's equalizer (owner, 2026-12-10 — queue step 5, see
+     * ui.mode.MhTubeEqualizer): the phone's own equalizer on the Tube
+     * players' sound — the device's preset names, and the viewer's own
+     * mix as faders. It needs a session, so a sign-out collapses it back
+     * to Auth like every other inside screen. Opened from the Tube's
+     * settings and from the watch page's EQ button; Back returns to the
+     * opener.
+     */
+    data object MhTubeEqualizer : Screen
 
     /** নতুন কী আছে + সাপোর্ট লিংক। লগইনের আগেও দেখা যায়, ভেতরে কিছুই ফাঁস হয় না। */
     data object WhatsNewPage : Screen {
@@ -235,9 +294,10 @@ internal sealed interface Screen {
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
                 ModePicker, MhTubeIntro, MhTubeShell, MhTubeWatch("abc123"), MhTubeChannel("UCxxxx"),
-                MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
+                MhTubePost("UgkxXXXX"), MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
-                MhTubeSettings, MhTubeCategories,
+                MhTubeSettings, MhTubeCategories, MhTubeNotifications,
+                MhTubeNotes, MhTubeRecap, MhTubeEqualizer,
             )
 
         /** লগইন ছাড়া যে পর্দাগুলো দেখা যায় — ঠিক এই চারটে, এর বেশি একটাও নয়। */
@@ -279,6 +339,7 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.LiveWatch -> "livewatch:${s.links}"
     is Screen.MhTubeWatch -> "tubewatch:${s.videoId}"
     is Screen.MhTubeChannel -> "tubechannel:${s.channelId}"
+    is Screen.MhTubePost -> "tubepost:${s.postId}"
     is Screen.MhTubePlaylist -> "tubeplaylist:${s.playlistId}"
     is Screen.MhTubeLocalPlaylist -> "tubelocalplaylist:${s.playlistId}"
     is Screen.MhTubeMusicArtist -> "tubemusicartist:${s.browseId}"
