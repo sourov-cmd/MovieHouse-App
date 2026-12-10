@@ -109,12 +109,16 @@ class TubeHomeChipsTest {
             feed, TubeHomeChip.LIVE, setOf("seen"),
             hideShorts = false, hideLive = true, hideWatched = true,
         )
-        assertEquals(listOf("live1"), ids(live))
+        // The live row survives its own filter; the watched row is
+        // still hidden by the watched filter.
+        assertEquals(listOf("old", "fresh", "week", "month", "live1"), ids(live))
         val watched = TubeHomeChips.applyContentFilters(
             feed, TubeHomeChip.WATCHED, setOf("seen"),
             hideShorts = false, hideLive = true, hideWatched = true,
         )
-        assertEquals(listOf("seen"), ids(watched))
+        // The watched row survives its own filter; the live row is
+        // still hidden by the live filter.
+        assertEquals(listOf("old", "fresh", "seen", "week", "month"), ids(watched))
     }
 
     @Test
