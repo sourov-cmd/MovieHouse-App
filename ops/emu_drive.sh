@@ -168,6 +168,21 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   tap_text "Sign in" || true
   sleep 9
   shot 01b-after-login; dump 01b-after-login
+  # Mode picker detour (2026-12-10): 01b IS the picker on the new build.
+  # Step into MH Tube for its intro and home feed, then Back (the Tube
+  # shell's Back on its Home tab returns to the picker) and choose
+  # MovieHouse so the rest of the walk runs in the MovieHouse shell
+  # exactly as before.
+  tap_text "MH Tube" || true
+  sleep 1
+  shot 01c-mhtube-intro; dump 01c-mhtube-intro
+  sleep 6
+  shot 01d-mhtube-home; dump 01d-mhtube-home
+  adb shell input keyevent 4
+  sleep 2
+  shot 01e-picker-return; dump 01e-picker-return
+  tap_text "MovieHouse" || true
+  sleep 5
 fi
 # Home's first-visit widget promo ("Keep MovieHouse one tap away") covers
 # the screen right after sign-in and swallows the walk's taps; the run of
