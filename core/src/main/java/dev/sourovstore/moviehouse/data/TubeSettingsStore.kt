@@ -29,49 +29,54 @@ import androidx.compose.runtime.setValue
 object TubeSettingsStore {
     private lateinit var sp: SharedPreferences
 
+    // Backing Compose states with read-only public faces: a delegated `var`
+    // with a private setter still emits a JVM setter that clashes with the
+    // setXxx functions below (CI run 48466699582), so the state lives behind
+    // getters and every write goes through the persisting functions.
+    private val _preferredQuality = mutableStateOf(QUALITY_AUTO)
+    private val _loopShorts = mutableStateOf(true)
+    private val _saveHistory = mutableStateOf(true)
+    private val _musicAudio = mutableStateOf(AUDIO_BEST)
+
     /** The video quality a watch page opens with ("Auto" = best available). */
-    var preferredQuality: String by mutableStateOf(QUALITY_AUTO)
-        private set
+    val preferredQuality: String get() = _preferredQuality.value
 
     /** A Short plays again until the finger swipes on. */
-    var loopShorts: Boolean by mutableStateOf(true)
-        private set
+    val loopShorts: Boolean get() = _loopShorts.value
 
     /** Videos and songs the viewer opens go into the Library tab's history. */
-    var saveHistory: Boolean by mutableStateOf(true)
-        private set
+    val saveHistory: Boolean get() = _saveHistory.value
 
     /** The audio stream the Music tab's mini player opens ("Best" / "Data saver"). */
-    var musicAudio: String by mutableStateOf(AUDIO_BEST)
-        private set
+    val musicAudio: String get() = _musicAudio.value
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-        preferredQuality = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
-        loopShorts = sp.getBoolean(K_LOOP_SHORTS, true)
-        saveHistory = sp.getBoolean(K_SAVE_HISTORY, true)
-        musicAudio = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
+        _preferredQuality.value = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
+        _loopShorts.value = sp.getBoolean(K_LOOP_SHORTS, true)
+        _saveHistory.value = sp.getBoolean(K_SAVE_HISTORY, true)
+        _musicAudio.value = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
     }
 
     fun setPreferredQuality(quality: String) {
         if (quality !in QUALITIES) return
-        preferredQuality = quality
+        _preferredQuality.value = quality
         if (::sp.isInitialized) sp.edit().putString(K_QUALITY, quality).apply()
     }
 
     fun setLoopShorts(on: Boolean) {
-        loopShorts = on
+        _loopShorts.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_LOOP_SHORTS, on).apply()
     }
 
     fun setSaveHistory(on: Boolean) {
-        saveHistory = on
+        _saveHistory.value = on
         if (::sp.isInitialized) sp.edit().putBoolean(K_SAVE_HISTORY, on).apply()
     }
 
     fun setMusicAudio(option: String) {
         if (option !in AUDIO_OPTIONS) return
-        musicAudio = option
+        _musicAudio.value = option
         if (::sp.isInitialized) sp.edit().putString(K_MUSIC_AUDIO, option).apply()
     }
 
