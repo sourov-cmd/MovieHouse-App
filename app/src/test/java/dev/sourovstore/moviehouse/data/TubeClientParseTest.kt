@@ -166,6 +166,61 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `watch next parses the live chat seed and replay flag`() {
+        val next = TubeClient.parseNext(obj(NEXT_LIVE_CHAT_JSON))
+        assertEquals("CHAT_SEED", next?.liveChatContinuation)
+        assertTrue(next?.liveChatIsReplay == true)
+        // An ordinary answer carries no seed, and none is invented.
+        val plain = TubeClient.parseNext(obj(NEXT_JSON))
+        assertNull(plain?.liveChatContinuation)
+        assertFalse(plain?.liveChatIsReplay == true)
+    }
+
+    @Test
+    fun `live chat parses text, paid and membership lines and the next token`() {
+        val page = TubeClient.parseLiveChat(obj(LIVE_CHAT_JSON))
+        // Three lines in the fixture; the placeholder is skipped.
+        assertEquals(3, page.messages.size)
+        val first = page.messages[0]
+        assertEquals("m1", first.messageId)
+        assertEquals("@fan", first.authorName)
+        assertEquals("UCfan", first.authorChannelId)
+        assertEquals("https://x/f64.jpg", first.authorAvatarUrl)
+        // The emoji run stands as its shortcut text.
+        assertEquals("Great stream :smile:", first.text)
+        assertEquals("12:01 PM", first.timestampText)
+        assertEquals(TubeChatKind.TEXT, first.kind)
+        assertEquals("Moderator", first.badgeText)
+        assertNull(first.offsetMs)
+        val paid = page.messages[1]
+        assertEquals(TubeChatKind.PAID, paid.kind)
+        assertEquals("$5.00", paid.amountText)
+        assertEquals("Keep it up", paid.text)
+        val member = page.messages[2]
+        assertEquals(TubeChatKind.MEMBERSHIP, member.kind)
+        assertEquals("Welcome to Member", member.text)
+        assertEquals("CHAT_PAGE_2", page.continuation)
+        assertEquals(4000L, page.timeoutMs)
+        assertNull(page.seekContinuation)
+    }
+
+    @Test
+    fun `chat replay parses offsets, its token and the seek token`() {
+        val page = TubeClient.parseLiveChat(obj(CHAT_REPLAY_JSON))
+        assertEquals(2, page.messages.size)
+        assertEquals(61000L, page.messages[0].offsetMs)
+        assertEquals("First replay line", page.messages[0].text)
+        assertEquals(125000L, page.messages[1].offsetMs)
+        assertEquals("REPLAY_PAGE_2", page.continuation)
+        assertEquals("SEEK_TOKEN", page.seekContinuation)
+        // An answer with no chat continuation is an ended chat,
+        // not an error and not a page to ask again from.
+        val ended = TubeClient.parseLiveChat(obj("{}"))
+        assertTrue(ended.messages.isEmpty())
+        assertNull(ended.continuation)
+    }
+
+    @Test
     fun `comments parse threads, skip the broken one, and keep replies apart`() {
         val page = TubeClient.parseComments(obj(COMMENTS_JSON))
         // Two threads in the fixture; the one without text is skipped.
@@ -1298,6 +1353,80 @@ class TubeClientParseTest {
           }},
           {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"PL_TOKEN_2"}}}}
         ]}}}
+        """
+
+        const val NEXT_LIVE_CHAT_JSON = """
+        {"contents":{"twoColumnWatchNextResults":{
+          "conversationBar":{"liveChatRenderer":{
+            "continuations":[{"reloadContinuationData":{"continuation":"CHAT_SEED"}}],
+            "isReplay":true
+          }},
+          "secondaryResults":{"secondaryResults":{"results":[
+            {"videoRenderer":{
+              "videoId":"rel1","title":{"runs":[{"text":"Related one"}]},
+              "ownerText":{"runs":[{"text":"Related Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/rel1/hqdefault.jpg","width":168,"height":94}]},
+              "lengthText":{"simpleText":"5:00"}
+            }}
+          ]}}
+        }}}
+        """
+
+        const val LIVE_CHAT_JSON = """
+        {"continuationContents":{"liveChatContinuation":{
+          "continuations":[{"timedContinuationData":{"continuation":"CHAT_PAGE_2","timeoutMs":4000}}],
+          "actions":[
+            {"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+              "id":"m1",
+              "authorName":{"simpleText":"@fan"},
+              "authorExternalChannelId":"UCfan",
+              "authorPhoto":{"thumbnails":[
+                {"url":"https://x/f32.jpg","width":32,"height":32},
+                {"url":"https://x/f64.jpg","width":64,"height":64}]},
+              "timestampText":{"simpleText":"12:01 PM"},
+              "authorBadges":[{"liveChatAuthorBadgeRenderer":{"tooltip":"Moderator"}}],
+              "message":{"runs":[
+                {"text":"Great stream "},
+                {"emoji":{"emojiId":"smile","shortcuts":[":smile:"]}}
+              ]}
+            }}}},
+            {"addChatItemAction":{"item":{"liveChatPaidMessageRenderer":{
+              "id":"m2",
+              "authorName":{"simpleText":"@giver"},
+              "purchaseAmountText":{"simpleText":"$5.00"},
+              "message":{"runs":[{"text":"Keep it up"}]}
+            }}}},
+            {"addChatItemAction":{"item":{"liveChatMembershipItemRenderer":{
+              "id":"m3",
+              "authorName":{"simpleText":"@new"},
+              "headerSubtext":{"runs":[{"text":"Welcome to Member"}]}
+            }}}},
+            {"addChatItemAction":{"item":{"liveChatPlaceholderItemRenderer":{"id":"ph1"}}}}
+          ]
+        }}}
+        """
+
+        const val CHAT_REPLAY_JSON = """
+        {"continuationContents":{"liveChatContinuation":{
+          "continuations":[
+            {"liveChatReplayContinuationData":{"continuation":"REPLAY_PAGE_2"}},
+            {"playerSeekContinuationData":{"continuation":"SEEK_TOKEN"}}
+          ],
+          "actions":[
+            {"replayChatItemAction":{"videoOffsetTimeMsec":"61000","actions":[
+              {"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+                "id":"r1","authorName":{"simpleText":"@early"},
+                "message":{"runs":[{"text":"First replay line"}]}
+              }}}}
+            ]}},
+            {"replayChatItemAction":{"videoOffsetTimeMsec":"125000","actions":[
+              {"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+                "id":"r2","authorName":{"simpleText":"@later"},
+                "message":{"runs":[{"text":"Second replay line"}]}
+              }}}}
+            ]}}
+          ]
+        }}}
         """
 
         const val CHANNEL_CONT_JSON = """

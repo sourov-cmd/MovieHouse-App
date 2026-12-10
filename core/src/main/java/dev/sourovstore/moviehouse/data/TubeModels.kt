@@ -153,6 +153,15 @@ data class TubeWatchNext(
     val likeCountText: String? = null,
     val commentCountText: String? = null,
     val commentsContinuation: String? = null,
+    /**
+     * The token that opens this video's live chat (or, when
+     * [liveChatIsReplay], the finished stream's chat replay) — read
+     * from the watch-next answer's conversation bar. Null when the
+     * video has no chat to show: an ordinary upload, chat turned
+     * off, or replay not kept.
+     */
+    val liveChatContinuation: String? = null,
+    val liveChatIsReplay: Boolean = false,
 )
 
 /**
@@ -352,4 +361,44 @@ data class TubeCommunityPost(
 data class TubeCommunityPage(
     val posts: List<TubeCommunityPost>,
     val continuation: String?,
+)
+
+/** What kind of chat line this is — a plain message, a paid one, or a membership note. */
+enum class TubeChatKind { TEXT, PAID, MEMBERSHIP }
+
+/**
+ * One live-chat line: who wrote it, what they wrote, and the time
+ * YouTube prints beside it. Read-only — MH Tube signs into no
+ * YouTube account, so there is no chat message to send. A paid
+ * line carries its printed amount; a membership line's text is
+ * the note YouTube prints. [offsetMs] is set only in chat replay:
+ * where in the video the line was written, so the page can show
+ * it when playback reaches that place.
+ */
+data class TubeChatMessage(
+    val messageId: String,
+    val authorName: String,
+    val authorChannelId: String?,
+    val authorAvatarUrl: String?,
+    val text: String,
+    val timestampText: String,
+    val kind: TubeChatKind = TubeChatKind.TEXT,
+    val amountText: String? = null,
+    val badgeText: String? = null,
+    val offsetMs: Long? = null,
+)
+
+/**
+ * One page of live chat (or chat replay): the lines, the token
+ * for the next page (null = the chat has ended or the replay is
+ * spent), and how long YouTube asks the page to wait before
+ * asking again. [seekContinuation] is the replay's seek token,
+ * kept for a jump in playback; the page re-seeds from its own
+ * seed token today, so it is carried, not yet spent.
+ */
+data class TubeChatPage(
+    val messages: List<TubeChatMessage>,
+    val continuation: String?,
+    val timeoutMs: Long? = null,
+    val seekContinuation: String? = null,
 )

@@ -41,8 +41,10 @@ import java.util.concurrent.TimeUnit
  *     versions below are fallbacks only, for the first call before the
  *     homepage has been read.
  *
- * Not here yet, on purpose: live chat / chat replay, updated_metadata
- * and get_transcript (lyrics) — those land with the screens that need
+ * Live chat / chat replay ([liveChat]) landed with the watch
+ * page's chat section, on this same plumbing. Not here yet, on
+ * purpose: updated_metadata and get_transcript (lyrics) — those
+ * land with the screens that need
  * them in queue step 5, on this same [post] plumbing. Engagement that
  * needs an account (liking, subscribing, commenting on YouTube's side)
  * is not here at all: the viewer is a visitor, so those marks are local
@@ -354,6 +356,35 @@ object TubeClient {
             ?.let { parseComments(it) }
     }
 
+    /**
+     * One page of a video's live chat — or, with [replay], of a
+     * finished stream's chat replay. The first token is the seed
+     * the watch-next answer carried
+     * ([TubeWatchNext.liveChatContinuation]); each page hands back
+     * the next. [playerOffsetMs] tells a replay where playback
+     * stands, so its first page opens at that place in the video
+     * instead of at the start. The same visitor door as everything
+     * else, as WEB: a visitor is shown the chat; writing in it
+     * needs an account and is not offered. Null when the call
+     * does not answer.
+     */
+    suspend fun liveChat(
+        continuation: String,
+        replay: Boolean = false,
+        playerOffsetMs: Long? = null,
+    ): TubeChatPage? {
+        val extra = buildString {
+            append("\"continuation\":").append(q(continuation))
+            if (playerOffsetMs != null) {
+                append(",\"currentPlayerState\":{\"playerOffsetMs\":")
+                    .append(q(playerOffsetMs.coerceAtLeast(0).toString()))
+                    .append("}")
+            }
+        }
+        val door = if (replay) "live_chat/get_live_chat_replay" else "live_chat/get_live_chat"
+        return post(door, TubeIdentity.WEB, extra)?.let { parseLiveChat(it) }
+    }
+
     /** A channel's header and videos. */
     suspend fun channel(channelId: String): TubeChannelPage? {
         return post("browse", TubeIdentity.WEB, "\"browseId\":${q(channelId)}")
@@ -625,13 +656,163 @@ object TubeClient {
             ?: return null
         val (items, token) = parseContents(contents)
         val (commentCount, commentsToken) = commentsEntry(root)
+        val (chatToken, chatIsReplay) = liveChatEntry(root)
         return TubeWatchNext(
             related = items.filterIsInstance<TubeFeedItem.Video>().map { it.video },
             continuation = token,
             likeCountText = likeCountText(root),
             commentCountText = commentCount,
             commentsContinuation = commentsToken,
+            liveChatContinuation = chatToken,
+            liveChatIsReplay = chatIsReplay,
         )
+    }
+
+    /**
+     * Where the live chat opens from in a watch-next answer: the
+     * conversation bar's `liveChatRenderer`, whose first
+     * continuation is the seed token, and whether that chat is a
+     * finished stream's replay. Both absent on an ordinary upload
+     * — no chat is invented for one. The renderer is looked for
+     * anywhere in the answer, because YouTube also parks it in an
+     * engagement panel on some shapes; the first one found wins.
+     */
+    private fun liveChatEntry(root: JsonObject): Pair<String?, Boolean> {
+        val renderer = findObject(root, "liveChatRenderer") ?: return null to false
+        val seed = renderer.arr("continuations")
+            ?.mapNotNull { it as? JsonObject }
+            ?.firstNotNullOfOrNull { cont ->
+                cont.obj("reloadContinuationData")?.str("continuation")
+                    ?: cont.obj("timedContinuationData")?.str("continuation")
+                    ?: cont.obj("invalidationContinuationData")?.str("continuation")
+            }
+            ?.takeIf { it.isNotBlank() }
+        return seed to (renderer.bool("isReplay") == true)
+    }
+
+    /**
+     * One live-chat page (live or replay — the answer's shape is
+     * the same): `continuationContents.liveChatContinuation`
+     * carries the next token, the wait YouTube asks for, and the
+     * actions. A live line stands in an `addChatItemAction`; a
+     * replay line stands one level deeper, in a
+     * `replayChatItemAction` that also says where in the video it
+     * was written. Lines of a shape we do not read (placeholders,
+     * viewer-engagement prompts) are skipped, never fatal. An
+     * answer with no chat continuation at all is an empty page
+     * with no next token — the chat has ended, and the page says
+     * so instead of asking forever.
+     */
+    fun parseLiveChat(root: JsonObject): TubeChatPage {
+        val cont = root.obj("continuationContents")?.obj("liveChatContinuation")
+            ?: return TubeChatPage(emptyList(), null)
+        var token: String? = null
+        var seekToken: String? = null
+        var timeout: Long? = null
+        for (el in cont.arr("continuations").orEmpty()) {
+            val c = el as? JsonObject ?: continue
+            // Live pages page by timed/invalidation/reload; replay
+            // pages by their own continuation, with a seek token
+            // beside it. The first token of any of those shapes is
+            // the next page — a page carries only one kind.
+            val data = c.obj("timedContinuationData")
+                ?: c.obj("invalidationContinuationData")
+                ?: c.obj("reloadContinuationData")
+                ?: c.obj("liveChatReplayContinuationData")
+            if (token == null) {
+                token = data?.str("continuation")?.takeIf { it.isNotBlank() }
+                timeout = data?.long("timeoutMs")
+            }
+            if (seekToken == null) {
+                seekToken = c.obj("playerSeekContinuationData")
+                    ?.str("continuation")?.takeIf { it.isNotBlank() }
+            }
+        }
+        val messages = mutableListOf<TubeChatMessage>()
+        fun collect(action: JsonObject, offsetMs: Long?) {
+            action.obj("addChatItemAction")?.obj("item")?.let { item ->
+                parseChatItem(item, offsetMs)?.let { messages += it }
+            }
+            action.obj("replayChatItemAction")?.let { replay ->
+                val at = replay.str("videoOffsetTimeMsec")?.toLongOrNull()
+                    ?: replay.long("videoOffsetTimeMsec")
+                    ?: offsetMs
+                replay.arr("actions")?.forEach { inner ->
+                    (inner as? JsonObject)?.let { collect(it, at) }
+                }
+            }
+        }
+        cont.arr("actions")?.forEach { el ->
+            (el as? JsonObject)?.let { collect(it, null) }
+        }
+        return TubeChatPage(
+            messages = messages.distinctBy { it.messageId },
+            continuation = token,
+            timeoutMs = timeout,
+            seekContinuation = seekToken,
+        )
+    }
+
+    /** One chat item's renderer → a line, or null for a shape we do not show. */
+    private fun parseChatItem(item: JsonObject, offsetMs: Long?): TubeChatMessage? {
+        val (renderer, kind) = when {
+            item.obj("liveChatTextMessageRenderer") != null ->
+                item.obj("liveChatTextMessageRenderer")!! to TubeChatKind.TEXT
+            item.obj("liveChatPaidMessageRenderer") != null ->
+                item.obj("liveChatPaidMessageRenderer")!! to TubeChatKind.PAID
+            item.obj("liveChatPaidStickerRenderer") != null ->
+                item.obj("liveChatPaidStickerRenderer")!! to TubeChatKind.PAID
+            item.obj("liveChatMembershipItemRenderer") != null ->
+                item.obj("liveChatMembershipItemRenderer")!! to TubeChatKind.MEMBERSHIP
+            else -> return null
+        }
+        val id = renderer.str("id")?.takeIf { it.isNotBlank() } ?: return null
+        // A membership line's words sit in its header subtext when
+        // it carries no message of its own; a paid sticker has no
+        // words at all, only its amount — that line still shows.
+        val text = renderer.obj("message")?.chatText()
+            ?: renderer.obj("headerSubtext")?.chatText()
+            ?: ""
+        val amount = renderer.obj("purchaseAmountText")?.text()
+            ?.takeIf { it.isNotBlank() }
+        if (text.isBlank() && amount == null) return null
+        val badge = renderer.arr("authorBadges")
+            ?.mapNotNull { it as? JsonObject }
+            ?.firstNotNullOfOrNull { b ->
+                b.obj("liveChatAuthorBadgeRenderer")?.str("tooltip")
+                    ?.takeIf { it.isNotBlank() }
+            }
+        return TubeChatMessage(
+            messageId = id,
+            authorName = renderer.obj("authorName")?.text().orEmpty(),
+            authorChannelId = renderer.str("authorExternalChannelId")
+                ?.takeIf { it.isNotBlank() },
+            authorAvatarUrl = renderer.obj("authorPhoto")?.bestThumb(),
+            text = text,
+            timestampText = renderer.obj("timestampText")?.text().orEmpty(),
+            kind = kind,
+            amountText = amount,
+            badgeText = badge,
+            offsetMs = offsetMs,
+        )
+    }
+
+    /**
+     * A chat message's runs as plain text. A run is either words
+     * or an emoji; an emoji run stands as its shortcut text
+     * (":smile:") — the chat's own words, drawn as text like
+     * everywhere else in the app, never as a picture we do not
+     * have. A run with neither is skipped.
+     */
+    private fun JsonObject.chatText(): String? {
+        str("simpleText")?.let { return it }
+        val runs = arr("runs") ?: return null
+        return runs.mapNotNull { el ->
+            val run = el as? JsonObject ?: return@mapNotNull null
+            run.str("text") ?: run.obj("emoji")?.arr("shortcuts")
+                ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                ?.firstOrNull()
+        }.joinToString("").takeIf { it.isNotBlank() }
     }
 
     /**
@@ -1689,6 +1870,9 @@ object TubeClient {
 
     private fun JsonObject.int(key: String): Int? =
         (get(key) as? JsonPrimitive)?.content?.toIntOrNull()
+
+    private fun JsonObject.long(key: String): Long? =
+        (get(key) as? JsonPrimitive)?.content?.toLongOrNull()
 
     private fun JsonObject.bool(key: String): Boolean? =
         (get(key) as? JsonPrimitive)?.content?.toBooleanStrictOrNull()

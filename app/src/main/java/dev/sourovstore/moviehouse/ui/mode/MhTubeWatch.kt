@@ -177,6 +177,10 @@ import kotlinx.coroutines.launch
  * Play on lands here too (queue step 5, play-on screen): the Play on button
  * opens the sheet that hands this video to another device at the place
  * reached — a QR code of the watch link, plus Share and Copy.
+ * Live chat / chat replay land here too (night queue 1): when the
+ * watch-next answer carries a chat seed, the chat section
+ * ([TubeLiveChatSection]) sits above the comments — polling while
+ * live, paced to playback when it is a finished stream's replay.
  * Download lands here too (night queue 1): the Download button opens the
  * quality sheet ([TubeDownloadSheet]) and the video is saved through the
  * app's own download engine. A finished copy is what Auto plays — straight
@@ -230,6 +234,11 @@ fun TubeWatchScreen(
     var commentsLoading by remember(videoId) { mutableStateOf(false) }
     var commentsFailed by remember(videoId) { mutableStateOf(false) }
     var commentsExpanded by remember(videoId) { mutableStateOf(false) }
+    // Live chat / chat replay (night queue 1): the seed token the
+    // watch-next answer carried, and whether that chat is a
+    // finished stream's replay. No seed, no section.
+    var liveChatSeed by remember(videoId) { mutableStateOf<String?>(null) }
+    var liveChatIsReplay by remember(videoId) { mutableStateOf(false) }
     // Replies (night queue 1): one entry per comment whose replies were
     // opened, keyed by comment id, so closing and reopening a thread
     // shows what already loaded instead of asking YouTube again.
@@ -335,6 +344,8 @@ fun TubeWatchScreen(
             commentsToken = next?.commentsContinuation
             commentsFailed = false
             commentsExpanded = false
+            liveChatSeed = next?.liveChatContinuation
+            liveChatIsReplay = next?.liveChatIsReplay == true
             repliesByComment = emptyMap()
             captionTrack = null
             cueText = ""
@@ -383,6 +394,8 @@ fun TubeWatchScreen(
                 )
                 offlineCopy = true
                 chosenQuality = null
+                liveChatSeed = null
+                liveChatIsReplay = false
                 failed = false
             } else {
                 failed = true
@@ -1170,6 +1183,17 @@ fun TubeWatchScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                            val chatSeed = liveChatSeed
+                            if (chatSeed != null) {
+                                item {
+                                    TubeLiveChatSection(
+                                        seed = chatSeed,
+                                        isReplay = liveChatIsReplay,
+                                        positionMs = positionMs,
+                                        onOpenChannel = onOpenChannel,
+                                    )
                                 }
                             }
                             item {
