@@ -361,9 +361,9 @@ fun TubePostCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.then(
-                        if (post.authorChannelId != null) {
-                            Modifier.clickable { onOpenChannel(post.authorChannelId, post.authorName) }
-                        } else Modifier,
+                        post.authorChannelId?.let { authorId ->
+                            Modifier.clickable { onOpenChannel(authorId, post.authorName) }
+                        } ?: Modifier,
                     ),
                 )
                 if (post.publishedTimeText.isNotBlank()) {
@@ -452,9 +452,10 @@ fun TubePostCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (!choice.voteCountText.isNullOrBlank()) {
+                            val voteText = choice.voteCountText
+                            if (!voteText.isNullOrBlank()) {
                                 Text(
-                                    text = choice.voteCountText,
+                                    text = voteText,
                                     color = MhTextSecondary,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -463,10 +464,11 @@ fun TubePostCard(
                         }
                     }
                 }
-                if (!attachment.totalVotesText.isNullOrBlank()) {
+                val totalVotes = attachment.totalVotesText
+                if (!totalVotes.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = attachment.totalVotesText,
+                        text = totalVotes,
                         color = MhTextSecondary,
                         fontSize = 13.sp,
                     )
