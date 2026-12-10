@@ -59,7 +59,6 @@ import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.SourceRace
 import dev.sourovstore.moviehouse.data.Settings
-import dev.sourovstore.moviehouse.data.AppMode
 import dev.sourovstore.moviehouse.data.ModeStore
 import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.TubeClient
@@ -102,7 +101,7 @@ import dev.sourovstore.moviehouse.ui.mode.TubePostScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSyncScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeWatchScreen
-import dev.sourovstore.moviehouse.ui.mode.ModePickerScreen
+import dev.sourovstore.moviehouse.ui.mode.MySpaceScreen
 import dev.sourovstore.moviehouse.ui.music.MusicScreen
 import dev.sourovstore.moviehouse.ui.nav.BottomBar
 import dev.sourovstore.moviehouse.ui.nav.Screen
@@ -550,6 +549,10 @@ class MainActivity : FragmentActivity() {
                     else dev.sourovstore.moviehouse.data.MyList.reload()
                 }
                 var tab by remember { mutableStateOf(Tab.HOME) }
+                // Whether the My Space front door was opened from the My Space tab
+                // (land back on its contents after a profile entry) or after sign-in
+                // (land on Home, Netflix-style).
+                var mySpaceFromTab by remember { mutableStateOf(false) }
 
                 // Which tab Clips was opened FROM, or null when it was opened by its own tab in
                 // the bottom bar. A short shelf on the home page sets this to Home, so Back returns
@@ -937,26 +940,32 @@ class MainActivity : FragmentActivity() {
                         posters = allCards,
                         // অ্যাকাউন্ট ছাড়া ভেতরে ঢোকা যায় না — দুই বোতামই একই পথে যায়
                         // (সাইন-ইন থাকলে mode picker, নইলে সাইন-ইন)।
-                        onGetStarted = { replace(if (Account.signedIn) Screen.ModePicker else Screen.Auth) },
-                        onSignIn = { replace(if (Account.signedIn) Screen.ModePicker else Screen.Auth) }
+                        onGetStarted = { replace(if (Account.signedIn) Screen.MySpace else Screen.Auth) },
+                        onSignIn = { replace(if (Account.signedIn) Screen.MySpace else Screen.Auth) }
                     )
 
                     // সাইন-ইন/সাইন-আপ শেষ — পাসওয়ার্ড ঐ পর্দাতেই বসে গেছে, তাই mode
                     // picker-এ; MovieHouse বাছলে সেখান থেকে আজকের home-ই খোলে।
-                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.ModePicker) }
+                    Screen.Auth -> AuthScreen(topInset = topInset) { replace(Screen.MySpace) }
 
-                    // MODE PICKER (owner, 2026-12-10 — Netflix-style, see ui.mode.ModePickerScreen).
-                    // MovieHouse lands exactly on today's Shell, unchanged. MH Tube plays its
-                    // own intro first (queue step 2), then its own home shell (step 3).
-                    // The choice is recorded in ModeStore the moment it is made — step 1
-                    // wired the navigation but never called select, so the persisted mode
-                    // stayed MOVIEHOUSE whatever the picker showed.
-                    Screen.ModePicker -> ModePickerScreen { mode ->
-                        ModeStore.select(mode)
-                        when (mode) {
-                            AppMode.MOVIEHOUSE -> replace(Screen.Shell)
-                            AppMode.MH_TUBE -> replace(Screen.MhTubeIntro)
-                        }
+                    // MY SPACE, THE FRONT DOOR (owner, 2026-12-10 — see ui.mode.MySpaceScreen):
+                    // the animated branded screen behind the My Space tab and after sign-in.
+                    // MovieHouse raises the profiles; entering one plays that profile's own
+                    // intro in full, then the shell under that profile. MH Tube plays its own
+                    // intro, then its home. Back walks out the way it came in.
+                    Screen.MySpace -> MySpaceScreen(
+                        onBack = { if (stack.size > 1) pop() else replace(Screen.Shell) },
+                        onEnterTube = { replace(Screen.MhTubeIntro) },
+                        onEnterProfile = { replace(Screen.ProfileIntro) },
+                    )
+
+                    // A PROFILE'S OWN INTRO (owner, 2026-12-10): the MovieHouse ident in
+                    // full, never skippable, then the shell under that profile — landing on
+                    // the My Space contents when the door was opened from the My Space tab.
+                    Screen.ProfileIntro -> IntroScreen {
+                        tab = if (mySpaceFromTab) Tab.PROFILE else Tab.HOME
+                        mySpaceFromTab = false
+                        replace(Screen.Shell)
                     }
 
                     // MH TUBE INTRO (owner, 2026-12-10 — queue step 2, see ui.mode.MhTubeIntroScreen):
@@ -972,7 +981,7 @@ class MainActivity : FragmentActivity() {
                     // a channel row opens the channel screen (fourth screen).
                     Screen.MhTubeShell -> MhTubeShellScreen(
                         topInset = topInset,
-                        onSwitchMode = { replace(Screen.ModePicker) },
+                        onSwitchMode = { replace(Screen.MySpace) },
                         onOpenVideo = { id, title -> push(Screen.MhTubeWatch(id, title)) },
                         onOpenChannel = { id, name -> push(Screen.MhTubeChannel(id, name)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
@@ -1344,7 +1353,16 @@ class MainActivity : FragmentActivity() {
                                 // entry never leads to an empty section.
                                 clips = hasClips,
                                 music = hasMusic,
-                                onSelect = { tab = it; scrolling = false }
+                                onSelect = {
+                                    if (it == Tab.PROFILE) {
+                                        // My Space is a front door (owner, 2026-12-10):
+                                        // the animated mode/profile screen opens first.
+                                        mySpaceFromTab = true
+                                        push(Screen.MySpace)
+                                    } else {
+                                        tab = it; scrolling = false
+                                    }
+                                }
                             )
                         }
                     }
@@ -1531,7 +1549,7 @@ class MainActivity : FragmentActivity() {
                                যেখানে ছিল ঠিক সেখানেই থাকে — পপ-আপ শুধু মিলিয়ে যায়। */
                             if (stack.last() == Screen.Welcome || stack.last() == Screen.Intro ||
                                 stack.last() == Screen.Auth
-                            ) replace(Screen.ModePicker)
+                            ) replace(Screen.MySpace)
                         },
                     )
                 }

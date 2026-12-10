@@ -5,7 +5,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -50,7 +48,7 @@ import kotlin.math.sin
  * sweeping behind it, the MOVIEHOUSE wordmark wiping in left to right, a hold, then a
  * slow push-in fade to black.
  *
- * Silent, always (R-A6). Tap anywhere to skip.
+ * Silent, always (R-A6). Never skippable (owner, 2026-12-10) — it plays in full.
  */
 private const val T_LEAD = 140f
 private const val T_DRAW = 550f
@@ -86,11 +84,12 @@ fun IntroScreen(onFinished: () -> Unit) {
         finishOnce()
     }
 
+    // No tap-to-skip (owner, 2026-12-10): an app intro is never skippable —
+    // it plays in full, like Netflix's ident does.
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(MhBg)
-            .pointerInput(Unit) { detectTapGestures { finishOnce() } },
+            .background(MhBg),
         contentAlignment = Alignment.Center
     ) {
         val t = clock.value

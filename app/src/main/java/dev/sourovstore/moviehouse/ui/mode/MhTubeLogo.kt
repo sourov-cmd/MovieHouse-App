@@ -9,8 +9,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 
-/** MH Tube's own accent — deliberately not the MovieHouse red. */
-val MhTubeAccent = Color(0xFF3EA6FF)
+/**
+ * MH Tube's accent: the MovieHouse brand red (owner, 2026-12-10 — brand
+ * colours everywhere in this system; the earlier blue placeholder is
+ * rejected). The mode keeps its own logo and name, in the brand family.
+ */
+val MhTubeAccent = Color(0xFFE50914)
 
 /**
  * THE MH TUBE LOGO MARK (owner, 2026-12-10 — design note step 3)

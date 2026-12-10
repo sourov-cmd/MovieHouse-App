@@ -35,11 +35,20 @@ internal sealed interface Screen {
     }
 
     /**
-     * The mode picker (owner, 2026-12-10 — Netflix-style, see ui.mode.ModePickerScreen):
-     * shown after a fresh sign-in, before the shell. It needs a session, so a
-     * sign-out collapses it back to Auth like every other inside screen.
+     * My Space, the front door (owner, 2026-12-10 — see ui.mode.MySpaceScreen):
+     * the animated branded screen behind the My Space tab and after a fresh
+     * sign-in — MovieHouse and MH Tube rise onto it, MovieHouse raises the
+     * profiles. It needs a session, so a sign-out collapses it back to Auth
+     * like every other inside screen.
      */
-    data object ModePicker : Screen
+    data object MySpace : Screen
+
+    /**
+     * A profile's own intro (owner, 2026-12-10): entering a profile plays
+     * the MovieHouse ident in full — never skippable — as if a fresh app
+     * opened under that profile, then lands in the shell.
+     */
+    data object ProfileIntro : Screen
 
     /**
      * The MH Tube intro (owner, 2026-12-10 — queue step 2, see ui.mode.MhTubeIntroScreen):
@@ -304,7 +313,7 @@ internal sealed interface Screen {
                 LiveHub, LiveWatch("pro/x.txt", "A vs B", "Cricket"),
                 Detail("movie", 1), Play("movie", 1, null, null, ""),
                 PlayOffline("mh:movie:1:0:0:480:def", ""), OfflineWatch("mh:movie:1:0:0:480:def"),
-                ModePicker, MhTubeIntro, MhTubeShell, MhTubeWatch("abc123"), MhTubeChannel("UCxxxx"),
+                MySpace, ProfileIntro, MhTubeIntro, MhTubeShell, MhTubeWatch("abc123"), MhTubeChannel("UCxxxx"),
                 MhTubePost("UgkxXXXX"), MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
                 MhTubeSettings, MhTubeCategories, MhTubeNotifications,
