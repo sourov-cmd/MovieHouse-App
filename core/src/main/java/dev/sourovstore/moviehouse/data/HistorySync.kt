@@ -50,7 +50,12 @@ object HistorySync {
     }
 
     /** সিঙ্ক এখন করা যায় কি না — সাইন-ইন আছে, আর দর্শক ইতিহাস রাখতে চান। */
-    fun possible(): Boolean = Account.signedIn && Account.token != null && Settings.keepHistory
+    fun possible(): Boolean = Account.signedIn && Account.token != null && Settings.keepHistory &&
+        // Profiles (owner, 2026-12-10): the server does not know profiles
+        // yet, so only the MAIN profile's history mirrors to it, exactly as
+        // today. Other profiles keep their history on this phone until the
+        // server learns profiles.
+        ProfileStore.active?.kind == ProfileKind.MAIN
 
     /*
      * শুধু যা বদলেছে, সেটাই যায় (২০২৬-১০-০৬)।

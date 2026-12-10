@@ -460,7 +460,7 @@ object Settings {
     ) {
         if (!::sp.isInitialized || !keepHistory) return
         val key = "$type:$id:${season ?: 0}:${episode ?: 0}"
-        val existing = sp.getString(K_HIST_LIST, "") ?: ""
+        val existing = sp.getString(kHistList(), "") ?: ""
         // A fifth field, appended: a line written by an older build has four and still
         // reads, which is why this is added at the end and not in the middle.
         val line = listOf(
@@ -469,17 +469,17 @@ object Settings {
         ).joinToString("|")
         val kept = existing.split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
         val out = (listOf(line) + kept).take(200).joinToString("\n")
-        val ed = sp.edit().putString(K_HIST_LIST, out)
+        val ed = sp.edit().putString(kHistList(), out)
         // Watched again after being removed: the removal is over, or a late retry of it on the
         // server would delete this new viewing.
         val gone = historyGone()
-        if (key in gone) ed.putString(K_HIST_GONE, encodeGone(gone - key))
+        if (key in gone) ed.putString(kHistGone(), encodeGone(gone - key))
         ed.apply()
     }
 
     fun history(): List<HistoryEntry> {
         if (!::sp.isInitialized) return emptyList()
-        return (sp.getString(K_HIST_LIST, "") ?: "").split("\n").mapNotNull { row ->
+        return (sp.getString(kHistList(), "") ?: "").split("\n").mapNotNull { row ->
             val p = row.split("|")
             if (p.size < 4) return@mapNotNull null
             val k = p[0].split(":")
@@ -510,7 +510,7 @@ object Settings {
         val gone = historyGone().toMutableMap()
         val now = System.currentTimeMillis()
         for (h in history()) gone[historyKey(h)] = now
-        sp.edit().remove(K_HIST_LIST).putString(K_HIST_GONE, encodeGone(gone)).apply()
+        sp.edit().remove(kHistList()).putString(kHistGone(), encodeGone(gone)).apply()
     }
 
     /** The row's identity, the same string the server keys on. */
@@ -539,7 +539,7 @@ object Settings {
     fun takeOutHistory(h: HistoryEntry): Removed? {
         if (!::sp.isInitialized) return null
         val key = historyKey(h)
-        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val lines = (sp.getString(kHistList(), "") ?: "").split("\n").filter { it.isNotBlank() }
         val line = lines.firstOrNull { it.startsWith("$key|") }
         val kept = lines.filter { !it.startsWith("$key|") }
         val gone = historyGone().toMutableMap()
@@ -547,8 +547,8 @@ object Settings {
         val pk = progressKey(h.type, h.id, h.season, h.episode, h.mbId)
         val removed = line?.let { Removed(it, sp.getLong(pk, 0L), sp.getLong("dur_$pk", 0L)) }
         sp.edit()
-            .putString(K_HIST_LIST, kept.joinToString("\n"))
-            .putString(K_HIST_GONE, encodeGone(gone))
+            .putString(kHistList(), kept.joinToString("\n"))
+            .putString(kHistGone(), encodeGone(gone))
             .remove(pk).remove("dur_$pk")
             .apply()
         return removed
@@ -558,7 +558,7 @@ object Settings {
     fun undoHistory(h: HistoryEntry, r: Removed) {
         if (!::sp.isInitialized) return
         val key = historyKey(h)
-        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
+        val lines = (sp.getString(kHistList(), "") ?: "").split("\n").filter { it.isNotBlank() && !it.startsWith("$key|") }
         val at = r.line.split("|").getOrNull(3)?.toLongOrNull() ?: 0L
         val out = ArrayList<String>(lines.size + 1)
         var placed = false
@@ -568,10 +568,10 @@ object Settings {
         }
         if (!placed) out.add(r.line)
         val pk = progressKey(h.type, h.id, h.season, h.episode, h.mbId)
-        val ed = sp.edit().putString(K_HIST_LIST, out.take(200).joinToString("\n"))
+        val ed = sp.edit().putString(kHistList(), out.take(200).joinToString("\n"))
         if (r.duration > 0) ed.putLong(pk, r.position).putLong("dur_$pk", r.duration)
         val gone = historyGone()
-        if (key in gone) ed.putString(K_HIST_GONE, encodeGone(gone - key))
+        if (key in gone) ed.putString(kHistGone(), encodeGone(gone - key))
         ed.apply()
     }
 
@@ -583,7 +583,7 @@ object Settings {
      */
     fun applyRemoteRemovals(removed: Map<String, Long>, clearedAt: Long): List<String> {
         if (!::sp.isInitialized || (removed.isEmpty() && clearedAt <= 0)) return emptyList()
-        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val lines = (sp.getString(kHistList(), "") ?: "").split("\n").filter { it.isNotBlank() }
         val dropped = ArrayList<String>()
         val kept = ArrayList<String>(lines.size)
         val ed = sp.edit()
@@ -606,22 +606,22 @@ object Settings {
         if (dropped.isEmpty()) return emptyList()
         // The server already knows these are gone: no local tombstone needs to chase it.
         val gone = historyGone()
-        if (dropped.any { it in gone }) ed.putString(K_HIST_GONE, encodeGone(gone - dropped.toSet()))
-        ed.putString(K_HIST_LIST, kept.joinToString("\n")).apply()
+        if (dropped.any { it in gone }) ed.putString(kHistGone(), encodeGone(gone - dropped.toSet()))
+        ed.putString(kHistList(), kept.joinToString("\n")).apply()
         return dropped
     }
 
     /** Rows removed on this device that the server may still hold: key → removed at. */
     fun historyGone(): Map<String, Long> =
-        if (!::sp.isInitialized) emptyMap() else parseGone(sp.getString(K_HIST_GONE, "") ?: "")
+        if (!::sp.isInitialized) emptyMap() else parseGone(sp.getString(kHistGone(), "") ?: "")
 
     /** The server has forgotten these rows too; the tombstones have done their work. */
     fun forgetHistoryGone(keys: kotlin.collections.Collection<String>) {
         if (!::sp.isInitialized || keys.isEmpty()) return
         val gone = historyGone().toMutableMap()
         for (k in keys) gone.remove(k)
-        if (gone.isEmpty()) sp.edit().remove(K_HIST_GONE).apply()
-        else sp.edit().putString(K_HIST_GONE, encodeGone(gone)).apply()
+        if (gone.isEmpty()) sp.edit().remove(kHistGone()).apply()
+        else sp.edit().putString(kHistGone(), encodeGone(gone)).apply()
     }
 
     fun parseGone(raw: String): Map<String, Long> =
@@ -646,12 +646,12 @@ object Settings {
      * HistorySync-ই জানে; এখানে শুধু রাখা আর ফেরত দেওয়া। ইতিহাসের মতোই অ্যাপের নিজের
      * ডেটার সাথে মুছে যায়।
      */
-    fun historyPushedRaw(): String = if (::sp.isInitialized) sp.getString(K_HIST_PUSHED, "") ?: "" else ""
+    fun historyPushedRaw(): String = if (::sp.isInitialized) sp.getString(kHistPushed(), "") ?: "" else ""
 
     fun setHistoryPushedRaw(raw: String) {
         if (!::sp.isInitialized) return
-        if (raw.isEmpty()) sp.edit().remove(K_HIST_PUSHED).apply()
-        else sp.edit().putString(K_HIST_PUSHED, raw).apply()
+        if (raw.isEmpty()) sp.edit().remove(kHistPushed()).apply()
+        else sp.edit().putString(kHistPushed(), raw).apply()
     }
 
     /**
@@ -673,9 +673,29 @@ object Settings {
     }
 
     private const val K_MBID = "mbident_"
-    private const val K_HIST_LIST = "history_v1"
-    private const val K_HIST_PUSHED = "history_pushed_v1"
-    private const val K_HIST_GONE = "history_gone_v1"
+    /*
+     * PROFILES (owner, 2026-12-10): history, its tombstones and the sync
+     * watermark are per profile. MAIN's scope key is empty, so the main
+     * profile keeps today's exact keys; other profiles get prefixed keys
+     * and their history can never leak into another profile's.
+     */
+    private fun kHistList() = ProfileStore.activeScopeKey() + "history_v1"
+    private fun kHistPushed() = ProfileStore.activeScopeKey() + "history_pushed_v1"
+    private fun kHistGone() = ProfileStore.activeScopeKey() + "history_gone_v1"
+
+    /**
+     * Wipes one profile's history keys (profile deletion, or the Guest
+     * profile cleaning up on exit). Resume positions of that profile go
+     * too; MAIN's keys are never touched by another profile's wipe.
+     */
+    fun wipeProfileHistory(scopeKey: String) {
+        if (!::sp.isInitialized || scopeKey.isEmpty()) return
+        val ed = sp.edit()
+        for (key in sp.all.keys) {
+            if (key.startsWith(scopeKey)) ed.remove(key)
+        }
+        ed.apply()
+    }
 
     /**
      * Where this exact title was left.
@@ -689,7 +709,7 @@ object Settings {
      * can no longer happen, and a resume position now follows the title itself.
      */
     fun progressKey(type: String, id: Int, season: Int?, episode: Int?, mbId: String? = null) =
-        "pos_" + type + "_" + (if (!mbId.isNullOrBlank()) "mb" + mbId else id.toString()) +
+        ProfileStore.activeScopeKey() + "pos_" + type + "_" + (if (!mbId.isNullOrBlank()) "mb" + mbId else id.toString()) +
             (if (season != null) "_s" + season + "e" + episode else "")
 
     fun saveProgress(
@@ -724,7 +744,7 @@ object Settings {
         if (!::sp.isInitialized || remote.isEmpty()) return 0
         val rows = notRemoved(remote, historyGone())
         if (rows.isEmpty()) return 0
-        val lines = (sp.getString(K_HIST_LIST, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val lines = (sp.getString(kHistList(), "") ?: "").split("\n").filter { it.isNotBlank() }
         val byKey = linkedMapOf<String, Pair<String, Long>>()   // key -> (line, at)
         for (l in lines) {
             val key = l.substringBefore("|")
@@ -749,7 +769,7 @@ object Settings {
         }
         if (changed == 0) return 0
         val out = byKey.values.sortedByDescending { it.second }.take(200).map { it.first }
-        ed.putString(K_HIST_LIST, out.joinToString("\n")).apply()
+        ed.putString(kHistList(), out.joinToString("\n")).apply()
         return changed
     }
 

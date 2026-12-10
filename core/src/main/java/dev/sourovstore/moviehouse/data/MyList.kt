@@ -70,6 +70,14 @@ object MyList {
     /** Whose list is loaded, so a change of account reloads instead of mixing. */
     private var owner: String? = null
 
+    /**
+     * Which profile's list is loaded (owner, 2026-12-10 — profiles): the
+     * list is per profile now, so a profile switch reloads instead of
+     * mixing, exactly like an account switch. MAIN's scope key is empty,
+     * so the main profile's stored list keeps today's exact key.
+     */
+    private var loadedScope: String? = null
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("moviehouse_list", Context.MODE_PRIVATE)
         reload()
@@ -77,20 +85,34 @@ object MyList {
 
     private fun ownerNow(): String? = Account.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
 
-    private fun prefKey(o: String) = "list_v1_" + Integer.toHexString(o.hashCode()) + "_" + o.length
+    private fun prefKey(o: String) =
+        ProfileStore.activeScopeKey() + "list_v1_" + Integer.toHexString(o.hashCode()) + "_" + o.length
 
     /** Loads the signed-in account's own list (or nothing, signed out). Cheap; safe to call often. */
     fun reload() {
         if (!::sp.isInitialized) return
         val o = if (Account.signedIn) ownerNow() else null
         owner = o
+        loadedScope = ProfileStore.activeScopeKey()
         all = if (o == null) emptyList() else read(sp.getString(prefKey(o), null))
     }
 
     /** Makes sure the list on screen belongs to whoever is signed in right now. */
     private fun ensureOwner() {
         val o = if (Account.signedIn) ownerNow() else null
-        if (o != owner) reload()
+        if (o != owner || ProfileStore.activeScopeKey() != loadedScope) reload()
+    }
+
+    /**
+     * Wipes one profile's stored list (profile deletion, or the Guest
+     * profile cleaning up after itself on exit). Only ever that profile's
+     * own key — MAIN's key is never touched by another profile's wipe.
+     */
+    fun wipeProfile(scopeKey: String) {
+        if (!::sp.isInitialized || scopeKey.isEmpty()) return
+        val o = ownerNow() ?: return
+        sp.edit().remove(scopeKey + "list_v1_" + Integer.toHexString(o.hashCode()) + "_" + o.length).apply()
+        if (ProfileStore.activeScopeKey() == scopeKey) reload()
     }
 
     fun read(text: String?): List<Entry> =
@@ -195,6 +217,12 @@ object MyList {
         syncLock.withLock {
             ensureOwner()
             if (!possible()) return@withLock false
+            // Profiles (owner, 2026-12-10): the server does not know profiles
+            // yet, so only the MAIN profile mirrors to it, exactly as today.
+            // Other profiles keep their list on this phone until the server
+            // learns profiles — syncing them into the account list would mix
+            // one profile's titles into another's.
+            if (ProfileStore.active?.kind != ProfileKind.MAIN) return@withLock false
             val who = owner
             val text = runCatching { Account.call(PATH, null) }.getOrNull()
             val ok = text != null && runCatching { JSONObject(text).optBoolean("ok", false) }.getOrDefault(false)
