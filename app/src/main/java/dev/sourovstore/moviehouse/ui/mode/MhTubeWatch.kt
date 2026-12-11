@@ -2012,8 +2012,8 @@ private fun formatViews(n: Long): String? = when {
  * is no comment box and no reply-writing button pretending at one.
  */
 
-/** One comment's opened replies, kept on the watch page by comment id. */
-private data class TubeRepliesState(
+/** One comment's opened replies, kept by comment id (watch page and Shorts sheet). */
+internal data class TubeRepliesState(
     val replies: List<TubeComment> = emptyList(),
     val token: String? = null,
     val loading: Boolean = false,
@@ -2127,7 +2127,7 @@ private fun TubeCommentsSection(
 
 /** One comment: avatar, author and time, the text, its printed counts, and its replies when opened. */
 @Composable
-private fun TubeCommentRow(
+internal fun TubeCommentRow(
     comment: TubeComment,
     onOpenChannel: (channelId: String, name: String) -> Unit,
     repliesByComment: Map<String, TubeRepliesState>,

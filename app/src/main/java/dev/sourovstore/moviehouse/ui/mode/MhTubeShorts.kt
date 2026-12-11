@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 
+import androidx.compose.material.icons.filled.ModeComment
 import androidx.compose.material.icons.filled.Share
 
 import android.app.Activity
@@ -118,9 +119,11 @@ import kotlinx.coroutines.launch
  * Like is LOCAL ([TubeLikeStore]): MH Tube signs into no YouTube account,
  * so there is no YouTube-side like to make, and neither the reel item nor
  * the player answer carries a like count to show. Share sends the plain
- * shorts link out through the system share sheet. Comments are NOT here
- * yet — they land with the watch page's comments work, on the same
- * plumbing, and no button pretends at them.
+ * shorts link out through the system share sheet. Comments (2026-12-11)
+ * open the watch page's own comments plumbing in a sheet over the reel
+ * ([TubeShortCommentsSheet]) — read-only, the short looping behind it;
+ * no count stands on the rail, because the reel item does not carry one
+ * and a watch-next call per short just to print it is not made.
  *
  * The seeding pages the home feed — and when that feed came from the
  * Explore fallback ([TubeClient.homeFeed] on a network YouTube serves an
@@ -298,6 +301,10 @@ private fun TubeShortPage(
     val aspectState = remember(video.videoId) { mutableFloatStateOf(9f / 16f) }
     // True once a frame has really played: nothing floats before that.
     val startedState = remember(video.videoId) { mutableStateOf(false) }
+    // The comments sheet over this page. Declared with the page's other
+    // state, before the picture-only return below, so floating into the
+    // window hides the sheet without losing that it was open.
+    var commentsOpen by remember(video.videoId) { mutableStateOf(false) }
 
     suspend fun loadPlayback() {
         loading = true
@@ -672,6 +679,29 @@ private fun TubeShortPage(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
+                        // Only the short on screen opens its comments: a
+                        // neighbouring page's sheet would stand over a
+                        // reel that is showing a different short.
+                        if (isCurrent) commentsOpen = true
+                    },
+                ) {
+                    Icon(
+                        Icons.Filled.ModeComment,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Comments",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable {
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(
@@ -694,6 +724,13 @@ private fun TubeShortPage(
                 }
             }
         }
+    }
+    if (commentsOpen && isCurrent) {
+        TubeShortCommentsSheet(
+            videoId = video.videoId,
+            onDismiss = { commentsOpen = false },
+            onOpenChannel = onOpenChannel,
+        )
     }
 }
 
@@ -779,8 +816,9 @@ private fun TubeShortsEmpty() {
 /**
  * What the Shorts tab keeps across a tab switch or a trip out of the mode —
  * the same screen-level-memory shape as the Home feed, because this app has
- * no DI graph and one Shorts reel. The player answers are cached beside the
- * reel so swiping back to a short does not ask YouTube again.
+ * no DI graph and one Shorts reel. The player answers and the comments
+ * read are cached beside the reel so swiping back to a short does not ask
+ * YouTube again.
  */
 internal object TubeShortsMemory {
     var shorts: List<TubeVideo> = emptyList()
@@ -795,11 +833,18 @@ internal object TubeShortsMemory {
     var currentIndex: Int = 0
 
     private val playbacks = mutableMapOf<String, TubePlayback>()
+    private val commentsCache = mutableMapOf<String, TubeShortCommentsCache>()
 
     fun playback(videoId: String): TubePlayback? = playbacks[videoId]
 
     fun cachePlayback(videoId: String, playback: TubePlayback?) {
         if (playback != null) playbacks[videoId] = playback
+    }
+
+    fun comments(videoId: String): TubeShortCommentsCache? = commentsCache[videoId]
+
+    fun cacheComments(videoId: String, cache: TubeShortCommentsCache) {
+        commentsCache[videoId] = cache
     }
 
     fun put(shorts: List<TubeVideo>, homeContinuation: String?, failed: Boolean, homeFallback: Boolean = false) {
