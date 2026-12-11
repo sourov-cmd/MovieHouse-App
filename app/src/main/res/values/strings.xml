@@ -35,4 +35,13 @@
     <string name="tube_widget_repeat_description">The MH Tube videos and songs you play again and again</string>
     <string name="tube_widget_repeat_title">MH Tube · On repeat</string>
     <string name="tube_widget_repeat_empty">Nothing on repeat yet. Play a video or song twice and it will stand here.</string>
+    <string name="tube_widget_now_label">MH Tube now playing</string>
+    <string name="tube_widget_now_description">See and control the MH Tube video or song playing now</string>
+    <string name="tube_widget_now_title">MH Tube · Now playing</string>
+    <string name="tube_widget_now_empty">Nothing playing now. Tap to open MH Tube.</string>
+    <string name="tube_widget_now_toggle">Play or pause</string>
+    <string name="tube_widget_now_back">Back 10 seconds</string>
+    <string name="tube_widget_now_forward">Forward 10 seconds</string>
+    <string name="tube_widget_now_previous">Previous song</string>
+    <string name="tube_widget_now_next">Next song</string>
 </resources>

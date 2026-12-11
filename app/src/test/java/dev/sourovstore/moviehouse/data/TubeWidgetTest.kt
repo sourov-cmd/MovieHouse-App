@@ -1,7 +1,9 @@
 package dev.sourovstore.moviehouse.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 
@@ -263,6 +265,99 @@ class TubeWidgetTest {
             TubeWidgetRules.onRepeatRows(
                 listOf(session("aaaaaaaaaaa", "Channel A", 600, now - 1000)),
                 now = now,
+            ),
+        )
+    }
+
+    @Test
+    fun `now playing names the registered item and its honest state`() {
+        for (action in TubeNowPlayingAction.entries) {
+            assertEquals(action, TubeWidgetRules.nowPlayingActionFor(action.id))
+        }
+        assertNull(TubeWidgetRules.nowPlayingActionFor("stop"))
+        assertNull(TubeWidgetRules.nowPlayingActionFor(null))
+
+        val song = TubeWidgetRules.nowPlayingState(
+            videoId = "aaaaaaaaaaa", title = "A song", channelName = "Artist",
+            isMusic = true, isShort = false, wantsToPlay = true, ended = false,
+            hasNext = true, hasPrevious = true, backgroundPlay = true,
+        )
+        assertEquals("Song", song?.kindLabel)
+        assertEquals("Playing", song?.stateLabel)
+        assertEquals(true, song?.showPause)
+        assertEquals(true, song?.canResume)
+
+        // Ended wins over a kept play intent: Finished, Play offered again.
+        val ended = TubeWidgetRules.nowPlayingState(
+            videoId = "bbbbbbbbbbb", title = "", channelName = "Channel",
+            isMusic = false, isShort = true, wantsToPlay = true, ended = true,
+            hasNext = false, hasPrevious = false, backgroundPlay = false,
+        )
+        assertEquals("Short", ended?.kindLabel)
+        assertEquals("Finished", ended?.stateLabel)
+        assertEquals(false, ended?.showPause)
+        assertEquals("MH Tube", ended?.title)
+        assertEquals(false, ended?.canResume)
+
+        // Nothing followable, nothing named.
+        assertNull(
+            TubeWidgetRules.nowPlayingState(
+                videoId = "bad/id", title = "X", channelName = "Y",
+                isMusic = false, isShort = false, wantsToPlay = true,
+                ended = false, hasNext = false, hasPrevious = false,
+                backgroundPlay = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `now playing never starts sound behind the background play switch`() {
+        // Switch on: every control may act.
+        for (action in TubeNowPlayingAction.entries) {
+            assertTrue(
+                TubeWidgetRules.nowPlayingControlAllowed(
+                    action, wantsToPlay = false, ended = false,
+                    backgroundPlay = true,
+                ),
+            )
+        }
+        // Switch off and paused: only seeking may act where it stands.
+        assertFalse(
+            TubeWidgetRules.nowPlayingControlAllowed(
+                TubeNowPlayingAction.TOGGLE, wantsToPlay = false,
+                ended = false, backgroundPlay = false,
+            ),
+        )
+        assertFalse(
+            TubeWidgetRules.nowPlayingControlAllowed(
+                TubeNowPlayingAction.NEXT, wantsToPlay = false,
+                ended = false, backgroundPlay = false,
+            ),
+        )
+        assertTrue(
+            TubeWidgetRules.nowPlayingControlAllowed(
+                TubeNowPlayingAction.BACK_10, wantsToPlay = false,
+                ended = false, backgroundPlay = false,
+            ),
+        )
+        // Switch off but already playing: pause and the queue walk stand.
+        assertTrue(
+            TubeWidgetRules.nowPlayingControlAllowed(
+                TubeNowPlayingAction.TOGGLE, wantsToPlay = true,
+                ended = false, backgroundPlay = false,
+            ),
+        )
+        assertTrue(
+            TubeWidgetRules.nowPlayingControlAllowed(
+                TubeNowPlayingAction.PREVIOUS, wantsToPlay = true,
+                ended = false, backgroundPlay = false,
+            ),
+        )
+        // Finished is not playing, whatever intent it kept.
+        assertFalse(
+            TubeWidgetRules.nowPlayingControlAllowed(
+                TubeNowPlayingAction.TOGGLE, wantsToPlay = true,
+                ended = true, backgroundPlay = false,
             ),
         )
     }

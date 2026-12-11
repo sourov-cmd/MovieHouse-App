@@ -234,6 +234,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mh_tube_widget_repeat_info" />
         </receiver>
+        <receiver
+            android:name=".widget.MhTubeNowPlayingWidget"
+            android:exported="false"
+            android:label="@string/tube_widget_now_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_tube_widget_now_playing_info" />
+        </receiver>
 
         <!-- Background play (owner, 2026-09-29 — see ui/player/BackgroundPlay): the one player
              as a Media3 session, only while Settings → Background play is on. -->

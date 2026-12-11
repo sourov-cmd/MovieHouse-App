@@ -5,20 +5,21 @@ package dev.sourovstore.moviehouse.data
  * =============================================================================
  * Flow ships nine home-screen widgets (now playing, turntable, quick
  * actions, recognize, continue watching, on repeat, playlist, your week,
- * downloads — measured from their tree). MH Tube's set so far is the ones
- * that need no playing session and no configuration screen: quick actions,
- * continue watching (the local history), recognize, your week (the local
- * watch-time ledger), downloads (the local Tube shelf), and on repeat
- * (the same ledger, folded by plays). The rest land
- * with their own pieces; nothing
- * here pretends at them.
+ * downloads — measured from their tree). MH Tube's set so far: quick
+ * actions, continue watching (the local history), recognize, your week
+ * (the local watch-time ledger), downloads (the local Tube shelf), on
+ * repeat (the same ledger, folded by plays), and now playing (the item
+ * the background registration holds, with its controls). Turntable and
+ * playlist land with their own pieces; nothing here pretends at them.
  *
  * This file is only the decisions, kept pure so they are tested without a
  * launcher: which destination a widget tap asked for, whether a video id
  * carried by a tap is one we follow, which history rows the continue
  * widget shows, how the your-week widget folds the watch-time ledger,
- * which downloads the downloads widget shows and counts, and which
- * videos and songs the on-repeat widget can honestly call repeated. The drawing lives
+ * which downloads the downloads widget shows and counts, which
+ * videos and songs the on-repeat widget can honestly call repeated, and
+ * what the now-playing widget may show and do for the registered item.
+ * The drawing lives
  * in the app module's widget package, in
  * the same RemoteViews shape as the MovieHouse widget — no new widget
  * library, and the widget never touches the network.
@@ -37,6 +38,15 @@ enum class TubeWidgetDestination(val id: String) {
     LIBRARY("tube_library"),
     RECOGNIZE("tube_recognize"),
     RECAP("tube_recap"),
+}
+
+/** A control the now-playing widget's buttons can ask for, by tap extra. */
+enum class TubeNowPlayingAction(val id: String) {
+    TOGGLE("toggle"),
+    BACK_10("back_10"),
+    FORWARD_10("forward_10"),
+    NEXT("next"),
+    PREVIOUS("previous"),
 }
 
 object TubeWidgetRules {
@@ -192,6 +202,81 @@ object TubeWidgetRules {
                     .thenByDescending { it.lastPlayedAt },
             )
             .take(max.coerceAtLeast(0))
+
+    /** Which now-playing control a widget tap asked for, or null. */
+    fun nowPlayingActionFor(extra: String?): TubeNowPlayingAction? =
+        TubeNowPlayingAction.entries.firstOrNull { it.id == extra }
+
+    /**
+     * What the now-playing widget shows for the registered item, or null
+     * when there is nothing it may honestly name (no item, or an id no
+     * tap could follow). [wantsToPlay] is the player's own intent, so a
+     * buffering start already reads as playing and offers Pause; an ended
+     * item reads Finished and offers Play again, whatever intent it kept.
+     * [canResume] is the viewer's Background play switch: with it off the
+     * widget must not start sound from the home screen behind that
+     * switch, so its play/next/previous taps open the app instead (the
+     * drawing decides the tap; this rule carries the fact). Pausing and
+     * seeking never need it.
+     */
+    fun nowPlayingState(
+        videoId: String,
+        title: String,
+        channelName: String,
+        isMusic: Boolean,
+        isShort: Boolean,
+        wantsToPlay: Boolean,
+        ended: Boolean,
+        hasNext: Boolean,
+        hasPrevious: Boolean,
+        backgroundPlay: Boolean,
+    ): TubeNowPlayingWidgetState? {
+        if (videoIdFor(videoId) == null) return null
+        val playing = wantsToPlay && !ended
+        return TubeNowPlayingWidgetState(
+            videoId = videoId,
+            title = title.ifBlank { "MH Tube" },
+            channelName = channelName,
+            kindLabel = when {
+                isMusic -> "Song"
+                isShort -> "Short"
+                else -> "Video"
+            },
+            stateLabel = when {
+                ended -> "Finished"
+                playing -> "Playing"
+                else -> "Paused"
+            },
+            showPause = playing,
+            hasNext = hasNext,
+            hasPrevious = hasPrevious,
+            canResume = backgroundPlay,
+        )
+    }
+
+    /**
+     * Whether a now-playing control may act on the player where it
+     * stands. A control that would start sound (play from paused or
+     * finished, next/previous from paused) needs the Background play
+     * switch; pausing, seeking, and walking a queue that is already
+     * playing do not.
+     */
+    fun nowPlayingControlAllowed(
+        action: TubeNowPlayingAction,
+        wantsToPlay: Boolean,
+        ended: Boolean,
+        backgroundPlay: Boolean,
+    ): Boolean {
+        if (backgroundPlay) return true
+        val playing = wantsToPlay && !ended
+        return when (action) {
+            TubeNowPlayingAction.BACK_10,
+            TubeNowPlayingAction.FORWARD_10 -> true
+            TubeNowPlayingAction.TOGGLE -> playing
+            TubeNowPlayingAction.NEXT,
+            TubeNowPlayingAction.PREVIOUS -> playing
+        }
+    }
 }
 
 /** One day of the your-week widget: its local midnight, its seconds, its bar height. */
@@ -248,4 +333,22 @@ data class TubeOnRepeatEntry(
     val secondsWatched: Long,
     val lastPlayedAt: Long,
     val isSong: Boolean,
+)
+
+/** The registered item as the now-playing widget shows and controls it. */
+data class TubeNowPlayingWidgetState(
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    /** "Song", "Short" or "Video". */
+    val kindLabel: String,
+    /** "Playing", "Paused" or "Finished". */
+    val stateLabel: String,
+    /** The middle button offers Pause (true) or Play (false). */
+    val showPause: Boolean,
+    /** A song queue handed over somewhere to walk to. */
+    val hasNext: Boolean,
+    val hasPrevious: Boolean,
+    /** The Background play switch lets the widget start sound itself. */
+    val canResume: Boolean,
 )

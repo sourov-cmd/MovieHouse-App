@@ -26,6 +26,7 @@ import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.data.Perf
 import dev.sourovstore.moviehouse.data.TubeLyricLine
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.widget.TubeWidgets
 
 /**
  * MH TUBE — BACKGROUND PLAY (owner, 2026-12-10 — night queue 1)
@@ -91,7 +92,8 @@ object TubeBackgroundPlay {
      * lock screen player can show the line being sung;
      * [lyricsLoading] tells "still fetching" from "this song has none".
      * Videos and shorts hand over neither, so no lyric is ever shown
-     * for them.
+     * for them. [isShort] only names the item honestly on the
+     * now-playing widget; the session treats it as a video either way.
      */
     data class NowPlaying(
         val videoId: String,
@@ -99,6 +101,7 @@ object TubeBackgroundPlay {
         val channelName: String,
         val posterUrl: String?,
         val isMusic: Boolean = false,
+        val isShort: Boolean = false,
         val onNext: (() -> Unit)? = null,
         val onPrevious: (() -> Unit)? = null,
         val lyricLines: List<TubeLyricLine> = emptyList(),
@@ -114,6 +117,25 @@ object TubeBackgroundPlay {
         private set
 
     /**
+     * The now-playing widget reads this registration, so it redraws when
+     * the item or its playing state changes — a pause from the
+     * notification must not leave a Pause button standing on the home
+     * screen. One listener, moved to whichever player is registered;
+     * [appContext] is the application context, held for the redraw only.
+     */
+    private var watched: ExoPlayer? = null
+    private var appContext: Context? = null
+    private val widgetListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            appContext?.let { TubeWidgets.refreshNowPlaying(it) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            appContext?.let { TubeWidgets.refreshNowPlaying(it) }
+        }
+    }
+
+    /**
      * The playing page is showing this player; the session may come up.
      * Registering over another page's player (a Shorts swipe, a song after
      * a video) replaces it — the old page's later unregister then finds a
@@ -122,6 +144,13 @@ object TubeBackgroundPlay {
     fun register(context: Context, exo: ExoPlayer, now: NowPlaying) {
         player = exo
         nowPlaying = now
+        appContext = context.applicationContext
+        if (watched !== exo) {
+            watched?.removeListener(widgetListener)
+            exo.addListener(widgetListener)
+            watched = exo
+        }
+        TubeWidgets.refreshNowPlaying(context)
         if (TubeSettingsStore.backgroundPlay && exo.isPlaying) start(context)
     }
 
@@ -130,6 +159,11 @@ object TubeBackgroundPlay {
         if (player !== exo) return
         player = null
         nowPlaying = null
+        if (watched === exo) {
+            exo.removeListener(widgetListener)
+            watched = null
+        }
+        TubeWidgets.refreshNowPlaying(context)
         stop(context)
     }
 

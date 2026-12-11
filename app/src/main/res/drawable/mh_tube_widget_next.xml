@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The now-playing widget's next-song button: triangle into a bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#FFFFFFFF">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,6 L16,12 L6,18 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M17,6 h2.2 v12 h-2.2 z" />
+</vector>

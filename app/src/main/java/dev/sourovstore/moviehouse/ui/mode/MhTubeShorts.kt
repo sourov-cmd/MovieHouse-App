@@ -504,6 +504,7 @@ private fun TubeShortPage(
                     title = pb.title.ifBlank { video.title },
                     channelName = pb.channelName,
                     posterUrl = pb.thumbnailUrl ?: video.thumbnailUrl,
+                    isShort = true,
                 ),
             )
             if (isPlaying) TubeBackgroundPlay.onPlaying(context)

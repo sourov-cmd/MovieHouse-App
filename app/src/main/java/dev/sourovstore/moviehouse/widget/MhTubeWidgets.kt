@@ -16,11 +16,14 @@ import androidx.compose.runtime.setValue
 import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.R
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.offline.Download
 import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubeDownloadWidgetEntry
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeNowPlayingAction
+import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStats
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
@@ -28,6 +31,7 @@ import dev.sourovstore.moviehouse.data.TubeWidgetRules
 import dev.sourovstore.moviehouse.download.DownloadMeta
 import dev.sourovstore.moviehouse.download.TubeDownloads
 import dev.sourovstore.moviehouse.download.sizeText
+import dev.sourovstore.moviehouse.ui.mode.TubeBackgroundPlay
 
 /**
  * MH TUBE ON THE HOME SCREEN (night queue 1 — widgets, first set)
@@ -54,10 +58,16 @@ import dev.sourovstore.moviehouse.download.sizeText
  *    watch-time ledger holds at least twice, most played first, a row
  *    tap opens that video and the header opens the Recap screen, where
  *    the ranked lists stand. Nothing played once is padded in.
+ *  - [MhTubeNowPlayingWidget] — now playing: the item the background
+ *    registration ([TubeBackgroundPlay]) holds, with play/pause and
+ *    -10/+10, and a song queue's previous/next while it handed them
+ *    over. No poster and no progress line: the poster is a URL the
+ *    widget never fetches, and a position drawn once would stand stale.
+ *    With Background play off it never starts sound from the home
+ *    screen — a play tap opens the app to the page holding the item.
  *
- * Now playing / turntable (a playing session to control) and playlist (a
- * configuration screen) are Flow's other widgets and land with their own
- * pieces — not faked here.
+ * Turntable and playlist (a configuration screen) are Flow's other
+ * widgets and land with their own pieces — not faked here.
  *
  * A tap carries only a destination id (or a video id + title hint) into
  * MainActivity, where [TubeWidgetRules] decides whether it is followed;
@@ -77,6 +87,11 @@ object TubeWidgets {
         "dev.sourovstore.moviehouse.TUBE_WIDGET_DOWNLOADS_REFRESH"
     internal const val ACTION_REFRESH_REPEAT =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_REPEAT_REFRESH"
+    internal const val ACTION_REFRESH_NOW_PLAYING =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_NOW_PLAYING_REFRESH"
+    internal const val ACTION_NOW_PLAYING_CONTROL =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_NOW_PLAYING_CONTROL"
+    internal const val EXTRA_NOW_PLAYING_ACTION = "mh_tube_now_playing_action"
 
     /** Redraw every continue-watching widget already on a home screen. */
     fun refreshRecent(context: Context) {
@@ -119,6 +134,17 @@ object TubeWidgets {
                 ComponentName(context, MhTubeRepeatWidget::class.java),
             )
             for (id in ids) manager.updateAppWidget(id, buildRepeat(context))
+        }
+    }
+
+    /** Redraw every now-playing widget already on a home screen. */
+    fun refreshNowPlaying(context: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MhTubeNowPlayingWidget::class.java),
+            )
+            for (id in ids) manager.updateAppWidget(id, buildNowPlaying(context))
         }
     }
 
@@ -486,6 +512,184 @@ object TubeWidgets {
             }
         }
 
+    /** Bring the app forward as it stands — the page holding the item. */
+    private fun openApp(context: Context, request: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            data = Uri.parse("moviehouse://tube/now-playing")
+        }
+        return PendingIntent.getActivity(context, request, intent, flags())
+    }
+
+    private fun control(
+        context: Context,
+        action: TubeNowPlayingAction,
+        request: Int,
+    ): PendingIntent {
+        val intent = Intent(context, MhTubeNowPlayingWidget::class.java)
+            .setAction(ACTION_NOW_PLAYING_CONTROL)
+            .putExtra(EXTRA_NOW_PLAYING_ACTION, action.id)
+            .setData(Uri.parse("moviehouse://tube/now-playing/${action.id}"))
+        return PendingIntent.getBroadcast(context, request, intent, flags())
+    }
+
+    internal fun buildNowPlaying(context: Context): RemoteViews =
+        RemoteViews(context.packageName, R.layout.mh_tube_widget_now_playing).apply {
+            setOnClickPendingIntent(
+                R.id.mh_tube_now_header,
+                openApp(context, 190),
+            )
+            val refresh = Intent(context, MhTubeNowPlayingWidget::class.java)
+                .setAction(ACTION_REFRESH_NOW_PLAYING)
+            setOnClickPendingIntent(
+                R.id.mh_tube_now_refresh,
+                PendingIntent.getBroadcast(context, 191, refresh, flags()),
+            )
+            // The registration lives in this process: a widget process the
+            // phone started first holds no player, and the empty state is
+            // the honest answer there. The settings store was read when
+            // the app opened — a registered player means it has — so its
+            // Background play switch stands as the viewer left it.
+            val state = runCatching {
+                val now = TubeBackgroundPlay.nowPlaying
+                val exo = TubeBackgroundPlay.player
+                if (now == null || exo == null) {
+                    null
+                } else {
+                    TubeWidgetRules.nowPlayingState(
+                        videoId = now.videoId,
+                        title = now.title,
+                        channelName = now.channelName,
+                        isMusic = now.isMusic,
+                        isShort = now.isShort,
+                        wantsToPlay = exo.playWhenReady,
+                        ended = exo.playbackState == Player.STATE_ENDED,
+                        hasNext = now.onNext != null,
+                        hasPrevious = now.onPrevious != null,
+                        backgroundPlay = TubeSettingsStore.backgroundPlay,
+                    )
+                }
+            }.getOrNull()
+            setViewVisibility(
+                R.id.mh_tube_now_empty,
+                if (state == null) View.VISIBLE else View.GONE,
+            )
+            setOnClickPendingIntent(
+                R.id.mh_tube_now_empty,
+                open(context, TubeWidgetDestination.HOME, 192),
+            )
+            setViewVisibility(
+                R.id.mh_tube_now_body,
+                if (state == null) View.GONE else View.VISIBLE,
+            )
+            if (state == null) return@apply
+            setOnClickPendingIntent(R.id.mh_tube_now_title, openApp(context, 193))
+            setTextViewText(R.id.mh_tube_now_title, state.title)
+            setTextViewText(
+                R.id.mh_tube_now_sub,
+                listOf(state.kindLabel, state.channelName, state.stateLabel)
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+            )
+            setImageViewResource(
+                R.id.mh_tube_now_toggle,
+                if (state.showPause) R.drawable.ic_pip_pause else R.drawable.ic_pip_play,
+            )
+            // Starting sound from here needs the Background play switch;
+            // without it, a play tap opens the app to the item's page.
+            val resumeTap = state.canResume || state.showPause
+            setOnClickPendingIntent(
+                R.id.mh_tube_now_toggle,
+                if (resumeTap) {
+                    control(context, TubeNowPlayingAction.TOGGLE, 194)
+                } else {
+                    openApp(context, 194)
+                },
+            )
+            setOnClickPendingIntent(
+                R.id.mh_tube_now_back,
+                control(context, TubeNowPlayingAction.BACK_10, 195),
+            )
+            setOnClickPendingIntent(
+                R.id.mh_tube_now_forward,
+                control(context, TubeNowPlayingAction.FORWARD_10, 196),
+            )
+            setViewVisibility(
+                R.id.mh_tube_now_previous,
+                if (state.hasPrevious) View.VISIBLE else View.GONE,
+            )
+            setViewVisibility(
+                R.id.mh_tube_now_next,
+                if (state.hasNext) View.VISIBLE else View.GONE,
+            )
+            if (state.hasPrevious) {
+                setOnClickPendingIntent(
+                    R.id.mh_tube_now_previous,
+                    if (resumeTap) {
+                        control(context, TubeNowPlayingAction.PREVIOUS, 197)
+                    } else {
+                        openApp(context, 197)
+                    },
+                )
+            }
+            if (state.hasNext) {
+                setOnClickPendingIntent(
+                    R.id.mh_tube_now_next,
+                    if (resumeTap) {
+                        control(context, TubeNowPlayingAction.NEXT, 198)
+                    } else {
+                        openApp(context, 198)
+                    },
+                )
+            }
+        }
+
+    /**
+     * A now-playing button was tapped. Runs on the main thread, where the
+     * registered player lives; with no player registered (the process
+     * was restarted under the widget) there is nothing to control and
+     * the redraw says so. The Background play switch is read again here,
+     * not trusted from when the widget was drawn.
+     */
+    internal fun handleNowPlayingControl(context: Context, extra: String?) {
+        val action = TubeWidgetRules.nowPlayingActionFor(extra) ?: return
+        runCatching {
+            val exo = TubeBackgroundPlay.player
+            val now = TubeBackgroundPlay.nowPlaying
+            if (exo != null && now != null) {
+                val ended = exo.playbackState == Player.STATE_ENDED
+                val allowed = TubeWidgetRules.nowPlayingControlAllowed(
+                    action = action,
+                    wantsToPlay = exo.playWhenReady,
+                    ended = ended,
+                    backgroundPlay = TubeSettingsStore.backgroundPlay,
+                )
+                if (allowed) {
+                    when (action) {
+                        TubeNowPlayingAction.TOGGLE ->
+                            if (exo.playWhenReady && !ended) {
+                                exo.pause()
+                            } else {
+                                if (ended) exo.seekTo(0)
+                                exo.play()
+                            }
+                        TubeNowPlayingAction.BACK_10 ->
+                            exo.seekTo((exo.currentPosition - 10_000).coerceAtLeast(0))
+                        TubeNowPlayingAction.FORWARD_10 -> {
+                            val d = exo.duration
+                            val to = exo.currentPosition + 10_000
+                            exo.seekTo(
+                                if (d > 0) to.coerceAtMost(d - 1_000) else to,
+                            )
+                        }
+                        TubeNowPlayingAction.NEXT -> now.onNext?.invoke()
+                        TubeNowPlayingAction.PREVIOUS -> now.onPrevious?.invoke()
+                    }
+                }
+            }
+        }
+        refreshNowPlaying(context)
+    }
+
 }
 
 /** Quick actions: Search, Shorts, Music, Library in one row. */
@@ -560,6 +764,30 @@ class MhTubeRepeatWidget : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == TubeWidgets.ACTION_REFRESH_REPEAT) {
             TubeWidgets.refreshRepeat(context)
+        }
+    }
+}
+
+/**
+ * Now playing: the registered item and its controls. The control taps
+ * land here as broadcasts; only the actions [TubeWidgetRules] serves
+ * are followed, and starting sound needs the Background play switch.
+ */
+class MhTubeNowPlayingWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildNowPlaying(context))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            TubeWidgets.ACTION_REFRESH_NOW_PLAYING ->
+                TubeWidgets.refreshNowPlaying(context)
+            TubeWidgets.ACTION_NOW_PLAYING_CONTROL ->
+                TubeWidgets.handleNowPlayingControl(
+                    context,
+                    intent.getStringExtra(TubeWidgets.EXTRA_NOW_PLAYING_ACTION),
+                )
         }
     }
 }
