@@ -331,7 +331,8 @@ class TvRulesTest {
         // Creation is offered only under the same five-custom limit, and a
         // refused creation is said plainly instead of closing silently.
         assertTrue(pane.contains("if (ProfileStore.canCreateCustom())"))
-        assertTrue(pane.contains("ProfileStore.createCustom(name, colour, \"person\") == null"))
+        assertTrue(pane.contains("val created = ProfileStore.createCustom(name, colour, \"person\")"))
+        assertTrue(pane.contains("if (created == null)"))
         // Editing goes through the store's update; only a deletable
         // (custom) profile is ever offered Delete, and deleting wipes its
         // scoped list and history on this TV.
@@ -350,5 +351,50 @@ class TvRulesTest {
         // and its PIN can never be removed from the editor.
         assertTrue(pane.contains("profile.kind == ProfileKind.PRIVATE && !ProfileStore.privateActivated"))
         assertTrue(pane.contains("profile.locked && profile.kind != ProfileKind.PRIVATE"))
+    }
+
+    @Test fun tvDailyLimitIsSetAndKeptUnderThePhoneRules() {
+        // TV daily watch limit (2026-12-11): setting it and enforcing it
+        // land together, on the shared store, under the phone's rules.
+        val pane = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/TvProfiles.kt").readText()
+        val limit = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/TvDailyLimit.kt").readText()
+        val activity = File("src/main/java/dev/sourovstore/moviehouse/tv/TvActivity.kt").readText()
+        // The editor offers the phone's choices and saves through the store;
+        // a new profile's limit is set on creation.
+        assertTrue(limit.contains("listOf(0, 30, 60, 120, 180)"))
+        assertTrue(pane.contains("DailyLimitChoices.forEach"))
+        assertTrue(pane.contains("if (limit > 0) ProfileStore.setDailyLimit(created.id, limit)"))
+        // Changing an existing limit proves the account password first,
+        // like a PIN change: the gate opens before the limit is written.
+        assertTrue(pane.contains("if (limit != profile.dailyLimitMinutes)"))
+        assertTrue(
+            pane.indexOf("if (limit != profile.dailyLimitMinutes)") in
+                0 until pane.indexOf("ProfileStore.setDailyLimit(profile.id, limit)"),
+        )
+        // Enforcement: minutes count only while a player actually plays,
+        // the limit pauses playback behind the overlay, and Settings is
+        // exempt so switching profile is never fought by the overlay.
+        assertTrue(activity.contains("if (profile.dailyLimitMinutes > 0 && TvDailyLimit.playing)"))
+        assertTrue(activity.contains("ProfileStore.addWatchSeconds(profile.id, 30)"))
+        assertTrue(activity.contains("TvDailyLimit.pauseForLimit()"))
+        assertTrue(activity.contains("TvDailyLimitOverlay(onSwitchProfile = {"))
+        assertTrue(activity.contains("TvProfilesDoor.openProfiles = true"))
+        // All three TV players report playing and honour the pause signal,
+        // remembering the count they opened with.
+        for (player in listOf(
+            "src/main/java/dev/sourovstore/moviehouse/tv/player/PlayerScreen.kt",
+            "src/main/java/dev/sourovstore/moviehouse/tv/player/TvLiveScreen.kt",
+            "src/main/java/dev/sourovstore/moviehouse/tv/ui/ClipsScreen.kt",
+        )) {
+            val text = File(player).readText()
+            assertTrue(player, text.contains("TvDailyLimit.playing ="))
+            assertTrue(player, text.contains("val limitSignalAtOpen = remember { TvDailyLimit.pauseSignal }"))
+            assertTrue(player, text.contains("TvDailyLimit.pauseSignal > limitSignalAtOpen"))
+        }
+        // The overlay's button lands on Settings > Profiles, and Back
+        // cannot dismiss the overlay.
+        val settings = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/SettingsScreen.kt").readText()
+        assertTrue(settings.contains("if (TvProfilesDoor.openProfiles) Pane.PROFILES else Pane.ACCOUNT"))
+        assertTrue(activity.contains("switching profile is the only way on"))
     }
 }
