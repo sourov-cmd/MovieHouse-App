@@ -67,6 +67,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeRecentSearches
@@ -76,6 +77,8 @@ import dev.sourovstore.moviehouse.data.TubeSearchFilters
 import dev.sourovstore.moviehouse.data.TubeSearchSort
 import dev.sourovstore.moviehouse.data.TubeSearchType
 import dev.sourovstore.moviehouse.data.TubeSearchUpload
+import dev.sourovstore.moviehouse.data.TubeSearchWatchFilter
+import dev.sourovstore.moviehouse.data.TubeSearchWatchState
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeSuggestion
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -110,10 +113,12 @@ import kotlinx.coroutines.launch
  * [TubeSearchMemory], so closing the page (or turning the phone) and
  * opening it again shows the same results without asking YouTube again.
  *
- * Deliberately NOT here: a watched/unwatched filter — YouTube only honours
- * it for a signed-in account, and applying it page by page against local
- * history can empty a page that still has more behind it; that piece
- * needs its own paging care.
+ * Watched/unwatched stands with the other filters but is local: YouTube
+ * honours it only signed-in, so it filters the returned rows against
+ * the local watch history ([TubeSearchWatchFilter]) and never enters
+ * the `params` token. A page that filters down to almost nothing is
+ * not "no results": the screen fetches further pages on its own
+ * (bounded, then a Load more button) while a continuation stands.
  */
 @Composable
 fun TubeSearchScreen(
@@ -136,12 +141,19 @@ fun TubeSearchScreen(
     var showFilters by remember { mutableStateOf(false) }
     var confirmClearRecent by remember { mutableStateOf(false) }
     var generation by remember { mutableIntStateOf(0) }
+    var autoPages by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+
+    // The rows the watch-state filter lets through; everything else
+    // (paging, memory) works on the raw rows YouTube returned.
+    val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
+    val displayed = TubeSearchWatchFilter.apply(items, filters.watchState, watchedIds)
 
     suspend fun runSearch(q: String, with: TubeSearchFilters) {
         if (q.length < 2) return
         val gen = ++generation
+        autoPages = 0
         loading = true
         failed = false
         items = emptyList()
@@ -173,7 +185,7 @@ fun TubeSearchScreen(
 
     suspend fun loadMore() {
         val token = continuation ?: return
-        if (paging || loading || items.isEmpty() || panelOpen) return
+        if (paging || loading || panelOpen) return
         val gen = generation
         paging = true
         val result = TubeClient.search(submitted, token)
@@ -210,11 +222,29 @@ fun TubeSearchScreen(
         TubeSearchMemory.scrollIndex = listState.firstVisibleItemIndex
         TubeSearchMemory.scrollOffset = listState.firstVisibleItemScrollOffset
     }
-    LaunchedEffect(listState, items.size, panelOpen) {
+    LaunchedEffect(listState, displayed.size, panelOpen) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         }.collect { last ->
-            if (items.isNotEmpty() && last >= items.size - 4) loadMore()
+            if (displayed.isNotEmpty() && last >= displayed.size - 4) loadMore()
+        }
+    }
+    // A filtered page can shrink to almost nothing while more pages
+    // stand behind it: keep fetching (bounded) until a screenful shows
+    // or the pages run out, instead of calling that "no results".
+    // paging is deliberately not a key, and the fetch runs in the
+    // screen scope: keying on it would restart this effect the moment
+    // paging flips and cancel the very fetch it started.
+    // displayed.size is a key so returning from watching a result
+    // (history grew, rows shrank) refills the same way.
+    LaunchedEffect(items, continuation, filters, panelOpen, loading, failed, displayed.size) {
+        if (panelOpen || loading || failed || paging) return@LaunchedEffect
+        if (TubeSearchWatchFilter.needsMore(
+                filters.watchState, displayed.size, continuation != null, autoPages,
+            )
+        ) {
+            autoPages++
+            scope.launch { loadMore() }
         }
     }
 
@@ -226,9 +256,13 @@ fun TubeSearchScreen(
                 showFilters = false
                 val next = picked.normalized()
                 if (next != filters) {
+                    val serverChanged = next.serverPart() != filters.serverPart()
                     filters = next
+                    autoPages = 0
                     TubeSearchMemory.put(submitted, items, continuation, failed, next)
-                    if (submitted.length >= 2 && !panelOpen) {
+                    // A watch-state-only change filters the rows already
+                    // here; only YouTube's own narrowing needs a new search.
+                    if (serverChanged && submitted.length >= 2 && !panelOpen) {
                         scope.launch { runSearch(submitted, next) }
                     }
                 }
@@ -376,11 +410,22 @@ fun TubeSearchScreen(
                 )
                 failed -> TubeSearchError(onRetry = { scope.launch { runSearch(submitted, filters) } })
                 items.isEmpty() -> TubeSearchEmpty(submitted)
+                displayed.isEmpty() -> TubeSearchFilteredEmpty(
+                    state = filters.watchState,
+                    searchingFurther = paging || TubeSearchWatchFilter.needsMore(
+                        filters.watchState, 0, continuation != null, autoPages,
+                    ),
+                    canLoadMore = continuation != null && !paging,
+                    onLoadMore = {
+                        autoPages = 0
+                        scope.launch { loadMore() }
+                    },
+                )
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(items, key = { it.key() }) { item ->
+                    items(displayed, key = { it.key() }) { item ->
                         when (item) {
                             is TubeFeedItem.Video -> TubeVideoRow(item.video, onOpenChannel = onOpenChannel) { onOpenVideo(item.video) }
                             is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
@@ -400,6 +445,33 @@ fun TubeSearchScreen(
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                        }
+                    } else if (
+                        continuation != null &&
+                        filters.watchState != TubeSearchWatchState.ALL &&
+                        displayed.size < TubeSearchWatchFilter.MIN_VISIBLE
+                    ) {
+                        // Automatic filling stopped at its bound with
+                        // pages still behind: the viewer decides.
+                        item {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TextButton(onClick = {
+                                    autoPages = 0
+                                    scope.launch { loadMore() }
+                                }) {
+                                    Text(
+                                        "Load more",
+                                        color = MhTubeAccent,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
                     }
@@ -584,6 +656,20 @@ private fun TubeSearchFilterDialog(
                             }
                         }
                     }
+                    TubeFilterSection("Watch state") {
+                        TubeSearchWatchState.entries.forEach { state ->
+                            TubeFilterChip(state.label, draft.watchState == state) {
+                                draft = draft.copy(watchState = state)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Watched and unwatched read your MH Tube history " +
+                            "on this device.",
+                        color = MhTextSecondary,
+                        fontSize = 13.sp,
+                    )
                     TubeFilterSection("Features") {
                         TubeSearchFeature.entries
                             .filterNot { it == TubeSearchFeature.LIVE }
@@ -602,8 +688,9 @@ private fun TubeSearchFilterDialog(
                 } else {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Upload date, duration and features narrow videos, " +
-                            "so they do not apply to a ${draft.type.label.lowercase()} search.",
+                        text = "Upload date, duration, watch state and features " +
+                            "narrow videos, so they do not apply to a " +
+                            "${draft.type.label.lowercase()} search.",
                         color = MhTextSecondary,
                         fontSize = 13.sp,
                     )
@@ -661,6 +748,66 @@ private fun TubeFilterChip(label: String, selected: Boolean, onClick: () -> Unit
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
+    }
+}
+
+/**
+ * The search answered, but the watch-state filter let nothing through
+ * yet. While further pages are being fetched that is said plainly;
+ * when the pages run out (or automatic filling hit its bound) it is
+ * still not the plain "No results" — the words did find videos.
+ */
+@Composable
+private fun TubeSearchFilteredEmpty(
+    state: TubeSearchWatchState,
+    searchingFurther: Boolean,
+    canLoadMore: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        if (searchingFurther) {
+            CircularProgressIndicator(
+                color = MhTubeAccent,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+        }
+        Text(
+            text = if (searchingFurther) "Looking further" else "Nothing ${state.label.lowercase()} yet",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = when {
+                searchingFurther ->
+                    "Checking more results for ${state.label.lowercase()} videos."
+                canLoadMore ->
+                    "No ${state.label.lowercase()} videos in the results checked " +
+                        "so far. More results stand behind them."
+                else ->
+                    "No ${state.label.lowercase()} videos in these results. " +
+                        "Try different words or filters."
+            },
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+        if (!searchingFurther && canLoadMore) {
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onLoadMore,
+                colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+            ) {
+                Text("Load more", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 

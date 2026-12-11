@@ -81,6 +81,100 @@ class TubeSearchTest {
         assertEquals(1, filters.activeCount)
     }
 
+    private fun video(id: String) = TubeFeedItem.Video(
+        TubeVideo(
+            videoId = id,
+            title = "Video $id",
+            channelName = "Channel",
+            channelId = null,
+            thumbnailUrl = null,
+            durationText = null,
+            viewCountText = null,
+            publishedText = null,
+        ),
+    )
+
+    @Test
+    fun `watch state filters locally and never enters the token`() {
+        val rows = listOf(
+            video("seen"),
+            TubeFeedItem.Channel(TubeChannel("UCx", "Channel", null, null, null)),
+            video("fresh"),
+            TubeFeedItem.Playlist(TubePlaylist("PLx", "List", "Channel", null, null)),
+        )
+        fun ids(state: TubeSearchWatchState) = TubeSearchWatchFilter
+            .apply(rows, state, setOf("seen"))
+            .filterIsInstance<TubeFeedItem.Video>()
+            .map { it.video.videoId }
+
+        // All keeps every row kind; watched/unwatched are video-only.
+        assertEquals(rows, TubeSearchWatchFilter.apply(rows, TubeSearchWatchState.ALL, setOf("seen")))
+        assertEquals(listOf("seen"), ids(TubeSearchWatchState.WATCHED))
+        assertEquals(listOf("fresh"), ids(TubeSearchWatchState.UNWATCHED))
+        assertEquals(emptyList<String>(), TubeSearchWatchFilter
+            .apply(rows, TubeSearchWatchState.WATCHED, emptySet())
+            .filterIsInstance<TubeFeedItem.Video>().map { it.video.videoId })
+
+        // The token is YouTube's narrowing only: watch state changes
+        // the badge count, never the params, and a channel search
+        // drops it like the other video-only narrowing.
+        val watched = TubeSearchFilters(
+            type = TubeSearchType.VIDEOS,
+            watchState = TubeSearchWatchState.WATCHED,
+        )
+        assertEquals(
+            TubeSearchFilters(type = TubeSearchType.VIDEOS).params(),
+            watched.params(),
+        )
+        assertEquals(2, watched.activeCount)
+        assertEquals(
+            TubeSearchFilters(type = TubeSearchType.VIDEOS),
+            watched.serverPart(),
+        )
+        assertEquals(
+            TubeSearchWatchState.ALL,
+            TubeSearchFilters(
+                type = TubeSearchType.CHANNELS,
+                watchState = TubeSearchWatchState.UNWATCHED,
+            ).normalized().watchState,
+        )
+    }
+
+    @Test
+    fun `a filtered page pages further only within its bound`() {
+        val unwatched = TubeSearchWatchState.UNWATCHED
+        // Almost nothing showing, more pages behind: keep fetching.
+        assertEquals(true, TubeSearchWatchFilter.needsMore(unwatched, 0, true, 0))
+        assertEquals(
+            true,
+            TubeSearchWatchFilter.needsMore(
+                unwatched,
+                TubeSearchWatchFilter.MIN_VISIBLE - 1,
+                true,
+                TubeSearchWatchFilter.MAX_AUTO_PAGES - 1,
+            ),
+        )
+        // A screenful showing, no next page, bound used up, or the
+        // filter off: stop — the screen offers Load more instead.
+        assertEquals(
+            false,
+            TubeSearchWatchFilter.needsMore(
+                unwatched, TubeSearchWatchFilter.MIN_VISIBLE, true, 0,
+            ),
+        )
+        assertEquals(false, TubeSearchWatchFilter.needsMore(unwatched, 0, false, 0))
+        assertEquals(
+            false,
+            TubeSearchWatchFilter.needsMore(
+                unwatched, 0, true, TubeSearchWatchFilter.MAX_AUTO_PAGES,
+            ),
+        )
+        assertEquals(
+            false,
+            TubeSearchWatchFilter.needsMore(TubeSearchWatchState.ALL, 0, true, 0),
+        )
+    }
+
     @Test
     fun `suggestions read the bare and the wrapped answer`() {
         val bare = """["cat",["cat videos","cat song","Cat Videos"]]"""

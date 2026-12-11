@@ -25,6 +25,12 @@ import java.net.URLEncoder
  * array (historically JSONP-wrapped). Recent searches are local only —
  * MH Tube signs into no YouTube account — and the pure list rules live
  * here so they can be tested without Android.
+ *
+ * Watched/unwatched is local too: YouTube honours it only for a signed-in
+ * account, so it never enters the `params` token. It filters the rows a
+ * search already brought back against the viewer's local watch history
+ * ([TubeSearchWatchFilter]), and the screen pages further when a page
+ * filters down to almost nothing instead of calling that "no results".
  */
 
 enum class TubeSearchType(val label: String, internal val code: Int?) {
@@ -58,6 +64,16 @@ enum class TubeSearchDuration(val label: String, internal val code: Int?) {
     OVER_20("Over 20 minutes", 2),
 }
 
+/**
+ * Whether a video is in the viewer's local watch history. Local only —
+ * no code, because nothing here is sent to YouTube.
+ */
+enum class TubeSearchWatchState(val label: String) {
+    ALL("All"),
+    WATCHED("Watched"),
+    UNWATCHED("Unwatched"),
+}
+
 /** Each feature is its own boolean field inside YouTube's filter message. */
 enum class TubeSearchFeature(val label: String, internal val field: Int) {
     HD("HD", 4),
@@ -79,6 +95,7 @@ data class TubeSearchFilters(
     val upload: TubeSearchUpload = TubeSearchUpload.ANY,
     val duration: TubeSearchDuration = TubeSearchDuration.ANY,
     val features: Set<TubeSearchFeature> = emptySet(),
+    val watchState: TubeSearchWatchState = TubeSearchWatchState.ALL,
 ) {
     val isDefault: Boolean get() = this == DEFAULT
 
@@ -89,13 +106,15 @@ data class TubeSearchFilters(
             sort != TubeSearchSort.RELEVANCE,
             upload != TubeSearchUpload.ANY,
             duration != TubeSearchDuration.ANY,
+            watchState != TubeSearchWatchState.ALL,
         ).count { it } + features.size
 
     /**
-     * The choices as YouTube can honour them: upload date, duration and
+     * The choices as they can be honoured: upload date, duration and
      * features narrow videos, so a channel or playlist search drops them
-     * instead of sending a token that pretends otherwise. Live is a
-     * feature flag on a video search in YouTube's model, not a type.
+     * instead of sending a token that pretends otherwise; watched state
+     * is about videos too, so it drops the same way. Live is a feature
+     * flag on a video search in YouTube's model, not a type.
      */
     fun normalized(): TubeSearchFilters {
         val videoish = type != TubeSearchType.CHANNELS && type != TubeSearchType.PLAYLISTS
@@ -103,8 +122,12 @@ data class TubeSearchFilters(
             upload = if (videoish) upload else TubeSearchUpload.ANY,
             duration = if (videoish) duration else TubeSearchDuration.ANY,
             features = if (videoish) features else emptySet(),
+            watchState = if (videoish) watchState else TubeSearchWatchState.ALL,
         )
     }
+
+    /** The part YouTube itself narrows — everything except the local watch state. */
+    fun serverPart(): TubeSearchFilters = copy(watchState = TubeSearchWatchState.ALL)
 
     /**
      * The `params` token for the search door, or null when nothing narrows
@@ -137,6 +160,56 @@ data class TubeSearchFilters(
         private const val FIELD_TYPE = 2
         private const val FIELD_DURATION = 3
     }
+}
+
+/**
+ * The watched/unwatched narrowing, applied locally to rows a search
+ * already brought back. All keeps every row kind; Watched/Unwatched are
+ * video-only views (a channel row is neither watched nor unwatched), the
+ * same rule the Home chips use.
+ */
+object TubeSearchWatchFilter {
+
+    /**
+     * How many visible rows a filtered search aims for before it stops
+     * paging on its own — roughly a screenful, so the viewer is not left
+     * staring at one row with more pages behind it.
+     */
+    const val MIN_VISIBLE = 10
+
+    /**
+     * Pages one search may fetch on its own while filling. Bounded so a
+     * history with almost no overlap cannot walk the whole result set
+     * unasked; past the bound the screen offers Load more instead.
+     */
+    const val MAX_AUTO_PAGES = 5
+
+    fun apply(
+        items: List<TubeFeedItem>,
+        state: TubeSearchWatchState,
+        watchedIds: Set<String>,
+    ): List<TubeFeedItem> = when (state) {
+        TubeSearchWatchState.ALL -> items
+        TubeSearchWatchState.WATCHED -> items.filterIsInstance<TubeFeedItem.Video>()
+            .filter { it.video.videoId in watchedIds }
+        TubeSearchWatchState.UNWATCHED -> items.filterIsInstance<TubeFeedItem.Video>()
+            .filter { it.video.videoId !in watchedIds }
+    }
+
+    /**
+     * Whether the screen should fetch another page on its own: the
+     * filter is on, fewer than [MIN_VISIBLE] rows show, a next page
+     * exists, and this search has not used up its automatic pages.
+     */
+    fun needsMore(
+        state: TubeSearchWatchState,
+        visibleCount: Int,
+        hasContinuation: Boolean,
+        autoPagesUsed: Int,
+    ): Boolean = state != TubeSearchWatchState.ALL &&
+        visibleCount < MIN_VISIBLE &&
+        hasContinuation &&
+        autoPagesUsed < MAX_AUTO_PAGES
 }
 
 /** The smallest protobuf writer the search token needs: varint and bytes fields. */
