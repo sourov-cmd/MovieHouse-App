@@ -1765,7 +1765,27 @@ object TubeClient {
             publishedText = r.obj("publishedTimeText")?.text(),
             isLive = isLive,
             isShort = false,
+            channelAvatarUrl = channelAvatarUrl(r),
         )
+    }
+
+    /**
+     * The channel avatar a video row carries beside its title (Flow parity
+     * gap 1, 2026-12-11): the classic supported-renderer thumbnail first,
+     * then the newer decorated-avatar view model's image sources. Null when
+     * the row carries neither — the row then draws the channel's initial,
+     * never a borrowed picture.
+     */
+    private fun channelAvatarUrl(r: JsonObject): String? {
+        r.obj("channelThumbnailSupportedRenderers")
+            ?.obj("channelThumbnailWithLinkRenderer")?.obj("thumbnail")
+            ?.bestThumb()?.let { return it }
+        val sources = r.obj("avatar")?.obj("decoratedAvatarViewModel")
+            ?.obj("avatar")?.obj("avatarViewModel")?.obj("image")?.arr("sources")
+            ?: return null
+        return sources.mapNotNull { it as? JsonObject }
+            .maxByOrNull { it.int("width") ?: 0 }
+            ?.str("url")
     }
 
     fun parseChannelRenderer(el: JsonElement): TubeChannel? {

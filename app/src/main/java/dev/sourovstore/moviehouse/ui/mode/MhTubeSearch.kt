@@ -259,7 +259,7 @@ fun TubeSearchScreen(
                 ) {
                     items(items, key = { it.key() }) { item ->
                         when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(item.video) { onOpenVideo(item.video) }
+                            is TubeFeedItem.Video -> TubeVideoRow(item.video, onOpenChannel = onOpenChannel) { onOpenVideo(item.video) }
                             is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }

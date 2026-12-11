@@ -41,10 +41,14 @@ class TubeClientParseTest {
         assertEquals("1.2M views", first.viewCountText)
         assertEquals("2 days ago", first.publishedText)
         assertFalse(first.isLive)
+        // The channel avatar beside the title: largest thumbnail wins.
+        assertEquals("https://yt3.example/avatar-large.jpg", first.channelAvatarUrl)
 
         val live = (feed?.items?.get(1) as TubeFeedItem.Video).video
         assertTrue(live.isLive)
         assertNull(live.durationText)
+        // A row with no avatar renderer carries none — the row draws the initial.
+        assertNull(live.channelAvatarUrl)
         assertEquals("CONT_TOKEN_1", feed?.continuation)
     }
 
@@ -937,7 +941,12 @@ class TubeClientParseTest {
                 {"url":"https://i.ytimg.com/vi/abc123/mqdefault.jpg","width":320,"height":180}]},
               "lengthText":{"simpleText":"12:34"},
               "viewCountText":{"simpleText":"1.2M views"},
-              "publishedTimeText":{"simpleText":"2 days ago"}
+              "publishedTimeText":{"simpleText":"2 days ago"},
+              "channelThumbnailSupportedRenderers":{"channelThumbnailWithLinkRenderer":{
+                "thumbnail":{"thumbnails":[
+                  {"url":"https://yt3.example/avatar-small.jpg","width":68,"height":68},
+                  {"url":"https://yt3.example/avatar-large.jpg","width":136,"height":136}]},
+                "navigationEndpoint":{"browseEndpoint":{"browseId":"UCxxxx"}}}}
             }}}},
             {"richItemRenderer":{"content":{"videoRenderer":{
               "videoId":"live1","title":{"runs":[{"text":"Live now"}]},

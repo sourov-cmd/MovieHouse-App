@@ -468,7 +468,10 @@ fun TubeCategoriesScreen(
                     }
                     items(items, key = { it.key() }) { item ->
                         when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(item.video) {
+                            is TubeFeedItem.Video -> TubeVideoRow(
+                                item.video,
+                                onOpenChannel = { onOpenChannel(it.channelId, it.name) },
+                            ) {
                                 onOpenVideo(item.video.videoId, item.video.title)
                             }
                             is TubeFeedItem.Channel -> TubeChannelRow(item.channel) {

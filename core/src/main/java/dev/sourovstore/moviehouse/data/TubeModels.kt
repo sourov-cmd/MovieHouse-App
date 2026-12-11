@@ -19,6 +19,8 @@ data class TubeVideo(
     val publishedText: String?,
     val isLive: Boolean = false,
     val isShort: Boolean = false,
+    /** The channel's avatar, when the row's renderer carries one (home/search rows do). */
+    val channelAvatarUrl: String? = null,
 )
 
 data class TubeChannel(

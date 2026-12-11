@@ -1,5 +1,7 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import android.content.Intent
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +64,7 @@ import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhRed
+import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.launch
@@ -75,9 +84,12 @@ import kotlinx.coroutines.launch
  * Deliberately NOT here yet: Shorts rows still open the watch page — the
  * vertical reel lives on the Shorts tab (step 5, sixth screen); tapping a
  * Shorts row into the reel at that video is a later piece.
- * Channel avatars are not shown beside video titles: the feed rows carry no
- * avatar URL (only a channel id), and fetching one per video is a separate
- * call each — that enrichment lands with the channel screen.
+ * Each video row carries the channel avatar beside its title and a
+ * three-dot menu (Flow parity gap 1, 2026-12-11): the avatar URL comes
+ * from the row's own renderer ([TubeVideo.channelAvatarUrl] — no extra
+ * call per video; a row without one draws the channel's initial), and
+ * the menu holds only real actions — Save to playlist, Share, and View
+ * channel where the host can open one.
  *
  * A failed first load says so plainly with a Retry button; a feed that comes
  * back with no rows says so too. Nothing here pretends at content.
@@ -372,7 +384,7 @@ fun TubeHomeFeed(
                 ) {
                     items(displayed, key = { it.key() }) { item ->
                         when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(item.video) { onOpenVideo(item.video) }
+                            is TubeFeedItem.Video -> TubeVideoRow(item.video, onOpenChannel = onOpenChannel) { onOpenVideo(item.video) }
                             is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }
@@ -458,9 +470,26 @@ internal fun TubeFeedItem.key(): String = when (this) {
     is TubeFeedItem.Playlist -> "p:${playlist.playlistId}"
 }
 
-/** A video row: 16:9 thumbnail with its duration (or LIVE) badge, then title and meta. Shared with the search page. */
+/**
+ * A video row: 16:9 thumbnail with its duration (or LIVE) badge, then the
+ * channel avatar beside the title and meta, and a three-dot menu at the
+ * right (Flow parity gap 1, 2026-12-11). Shared with the search page.
+ * The menu holds only actions that really work from a row: Save to
+ * playlist (the watch page's own sheet), Share (the plain watch link),
+ * and View channel when the host passes [onOpenChannel] and the row
+ * carries a channel id. A row whose renderer brought no avatar draws
+ * the channel's initial — never a borrowed picture.
+ */
 @Composable
-internal fun TubeVideoRow(video: TubeVideo, onOpen: () -> Unit) {
+internal fun TubeVideoRow(
+    video: TubeVideo,
+    onOpenChannel: ((TubeChannel) -> Unit)? = null,
+    onOpen: () -> Unit,
+) {
+    var menuOpen by remember(video.videoId) { mutableStateOf(false) }
+    var saveOpen by remember(video.videoId) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val channelId = video.channelId?.takeIf { it.isNotBlank() }
     Column(
         Modifier
             .fillMaxWidth()
@@ -500,26 +529,138 @@ internal fun TubeVideoRow(video: TubeVideo, onOpen: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = video.title,
-            color = MhTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = listOfNotNull(
-                video.channelName.takeIf { it.isNotBlank() },
-                video.viewCountText,
-                video.publishedText,
-            ).joinToString(" • "),
-            color = MhTextSecondary,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            // The channel avatar; a tap opens the channel where the host
+            // can, and never opens the video underneath it.
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MhCard)
+                    .then(
+                        if (onOpenChannel != null && channelId != null) {
+                            Modifier.clickable {
+                                onOpenChannel(
+                                    TubeChannel(
+                                        channelId = channelId,
+                                        name = video.channelName,
+                                        thumbnailUrl = video.channelAvatarUrl,
+                                        subscriberText = null,
+                                        videoCountText = null,
+                                    ),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!video.channelAvatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = video.channelAvatarUrl,
+                        contentDescription = video.channelName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (video.channelName.isNotBlank()) {
+                    Text(
+                        text = video.channelName.trim().first().uppercase(),
+                        color = MhTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = video.title,
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = listOfNotNull(
+                        video.channelName.takeIf { it.isNotBlank() },
+                        video.viewCountText,
+                        video.publishedText,
+                    ).joinToString(" • "),
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "More options",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    modifier = Modifier.background(MhSurface),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Save to playlist", color = MhTextPrimary, fontSize = 14.sp) },
+                        onClick = {
+                            menuOpen = false
+                            saveOpen = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share", color = MhTextPrimary, fontSize = 14.sp) },
+                        onClick = {
+                            menuOpen = false
+                            val link = if (video.isShort) {
+                                "https://www.youtube.com/shorts/${video.videoId}"
+                            } else {
+                                "https://www.youtube.com/watch?v=${video.videoId}"
+                            }
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, link)
+                            }
+                            context.startActivity(Intent.createChooser(share, "Share video"))
+                        },
+                    )
+                    if (onOpenChannel != null && channelId != null) {
+                        DropdownMenuItem(
+                            text = { Text("View channel", color = MhTextPrimary, fontSize = 14.sp) },
+                            onClick = {
+                                menuOpen = false
+                                onOpenChannel(
+                                    TubeChannel(
+                                        channelId = channelId,
+                                        name = video.channelName,
+                                        thumbnailUrl = video.channelAvatarUrl,
+                                        subscriberText = null,
+                                        videoCountText = null,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (saveOpen) {
+        TubeSaveSheet(video = video, onDismiss = { saveOpen = false })
     }
 }
 
