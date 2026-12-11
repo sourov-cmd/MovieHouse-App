@@ -288,7 +288,9 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   # in the dump): if the watch page never opened or Back went elsewhere,
   # the tour is skipped and the old single Back to the door still runs, so
   # the rest of the walk is never stranded inside MH Tube.
-  if grep -q 'text="Subscriptions"' shots/01e0-mhtube-shell-return.xml 2>/dev/null; then
+  # The bar labels the tab "Subs" (Flow parity, 2026-12-11); Library beside
+  # it keeps the guard from matching a stray "Subs" in feed text.
+  if grep -q 'text="Subs"' shots/01e0-mhtube-shell-return.xml 2>/dev/null && grep -q 'text="Library"' shots/01e0-mhtube-shell-return.xml 2>/dev/null; then
     tap_bottom_text "Shorts" || true
     sleep 6
     shot 01e1-mhtube-shorts; dump 01e1-mhtube-shorts
@@ -305,7 +307,7 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
       adb shell input keyevent 4
       sleep 2
     fi
-    tap_bottom_text "Subscriptions" || true
+    tap_bottom_text "Subs" || true
     sleep 6
     shot 01e4-mhtube-subscriptions; dump 01e4-mhtube-subscriptions
     tap_bottom_text "Library" || true

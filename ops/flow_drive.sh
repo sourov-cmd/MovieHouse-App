@@ -110,7 +110,8 @@ adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
 sleep 3
-for tab in Shorts Music Subscriptions Library Home; do
+# Flow's bar labels the tab "Subs" (paired screenshot, 2026-12-11).
+for tab in Shorts Music Subs Library Home; do
   tap_text "$tab" || true
   sleep 6
   shot "15-flow-tab-$tab"; dump "15-flow-tab-$tab"

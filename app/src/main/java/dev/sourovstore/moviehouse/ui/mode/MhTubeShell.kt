@@ -75,7 +75,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * =============================================================================
  * The mode's own home scaffold: its own top bar (logo mark + "MH Tube", categories,
  * search, notifications, settings, mode switch) and its own bottom navigation in Flow's arrangement — Home,
- * Shorts, Music, Subscriptions, Library, in that order (Flow:
+ * Shorts, Music, Subscriptions (labelled "Subs", as Flow labels it), Library, in that order (Flow:
  * visibleFlowTabs, default order 0–4; Subscriptions and Library cannot be
  * hidden there). Settings can hide the Shorts and Music tabs and choose
  * whether labels always show, show on the picked tab only, or never show;
@@ -111,8 +111,17 @@ private fun TubeTab.label(): String = when (this) {
     TubeTab.HOME -> "Home"
     TubeTab.SHORTS -> "Shorts"
     TubeTab.MUSIC -> "Music"
-    TubeTab.SUBSCRIPTIONS -> "Subscriptions"
+    // Flow's bar says "Subs", not "Subscriptions" (paired screenshot,
+    // 2026-12-11). The full name stays where there is room for it: the
+    // screen-reader description below and the Settings prose.
+    TubeTab.SUBSCRIPTIONS -> "Subs"
     TubeTab.LIBRARY -> "Library"
+}
+
+/** What a screen reader calls the tab — the full name, never the short label. */
+private fun TubeTab.description(): String = when (this) {
+    TubeTab.SUBSCRIPTIONS -> "Subscriptions"
+    else -> label()
 }
 
 private fun TubeTab.emptyTitle(): String = when (this) {
@@ -450,7 +459,7 @@ private fun TubeTabIcon(tab: TubeTab, tint: Color, selected: Boolean, size: Dp) 
         TubeTab.SUBSCRIPTIONS -> if (selected) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions
         TubeTab.LIBRARY -> if (selected) Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary
     }
-    Icon(icon, contentDescription = tab.label(), tint = tint, modifier = Modifier.size(size))
+    Icon(icon, contentDescription = tab.description(), tint = tint, modifier = Modifier.size(size))
 }
 
 /**

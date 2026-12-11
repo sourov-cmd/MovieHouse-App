@@ -297,58 +297,34 @@ fun TubeHomeFeed(
             .fillMaxSize()
             .background(MhBg),
     ) {
-        // The filter chips, in Flow's arrangement; the picked one wears
-        // the Tube accent (the Categories pill shape).
+        // The filter chips, in Flow's arrangement and Flow's colours
+        // (paired screenshot, 2026-12-11): the picked chip is white with
+        // dark text, the rest dark grey with white text — never the red
+        // accent the first version wore.
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
         ) {
             items(TubeHomeChip.entries, key = { it.name }) { entry ->
-                val picked = activeTopic == null && chip == entry
-                Box(
-                    Modifier
-                        .padding(start = 12.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (picked) MhTubeAccent else MhCard)
-                        .clickable {
-                            chip = entry
-                            TubeHomeMemory.chip = entry
-                            topic = null
-                            TubeHomeMemory.topic = null
-                            chipPages = 0
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
+                TubeHomeChipPill(
+                    label = entry.label,
+                    picked = activeTopic == null && chip == entry,
                 ) {
-                    Text(
-                        text = entry.label,
-                        color = if (picked) Color.White else MhTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
-                    )
+                    chip = entry
+                    TubeHomeMemory.chip = entry
+                    topic = null
+                    TubeHomeMemory.topic = null
+                    chipPages = 0
                 }
             }
             items(pickedTopics, key = { "topic:" + it.name }) { entry ->
-                val picked = activeTopic == entry
-                Box(
-                    Modifier
-                        .padding(start = 12.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (picked) MhTubeAccent else MhCard)
-                        .clickable {
-                            topic = entry
-                            TubeHomeMemory.topic = entry
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
+                TubeHomeChipPill(
+                    label = entry.label,
+                    picked = activeTopic == entry,
                 ) {
-                    Text(
-                        text = entry.label,
-                        color = if (picked) Color.White else MhTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
-                    )
+                    topic = entry
+                    TubeHomeMemory.topic = entry
                 }
             }
             item { Spacer(Modifier.width(12.dp)) }
@@ -409,6 +385,31 @@ fun TubeHomeFeed(
                 }
             }
         }
+    }
+}
+
+/**
+ * One Home chip — filter or topic, one shape so the two can never drift
+ * apart. Picked is white with dark text, unpicked dark grey with white
+ * text, as Flow's Home row shows it (paired screenshot, 2026-12-11).
+ */
+@Composable
+private fun TubeHomeChipPill(label: String, picked: Boolean, onPick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(start = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (picked) Color.White else MhCard)
+            .clickable { onPick() }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (picked) MhBg else MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }
 
