@@ -595,6 +595,20 @@ class TubeClientParseTest {
         assertEquals("Album • 2024", album?.subtitle)
         assertEquals("https://example.com/album.jpg", album?.thumbnailUrl)
         assertEquals("ARTIST_TOKEN", page?.continuation)
+        // The similar-to shelf stands as its own section: the artist
+        // herself and the repeated top song are taken out, the rest
+        // keeps its kinds — and none of it joined the top songs/albums.
+        assertEquals(1, page?.similar?.size)
+        val fans = page?.similar?.get(0)
+        assertEquals("Fans might also like", fans?.title)
+        assertEquals(1, fans?.artists?.size)
+        assertEquals("UCartistB", fans?.artists?.get(0)?.channelId)
+        assertEquals("Artist B", fans?.artists?.get(0)?.name)
+        assertEquals(1, fans?.songs?.size)
+        assertEquals("bsong1", fans?.songs?.get(0)?.videoId)
+        assertEquals(1, fans?.playlists?.size)
+        assertEquals("PLsimilar1", fans?.playlists?.get(0)?.playlistId)
+        assertEquals(0, fans?.albums?.size)
     }
 
     @Test
@@ -611,6 +625,17 @@ class TubeClientParseTest {
         assertEquals("Hit One", page?.songs?.get(0)?.title)
         assertEquals("asong2", page?.songs?.get(1)?.videoId)
         assertEquals("ALBUM_TOKEN", page?.continuation)
+        // The similar-to shelf stands as its own section: this album
+        // itself is taken out, and its rows never joined the tracks.
+        assertEquals(1, page?.similar?.size)
+        val also = page?.similar?.get(0)
+        assertEquals("You might also like", also?.title)
+        assertEquals(1, also?.albums?.size)
+        assertEquals("MPREb_albumY", also?.albums?.get(0)?.browseId)
+        assertEquals("Album Y", also?.albums?.get(0)?.title)
+        assertEquals(1, also?.artists?.size)
+        assertEquals("UCartistB", also?.artists?.get(0)?.channelId)
+        assertEquals(0, also?.songs?.size)
     }
 
     @Test
@@ -1287,6 +1312,38 @@ class TubeClientParseTest {
                 }}
               ]
             }},
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Fans might also like"}]}}},
+              "contents":[
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/artistb.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Artist B"}]},
+                  "subtitle":{"runs":[{"text":"Artist"},{"text":" \u2022 "},{"text":"900K subscribers"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistB"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"Artist A"}]},
+                  "subtitle":{"runs":[{"text":"Artist"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"Hit One"}]},
+                  "subtitle":{"runs":[{"text":"Artist A"}]},
+                  "navigationEndpoint":{"watchEndpoint":{"videoId":"asong1"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"B Song"}]},
+                  "subtitle":{"runs":[{"text":"Artist B"}]},
+                  "navigationEndpoint":{"watchEndpoint":{"videoId":"bsong1"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"Similar Mix"}]},
+                  "subtitle":{"runs":[{"text":"Playlist"},{"text":" \u2022 "},{"text":"YouTube Music"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLsimilar1"}}
+                }}
+              ]
+            }},
             {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"ARTIST_TOKEN"}}}}
           ]}}}}
         ]}}}
@@ -1329,6 +1386,28 @@ class TubeClientParseTest {
                 }}
               ],
               "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"ALBUM_TOKEN"}}}}]
+            }},
+            {"musicCarouselShelfRenderer":{
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"You might also like"}]}}},
+              "contents":[
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/albumy.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Album Y"}]},
+                  "subtitle":{"runs":[{"text":"Album \u2022 2023"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumY"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"Album X"}]},
+                  "subtitle":{"runs":[{"text":"Album \u2022 2024"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"Artist B"}]},
+                  "subtitle":{"runs":[{"text":"Artist"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistB"}}
+                }}
+              ]
             }}
           ]}}}}
         ]}}}

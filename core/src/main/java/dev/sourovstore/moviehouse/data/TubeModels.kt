@@ -313,18 +313,26 @@ data class TubeMusicAlbumCard(
     val thumbnailUrl: String?,
 )
 
-/** An artist's page: the header, the top songs, the albums, and the token for more. */
+/**
+ * An artist's page: the header, the top songs, the albums, the token for
+ * more, and the similar-to shelves the answer itself published ("Fans
+ * might also like" and kin, under their own titles — empty when it
+ * published none; nothing is invented to fill them).
+ */
 data class TubeMusicArtistPage(
     val artist: TubeChannel,
     val songs: List<TubeSong>,
     val albums: List<TubeMusicAlbumCard>,
     val continuation: String?,
+    val similar: List<TubeMusicBrowseShelf> = emptyList(),
 )
 
 /**
  * An album's page: its title, the artist (name + browse id, so the header
  * opens the artist page), the subtitle line ("2024 • 12 songs"), the
- * poster, the songs in track order, and the token for more.
+ * poster, the songs in track order, the token for more, and the
+ * similar-to shelves the answer itself published ("You might also like"
+ * and kin, under their own titles — empty when it published none).
  */
 data class TubeMusicAlbumPage(
     val browseId: String,
@@ -335,6 +343,7 @@ data class TubeMusicAlbumPage(
     val thumbnailUrl: String?,
     val songs: List<TubeSong>,
     val continuation: String?,
+    val similar: List<TubeMusicBrowseShelf> = emptyList(),
 )
 
 /**
@@ -358,10 +367,11 @@ data class TubeMoodCategory(
 )
 
 /**
- * One shelf of a generic Music browse page (a mood's page): its title and
- * what stands in it, grouped by kind — songs play, albums and artists open
- * their pages, playlists open the playlist screen. A kind with nothing in
- * this shelf is an empty list, never a faked row.
+ * One shelf of a Music browse answer (a mood's page, an artist's or
+ * album's similar-to section): its title and what stands in it, grouped
+ * by kind — songs play, albums and artists open their pages, playlists
+ * open the playlist screen. A kind with nothing in this shelf is an
+ * empty list, never a faked row.
  */
 data class TubeMusicBrowseShelf(
     val title: String,

@@ -1912,11 +1912,122 @@ object TubeClient {
         )
     }
 
+    /** A Music shelf's own title, wherever that shelf shape keeps it. */
+    private fun musicShelfTitle(r: JsonObject): String =
+        r.obj("header")?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")?.text()
+            ?: r.obj("title")?.text()
+            ?: r.obj("header")?.obj("musicCardShelfHeaderBasicRenderer")?.obj("title")?.text()
+            ?: r.obj("header")?.obj("gridHeaderRenderer")?.obj("title")?.text()
+            ?: ""
+
+    /**
+     * Whether a shelf title is a similar-to heading ("Fans might also
+     * like", "You might also like", "Similar artists", "More like this",
+     * "Related…") — the request locale is English, so the words are too.
+     * Only a shelf the answer itself heads this way becomes a similar-to
+     * section; no section is invented from an ordinary shelf.
+     */
+    private fun isMusicSimilarTitle(title: String): Boolean {
+        val t = title.lowercase()
+        return "also like" in t || "similar" in t || "more like" in t || "related" in t
+    }
+
+    /**
+     * One Music shelf's rows classified by what their tap does, exactly
+     * as in [parseMusicBrowse]: a watch endpoint is a song, an MPREb_
+     * browse an album, a UC browse an artist, a VL… browse a playlist;
+     * anything else is skipped, never shown as something it is not. A
+     * shelf left with nothing showable is null, not a bare heading.
+     */
+    private fun classifyMusicShelf(title: String, items: JsonArray?): TubeMusicBrowseShelf? {
+        if (items == null) return null
+        val songs = mutableListOf<TubeSong>()
+        val albums = mutableListOf<TubeMusicAlbumCard>()
+        val artists = mutableListOf<TubeChannel>()
+        val playlists = mutableListOf<TubePlaylist>()
+        for (item in items) {
+            val song = parseMusicSong(item)
+            if (song != null) { songs += song; continue }
+            val album = parseMusicAlbumCard(item)
+            if (album != null) { albums += album; continue }
+            val playlist = parseMusicPlaylistCard(item)
+            if (playlist != null) { playlists += playlist; continue }
+            when (val row = parseMusicBrowseRow(item)) {
+                is TubeMusicAlbumCard -> albums += row
+                is TubeChannel -> artists += row
+                else -> Unit
+            }
+        }
+        if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()) {
+            return null
+        }
+        return TubeMusicBrowseShelf(
+            title = title,
+            songs = songs.distinctBy { it.videoId },
+            albums = albums.distinctBy { it.browseId },
+            artists = artists.distinctBy { it.channelId },
+            playlists = playlists.distinctBy { it.playlistId },
+        )
+    }
+
+    /**
+     * One section element as a similar-to shelf, when it is a shelf or
+     * grid the answer heads as similar-to ([isMusicSimilarTitle]);
+     * null for every ordinary shelf, so the caller keeps its own
+     * handling of those (top songs, albums, an album's tracks).
+     */
+    private fun musicSimilarShelf(o: JsonObject): TubeMusicBrowseShelf? {
+        val grid = o.obj("gridRenderer")
+        if (grid != null) {
+            val title = musicShelfTitle(grid)
+            return if (isMusicSimilarTitle(title)) {
+                classifyMusicShelf(title, grid.arr("items"))
+            } else {
+                null
+            }
+        }
+        val r = o.obj("musicCarouselShelfRenderer")
+            ?: o.obj("musicShelfRenderer")
+            ?: o.obj("musicCardShelfRenderer")
+            ?: return null
+        val title = musicShelfTitle(r)
+        return if (isMusicSimilarTitle(title)) {
+            classifyMusicShelf(title, r.arr("contents"))
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Similar-to shelves with what the page already shows taken out: a
+     * top song, an album from the Albums shelf, or the artist/album
+     * itself standing again under "also like" is a repeat, not a
+     * recommendation. A shelf left empty does not stand.
+     */
+    private fun pruneMusicSimilar(
+        similar: List<TubeMusicBrowseShelf>,
+        songIds: Set<String>,
+        albumIds: Set<String>,
+        artistIds: Set<String>,
+    ): List<TubeMusicBrowseShelf> = similar.map { shelf ->
+        shelf.copy(
+            songs = shelf.songs.filterNot { it.videoId in songIds },
+            albums = shelf.albums.filterNot { it.browseId in albumIds },
+            artists = shelf.artists.filterNot { it.channelId in artistIds },
+        )
+    }.filter {
+        it.songs.isNotEmpty() || it.albums.isNotEmpty() ||
+            it.artists.isNotEmpty() || it.playlists.isNotEmpty()
+    }
+
     /**
      * An artist browse answer: the header (musicImmersiveHeaderRenderer,
      * at the root or in the section list — title, poster, subscriber line
      * best effort), then the shelves — every song row and every album card
      * in them, de-duplicated — plus the section list's continuation token.
+     * A shelf the answer heads as similar-to ("Fans might also like")
+     * stands as its own section instead of flattening into the top songs
+     * or albums, with repeats of what the page already shows taken out.
      * Null when the answer carries no section list and no header at all.
      * The answer carries no artist id of its own, so the requested id is
      * the page's id.
@@ -1927,6 +2038,7 @@ object TubeClient {
             ?: root.obj("header")?.obj("musicVisualHeaderRenderer")
         val songs = mutableListOf<TubeSong>()
         val albums = mutableListOf<TubeMusicAlbumCard>()
+        val similar = mutableListOf<TubeMusicBrowseShelf>()
         var token: String? = null
         if (sections != null) {
             for (el in sections) {
@@ -1940,12 +2052,19 @@ object TubeClient {
                         }
                     }
                     o.containsKey("musicCarouselShelfRenderer") ||
-                        o.containsKey("musicShelfRenderer") -> {
-                        val r = o.obj("musicCarouselShelfRenderer")
-                            ?: o.obj("musicShelfRenderer") ?: continue
-                        r.arr("contents")?.forEach { item ->
-                            parseMusicSong(item)?.let { songs += it }
-                            parseMusicAlbumCard(item)?.let { albums += it }
+                        o.containsKey("musicShelfRenderer") ||
+                        o.containsKey("musicCardShelfRenderer") ||
+                        o.containsKey("gridRenderer") -> {
+                        val sim = musicSimilarShelf(o)
+                        if (sim != null) {
+                            similar += sim
+                        } else {
+                            val r = o.obj("musicCarouselShelfRenderer")
+                                ?: o.obj("musicShelfRenderer")
+                            r?.arr("contents")?.forEach { item ->
+                                parseMusicSong(item)?.let { songs += it }
+                                parseMusicAlbumCard(item)?.let { albums += it }
+                            }
                         }
                     }
                     o.containsKey("continuationItemRenderer") -> {
@@ -1957,7 +2076,9 @@ object TubeClient {
                 }
             }
         }
-        if (header == null && songs.isEmpty() && albums.isEmpty()) return null
+        if (header == null && songs.isEmpty() && albums.isEmpty() && similar.isEmpty()) {
+            return null
+        }
         val h = header
         val artist = TubeChannel(
             channelId = browseId,
@@ -1974,6 +2095,12 @@ object TubeClient {
             songs = songs.distinctBy { it.videoId },
             albums = albums.distinctBy { it.browseId },
             continuation = token,
+            similar = pruneMusicSimilar(
+                similar = similar,
+                songIds = songs.map { it.videoId }.toSet(),
+                albumIds = albums.map { it.browseId }.toSet(),
+                artistIds = setOf(browseId),
+            ),
         )
     }
 
@@ -1981,14 +2108,19 @@ object TubeClient {
      * An album browse answer: the detail header (musicDetailHeaderRenderer
      * — title, the artist as the subtitle's first run, year / song count
      * after it, poster), then the shelf of songs in track order, plus the
-     * shelf's (or the section list's) continuation token. Null when the
-     * answer carries no header and no songs. The answer carries no album
-     * id of its own, so the requested id is the page's id.
+     * shelf's (or the section list's) continuation token. A shelf the
+     * answer heads as similar-to ("You might also like") stands as its
+     * own section instead of joining the track list, with repeats of the
+     * tracks and of this album itself taken out; its continuations are
+     * not the track list's token and are never taken as one. Null when
+     * the answer carries no header and no songs. The answer carries no
+     * album id of its own, so the requested id is the page's id.
      */
     fun parseMusicAlbum(root: JsonObject, browseId: String): TubeMusicAlbumPage? {
         val sections = musicSections(root)
         var header = root.obj("header")?.obj("musicDetailHeaderRenderer")
         val songs = mutableListOf<TubeSong>()
+        val similar = mutableListOf<TubeMusicBrowseShelf>()
         var token: String? = null
         if (sections != null) {
             for (el in sections) {
@@ -1997,16 +2129,26 @@ object TubeClient {
                     o.containsKey("musicDetailHeaderRenderer") -> {
                         if (header == null) header = o.obj("musicDetailHeaderRenderer")
                     }
-                    o.containsKey("musicShelfRenderer") -> {
-                        val shelf = o.obj("musicShelfRenderer") ?: continue
-                        shelf.arr("contents")?.forEach { item ->
-                            parseMusicSong(item)?.let { songs += it }
-                        }
-                        if (token == null) token = shelf.arr("continuations")
-                            ?.firstNotNullOfOrNull { c ->
-                                (c as? JsonObject)?.obj("continuationItemRenderer")
-                                    ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                    o.containsKey("musicShelfRenderer") ||
+                        o.containsKey("musicCarouselShelfRenderer") ||
+                        o.containsKey("musicCardShelfRenderer") ||
+                        o.containsKey("gridRenderer") -> {
+                        val sim = musicSimilarShelf(o)
+                        if (sim != null) {
+                            similar += sim
+                        } else {
+                            val shelf = o.obj("musicShelfRenderer")
+                            if (shelf != null) {
+                                shelf.arr("contents")?.forEach { item ->
+                                    parseMusicSong(item)?.let { songs += it }
+                                }
+                                if (token == null) token = shelf.arr("continuations")
+                                    ?.firstNotNullOfOrNull { c ->
+                                        (c as? JsonObject)?.obj("continuationItemRenderer")
+                                            ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                                    }
                             }
+                        }
                     }
                     o.containsKey("continuationItemRenderer") -> {
                         if (token == null) token = o.obj("continuationItemRenderer")
@@ -2016,7 +2158,7 @@ object TubeClient {
             }
         }
         val h = header
-        if (h == null && songs.isEmpty()) return null
+        if (h == null && songs.isEmpty() && similar.isEmpty()) return null
         val subtitleRuns = h?.obj("subtitle")?.arr("runs")
             ?.mapNotNull { it as? JsonObject }.orEmpty()
         val subtitleTexts = subtitleRuns.mapNotNull { it.str("text") }
@@ -2031,6 +2173,12 @@ object TubeClient {
                 ?.obj("thumbnail")?.bestThumb(),
             songs = songs.distinctBy { it.videoId },
             continuation = token,
+            similar = pruneMusicSimilar(
+                similar = similar,
+                songIds = songs.map { it.videoId }.toSet(),
+                albumIds = setOf(browseId),
+                artistIds = emptySet(),
+            ),
         )
     }
 
@@ -2128,34 +2276,7 @@ object TubeClient {
         var token: String? = null
 
         fun shelfOf(title: String, items: JsonArray?) {
-            if (items == null) return
-            val songs = mutableListOf<TubeSong>()
-            val albums = mutableListOf<TubeMusicAlbumCard>()
-            val artists = mutableListOf<TubeChannel>()
-            val playlists = mutableListOf<TubePlaylist>()
-            for (item in items) {
-                val song = parseMusicSong(item)
-                if (song != null) { songs += song; continue }
-                val album = parseMusicAlbumCard(item)
-                if (album != null) { albums += album; continue }
-                val playlist = parseMusicPlaylistCard(item)
-                if (playlist != null) { playlists += playlist; continue }
-                when (val row = parseMusicBrowseRow(item)) {
-                    is TubeMusicAlbumCard -> albums += row
-                    is TubeChannel -> artists += row
-                    else -> Unit
-                }
-            }
-            if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()) {
-                return
-            }
-            shelves += TubeMusicBrowseShelf(
-                title = title,
-                songs = songs.distinctBy { it.videoId },
-                albums = albums.distinctBy { it.browseId },
-                artists = artists.distinctBy { it.channelId },
-                playlists = playlists.distinctBy { it.playlistId },
-            )
+            classifyMusicShelf(title, items)?.let { shelves += it }
         }
 
         fun tokenOf(r: JsonObject?) {
@@ -2173,8 +2294,7 @@ object TubeClient {
                     o.containsKey("gridRenderer") -> {
                         val grid = o.obj("gridRenderer")
                         shelfOf(
-                            grid?.obj("header")?.obj("gridHeaderRenderer")
-                                ?.obj("title")?.text() ?: "",
+                            grid?.let { musicShelfTitle(it) } ?: "",
                             grid?.arr("items"),
                         )
                     }
@@ -2184,12 +2304,7 @@ object TubeClient {
                         val shelf = o.obj("musicCarouselShelfRenderer")
                             ?: o.obj("musicShelfRenderer")
                             ?: o.obj("musicCardShelfRenderer")
-                        val shelfTitle = shelf?.obj("header")
-                            ?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")?.text()
-                            ?: shelf?.obj("title")?.text()
-                            ?: shelf?.obj("header")?.obj("musicCardShelfHeaderBasicRenderer")
-                                ?.obj("title")?.text()
-                            ?: ""
+                        val shelfTitle = shelf?.let { musicShelfTitle(it) } ?: ""
                         shelfOf(shelfTitle, shelf?.arr("contents"))
                         tokenOf(shelf)
                     }

@@ -1281,30 +1281,37 @@ class MainActivity : FragmentActivity() {
 
                     // MH TUBE MUSIC ARTIST (owner, 2026-12-10 — queue step 5,
                     // see ui.mode.MhTubeMusicArtist): header + Top songs +
-                    // Albums as WEB_REMIX, opened from an artist name in a
-                    // song row (Music tab, album page). An album card pushes
-                    // the album page on top; Back returns to where the
+                    // Albums + the answer's similar-to shelves as WEB_REMIX,
+                    // opened from an artist name in a song row (Music tab,
+                    // album page). An album, similar artist or playlist
+                    // pushes its page on top; Back returns to where the
                     // artist was opened from.
                     is Screen.MhTubeMusicArtist -> TubeMusicArtistScreen(
                         browseId = cur.browseId,
                         nameHint = cur.name,
                         topInset = topInset,
                         onBack = { pop() },
+                        onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                     )
 
                     // MH TUBE MUSIC ALBUM (owner, 2026-12-10 — queue step 5,
                     // see ui.mode.MhTubeMusicArtist): header + the songs in
-                    // track order as WEB_REMIX, opened from an album name in
-                    // a song row or an album card on an artist page. The
-                    // artist name pushes the artist page on top; Back
-                    // returns to where the album was opened from.
+                    // track order + the answer's similar-to shelves as
+                    // WEB_REMIX, opened from an album name in a song row or
+                    // an album card on an artist page. The artist name (or
+                    // a similar album, artist or playlist) pushes its page
+                    // on top; Back returns to where the album was opened
+                    // from.
                     is Screen.MhTubeMusicAlbum -> TubeMusicAlbumScreen(
                         browseId = cur.browseId,
                         titleHint = cur.title,
                         topInset = topInset,
                         onBack = { pop() },
                         onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
+                        onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                     )
 
                     // MH TUBE MOODS & GENRES (2026-12-12 — Music PART

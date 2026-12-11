@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,6 +50,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
+import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -63,7 +65,10 @@ import kotlinx.coroutines.launch
  * The rest of the feature map's Music part, on the step-4 client as
  * WEB_REMIX: an artist's page ([TubeMusicArtistScreen] — header, Top songs,
  * Albums) and an album's page ([TubeMusicAlbumScreen] — header, the songs
- * in track order). They open from the artist and album names in a song row
+ * in track order), each followed by the similar-to shelves its own answer
+ * published ("Fans might also like" / "You might also like", under their
+ * own titles; none is invented when the answer sent none). They open from
+ * the artist and album names in a song row
  * ([TubeMusicSongRow]), when the row carries their browse ids — a name
  * with no id is just text and opens nothing.
  *
@@ -119,7 +124,9 @@ fun TubeMusicArtistScreen(
     nameHint: String = "",
     topInset: Dp,
     onBack: () -> Unit,
+    onOpenArtist: (browseId: String, name: String) -> Unit,
     onOpenAlbum: (browseId: String, title: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
 ) {
     val restored = TubeMusicArtistMemory.browseId == browseId
     var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.page else null) }
@@ -323,7 +330,23 @@ fun TubeMusicArtistScreen(
                             Spacer(Modifier.height(8.dp))
                         }
                     }
-                    if (songs.isEmpty() && albums.isEmpty()) {
+                    tubeMusicSimilarShelves(
+                        shelves = page?.similar.orEmpty(),
+                        currentSongId = currentSong?.videoId,
+                        isPlaying = isPlaying,
+                        onSong = { song, shelfSongs ->
+                            if (currentSong?.videoId == song.videoId) {
+                                audioControl.togglePlay?.invoke()
+                            } else {
+                                queueSongs = shelfSongs
+                                currentSong = song
+                            }
+                        },
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenPlaylist = onOpenPlaylist,
+                    )
+                    if (songs.isEmpty() && albums.isEmpty() && page?.similar.isNullOrEmpty()) {
                         item {
                             Text(
                                 text = "No songs or albums found for this artist",
@@ -468,6 +491,8 @@ fun TubeMusicAlbumScreen(
     topInset: Dp,
     onBack: () -> Unit,
     onOpenArtist: (browseId: String, name: String) -> Unit,
+    onOpenAlbum: (browseId: String, title: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
 ) {
     val restored = TubeMusicAlbumMemory.browseId == browseId
     var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicAlbumMemory.page else null) }
@@ -682,6 +707,22 @@ fun TubeMusicAlbumScreen(
                                 )
                             }
                         }
+                        tubeMusicSimilarShelves(
+                            shelves = albumPage.similar,
+                            currentSongId = currentSong?.videoId,
+                            isPlaying = isPlaying,
+                            onSong = { song, shelfSongs ->
+                                if (currentSong?.videoId == song.videoId) {
+                                    audioControl.togglePlay?.invoke()
+                                } else {
+                                    queueSongs = shelfSongs
+                                    currentSong = song
+                                }
+                            },
+                            onOpenArtist = onOpenArtist,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenPlaylist = onOpenPlaylist,
+                        )
                         if (continuation != null) {
                             item {
                                 Box(
@@ -730,6 +771,67 @@ fun TubeMusicAlbumScreen(
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
         )
+    }
+}
+
+/**
+ * The similar-to shelves an artist or album answer published, under
+ * their own titles, in the mood browse page's row shapes: songs play
+ * (the shelf is the queue), artists and albums and playlists open
+ * their pages. Nothing stands when the answer published no such
+ * shelf — the caller passes the page's own list, never a stand-in.
+ */
+private fun LazyListScope.tubeMusicSimilarShelves(
+    shelves: List<TubeMusicBrowseShelf>,
+    currentSongId: String?,
+    isPlaying: Boolean,
+    onSong: (song: TubeSong, shelfSongs: List<TubeSong>) -> Unit,
+    onOpenArtist: (browseId: String, name: String) -> Unit,
+    onOpenAlbum: (browseId: String, title: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+) {
+    shelves.forEachIndexed { shelfIndex, shelf ->
+        if (shelf.title.isNotBlank()) {
+            item(key = "similar:$shelfIndex:" + shelf.title) {
+                TubeMusicSectionTitle(shelf.title)
+            }
+        }
+        items(shelf.songs, key = { "similar:$shelfIndex:song:" + it.videoId }) { song ->
+            TubeMusicSongRow(
+                song = song,
+                playing = currentSongId == song.videoId && isPlaying,
+                onOpen = { onSong(song, shelf.songs) },
+                onOpenArtist = { id -> onOpenArtist(id, song.artist) },
+                onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+            )
+        }
+        items(shelf.albums, key = { "similar:$shelfIndex:album:" + it.browseId }) { album ->
+            TubeMusicBrowseRow(
+                title = album.title,
+                subtitle = album.subtitle,
+                thumbnailUrl = album.thumbnailUrl,
+                round = false,
+                onOpen = { onOpenAlbum(album.browseId, album.title) },
+            )
+        }
+        items(shelf.artists, key = { "similar:$shelfIndex:artist:" + it.channelId }) { artist ->
+            TubeMusicBrowseRow(
+                title = artist.name,
+                subtitle = artist.subscriberText ?: "",
+                thumbnailUrl = artist.thumbnailUrl,
+                round = true,
+                onOpen = { onOpenArtist(artist.channelId, artist.name) },
+            )
+        }
+        items(shelf.playlists, key = { "similar:$shelfIndex:playlist:" + it.playlistId }) { playlist ->
+            TubeMusicBrowseRow(
+                title = playlist.title,
+                subtitle = playlist.channelName,
+                thumbnailUrl = playlist.thumbnailUrl,
+                round = false,
+                onOpen = { onOpenPlaylist(playlist.playlistId, playlist.title) },
+            )
+        }
     }
 }
 
