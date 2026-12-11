@@ -139,7 +139,7 @@ fun TubeSettingsScreen(
                     confirming = null
                 }
             }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MhTextPrimary, modifier = Modifier.size(24.dp))
             }
             Text(
                 text = page.title,

@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -237,11 +239,14 @@ fun MhTubeShellScreen(
             Spacer(Modifier.weight(1f))
             // The grid opens the Categories screen (queue step 5, thirteenth
             // screen): YouTube's Explore destinations, in Flow's arrangement.
-            IconButton(onClick = onOpenCategories) {
+            IconButton(
+                onClick = onOpenCategories,
+                modifier = Modifier.semantics { contentDescription = "Categories" },
+            ) {
                 TubeIconCategories(22.dp, MhTextPrimary)
             }
             IconButton(onClick = { searchOpen = true }) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             // The bell opens Notifications (queue step 5, fifteenth screen):
             // new uploads from the followed channels, grouped by channel.
@@ -250,7 +255,7 @@ fun MhTubeShellScreen(
             // ever the uploads found since the viewer last looked.
             Box {
                 IconButton(onClick = onOpenNotifications) {
-                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
                 }
                 val unread = TubeNotificationStore.unreadCount
                 if (unread > 0) {
@@ -276,9 +281,12 @@ fun MhTubeShellScreen(
             // The gear opens the mode's own settings (queue step 5,
             // settings screen); the switch steps out to the picker.
             IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Filled.Settings, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
-            IconButton(onClick = onSwitchMode) {
+            IconButton(
+                onClick = onSwitchMode,
+                modifier = Modifier.semantics { contentDescription = "Switch mode" },
+            ) {
                 TubeIconSwitch(22.dp, MhTextPrimary)
             }
         }
@@ -442,7 +450,7 @@ private fun TubeTabIcon(tab: TubeTab, tint: Color, selected: Boolean, size: Dp) 
         TubeTab.SUBSCRIPTIONS -> if (selected) Icons.Filled.Subscriptions else Icons.Outlined.Subscriptions
         TubeTab.LIBRARY -> if (selected) Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary
     }
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    Icon(icon, contentDescription = tab.label(), tint = tint, modifier = Modifier.size(size))
 }
 
 /**

@@ -94,6 +94,47 @@ PY
   return 0
 }
 
+
+# Tap the LOWEST node whose text or content-desc is exactly $1. The bottom
+# navigation's labels repeat words the feed also carries ("Shorts" is a Home
+# chip as well as a tab), and tap_text keeps the first exact match - the
+# chip, near the top. The tab is the lowest exact match on screen.
+tap_bottom_text() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PYEOF'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+want = sys.argv[1].lower()
+best = None
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    t = re.search(r'text="([^"]*)"', tag)
+    d = re.search(r'content-desc="([^"]*)"', tag)
+    labels = [(t.group(1) if t else ''), (d.group(1) if d else '')]
+    if want not in [x.strip().lower() for x in labels]:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    x1, y1, x2, y2 = map(int, b.groups())
+    if best is None or y1 > best[2]:
+        best = ((x1 + x2) // 2, (y1 + y2) // 2, y1)
+if best:
+    print(best[0], best[1])
+    sys.exit(0)
+sys.exit(1)
+PYEOF
+) || return 1
+  echo "tap_bottom_text '$1' -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
 # Tap the centre of the first editable (text field) node on screen.
 tap_editable() {
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
@@ -233,10 +274,68 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   shot 01d5-mhtube-fullscreen-controls; dump 01d5-mhtube-fullscreen-controls
   sleep 6
   shot 01d6-mhtube-fullscreen-clean; dump 01d6-mhtube-fullscreen-clean
+  # Back out of fullscreen, then off the watch page onto the shell.
   adb shell input keyevent 4
   sleep 2
   adb shell input keyevent 4
-  sleep 2
+  sleep 3
+  shot 01e0-mhtube-shell-return; dump 01e0-mhtube-shell-return
+  # Night-screens tour (2026-12-11): the tabs and pages built after the
+  # last screenshot proof - Shorts, Music, Recognize music (entry only;
+  # listening itself is never tapped, so no microphone permission sheet),
+  # Subscriptions, Library, back Home, then Settings and its Playback
+  # sub-page. Guarded on the shell actually being in front (its tab labels
+  # in the dump): if the watch page never opened or Back went elsewhere,
+  # the tour is skipped and the old single Back to the door still runs, so
+  # the rest of the walk is never stranded inside MH Tube.
+  if grep -q 'text="Subscriptions"' shots/01e0-mhtube-shell-return.xml 2>/dev/null; then
+    tap_bottom_text "Shorts" || true
+    sleep 6
+    shot 01e1-mhtube-shorts; dump 01e1-mhtube-shorts
+    tap_bottom_text "Music" || true
+    sleep 8
+    shot 01e2-mhtube-music; dump 01e2-mhtube-music
+    tap_text "Recognize music" || true
+    sleep 3
+    shot 01e3-mhtube-recognition; dump 01e3-mhtube-recognition
+    # Back only if recognition really opened ("Tap to listen" is its own
+    # line): if the mic tap missed we are still on the Music tab, where a
+    # Back would throw the tour to the Home tab for no reason.
+    if grep -q 'text="Tap to listen"' shots/01e3-mhtube-recognition.xml 2>/dev/null; then
+      adb shell input keyevent 4
+      sleep 2
+    fi
+    tap_bottom_text "Subscriptions" || true
+    sleep 6
+    shot 01e4-mhtube-subscriptions; dump 01e4-mhtube-subscriptions
+    tap_bottom_text "Library" || true
+    sleep 4
+    shot 01e5-mhtube-library; dump 01e5-mhtube-library
+    tap_bottom_text "Home" || true
+    sleep 4
+    shot 01e6-mhtube-home-again; dump 01e6-mhtube-home-again
+    tap_text "Settings" || true
+    sleep 3
+    shot 01e7-mhtube-settings; dump 01e7-mhtube-settings
+    # "Playback", not "Playback & quality": the dump escapes & as &amp;,
+    # so the full label can never match (the row is the only Playback
+    # text on the settings index).
+    tap_text "Playback" || true
+    sleep 2
+    shot 01e8-mhtube-settings-playback; dump 01e8-mhtube-settings-playback
+    # Back exactly as many times as pages really opened - an extra Back
+    # on the Home tab steps out to the door early and the final Back
+    # below would leave the door instead of returning to it.
+    if grep -q 'text="Video quality"' shots/01e8-mhtube-settings-playback.xml 2>/dev/null; then
+      adb shell input keyevent 4
+      sleep 2
+      adb shell input keyevent 4
+      sleep 2
+    elif grep -q 'text="Your topics"' shots/01e7-mhtube-settings.xml 2>/dev/null; then
+      adb shell input keyevent 4
+      sleep 2
+    fi
+  fi
   adb shell input keyevent 4
   sleep 2
   shot 01e-door-return; dump 01e-door-return

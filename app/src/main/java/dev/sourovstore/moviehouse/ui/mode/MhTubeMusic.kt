@@ -175,7 +175,7 @@ fun TubeMusicScreen(
             IconButton(onClick = onOpenRecognition) {
                 Icon(
                     Icons.Filled.Mic,
-                    contentDescription = null,
+                    contentDescription = "Recognize music",
                     tint = MhTextPrimary,
                     modifier = Modifier.size(22.dp),
                 )
