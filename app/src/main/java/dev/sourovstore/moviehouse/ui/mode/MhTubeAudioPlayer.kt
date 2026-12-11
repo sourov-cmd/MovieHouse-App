@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLyricLine
 import dev.sourovstore.moviehouse.data.TubeLyrics
 import dev.sourovstore.moviehouse.data.TubeMusicQueue
+import dev.sourovstore.moviehouse.data.TubeMusicRadio
 import dev.sourovstore.moviehouse.data.TubeRepeatMode
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
@@ -73,6 +75,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The handle a host holds to its mini player's play/pause: the player
@@ -118,6 +121,18 @@ class TubeAudioControl {
  * track ([TubeClient.lyrics] — no track, no lyrics, said plainly), and
  * the queue list itself. The Music tab now uses this same player, so
  * there is one music player, not two.
+ *
+ * Radio (start radio / autoplay similar): the full player's Start radio
+ * asks YouTube Music for the similar songs behind the playing song
+ * ([TubeClient.musicRadio]) and the queue becomes that radio — seed
+ * current, similar songs behind it, the next page fetched as the queue
+ * runs low, so a song ending keeps playing similar songs instead of
+ * stopping at the tapped list's end. Stopping the radio returns to the
+ * host's list at whatever song is playing; tapping a song outside the
+ * radio (a host row) ends the radio the same way. Starting a radio
+ * turns shuffle off: the radio's own order is the point. A radio that
+ * cannot start, or a page that cannot load, says so in the full player
+ * and never pretends the tapped list was a radio.
  */
 @Composable
 fun TubeAudioMiniPlayer(
@@ -142,6 +157,14 @@ fun TubeAudioMiniPlayer(
     var shuffledSongs by remember { mutableStateOf<List<TubeSong>?>(null) }
     var lyricLines by remember { mutableStateOf<List<TubeLyricLine>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(false) }
+    // Radio state: on only once a page has actually landed, so the queue
+    // below never swaps to an empty promise while the fetch runs.
+    var radioOn by remember { mutableStateOf(false) }
+    var radioSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
+    var radioContinuation by remember { mutableStateOf<String?>(null) }
+    var radioLoading by remember { mutableStateOf(false) }
+    var radioFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // The queue the current song sits in: the host's list, or itself
     // alone. With shuffle on it is that list's shuffled order (playing
@@ -149,11 +172,17 @@ fun TubeAudioMiniPlayer(
     // tapped while shuffle stays on owes a fresh shuffle, made by the
     // effect below — until it lands, the host's own order shows, never a
     // stale shuffle of some other shelf.
-    val effectiveSongs = if (shuffle) {
+    val effectiveSongs = if (radioOn && radioSongs.isNotEmpty()) {
+        radioSongs
+    } else if (shuffle) {
         shuffledSongs?.takeIf { TubeMusicQueue.sameSongs(it, queueSongs) } ?: queueSongs
     } else {
         queueSongs
     }
+    // A radio page still to fetch is a Next waiting to happen, even at
+    // the last loaded song — the mini bar, the full player and the
+    // background session all offer it on this.
+    val radioHasMore = radioOn && radioContinuation != null
     val queue = song?.let { TubeMusicQueue.of(effectiveSongs, it) }
     LaunchedEffect(shuffle, queueSongs, song?.videoId) {
         val s = song
@@ -201,15 +230,121 @@ fun TubeAudioMiniPlayer(
     val queueRef = rememberUpdatedState(queue)
     val repeatRef = rememberUpdatedState(repeat)
     val onSongChangeRef = rememberUpdatedState(onSongChange)
+    // The player's ended-callback and the background session captured
+    // advance() when the bar was built, so radio state is read through
+    // refs here, never the captured composition's values.
+    val radioOnRef = rememberUpdatedState(radioOn)
+    val radioSongsRef = rememberUpdatedState(radioSongs)
+    val radioContinuationRef = rememberUpdatedState(radioContinuation)
+    val radioLoadingRef = rememberUpdatedState(radioLoading)
+
+    fun stopRadio() {
+        radioOn = false
+        radioSongs = emptyList()
+        radioContinuation = null
+        radioFailed = false
+    }
+
+    // The next radio page, appended behind what stands. With
+    // [advanceFromId] the walk continues into the first appended song
+    // (the queue had run out); without it this is the prefetch that
+    // keeps autoplay similar ahead of the network. One fetch at a
+    // time; a page that cannot load is said plainly and not retried
+    // by the prefetch — a manual Next may try again.
+    fun fetchRadioMore(advanceFromId: String?) {
+        val token = radioContinuationRef.value ?: return
+        if (radioLoadingRef.value || !radioOnRef.value) return
+        val existing = radioSongsRef.value
+        radioLoading = true
+        scope.launch {
+            val page = TubeClient.musicRadio(advanceFromId ?: existing.lastOrNull()?.videoId.orEmpty(), token)
+            radioLoading = false
+            if (!radioOnRef.value) return@launch
+            if (page == null) {
+                radioFailed = true
+                return@launch
+            }
+            val merged = TubeMusicRadio.append(existing, page.songs)
+            radioSongs = merged
+            // A page of repeats only is the radio running dry for this
+            // queue: following its token would fetch page after page of
+            // songs already standing.
+            radioContinuation = if (merged.size > existing.size) page.continuation else null
+            radioFailed = false
+            if (advanceFromId != null && songRef.value?.videoId == advanceFromId) {
+                val at = merged.indexOfFirst { it.videoId == advanceFromId }
+                merged.getOrNull(at + 1)?.let { onSongChangeRef.value(it) }
+            }
+        }
+    }
+
+    // Start radio from [seed], or stop the running one. The fetch runs
+    // behind the playing song; only a page with a song beyond the seed
+    // turns the radio on. A song change during the fetch discards it —
+    // the radio was asked for a song no longer playing.
+    fun toggleRadio(seed: TubeSong) {
+        if (radioOn) {
+            stopRadio()
+            return
+        }
+        if (radioLoading) return
+        radioLoading = true
+        radioFailed = false
+        scope.launch {
+            val page = TubeClient.musicRadio(seed.videoId)
+            radioLoading = false
+            if (songRef.value?.videoId != seed.videoId) return@launch
+            val songs = page?.let { TubeMusicRadio.start(seed, it.songs) }
+            if (page == null || songs == null || songs.size < 2) {
+                radioFailed = true
+                return@launch
+            }
+            radioSongs = songs
+            radioContinuation = page.continuation
+            radioOn = true
+            shuffle = false
+            shuffledSongs = null
+        }
+    }
+
     fun advance(auto: Boolean) {
         val q = queueRef.value ?: return
-        val next = q.next(repeatRef.value, auto) ?: return
+        val next = q.next(repeatRef.value, auto)
+        if (next == null) {
+            // The loaded queue is out: a running radio fetches its next
+            // page and walks into it, instead of stopping.
+            if (radioOnRef.value && radioContinuationRef.value != null) {
+                q.current?.videoId?.let { fetchRadioMore(it) }
+            }
+            return
+        }
         val target = next.current ?: return
         if (next.index == q.index) {
             player.seekTo(0)
             player.play()
         } else {
             onSongChangeRef.value(target)
+        }
+    }
+
+    // Prefetch the next radio page as the queue runs low, and end the
+    // radio when a song outside it is tapped in the host's rows — that
+    // tap is the viewer's later word, like the Shorts hides.
+    LaunchedEffect(radioOn, radioContinuation, radioFailed, queue?.index, queue?.songs?.size) {
+        if (radioOn && radioContinuation != null && !radioFailed &&
+            TubeMusicRadio.needsMore(queue)
+        ) {
+            fetchRadioMore(null)
+        }
+    }
+    // A failed page gets one fresh try per song, not a retry loop.
+    LaunchedEffect(song?.videoId) {
+        radioFailed = false
+    }
+    LaunchedEffect(song?.videoId, radioOn, radioSongs) {
+        val current = song
+        if (radioOn && current != null && radioSongs.none { it.videoId == current.videoId }) {
+            stopRadio()
         }
     }
     fun goPrevious() {
@@ -321,13 +456,13 @@ fun TubeAudioMiniPlayer(
     // song's load cannot skip past it. With the switch off nothing here
     // starts a service; PauseWhenAway then pauses on leaving the app.
     LaunchedEffect(
-        loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat,
+        loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat, radioHasMore,
         lyricLines, lyricsLoading,
     ) {
         val ls = loadedSong ?: return@LaunchedEffect
         val walk = tubeMusicSessionWalk(
             loadedIsCurrent = ls.videoId == song?.videoId,
-            hasNext = queue?.hasNext == true,
+            hasNext = queue?.hasNext == true || radioHasMore,
             repeatAll = repeat == TubeRepeatMode.ALL,
         )
         TubeBackgroundPlay.register(
@@ -434,7 +569,7 @@ fun TubeAudioMiniPlayer(
                     modifier = Modifier.size(28.dp),
                 )
             }
-            if (queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL)) {
+            if (queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL || radioHasMore)) {
                         IconButton(onClick = { advance(auto = false) }) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
@@ -448,6 +583,7 @@ fun TubeAudioMiniPlayer(
                         player.stop()
                         TubeBackgroundPlay.unregister(context, player)
                         fullOpen = false
+                        stopRadio()
                         onClose()
                     }) {
                 Icon(
@@ -473,6 +609,12 @@ fun TubeAudioMiniPlayer(
             shuffle = shuffle,
             lyricLines = lyricLines,
             lyricsLoading = lyricsLoading,
+            radioOn = radioOn,
+            radioLoading = radioLoading,
+            radioFailed = radioFailed,
+            radioCount = radioSongs.size,
+            radioHasMore = radioHasMore,
+            onToggleRadio = { toggleRadio(s) },
             onDismiss = { fullOpen = false },
             onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
             onSeek = { player.seekTo(it) },
@@ -526,6 +668,12 @@ private fun TubeFullPlayerDialog(
     shuffle: Boolean,
     lyricLines: List<TubeLyricLine>,
     lyricsLoading: Boolean,
+    radioOn: Boolean,
+    radioLoading: Boolean,
+    radioFailed: Boolean,
+    radioCount: Int,
+    radioHasMore: Boolean,
+    onToggleRadio: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -683,7 +831,7 @@ private fun TubeFullPlayerDialog(
                     }
                     IconButton(
                         onClick = onNext,
-                        enabled = queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL),
+                        enabled = queue != null && (queue.hasNext || repeat == TubeRepeatMode.ALL || radioHasMore),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
@@ -709,6 +857,26 @@ private fun TubeFullPlayerDialog(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                // Start radio / autoplay similar: one plain row saying
+                // exactly which state the radio is in.
+                Text(
+                    text = when {
+                        radioLoading && !radioOn -> "Starting radio\u2026"
+                        radioLoading -> "Radio on \u2022 $radioCount songs \u2014 loading more\u2026"
+                        radioOn && radioFailed ->
+                            "Radio on \u2022 $radioCount songs \u2014 more could not load"
+                        radioOn -> "Radio on \u2022 $radioCount songs \u2014 tap to stop"
+                        radioFailed -> "Radio could not start \u2014 tap to try again"
+                        else -> "Start radio"
+                    },
+                    color = if (radioOn) MhTubeAccent else MhTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !radioLoading) { onToggleRadio() }
+                        .padding(vertical = 8.dp),
+                )
                 Row(Modifier.fillMaxWidth()) {
                     Text(
                         text = "Lyrics",

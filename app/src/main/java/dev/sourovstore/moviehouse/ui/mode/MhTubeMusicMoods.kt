@@ -67,11 +67,12 @@ import kotlinx.coroutines.launch
  * shelf as the queue, albums and artists open their pages, playlists open
  * the playlist screen.
  *
- * Deliberately NOT here: the rest of the re-audit's missing list — radio
- * (start radio / autoplay similar), similar-to sections, save/liked
- * songs and collection saving, artist "see all", crossfade, animated
- * artwork, the music-video switch and cast. Those are their own pieces;
- * nothing here pretends at them.
+ * Deliberately NOT here: the rest of the re-audit's missing list —
+ * similar-to sections, save/liked songs and collection saving, artist
+ * "see all", crossfade, animated artwork, the music-video switch and
+ * cast. Those are their own pieces; nothing here pretends at them.
+ * (Radio landed in the shared audio player, so a mood page's songs get
+ * it there like every other song.)
  */
 
 // ------------------------------------------------------------------ moods

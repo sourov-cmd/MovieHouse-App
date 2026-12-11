@@ -97,3 +97,40 @@ data class TubeMusicQueue(
                 a.map { it.videoId }.sorted() == b.map { it.videoId }.sorted()
     }
 }
+
+/**
+ * MH TUBE — MUSIC RADIO (start radio / autoplay similar)
+ * =============================================================================
+ * Pure logic, no Android: starting a radio replaces the tapped list with
+ * the seed song followed by the similar songs YouTube Music returned;
+ * when the queue runs low, the next radio page is appended behind what
+ * already stands. A song never stands twice — a radio page that repeats
+ * the seed (it usually does) or an earlier song drops the repeat, so
+ * Next never walks back into a song just heard. The client owns the
+ * fetching ([TubeClient.musicRadio]); this only decides the order.
+ */
+object TubeMusicRadio {
+
+    /** The radio queue at its start: [seed] current, then [fetched]. */
+    fun start(seed: TubeSong, fetched: List<TubeSong>): List<TubeSong> =
+        append(listOf(seed), fetched)
+
+    /**
+     * [existing] with [fetched]'s new songs appended in their own order.
+     * Songs already standing (by video id, the seed included) and repeats
+     * inside [fetched] itself are dropped; the existing order never moves,
+     * so the playing song's place — and Previous — stay honest.
+     */
+    fun append(existing: List<TubeSong>, fetched: List<TubeSong>): List<TubeSong> {
+        val seen = existing.mapTo(mutableSetOf()) { it.videoId }
+        return existing + fetched.filter { seen.add(it.videoId) }
+    }
+
+    /**
+     * Whether the queue is close enough to its end to fetch the next
+     * radio page now, so autoplay similar never waits on the network
+     * between songs: the last three songs, or an empty queue.
+     */
+    fun needsMore(queue: TubeMusicQueue?): Boolean =
+        queue == null || queue.songs.size - queue.index <= 3
+}

@@ -763,6 +763,27 @@ object TubeClient {
         )?.let { parseMusicBrowse(it) }
     }
 
+    /**
+     * A song's radio (start radio / autoplay similar): the similar songs
+     * YouTube Music queues behind [videoId], asked on the `next` door as
+     * WEB_REMIX with the radio playlist id YouTube itself builds for a
+     * song (RDAMVM + the video id) and audio-only set, so the panel holds
+     * songs, not videos. Pass the previous page's token (and the same
+     * [videoId]) for the next page — the token already carries the radio
+     * it came from. Null means the call did not come back with a usable
+     * panel; a panel with no songs is an empty page, said as such.
+     */
+    suspend fun musicRadio(videoId: String, continuation: String? = null): TubeMusicRadioPage? {
+        val extra = if (continuation == null) {
+            "\"videoId\":${q(videoId)},\"playlistId\":${q("RDAMVM$videoId")}," +
+                "\"isAudioOnly\":true,\"params\":\"wAEB\""
+        } else {
+            "\"continuation\":${q(continuation)},\"isAudioOnly\":true"
+        }
+        return post("next", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
+            ?.let { parseMusicRadio(it) }
+    }
+
     // ------------------------------------------------------- parsing (pure)
 
     /** The home browse answer: the first tab's rich grid, plus its next-page token. */
@@ -2200,6 +2221,73 @@ object TubeClient {
         }
         walk(sections)
         return TubeMusicBrowsePage(title, shelves, token)
+    }
+
+    /**
+     * A radio answer: the watch-next panel (`playlistPanelRenderer`,
+     * wherever the tabbed results keep it — [findObject] walks to it, so
+     * a tab reshuffle cannot strand the radio) and its songs. A row is a
+     * `playlistPanelVideoRenderer`, sometimes wrapped
+     * (`playlistPanelVideoWrapperRenderer` around its primary row); a row
+     * without a video id is skipped, never fatal, and repeats inside the
+     * page stand once. The next page's token rides the panel's
+     * continuations (`nextRadioContinuationData`, the plain
+     * `nextContinuationData` behind it). Null when the answer carries no
+     * panel at all — the caller then says the radio could not start,
+     * instead of pretending an empty radio is playing.
+     */
+    fun parseMusicRadio(root: JsonObject): TubeMusicRadioPage? {
+        val panel = findObject(root, "playlistPanelRenderer") ?: return null
+        val songs = panel.arr("contents").orEmpty()
+            .mapNotNull { parseMusicRadioSong(it) }
+            .distinctBy { it.videoId }
+        var token: String? = null
+        for (c in panel.arr("continuations").orEmpty()) {
+            val co = c as? JsonObject ?: continue
+            token = co.obj("nextRadioContinuationData")?.str("continuation")
+                ?: co.obj("nextContinuationData")?.str("continuation")
+            if (token != null) break
+        }
+        return TubeMusicRadioPage(songs, token)
+    }
+
+    /**
+     * One radio row: title, the long byline's artist • album line (the
+     * browse ids behind the names kept, like [parseMusicSong]), the
+     * length and the poster. The id stands on the row itself, with the
+     * watch endpoint behind its tap as the fallback.
+     */
+    private fun parseMusicRadioSong(el: JsonElement): TubeSong? {
+        val o = el as? JsonObject ?: return null
+        val r = o.obj("playlistPanelVideoRenderer")
+            ?: o.obj("playlistPanelVideoWrapperRenderer")
+                ?.obj("primaryRenderer")?.obj("playlistPanelVideoRenderer")
+            ?: return null
+        val videoId = r.str("videoId")?.takeIf { it.isNotBlank() }
+            ?: r.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
+                ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val bylineRuns = dropMusicTypePrefix(
+            r.obj("longBylineText")?.arr("runs")
+                ?.mapNotNull { it as? JsonObject } ?: emptyList(),
+        )
+        val byline = bylineRuns.mapNotNull { it.str("text") }
+            .filterNot { it.trim() == "•" }
+        val (artist, rawAlbum, _) = splitMusicSecondLine(byline)
+        // The byline can end in the year instead of an album; a year is
+        // not an album name and is not shown as one.
+        val album = rawAlbum?.takeUnless { it.matches(Regex("\\d{4}")) }
+        val (artistBrowseId, albumBrowseId) = musicSecondLineIds(bylineRuns)
+        return TubeSong(
+            videoId = videoId,
+            title = r.obj("title")?.text() ?: "",
+            artist = artist,
+            album = album,
+            thumbnailUrl = r.obj("thumbnail")?.bestThumb(),
+            durationText = r.obj("lengthText")?.text(),
+            artistBrowseId = artistBrowseId,
+            albumBrowseId = albumBrowseId,
+        )
     }
 
     /**

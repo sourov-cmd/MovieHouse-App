@@ -718,6 +718,34 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `music radio parses the panel songs and the next token`() {
+        val page = TubeClient.parseMusicRadio(obj(MUSIC_RADIO_JSON))
+        // The repeated seed row and the id-less row stand nowhere.
+        assertEquals(3, page?.songs?.size)
+        val seed = page?.songs?.get(0)
+        assertEquals("seed1", seed?.videoId)
+        assertEquals("Seed Song", seed?.title)
+        assertEquals("Artist A", seed?.artist)
+        assertEquals("Album X", seed?.album)
+        assertEquals("UCartistA", seed?.artistBrowseId)
+        assertEquals("MPREb_albumX", seed?.albumBrowseId)
+        assertEquals("3:45", seed?.durationText)
+        // Largest thumbnail wins, as everywhere.
+        assertEquals("https://example.com/seed-large.jpg", seed?.thumbnailUrl)
+        // The wrapped row reads through its primary renderer; a byline
+        // ending in a year does not call the year an album.
+        val wrapped = page?.songs?.get(1)
+        assertEquals("radio2", wrapped?.videoId)
+        assertEquals("Artist B", wrapped?.artist)
+        assertNull(wrapped?.album)
+        // No row id: the watch endpoint behind the tap carries it.
+        assertEquals("radio3", page?.songs?.get(2)?.videoId)
+        assertEquals("RADIO_TOKEN", page?.continuation)
+        // No panel at all is null (could not start), not an empty radio.
+        assertNull(TubeClient.parseMusicRadio(obj("{}")))
+    }
+
+    @Test
     fun `a row without an id and an unknown renderer are skipped, not fatal`() {
         val feed = TubeClient.parseHome(obj(HOME_BROKEN_JSON))
         assertEquals(1, feed?.items?.size)
@@ -1529,6 +1557,56 @@ const val MUSIC_MOODS_JSON = """
             {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_BROWSE_TOKEN"}}}}
           ]}}}}
         ]}}}
+        """
+
+        const val MUSIC_RADIO_JSON = """
+        {"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{
+          "watchNextTabbedResultsRenderer":{"tabs":[
+            {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{
+              "playlistPanelRenderer":{
+                "contents":[
+                  {"playlistPanelVideoRenderer":{
+                    "videoId":"seed1","selected":true,
+                    "title":{"runs":[{"text":"Seed Song"}]},
+                    "longBylineText":{"runs":[
+                      {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},
+                      {"text":" • "},
+                      {"text":"Album X","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}},
+                      {"text":" • "},{"text":"2024"}]},
+                    "lengthText":{"runs":[{"text":"3:45"}]},
+                    "thumbnail":{"thumbnails":[
+                      {"url":"https://example.com/seed-small.jpg","width":60,"height":60},
+                      {"url":"https://example.com/seed-large.jpg","width":544,"height":544}]}
+                  }},
+                  {"playlistPanelVideoWrapperRenderer":{"primaryRenderer":{
+                    "playlistPanelVideoRenderer":{
+                      "videoId":"radio2",
+                      "title":{"runs":[{"text":"Similar Two"}]},
+                      "longBylineText":{"runs":[
+                        {"text":"Artist B"},{"text":" • "},{"text":"2023"}]},
+                      "lengthText":{"runs":[{"text":"4:01"}]},
+                      "thumbnail":{"thumbnails":[
+                        {"url":"https://example.com/radio2.jpg","width":120,"height":120}]}
+                    }}}},
+                  {"playlistPanelVideoRenderer":{
+                    "title":{"runs":[{"text":"Similar Three"}]},
+                    "longBylineText":{"runs":[{"text":"Artist C"}]},
+                    "navigationEndpoint":{"watchEndpoint":{"videoId":"radio3"}}
+                  }},
+                  {"playlistPanelVideoRenderer":{
+                    "videoId":"seed1",
+                    "title":{"runs":[{"text":"Seed Song again"}]}
+                  }},
+                  {"playlistPanelVideoRenderer":{
+                    "title":{"runs":[{"text":"No id anywhere"}]}
+                  }}
+                ],
+                "continuations":[
+                  {"nextRadioContinuationData":{"continuation":"RADIO_TOKEN"}}
+                ]
+              }
+            }}}}}
+          ]}}}}}
         """
 
         const val HOME_JSON = """

@@ -379,6 +379,17 @@ data class TubeMusicBrowsePage(
 )
 
 /**
+ * One page of a song's radio: the similar songs YouTube Music queues
+ * behind it, with the token for the next page (null = the radio has no
+ * more to give). The seed song itself may stand in the page — the
+ * player keeps it current and drops the repeat (see TubeMusicRadio).
+ */
+data class TubeMusicRadioPage(
+    val songs: List<TubeSong>,
+    val continuation: String?,
+)
+
+/**
  * One tab of an Explore destination's answer (the News destination's
  * "Top stories" / "Sports" / "World" row): the title, the browse id and
  * params behind the tap — both come from the response, so a token rotation
