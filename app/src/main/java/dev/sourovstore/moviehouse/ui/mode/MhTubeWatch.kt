@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,6 +95,7 @@ import dev.sourovstore.moviehouse.data.TubeCaptionTrack
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeEq
+import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
@@ -201,8 +203,19 @@ import kotlinx.coroutines.launch
  * them, and they fade while playing. Every button does its real job:
  * cast opens the Play on sheet, sleep pauses after the picked minutes,
  * the gear opens quality/speed/subtitles/sleep picks, previous
- * restarts this video (there is no previous-video queue to step back
- * through), and next opens the first related video.
+ * restarts this video when no queue stands behind it, and next opens
+ * the first related video.
+ * Playlist queue lands here too (2026-12-11, playlists parity gap): a
+ * video opened from a playlist — "Play all" or a row tap, YouTube list
+ * or local list — plays through that list in order
+ * ([TubePlaylistQueueMemory]): a finished video moves to the next row
+ * whether or not autoplay-next is on (playing the list in order is
+ * what was asked for), Next/Previous walk the list, the list itself
+ * sits above Up next with this video marked, and a remote list longer
+ * than the pages already loaded keeps paging as its end nears. At the
+ * list's true end, Next — and a finished video, when autoplay-next is
+ * on — falls back to the first related video as before; tapping a
+ * related video leaves the list's order and clears the queue.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -466,20 +479,86 @@ fun TubeWatchScreen(
     val relatedRef = rememberUpdatedState(related)
     val openVideoRef = rememberUpdatedState(onOpenVideo)
 
+    // The playlist queue (2026-12-11): set when this video was opened
+    // from a playlist, null otherwise. The place in the list is derived
+    // from the video id, so Back to an earlier page of the same list
+    // still knows where it stands.
+    val playlistQueue = TubePlaylistQueueMemory.queue
+        ?.takeIf { it.indexOf(videoId) >= 0 }
+    val queueIndex = playlistQueue?.indexOf(videoId) ?: -1
+    val queueNext = playlistQueue?.nextAfter(videoId)
+    val queuePrevious = playlistQueue?.previousBefore(videoId)
+    val queueHasMorePages = playlistQueue != null &&
+        TubePlaylistQueueMemory.continuation != null
+
+    // A related tap leaves the list's order: the queue goes with it.
+    fun openRelated(video: TubeVideo) {
+        TubePlaylistQueueMemory.clear()
+        openVideoRef.value(video.videoId, video.title)
+    }
+
+    // The next row of the list, fetching further pages of a remote
+    // playlist when the loaded rows run out — a page of repeats alone
+    // pages on, bounded, rather than ending the list early.
+    suspend fun resolveQueueNext(): TubeVideo? {
+        var next = TubePlaylistQueueMemory.queue?.nextAfter(videoId)
+        var pages = 0
+        while (next == null && pages < 5) {
+            val token = TubePlaylistQueueMemory.continuation ?: break
+            val feed = TubeClient.playlistMore(token) ?: break
+            pages++
+            val more = feed.items.filterIsInstance<TubeFeedItem.Video>()
+                .map { it.video }
+            TubePlaylistQueueMemory.extend(more, feed.continuation)
+            // The playlist screen behind this page keeps the grown list,
+            // so going Back there shows every row already fetched.
+            val remoteId = TubePlaylistQueueMemory.remotePlaylistId
+            if (remoteId != null && TubePlaylistMemory.playlistId == remoteId) {
+                TubePlaylistMemory.put(
+                    remoteId,
+                    TubePlaylistMemory.page,
+                    TubePlaylistQueueMemory.queue?.videos
+                        ?: TubePlaylistMemory.videos,
+                    feed.continuation,
+                    failed = false,
+                )
+            }
+            next = TubePlaylistQueueMemory.queue?.nextAfter(videoId)
+        }
+        return next
+    }
+
+    // Next, from the button ([auto] false) or a finished video (true):
+    // the list's next row first; at its true end, the first related
+    // video — by hand always, on its own only when autoplay-next is on.
+    fun goNext(auto: Boolean) {
+        scope.launch {
+            val next = resolveQueueNext()
+            if (next != null) {
+                openVideoRef.value(next.videoId, next.title)
+            } else if (!auto || TubeSettingsStore.autoplayNext) {
+                relatedRef.value.firstOrNull { it.videoId != videoId }
+                    ?.let { openRelated(it) }
+            }
+        }
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(v: Boolean) { isPlaying = v }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_ENDED && !endedFired &&
-                    TubeSettingsStore.autoplayNext
-                ) {
-                    // Autoplay-next: the first related video that is not
-                    // this one starts by itself (settings switch).
-                    val next = relatedRef.value.firstOrNull { it.videoId != videoId }
-                    if (next != null) {
+                if (state == Player.STATE_ENDED && !endedFired) {
+                    // A playlist queue plays through in order whether
+                    // or not autoplay-next is on; without a queue, the
+                    // settings switch decides, as before. goNext falls
+                    // back to the first related video at the list's end
+                    // only under that switch.
+                    val inQueue = TubePlaylistQueueMemory.queue
+                        ?.indexOf(videoId)?.let { it >= 0 } == true
+                    if (inQueue || TubeSettingsStore.autoplayNext) {
                         endedFired = true
-                        openVideoRef.value(next.videoId, next.title)
+                        goNext(auto = true)
                     }
                 }
                 if (state == Player.STATE_READY) {
@@ -977,8 +1056,19 @@ fun TubeWatchScreen(
                 ) {
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.SkipPrevious,
-                        description = "Restart",
-                        onClick = { player.seekTo(0) },
+                        description = if (queuePrevious != null) {
+                            "Previous video"
+                        } else {
+                            "Restart"
+                        },
+                        onClick = {
+                            val previous = queuePrevious
+                            if (previous != null) {
+                                onOpenVideo(previous.videoId, previous.title)
+                            } else {
+                                player.seekTo(0)
+                            }
+                        },
                     )
                     Spacer(Modifier.width(20.dp))
                     Box(
@@ -1006,14 +1096,14 @@ fun TubeWatchScreen(
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.SkipNext,
                         description = "Next video",
-                        tint = if (nextVideo != null) {
+                        tint = if (queueNext != null || queueHasMorePages ||
+                            nextVideo != null
+                        ) {
                             Color.White
                         } else {
                             Color.White.copy(alpha = 0.35f)
                         },
-                        onClick = {
-                            nextVideo?.let { onOpenVideo(it.videoId, it.title) }
-                        },
+                        onClick = { goNext(auto = false) },
                     )
                 }
                 if (playerSettingsOpen) {
@@ -1437,6 +1527,45 @@ fun TubeWatchScreen(
                                     onOpenChannel = onOpenChannel,
                                 )
                             }
+                            if (playlistQueue != null) {
+                                item {
+                                    Column(
+                                        Modifier.padding(
+                                            horizontal = 16.dp, vertical = 12.dp,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = "Playlist • ${playlistQueue.name}",
+                                            color = MhTextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Video ${queueIndex + 1} of " +
+                                                "${playlistQueue.videos.size}",
+                                            color = MhTextSecondary,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                }
+                                itemsIndexed(
+                                    playlistQueue.videos.drop(queueIndex),
+                                    key = { _, it -> "queue-" + it.videoId },
+                                ) { offset, video ->
+                                    TubePlaylistVideoRow(
+                                        number = queueIndex + offset + 1,
+                                        video = video,
+                                        current = offset == 0,
+                                        onOpen = {
+                                            if (video.videoId != videoId) {
+                                                onOpenVideo(video.videoId, video.title)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                             item {
                                 Text(
                                     text = "Up next",
@@ -1448,7 +1577,7 @@ fun TubeWatchScreen(
                             }
                         }
                         items(related, key = { it.videoId }) { video ->
-                            TubeRelatedRow(video) { onOpenVideo(video.videoId, video.title) }
+                            TubeRelatedRow(video) { openRelated(video) }
                         }
                         if (relatedToken != null) {
                             item {

@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.ui.mode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
@@ -50,6 +51,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubePlaylistPage
+import dev.sourovstore.moviehouse.data.TubePlaylistQueue
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -66,6 +68,13 @@ import kotlinx.coroutines.launch
  * ([TubeClient.playlistMore]) as the finger nears the end, de-duplicated
  * by id. A video row opens the watch page; Back returns to where the
  * playlist was opened from — a Home feed row or a search row.
+ *
+ * Playing in order (2026-12-11, playlists parity gap): "Play all" — and
+ * any row tap — starts the playlist queue ([TubePlaylistQueueMemory]):
+ * the watch page then moves to the next row when a video ends, Next and
+ * Previous walk the list, and a list longer than the pages loaded here
+ * keeps paging from the watch page as the end nears, so the whole list
+ * plays, not just its first page.
  *
  * A playlist is NOT a local list: MH Tube signs into no YouTube account,
  * so there is no "create playlist" here yet — creating and saving
@@ -249,6 +258,18 @@ fun TubePlaylistScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(byline, color = MhTextSecondary, fontSize = 13.sp, maxLines = 1)
                     }
+                    if (videos.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        TubePlayAllButton(onClick = {
+                            val first = videos.first()
+                            TubePlaylistQueueMemory.start(
+                                TubePlaylistQueue.start(topName, videos),
+                                remotePlaylistId = playlistId,
+                                continuation = continuation,
+                            )
+                            onOpenVideo(first.videoId, first.title)
+                        })
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
 
@@ -266,6 +287,11 @@ fun TubePlaylistScreen(
                         ) {
                             itemsIndexed(videos, key = { _, it -> it.videoId }) { index, video ->
                                 TubePlaylistVideoRow(index + 1, video, onOpen = {
+                                    TubePlaylistQueueMemory.start(
+                                        TubePlaylistQueue.start(topName, videos),
+                                        remotePlaylistId = playlistId,
+                                        continuation = continuation,
+                                    )
                                     onOpenVideo(video.videoId, video.title)
                                 })
                             }
@@ -303,10 +329,12 @@ internal fun TubePlaylistVideoRow(
     video: TubeVideo,
     onOpen: () -> Unit,
     onRemove: (() -> Unit)? = null,
+    current: Boolean = false,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
+            .background(if (current) MhCard else Color.Transparent)
             .clickable { onOpen() }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -466,5 +494,67 @@ internal object TubePlaylistMemory {
         this.videos = videos
         this.continuation = continuation
         this.failed = failed
+    }
+}
+
+/** "Play all": the whole list in order, from its first video. Shared with
+ * the local playlist screen, which starts the same queue. */
+@Composable
+internal fun TubePlayAllButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+    ) {
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text("Play all", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * The playlist queue the watch page is playing through — the same
+ * screen-level-memory shape as the other Tube memories, because this
+ * app has no DI graph and one queue plays at a time. It is Compose
+ * state so the watch page redraws when a fetched page grows it.
+ *
+ * [remotePlaylistId]/[continuation] are set only for a YouTube playlist
+ * whose later pages are not loaded yet: the watch page fetches them as
+ * the queue's end nears. A local list is already whole, so both stay
+ * null. Opening a related video clears the queue (the viewer left the
+ * list's order); starting another playlist replaces it.
+ */
+internal object TubePlaylistQueueMemory {
+    var queue: TubePlaylistQueue? by mutableStateOf(null)
+        private set
+    var remotePlaylistId: String? = null
+        private set
+    var continuation: String? = null
+        private set
+
+    fun start(
+        queue: TubePlaylistQueue?,
+        remotePlaylistId: String?,
+        continuation: String?,
+    ) {
+        this.queue = queue
+        this.remotePlaylistId = remotePlaylistId
+        this.continuation = continuation
+    }
+
+    /** A fetched page joins the queue; the token moves to the next page. */
+    fun extend(more: List<TubeVideo>, continuation: String?) {
+        queue = queue?.extended(more)
+        this.continuation = continuation
+    }
+
+    fun clear() {
+        queue = null
+        remotePlaylistId = null
+        continuation = null
     }
 }

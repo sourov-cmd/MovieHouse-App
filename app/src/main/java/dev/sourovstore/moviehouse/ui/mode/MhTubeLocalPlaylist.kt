@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import dev.sourovstore.moviehouse.data.TubePlaylistQueue
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
@@ -76,6 +77,9 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  *   its videos numbered in the order they were added (the remote playlist
  *   row, [TubePlaylistVideoRow]), an X on a row removes that video, and
  *   "Delete playlist" removes the list itself (the videos stay watchable).
+ *   "Play all" — and any row tap — starts the playlist queue
+ *   ([TubePlaylistQueueMemory]), so the list plays through in order on
+ *   the watch page, the same as a YouTube playlist.
  *
  * The rows come from the store's Compose state, so saving on the watch
  * page shows in the Library tab without a reload. The scroll place is
@@ -365,12 +369,30 @@ fun TubeLocalPlaylistScreen(
             }
         }
 
-        Text(
-            text = "${videos.size} videos",
-            color = MhTextSecondary,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${videos.size} videos",
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (list != null && videos.isNotEmpty()) {
+                TubePlayAllButton(onClick = {
+                    val first = videos.first()
+                    TubePlaylistQueueMemory.start(
+                        TubePlaylistQueue.start(name, videos),
+                        remotePlaylistId = null,
+                        continuation = null,
+                    )
+                    onOpenVideo(first.videoId, first.title)
+                })
+            }
+        }
 
         Box(
             Modifier
@@ -423,7 +445,14 @@ fun TubeLocalPlaylistScreen(
                         TubePlaylistVideoRow(
                             number = index + 1,
                             video = video,
-                            onOpen = { onOpenVideo(video.videoId, video.title) },
+                            onOpen = {
+                                TubePlaylistQueueMemory.start(
+                                    TubePlaylistQueue.start(name, videos),
+                                    remotePlaylistId = null,
+                                    continuation = null,
+                                )
+                                onOpenVideo(video.videoId, video.title)
+                            },
                             onRemove = { TubePlaylistStore.remove(playlistId, video.videoId) },
                         )
                     }
