@@ -365,6 +365,29 @@ data class TubeExplorePage(
     val continuation: String?,
     /** Community posts in the selected tab (News mixes them in); empty elsewhere. */
     val posts: List<TubeCommunityPost> = emptyList(),
+    /**
+     * The selected tab's shelves, in the order the answer arranged them.
+     * Their rows also stand in [items] (the flat walk), so a screen that
+     * knows nothing of shelves keeps working; a screen that renders the
+     * shelves must not render those rows twice. Empty when the answer
+     * serves a plain grid with no shelves in it.
+     */
+    val shelves: List<TubeExploreShelf> = emptyList(),
+)
+
+/**
+ * One shelf of an Explore destination: its title (null when YouTube gives
+ * none), the rows it holds, and the "see all" door behind it — the browse
+ * id and params from the shelf's own endpoint, both read out of the
+ * answer. [moreParams] null means the answer published no see-all for
+ * this shelf (News clusters its stories that way), so none is offered.
+ * A [moreBrowseId] starting "VL" is a playlist, not a grid.
+ */
+data class TubeExploreShelf(
+    val title: String?,
+    val items: List<TubeFeedItem>,
+    val moreBrowseId: String? = null,
+    val moreParams: String? = null,
 )
 
 /** One choice of a community poll: its text, its share of the votes when YouTube gives one, and its own count text when it gives that instead. */

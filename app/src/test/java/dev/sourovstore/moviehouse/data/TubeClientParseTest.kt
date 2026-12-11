@@ -763,6 +763,32 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `explore keeps shelves with their see-all doors, selected tab only`() {
+        val page = TubeClient.parseExplore(obj(EXPLORE_SHELVES_JSON))
+        // Three shelves stand: the rich shelf, the playlist-door shelf and
+        // the grid shelf. The empty shelf and the unselected tab's shelf
+        // do not.
+        assertEquals(3, page?.shelves?.size)
+        val first = page?.shelves?.get(0)
+        assertEquals("Trending now", first?.title)
+        // The repeated row inside the shelf is dropped, once each.
+        assertEquals(2, first?.items?.size)
+        assertEquals("UCgaming1", first?.moreBrowseId)
+        assertEquals("SHELF_PARAMS", first?.moreParams)
+        val second = page?.shelves?.get(1)
+        assertEquals("Full series", second?.title)
+        assertEquals("VLPLseries1", second?.moreBrowseId)
+        assertNull(second?.moreParams)
+        val third = page?.shelves?.get(2)
+        assertEquals("More to watch", third?.title)
+        assertEquals(1, third?.items?.size)
+        assertNull(third?.moreParams)
+        // The flat rows still carry every shelf row (the repeated g1
+        // included — the flat walk does not de-duplicate).
+        assertEquals(5, page?.items?.size)
+    }
+
+    @Test
     fun `music charts parse as a music home of song shelves`() {
         val home = TubeClient.parseMusicHome(obj(MUSIC_CHARTS_JSON))
         assertEquals(1, home?.shelves?.size)
@@ -946,6 +972,71 @@ class TubeClientParseTest {
             }}}}
           ]}},
           {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEWS_POSTS_TOKEN_2"}}}}
+        ]}}}
+        """
+
+        const val EXPLORE_SHELVES_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "title":"Gaming","selected":true,
+            "endpoint":{"browseEndpoint":{"browseId":"UCOpNcN46UbXVtpKMrmU4Abg"}},
+            "content":{"richGridRenderer":{"contents":[
+              {"richSectionRenderer":{"content":{"richShelfRenderer":{
+                "title":{"simpleText":"Trending now"},
+                "endpoint":{"browseEndpoint":{"browseId":"UCgaming1","params":"SHELF_PARAMS"}},
+                "contents":[
+                  {"richItemRenderer":{"content":{"videoRenderer":{
+                    "videoId":"g1","title":{"runs":[{"text":"Game one"}]},
+                    "ownerText":{"runs":[{"text":"Game Channel"}]},
+                    "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/g1/hqdefault.jpg","width":168,"height":94}]}
+                  }}}},
+                  {"richItemRenderer":{"content":{"videoRenderer":{
+                    "videoId":"g1","title":{"runs":[{"text":"Game one"}]},
+                    "ownerText":{"runs":[{"text":"Game Channel"}]}
+                  }}}},
+                  {"richItemRenderer":{"content":{"videoRenderer":{
+                    "videoId":"g2","title":{"runs":[{"text":"Game two"}]},
+                    "ownerText":{"runs":[{"text":"Game Channel"}]}
+                  }}}}
+                ]
+              }}}},
+              {"richSectionRenderer":{"content":{"shelfRenderer":{
+                "title":{"simpleText":"Full series"},
+                "endpoint":{"browseEndpoint":{"browseId":"VLPLseries1"}},
+                "content":{"horizontalListRenderer":{"items":[
+                  {"videoRenderer":{
+                    "videoId":"g3","title":{"runs":[{"text":"Series part one"}]},
+                    "ownerText":{"runs":[{"text":"Game Channel"}]}
+                  }}
+                ]}}
+              }}}},
+              {"richSectionRenderer":{"content":{"gridShelfViewModel":{
+                "header":{"sectionHeaderViewModel":{"headline":{"simpleText":"More to watch"}}},
+                "contents":[
+                  {"richItemRenderer":{"content":{"videoRenderer":{
+                    "videoId":"g4","title":{"runs":[{"text":"Grid video"}]},
+                    "ownerText":{"runs":[{"text":"Game Channel"}]}
+                  }}}}
+                ]
+              }}}},
+              {"richSectionRenderer":{"content":{"richShelfRenderer":{
+                "title":{"simpleText":"Empty shelf"},"contents":[]
+              }}}}
+            ]}}
+          }},
+          {"tabRenderer":{
+            "title":"Other",
+            "content":{"richGridRenderer":{"contents":[
+              {"richSectionRenderer":{"content":{"richShelfRenderer":{
+                "title":{"simpleText":"Other tab shelf"},
+                "contents":[
+                  {"richItemRenderer":{"content":{"videoRenderer":{
+                    "videoId":"gx","title":{"runs":[{"text":"Other tab video"}]}
+                  }}}}
+                ]
+              }}}}
+            ]}}
+          }}
         ]}}}
         """
 

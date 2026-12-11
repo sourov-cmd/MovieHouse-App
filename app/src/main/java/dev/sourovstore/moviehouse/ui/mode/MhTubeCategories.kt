@@ -1,11 +1,13 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -38,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeCommunityPost
+import dev.sourovstore.moviehouse.data.TubeExploreShelf
 import dev.sourovstore.moviehouse.data.TubeExploreTab
+import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicShelf
@@ -55,6 +65,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /**
@@ -91,9 +102,13 @@ import kotlinx.coroutines.launch
  * is not kept — the feed rows and the posts arrive as two lists, so
  * grouping them honestly beats pretending at an interleaved order.
  *
- * Deliberately NOT here yet: a shelf's "see all" grid (the answer's
- * moreParams open a paginated grid of their own — that lands with the
- * watch refinements).
+ * A shelf stands under its own title, and where the answer published a
+ * see-all door for it (its endpoint's browse id + params) a "See all"
+ * opens that shelf's paginated grid over the destination — Back returns
+ * to the shelves, the destination stays selected (2026-12-12). A shelf
+ * whose door is a playlist (browse id "VL...") opens the playlist screen
+ * instead. Rows the answer served outside any shelf (and later pages)
+ * stand after the shelves, never twice.
  */
 enum class TubeCategory(
     val label: String,
@@ -113,6 +128,7 @@ enum class TubeCategory(
 internal data class TubeExploreCache(
     val items: List<TubeFeedItem> = emptyList(),
     val posts: List<TubeCommunityPost> = emptyList(),
+    val shelves: List<TubeExploreShelf> = emptyList(),
     val continuation: String? = null,
     val tabs: List<TubeExploreTab> = emptyList(),
     val failed: Boolean = false,
@@ -143,8 +159,10 @@ internal object TubeCategoriesMemory {
         tabs: List<TubeExploreTab>,
         failed: Boolean,
         posts: List<TubeCommunityPost> = emptyList(),
+        shelves: List<TubeExploreShelf> = emptyList(),
     ) {
-        explorePages = explorePages + (category to TubeExploreCache(items, posts, continuation, tabs, failed))
+        explorePages = explorePages +
+            (category to TubeExploreCache(items, posts, shelves, continuation, tabs, failed))
     }
 
     fun putMusic(
@@ -176,6 +194,7 @@ fun TubeCategoriesScreen(
     val exploreCache = TubeCategoriesMemory.explorePages[selected]
     var items by remember(selected) { mutableStateOf(exploreCache?.items ?: emptyList()) }
     var posts by remember(selected) { mutableStateOf(exploreCache?.posts ?: emptyList()) }
+    var shelves by remember(selected) { mutableStateOf(exploreCache?.shelves ?: emptyList()) }
     var continuation by remember(selected) { mutableStateOf(exploreCache?.continuation) }
     var tabs by remember(selected) { mutableStateOf(exploreCache?.tabs ?: emptyList()) }
     var loading by remember(selected) { mutableStateOf(false) }
@@ -198,6 +217,15 @@ fun TubeCategoriesScreen(
     var isPlaying by remember(selected) { mutableStateOf(false) }
     val audioControl = remember(selected) { TubeAudioControl() }
 
+    // --- one shelf's see-all grid, over the destination -----------------
+    var openShelf by remember(selected) { mutableStateOf<TubeExploreShelf?>(null) }
+    var gridItems by remember(selected) { mutableStateOf<List<TubeFeedItem>>(emptyList()) }
+    var gridContinuation by remember(selected) { mutableStateOf<String?>(null) }
+    var gridLoading by remember(selected) { mutableStateOf(false) }
+    var gridPaging by remember(selected) { mutableStateOf(false) }
+    var gridFailed by remember(selected) { mutableStateOf(false) }
+    BackHandler(enabled = openShelf != null) { openShelf = null }
+
     suspend fun loadExplore(browseId: String, params: String?) {
         if (loading) return
         loading = true
@@ -206,12 +234,13 @@ fun TubeCategoriesScreen(
         if (got != null) {
             items = got.items
             posts = got.posts
+            shelves = got.shelves
             continuation = got.continuation
             tabs = got.tabs
         } else {
             failed = true
         }
-        TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed, posts)
+        TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed, posts, shelves)
         loading = false
     }
 
@@ -228,9 +257,43 @@ fun TubeCategoriesScreen(
             val havePosts = posts.map { it.id }.toSet()
             posts = posts + feed.posts.filterNot { it.id in havePosts }
             continuation = feed.continuation
-            TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed = false, posts = posts)
+            TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed = false, posts = posts, shelves = shelves)
         }
         paging = false
+    }
+
+    suspend fun loadShelfGrid(shelf: TubeExploreShelf) {
+        val params = shelf.moreParams ?: return
+        // The door's own browse id, unless it is a playlist (that opens
+        // the playlist screen, never a grid) — then the destination's.
+        val browseId = shelf.moreBrowseId?.takeUnless { it.startsWith("VL") }
+            ?: selected.browseId
+        openShelf = shelf
+        gridItems = emptyList()
+        gridContinuation = null
+        gridFailed = false
+        gridLoading = true
+        val got = TubeClient.exploreShelf(browseId, params)
+        if (got != null) {
+            gridItems = got.items.distinctBy { it.key() }
+            gridContinuation = got.continuation
+        } else {
+            gridFailed = true
+        }
+        gridLoading = false
+    }
+
+    suspend fun loadMoreShelfGrid() {
+        val token = gridContinuation ?: return
+        if (gridPaging || gridLoading || gridItems.isEmpty()) return
+        gridPaging = true
+        val feed = TubeClient.channelMore(token)
+        if (feed != null) {
+            val have = gridItems.map { it.key() }.toSet()
+            gridItems = gridItems + feed.items.filterNot { it.key() in have }
+            gridContinuation = feed.continuation
+        }
+        gridPaging = false
     }
 
     suspend fun loadMusic() {
@@ -324,11 +387,11 @@ fun TubeCategoriesScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = { if (openShelf != null) openShelf = null else onBack() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
             Text(
-                text = "Categories",
+                text = openShelf?.title?.takeIf { it.isNotBlank() } ?: "Categories",
                 color = MhTextPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
@@ -338,7 +401,8 @@ fun TubeCategoriesScreen(
         }
 
         // The destinations: one pill each, the picked one in the Tube blue.
-        LazyRow(
+        // Hidden while a shelf grid stands over the destination.
+        if (openShelf == null) LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
@@ -376,6 +440,18 @@ fun TubeCategoriesScreen(
             contentAlignment = Alignment.Center,
         ) {
             when {
+                openShelf != null -> TubeShelfGrid(
+                    items = gridItems,
+                    loading = gridLoading,
+                    paging = gridPaging,
+                    failed = gridFailed,
+                    hasMore = gridContinuation != null,
+                    onRetry = { scope.launch { openShelf?.let { loadShelfGrid(it) } } },
+                    onLoadMore = { scope.launch { loadMoreShelfGrid() } },
+                    onOpenVideo = onOpenVideo,
+                    onOpenChannel = onOpenChannel,
+                    onOpenPlaylist = onOpenPlaylist,
+                )
                 isLoading && isEmpty -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
                 isFailed && isEmpty -> TubeCategoriesError(
                     onRetry = {
@@ -480,21 +556,67 @@ fun TubeCategoriesScreen(
                             }
                         }
                     }
-                    items(items, key = { it.key() }) { item ->
-                        when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(
-                                item.video,
-                                onOpenChannel = { onOpenChannel(it.channelId, it.name) },
-                            ) {
-                                onOpenVideo(item.video.videoId, item.video.title)
-                            }
-                            is TubeFeedItem.Channel -> TubeChannelRow(item.channel) {
-                                onOpenChannel(item.channel.channelId, item.channel.name)
-                            }
-                            is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
-                                onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
+                    // The answer's shelves under their own titles, each
+                    // with its See all where the answer published one.
+                    shelves.forEachIndexed { shelfIndex, shelf ->
+                        if (!shelf.title.isNullOrBlank() || shelf.moreParams != null ||
+                            shelf.moreBrowseId?.startsWith("VL") == true
+                        ) {
+                            item(key = "shelf-head:$shelfIndex") {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = shelf.title.orEmpty(),
+                                        color = MhTextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    val playlistDoor = shelf.moreBrowseId
+                                        ?.takeIf { it.startsWith("VL") }
+                                        ?.removePrefix("VL")
+                                    if (playlistDoor != null || shelf.moreParams != null) {
+                                        Text(
+                                            text = "See all",
+                                            color = MhTubeAccent,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    if (playlistDoor != null) {
+                                                        onOpenPlaylist(
+                                                            playlistDoor,
+                                                            shelf.title.orEmpty(),
+                                                        )
+                                                    } else {
+                                                        scope.launch { loadShelfGrid(shelf) }
+                                                    }
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
+                        items(shelf.items, key = { "shelf:$shelfIndex:" + it.key() }) { item ->
+                            TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist)
+                        }
+                    }
+                    // Rows served outside any shelf, and later pages:
+                    // after the shelves, never a second copy of a shelf row.
+                    val inShelves = shelves.flatMap { it.items }.map { it.key() }.toSet()
+                    items(
+                        items.filterNot { it.key() in inShelves },
+                        key = { it.key() },
+                    ) { item ->
+                        TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist)
                     }
                     if (posts.isNotEmpty()) {
                         item(key = "posts-heading") {
@@ -606,5 +728,188 @@ private fun TubeCategoriesEmpty(category: TubeCategory) {
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/** One destination row, wherever it stands — in a shelf or outside one. */
+@Composable
+private fun TubeCategoryRow(
+    item: TubeFeedItem,
+    onOpenVideo: (videoId: String, title: String) -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+) {
+    when (item) {
+        is TubeFeedItem.Video -> TubeVideoRow(
+            item.video,
+            onOpenChannel = { onOpenChannel(it.channelId, it.name) },
+        ) {
+            onOpenVideo(item.video.videoId, item.video.title)
+        }
+        is TubeFeedItem.Channel -> TubeChannelRow(item.channel) {
+            onOpenChannel(item.channel.channelId, item.channel.name)
+        }
+        is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
+            onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
+        }
+    }
+}
+
+/**
+ * One shelf's see-all grid: two columns of video cards, paging by the
+ * answer's continuation token as the finger nears the end. A channel or
+ * playlist row spans both columns in its usual row shape. Loading,
+ * failed-with-Retry and answered-but-empty all say so plainly.
+ */
+@Composable
+private fun TubeShelfGrid(
+    items: List<TubeFeedItem>,
+    loading: Boolean,
+    paging: Boolean,
+    failed: Boolean,
+    hasMore: Boolean,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpenVideo: (videoId: String, title: String) -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+) {
+    when {
+        loading && items.isEmpty() ->
+            CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+        failed && items.isEmpty() -> TubeCategoriesError(onRetry = onRetry)
+        items.isEmpty() -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
+            Text(
+                text = "Nothing in this shelf yet",
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "YouTube's answer for this shelf brought no videos.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        else -> {
+            val gridState = rememberLazyGridState()
+            LaunchedEffect(gridState, items.size, hasMore) {
+                snapshotFlow {
+                    gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                }.collect { last ->
+                    if (hasMore && items.isNotEmpty() && last >= items.size - 4) {
+                        onLoadMore()
+                    }
+                }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                gridItems(
+                    items,
+                    key = { it.key() },
+                    span = { item ->
+                        if (item is TubeFeedItem.Video) GridItemSpan(1)
+                        else GridItemSpan(2)
+                    },
+                ) { item ->
+                    when (item) {
+                        is TubeFeedItem.Video -> TubeShelfGridCard(item.video) {
+                            onOpenVideo(item.video.videoId, item.video.title)
+                        }
+                        else -> TubeCategoryRow(
+                            item, onOpenVideo, onOpenChannel, onOpenPlaylist,
+                        )
+                    }
+                }
+                if (paging) {
+                    item(span = { GridItemSpan(2) }) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = MhTubeAccent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(8.dp)) }
+            }
+        }
+    }
+}
+
+/** One video card of the see-all grid: poster, title, channel line. */
+@Composable
+private fun TubeShelfGridCard(video: TubeVideo, onOpen: () -> Unit) {
+    Column(
+        Modifier
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .clickable { onOpen() },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MhCard),
+        ) {
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            val badge = if (video.isLive) "LIVE" else video.durationText
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (video.isLive) Color(0xFFCC0000) else Color.Black.copy(alpha = 0.75f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = video.title,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val meta = listOfNotNull(
+            video.channelName.takeIf { it.isNotBlank() },
+            video.viewCountText?.takeIf { it.isNotBlank() },
+            video.publishedText?.takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+        if (meta.isNotEmpty()) {
+            Text(
+                text = meta,
+                color = MhTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

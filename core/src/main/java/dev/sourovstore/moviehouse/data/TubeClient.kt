@@ -577,6 +577,16 @@ object TubeClient {
     }
 
     /**
+     * One shelf's "see all" grid: the same browse as
+     * [exploreDestination], with the shelf endpoint's own browse id and
+     * params ([TubeExploreShelf.moreBrowseId] / [TubeExploreShelf.moreParams])
+     * — the answer is a tabbed page like the destination's, so it parses
+     * the same way, and its next pages ride [channelMore] on the token.
+     */
+    suspend fun exploreShelf(browseId: String, params: String): TubeExplorePage? =
+        exploreDestination(browseId, params)
+
+    /**
      * The Music destination's charts (browseId FEmusic_charts) as WEB_REMIX
      * on music.youtube.com — the step-2 study's music identity, and Flow's
      * note that the charts live on YouTube Music, not on youtube.com.
@@ -1297,7 +1307,88 @@ object TubeClient {
         // collected from the selected tab's content only, so an
         // unselected tab's posts never leak into this page.
         val posts = content?.let { collectPosts(it, title.orEmpty()) }.orEmpty()
-        return TubeExplorePage(title, tabs, items, token, posts)
+        // The shelves the flat walk flattened, kept with their titles and
+        // see-all doors — read from the selected tab only, like the posts.
+        val shelves = content?.let { collectExploreShelves(it) }.orEmpty()
+        return TubeExplorePage(title, tabs, items, token, posts, shelves)
+    }
+
+    /**
+     * The shelves inside one Explore tab's content, in answer order. A
+     * shelf arrives wrapped (`richSectionRenderer` around a
+     * `richShelfRenderer` / `reelShelfRenderer`, an `itemSectionRenderer`
+     * around a `shelfRenderer`) or standing on its own; its rows sit
+     * under `contents` / `items`, or under `content`'s vertical /
+     * horizontal / expanded / grid list. A shelf that parses to no rows
+     * is dropped rather than shown as a bare heading. The see-all door
+     * is the shelf endpoint's browse id + params, verbatim from the
+     * answer — nothing is invented when it publishes none.
+     */
+    private fun collectExploreShelves(content: JsonObject): List<TubeExploreShelf> {
+        val entries = content.obj("richGridRenderer")?.arr("contents")
+            ?: content.obj("sectionListRenderer")?.arr("contents")
+            ?: return emptyList()
+        val shelves = mutableListOf<TubeExploreShelf>()
+        fun shelfOf(holder: JsonObject): TubeExploreShelf? {
+            val shelf = holder.obj("richShelfRenderer")
+                ?: holder.obj("shelfRenderer")
+                ?: holder.obj("reelShelfRenderer")
+            if (shelf != null) {
+                val rows = shelfRows(shelf) ?: return null
+                val items = parseContents(rows).first
+                    .distinctBy { feedItemKey(it) }
+                if (items.isEmpty()) return null
+                val endpoint = shelf.obj("endpoint")?.obj("browseEndpoint")
+                return TubeExploreShelf(
+                    title = shelf.obj("title")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: shelf.str("title")?.trim()?.takeIf { it.isNotEmpty() },
+                    items = items,
+                    moreBrowseId = endpoint?.str("browseId")?.takeIf { it.isNotBlank() },
+                    moreParams = endpoint?.str("params")?.takeIf { it.isNotBlank() },
+                )
+            }
+            // The newer grid shelf: rows under `contents`, the title in
+            // its section header, and no see-all endpoint of its own.
+            val grid = holder.obj("gridShelfViewModel") ?: return null
+            val rows = grid.arr("contents") ?: return null
+            val items = parseContents(rows).first.distinctBy { feedItemKey(it) }
+            if (items.isEmpty()) return null
+            return TubeExploreShelf(
+                title = grid.obj("header")?.obj("sectionHeaderViewModel")
+                    ?.obj("headline")?.text()?.trim()?.takeIf { it.isNotEmpty() },
+                items = items,
+            )
+        }
+        for (entry in entries) {
+            val o = entry as? JsonObject ?: continue
+            val holders = when {
+                o.obj("richSectionRenderer")?.obj("content") != null ->
+                    listOf(o.obj("richSectionRenderer")!!.obj("content")!!)
+                o.obj("itemSectionRenderer")?.arr("contents") != null ->
+                    o.obj("itemSectionRenderer")!!.arr("contents")!!
+                        .mapNotNull { it as? JsonObject }
+                else -> listOf(o)
+            }
+            holders.mapNotNull { shelfOf(it) }.forEach { shelves += it }
+        }
+        return shelves
+    }
+
+    /** A shelf renderer's rows, wherever that shape keeps them. */
+    private fun shelfRows(shelf: JsonObject): JsonArray? =
+        shelf.arr("contents") ?: shelf.arr("items")
+            ?: shelf.obj("content")?.let { inner ->
+                inner.obj("verticalListRenderer")?.arr("items")
+                    ?: inner.obj("horizontalListRenderer")?.arr("items")
+                    ?: inner.obj("expandedShelfContentsRenderer")?.arr("items")
+                    ?: inner.obj("gridRenderer")?.arr("items")
+            }
+
+    /** One feed row's identity, for dropping a shelf's repeated rows. */
+    private fun feedItemKey(item: TubeFeedItem): String = when (item) {
+        is TubeFeedItem.Video -> "v:" + item.video.videoId
+        is TubeFeedItem.Channel -> "c:" + item.channel.channelId
+        is TubeFeedItem.Playlist -> "p:" + item.playlist.playlistId
     }
 
     /**
@@ -2110,19 +2201,26 @@ object TubeClient {
                     // or a Shorts shelf (reelShelfRenderer — its rows live
                     // under "items", then "contents").
                     val content = o.obj("richSectionRenderer")?.obj("content")
-                    val shelf = content?.obj("richShelfRenderer")?.arr("contents")
-                        ?: content?.obj("reelShelfRenderer")?.arr("items")
-                        ?: content?.obj("reelShelfRenderer")?.arr("contents")
+                    val shelf = content?.let { holder ->
+                        holder.obj("richShelfRenderer")?.let { shelfRows(it) }
+                            ?: holder.obj("shelfRenderer")?.let { shelfRows(it) }
+                            ?: holder.obj("reelShelfRenderer")?.let { shelfRows(it) }
+                            ?: holder.obj("gridShelfViewModel")?.arr("contents")
+                    }
                     if (shelf != null) {
                         val (sub, tok) = parseContents(shelf)
                         items += sub
                         if (token == null) token = tok
                     }
                 }
-                o.containsKey("reelShelfRenderer") -> {
-                    // A Shorts shelf standing on its own in the grid.
-                    val shelf = o.obj("reelShelfRenderer")?.arr("items")
-                        ?: o.obj("reelShelfRenderer")?.arr("contents")
+                o.containsKey("reelShelfRenderer") || o.containsKey("shelfRenderer") ||
+                    o.containsKey("richShelfRenderer") ||
+                    o.containsKey("gridShelfViewModel") -> {
+                    // A shelf standing on its own in the grid.
+                    val shelf = o.obj("reelShelfRenderer")?.let { shelfRows(it) }
+                        ?: o.obj("shelfRenderer")?.let { shelfRows(it) }
+                        ?: o.obj("richShelfRenderer")?.let { shelfRows(it) }
+                        ?: o.obj("gridShelfViewModel")?.arr("contents")
                     if (shelf != null) {
                         val (sub, tok) = parseContents(shelf)
                         items += sub
