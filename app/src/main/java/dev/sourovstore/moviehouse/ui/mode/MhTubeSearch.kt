@@ -517,9 +517,9 @@ private fun TubeSearchPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (suggestion.description != null) {
+                    suggestion.description?.let { description ->
                         Text(
-                            text = suggestion.description,
+                            text = description,
                             color = MhTextSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
