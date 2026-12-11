@@ -305,6 +305,39 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `channel search reads the selected search tab, not the videos tab`() {
+        val feed = TubeClient.parseChannelSearch(obj(CHANNEL_SEARCH_JSON))
+        // The Videos tab stands first with its own video; only the
+        // selected Search tab's rows are the answer.
+        assertEquals(2, feed?.items?.size)
+        val first = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("cs1", first.videoId)
+        assertEquals("Cooking rice properly", first.title)
+        val playlist = (feed?.items?.get(1) as TubeFeedItem.Playlist).playlist
+        assertEquals("PLrice", playlist.playlistId)
+        assertEquals("CS_TOKEN", feed?.continuation)
+    }
+
+    @Test
+    fun `channel search with no rows is an empty feed, and no tabs is null`() {
+        val empty = TubeClient.parseChannelSearch(obj(CHANNEL_SEARCH_EMPTY_JSON))
+        assertEquals(0, empty?.items?.size)
+        assertNull(empty?.continuation)
+        assertNull(TubeClient.parseChannelSearch(obj("{\"contents\":{}}")))
+    }
+
+    @Test
+    fun `channel search continuation reads the append action shape`() {
+        val feed = TubeClient.parseChannelSearch(obj(CHANNEL_SEARCH_MORE_JSON))
+        assertEquals(1, feed?.items?.size)
+        assertEquals("cs2", (feed?.items?.get(0) as TubeFeedItem.Video).video.videoId)
+        assertEquals("CS_TOKEN_2", feed?.continuation)
+        // The same shape pages any browse list, so channelMore's parser
+        // reads it too.
+        assertEquals("CS_TOKEN_2", TubeClient.parseBrowseContinuation(obj(CHANNEL_SEARCH_MORE_JSON))?.continuation)
+    }
+
+    @Test
     fun `community posts parse an image post, a poll post and a shared video with the continuation token`() {
         val page = TubeClient.parseCommunityPosts(obj(COMMUNITY_JSON), "Fallback Channel", "https://x/fallback.jpg")
         // Four threads in the fixture; the one without a post id is skipped.
@@ -1401,6 +1434,66 @@ class TubeClientParseTest {
             "content":{"sectionListRenderer":{"contents":[]}}
           }}
         ]}}}
+        """
+
+        const val CHANNEL_SEARCH_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"title":{"simpleText":"Videos"},
+            "endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/videos"}}},
+            "content":{"richGridRenderer":{"contents":[
+              {"richItemRenderer":{"content":{"videoRenderer":{
+                "videoId":"notThis","title":{"runs":[{"text":"Latest upload"}]}
+              }}}}
+            ]}}}},
+          {"expandableTabRenderer":{"title":{"simpleText":"Search"},"selected":true,
+            "endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/search?query=rice"}}},
+            "content":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"contents":[
+                {"videoRenderer":{
+                  "videoId":"cs1","title":{"runs":[{"text":"Cooking rice properly"}]},
+                  "ownerText":{"runs":[{"text":"A Channel"}]},
+                  "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/cs1/hqdefault.jpg","width":168,"height":94}]},
+                  "lengthText":{"simpleText":"6:40"},
+                  "viewCountText":{"simpleText":"20K views"},
+                  "publishedTimeText":{"simpleText":"2 weeks ago"}
+                }},
+                {"playlistRenderer":{
+                  "playlistId":"PLrice","title":{"simpleText":"Rice recipes"},
+                  "longBylineText":{"runs":[{"text":"A Channel"}]},
+                  "thumbnail":{"thumbnails":[{"url":"https://x/pl.jpg","width":168,"height":94}]},
+                  "videoCountText":{"simpleText":"9 videos"}
+                }}
+              ]}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CS_TOKEN"}}}}
+            ]}}}}
+        ]}}}
+        """
+
+        const val CHANNEL_SEARCH_EMPTY_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"title":{"simpleText":"Search"},"selected":true,
+            "endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/channel/UCch1/search?query=zzz"}}},
+            "content":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"contents":[
+                {"messageRenderer":{"text":{"simpleText":"No results found"}}}
+              ]}}
+            ]}}}}
+        ]}}}
+        """
+
+        const val CHANNEL_SEARCH_MORE_JSON = """
+        {"onResponseReceivedEndpoints":[
+          {"appendContinuationItemsAction":{"continuationItems":[
+            {"itemSectionRenderer":{"contents":[
+              {"videoRenderer":{
+                "videoId":"cs2","title":{"runs":[{"text":"Rice pudding"}]},
+                "ownerText":{"runs":[{"text":"A Channel"}]},
+                "lengthText":{"simpleText":"4:05"}
+              }}
+            ]}},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CS_TOKEN_2"}}}}
+          ]}}
+        ]}
         """
 
         const val COMMUNITY_JSON = """

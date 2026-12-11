@@ -1,7 +1,10 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 
 import androidx.compose.foundation.background
@@ -20,6 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,8 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -80,10 +91,14 @@ import kotlinx.coroutines.launch
  * writes the viewer's own note on this channel — why they followed it, or
  * why they left — read on the Notes screen.
  *
- * Deliberately NOT here yet: in-channel search — it needs the channel
- * search browse params, which are their own piece. The page is kept in
- * [TubeChannelMemory] so leaving the channel and coming back does not
- * reload it or lose the scroll place.
+ * The search button in the top row searches INSIDE this channel
+ * ([TubeClient.channelSearch] — the channel's own Search tab): the field
+ * replaces the top row, Back closes the search before it leaves the
+ * channel, and the results page by continuation like the Videos list.
+ * The words, the results and the open search are kept in
+ * [TubeChannelMemory] with the page, so leaving the channel and coming
+ * back does not reload it or lose the scroll place — and a different
+ * channel never inherits another channel's search.
  */
 private enum class TubeChannelTab { VIDEOS, COMMUNITY }
 
@@ -114,7 +129,67 @@ fun TubeChannelScreen(
     // The Note editor: the viewer's own note on this channel (queue step 5,
     // notes screen). A channel note has no play position to stamp.
     var noteOpen by remember(channelId) { mutableStateOf(false) }
+    // In-channel search: the field, the submitted words and their results.
+    var searchOpen by remember(channelId) { mutableStateOf(restored && TubeChannelMemory.searchOpen) }
+    var searchQuery by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.searchQuery else "") }
+    var searchSubmitted by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.searchSubmitted else "") }
+    var searchItems by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.searchItems else emptyList()) }
+    var searchContinuation by remember(channelId) { mutableStateOf(if (restored) TubeChannelMemory.searchContinuation else null) }
+    var searchLoading by remember(channelId) { mutableStateOf(false) }
+    var searchPaging by remember(channelId) { mutableStateOf(false) }
+    var searchFailed by remember(channelId) { mutableStateOf(restored && TubeChannelMemory.searchFailed) }
+    // A search answer that lands after the words changed is thrown away,
+    // never shown under the wrong query (the search page's guard).
+    var searchGeneration by remember(channelId) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    fun keepSearch() {
+        TubeChannelMemory.putSearch(
+            channelId, searchOpen, searchQuery, searchSubmitted,
+            searchItems, searchContinuation, searchFailed,
+        )
+    }
+
+    suspend fun runChannelSearch(words: String) {
+        val trimmed = words.trim()
+        if (trimmed.isEmpty()) return
+        val generation = ++searchGeneration
+        searchSubmitted = trimmed
+        searchLoading = true
+        searchFailed = false
+        val feed = TubeClient.channelSearch(channelId, trimmed)
+        if (generation != searchGeneration) return
+        if (feed != null) {
+            searchItems = feed.items.distinctBy { it.key() }
+            searchContinuation = feed.continuation
+        } else {
+            searchItems = emptyList()
+            searchContinuation = null
+            searchFailed = true
+        }
+        searchLoading = false
+        keepSearch()
+    }
+
+    suspend fun loadMoreSearch() {
+        val token = searchContinuation ?: return
+        if (searchPaging || searchLoading || searchItems.isEmpty()) return
+        val generation = searchGeneration
+        searchPaging = true
+        val feed = TubeClient.channelSearch(channelId, searchSubmitted, token)
+        if (generation == searchGeneration && feed != null) {
+            val have = searchItems.map { it.key() }.toSet()
+            searchItems = searchItems + feed.items.filterNot { it.key() in have }
+            searchContinuation = feed.continuation
+            keepSearch()
+        }
+        searchPaging = false
+    }
+
+    fun closeSearch() {
+        searchOpen = false
+        keepSearch()
+    }
 
     suspend fun loadChannel() {
         if (loading) return
@@ -172,6 +247,24 @@ fun TubeChannelScreen(
         }
     }
 
+    val searchListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (restored) TubeChannelMemory.searchScrollIndex else 0,
+        initialFirstVisibleItemScrollOffset = if (restored) TubeChannelMemory.searchScrollOffset else 0,
+    )
+    LaunchedEffect(searchListState.firstVisibleItemIndex, searchListState.firstVisibleItemScrollOffset) {
+        TubeChannelMemory.searchScrollIndex = searchListState.firstVisibleItemIndex
+        TubeChannelMemory.searchScrollOffset = searchListState.firstVisibleItemScrollOffset
+    }
+    LaunchedEffect(searchListState, searchItems.size, searchOpen) {
+        snapshotFlow {
+            searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }.collect { last ->
+            if (searchOpen && searchItems.isNotEmpty() && last >= searchItems.size - 4) loadMoreSearch()
+        }
+    }
+    // Back closes the search first; only then does it leave the channel.
+    BackHandler(enabled = searchOpen) { closeSearch() }
+
     val channel = page?.channel
     val topName = channel?.name?.takeIf { it.isNotBlank() }
         ?: nameHint.takeIf { it.isNotBlank() } ?: "Channel"
@@ -181,7 +274,10 @@ fun TubeChannelScreen(
             .fillMaxSize()
             .background(MhBg),
     ) {
-        // Top row: back, then the channel's name while it loads.
+        // Top row: back, the channel's name, and the in-channel search
+        // button. While the search is open the field stands in the row
+        // instead (the search page's field shape), and its back arrow
+        // closes the search, not the channel.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -190,20 +286,138 @@ fun TubeChannelScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = { if (searchOpen) closeSearch() else onBack() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MhTextPrimary, modifier = Modifier.size(22.dp))
             }
-            Text(
-                text = topName,
-                color = MhTextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (searchOpen) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MhCard)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search this channel",
+                                color = MhTextSecondary,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(MhTubeAccent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { scope.launch { runChannelSearch(searchQuery) } },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Box(Modifier.clickable {
+                            // Clearing returns to the hint: the old results
+                            // go with the words, and a search still in
+                            // flight is discarded by the generation guard.
+                            searchGeneration++
+                            searchQuery = ""
+                            searchSubmitted = ""
+                            searchItems = emptyList()
+                            searchContinuation = null
+                            searchFailed = false
+                            searchLoading = false
+                            keepSearch()
+                        }) {
+                            Icon(Icons.Filled.Close, contentDescription = null, tint = MhTextSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+            } else {
+                Text(
+                    text = topName,
+                    color = MhTextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = {
+                    searchOpen = true
+                    keepSearch()
+                }) {
+                    Icon(Icons.Filled.Search, contentDescription = "Search this channel", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                }
+            }
         }
 
         when {
+            searchOpen -> Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    searchLoading && searchItems.isEmpty() -> CircularProgressIndicator(
+                        color = MhTubeAccent,
+                        strokeWidth = 2.dp,
+                    )
+                    searchFailed -> TubeChannelSearchError(
+                        onRetry = { scope.launch { runChannelSearch(searchSubmitted) } },
+                    )
+                    searchSubmitted.isBlank() -> TubeChannelSearchHint(channelName = topName)
+                    searchItems.isEmpty() -> TubeChannelSearchEmpty(words = searchSubmitted)
+                    else -> LazyColumn(
+                        state = searchListState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(searchItems, key = { it.key() }) { item ->
+                            when (item) {
+                                is TubeFeedItem.Video -> TubeVideoRow(item.video) {
+                                    onOpenVideo(item.video.videoId, item.video.title)
+                                }
+                                is TubeFeedItem.Channel -> TubeChannelRow(item.channel) {
+                                    if (item.channel.channelId != channelId) {
+                                        onOpenChannel(item.channel.channelId, item.channel.name)
+                                    }
+                                }
+                                is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
+                                    onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
+                                }
+                            }
+                        }
+                        if (searchPaging) {
+                            item {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MhTubeAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+                }
+            }
             loading && page == null -> Box(
                 Modifier
                     .weight(1f)
@@ -411,6 +625,81 @@ fun TubeChannelScreen(
     }
 }
 
+/** The search is open but nothing submitted yet: plain words, no pretence. */
+@Composable
+private fun TubeChannelSearchHint(channelName: String) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Search this channel",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Type words and press Search to find videos and playlists from $channelName.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The channel search answered with nothing: plain words, not a failure. */
+@Composable
+private fun TubeChannelSearchEmpty(words: String) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "No results",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Nothing in this channel matches \"$words\".",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The channel search call failed: plain words + a Retry that really reruns it. */
+@Composable
+private fun TubeChannelSearchError(onRetry: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Could not search this channel",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Check your connection and try again.",
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        ) {
+            Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 /** The channel call failed (no network, or YouTube did not answer): plain words + Retry. */
 @Composable
 private fun TubeChannelError(onRetry: () -> Unit) {
@@ -481,6 +770,20 @@ internal object TubeChannelMemory {
         private set
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
+    var searchOpen: Boolean = false
+        private set
+    var searchQuery: String = ""
+        private set
+    var searchSubmitted: String = ""
+        private set
+    var searchItems: List<TubeFeedItem> = emptyList()
+        private set
+    var searchContinuation: String? = null
+        private set
+    var searchFailed: Boolean = false
+        private set
+    var searchScrollIndex: Int = 0
+    var searchScrollOffset: Int = 0
 
     fun put(
         channelId: String,
@@ -489,10 +792,51 @@ internal object TubeChannelMemory {
         continuation: String?,
         failed: Boolean,
     ) {
+        // A different channel never inherits the last channel's search.
+        if (this.channelId != channelId) {
+            searchOpen = false
+            searchQuery = ""
+            searchSubmitted = ""
+            searchItems = emptyList()
+            searchContinuation = null
+            searchFailed = false
+            searchScrollIndex = 0
+            searchScrollOffset = 0
+        }
         this.channelId = channelId
         this.page = page
         this.videos = videos
         this.continuation = continuation
         this.failed = failed
+    }
+
+    fun putSearch(
+        channelId: String,
+        open: Boolean,
+        query: String,
+        submitted: String,
+        items: List<TubeFeedItem>,
+        continuation: String?,
+        failed: Boolean,
+    ) {
+        if (this.channelId != channelId) {
+            // Searching before the channel itself loaded: the search is
+            // this channel's, so the last channel's page goes with it.
+            this.channelId = channelId
+            page = null
+            videos = emptyList()
+            continuation = null
+            failed = false
+            scrollIndex = 0
+            scrollOffset = 0
+            searchScrollIndex = 0
+            searchScrollOffset = 0
+        }
+        searchOpen = open
+        searchQuery = query
+        searchSubmitted = submitted
+        searchItems = items
+        searchContinuation = continuation
+        searchFailed = failed
     }
 }

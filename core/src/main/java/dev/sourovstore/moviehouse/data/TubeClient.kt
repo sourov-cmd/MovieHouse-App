@@ -87,6 +87,9 @@ object TubeClient {
     /** The posts tab's usual params, when the channel answer published none of its own. */
     private const val CHANNEL_POSTS_PARAMS = "EgVwb3N0c_IGBAoCSgA="
 
+    /** The channel Search tab's params: YouTube's own token for that tab. */
+    private const val CHANNEL_SEARCH_PARAMS = "EgZzZWFyY2jyBgQKAloA"
+
     /** The browse id a /post/ link resolves to. */
     private const val POST_DETAIL_BROWSE_ID = "FEpost_detail"
 
@@ -471,6 +474,28 @@ object TubeClient {
     suspend fun channelMore(continuation: String): TubeFeed? {
         return post("browse", TubeIdentity.WEB, "\"continuation\":${q(continuation)}")
             ?.let { parseBrowseContinuation(it) }
+    }
+
+    /**
+     * Search inside one channel: a browse of the channel with its Search
+     * tab's params and the words as the body's own `query` field — the
+     * route youtube.com's channel search box takes. Pass the previous
+     * page's token (and no words) for the next page; the token already
+     * carries the search it came from. Null when the call does not answer
+     * or carries no channel tabs at all; an answered search with nothing
+     * in it is an empty feed, so the screen can say "no results" instead
+     * of offering a Retry that would only ask the same thing again.
+     */
+    suspend fun channelSearch(
+        channelId: String,
+        query: String,
+        continuation: String? = null,
+    ): TubeFeed? {
+        val extra = if (continuation == null) {
+            "\"browseId\":${q(channelId)},\"params\":${q(CHANNEL_SEARCH_PARAMS)}," +
+                "\"query\":${q(query)}"
+        } else "\"continuation\":${q(continuation)}"
+        return post("browse", TubeIdentity.WEB, extra)?.let { parseChannelSearch(it) }
     }
 
     /**
@@ -1110,6 +1135,20 @@ object TubeClient {
      * just stops paging.
      */
     fun parseBrowseContinuation(root: JsonObject): TubeFeed? {
+        // The newer answer shape: the next page arrives as an append
+        // action's continuation items, with no continuationContents at
+        // all. The items are the same rows [parseContents] walks, and
+        // the page token stands among them as a continuation item.
+        for (key in listOf("onResponseReceivedEndpoints", "onResponseReceivedActions")) {
+            val actions = root.arr(key) ?: continue
+            for (action in actions) {
+                val items = (action as? JsonObject)
+                    ?.obj("appendContinuationItemsAction")?.arr("continuationItems")
+                    ?: continue
+                val (parsed, token) = parseContents(items)
+                return TubeFeed(parsed, token)
+            }
+        }
         val cont = root.obj("continuationContents") ?: return null
         val grid = cont.obj("richGridContinuation")?.arr("contents")
         if (grid != null) {
@@ -1371,6 +1410,57 @@ object TubeClient {
             }
         }
         return TubeChannelPage(channel, videos, token, postsParams)
+    }
+
+    /**
+     * A channel-search answer ([channelSearch]): the channel's tabs, with
+     * the Search tab's rows inside — a section list of item sections, or
+     * a rich grid, both walked by [parseContents] — and the next page's
+     * token among them. The Search tab is the one YouTube marks selected;
+     * when it marks none, the tab whose own address ends in /search is
+     * taken (never its title, which arrives in the request locale — the
+     * Posts tab's rule in [parseChannel]). A continuation answer is read
+     * by [parseBrowseContinuation]. Null when the answer carries no tabs
+     * at all; tabs with no readable rows are an empty feed — the honest
+     * "no results in this channel", not a failure.
+     */
+    fun parseChannelSearch(root: JsonObject): TubeFeed? {
+        if (root.obj("continuationContents") != null ||
+            root.arr("onResponseReceivedEndpoints") != null ||
+            root.arr("onResponseReceivedActions") != null
+        ) {
+            return parseBrowseContinuation(root)
+        }
+        val tabs = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")?.arr("tabs")
+            ?: return null
+        var selected: JsonObject? = null
+        var searchTab: JsonObject? = null
+        for (tab in tabs) {
+            val r = (tab as? JsonObject)?.obj("tabRenderer")
+                ?: (tab as? JsonObject)?.obj("expandableTabRenderer") ?: continue
+            if (selected == null &&
+                (r.bool("selected") == true || r.str("selected") == "true")
+            ) {
+                selected = r
+            }
+            if (searchTab == null) {
+                val url = r.obj("endpoint")?.obj("commandMetadata")
+                    ?.obj("webCommandMetadata")?.str("url")
+                val segment = url?.substringBefore('?')?.trimEnd('/')
+                    ?.substringAfterLast('/')?.lowercase()
+                if (segment == "search") searchTab = r
+            }
+        }
+        val content = (selected ?: searchTab)?.obj("content")
+            ?: return TubeFeed(emptyList(), null)
+        val grid = content.obj("richGridRenderer")?.arr("contents")
+        val sections = content.obj("sectionListRenderer")?.arr("contents")
+        val (items, token) = when {
+            grid != null -> parseContents(grid)
+            sections != null -> parseContents(sections)
+            else -> emptyList<TubeFeedItem>() to null
+        }
+        return TubeFeed(items, token)
     }
 
     /**
