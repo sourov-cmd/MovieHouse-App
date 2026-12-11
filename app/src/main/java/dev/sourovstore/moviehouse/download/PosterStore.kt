@@ -159,16 +159,47 @@ object PosterStore {
         null
     }
 
-    /** The kept picture as a bitmap, decoded once and remembered. Null when it cannot be read. */
+    /**
+     * How far a kept picture is shrunk on decode: the largest power of two that
+     * brings its longest side to [MAX_DECODE_SIDE] or under. Pure, so it is tested.
+     */
+    internal fun sampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / sample > MAX_DECODE_SIDE) sample *= 2
+        return sample
+    }
+
+    /**
+     * The kept picture as a bitmap, decoded once and remembered. Null when it cannot be read.
+     *
+     * NEVER at master size (crash rows, 1.2.71, one Infinix X670 eight times):
+     * "Canvas: trying to draw too large(105823200bytes) bitmap" — a 6299x4200
+     * master kept whole (the fetch falls back to the original URL, and a
+     * non-catalogue host is never resized by MbImg), decoded whole here, then
+     * drawn into a 62x88 dp shelf row, where the canvas refuses it and the app
+     * dies. The rows that draw this picture are at most about 112 dp wide, so
+     * decoding past [MAX_DECODE_SIDE] buys nothing and risks exactly that.
+     */
     fun decode(file: File): android.graphics.Bitmap? {
         val key = file.absolutePath + ":" + file.lastModified()
         decoded[key]?.let { return it }
         val bmp = runCatching {
-            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            android.graphics.BitmapFactory.decodeFile(
+                file.absolutePath,
+                android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
+                },
+            )
         }.getOrNull() ?: return null
         decoded[key] = bmp
         return bmp
     }
+
+    /** Longest side a kept picture is ever decoded to; see [decode]. */
+    internal const val MAX_DECODE_SIDE = 1080
 
     /** Taken with the download it belongs to, so nothing is left behind on the phone. */
     fun forget(ctx: Context, id: String) {
