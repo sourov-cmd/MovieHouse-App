@@ -12,6 +12,10 @@ on:
         description: "Build the debug APK instead of the signed release (walk-only seeds)"
         type: boolean
         default: false
+      flow_control:
+        description: "Run Flow itself instead (control test: does Flow play on this network)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,7 +44,7 @@ jobs:
           packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
 
       - name: Decode release keystore
-        if: ${{ !inputs.build_debug }}
+        if: ${{ !inputs.build_debug && !inputs.flow_control }}
         id: keystore
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -54,7 +58,7 @@ jobs:
           fi
 
       - name: Build signed release APK
-        if: steps.keystore.outputs.have_keystore == 'true' && !inputs.build_debug
+        if: steps.keystore.outputs.have_keystore == 'true' && !inputs.build_debug && !inputs.flow_control
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -62,10 +66,11 @@ jobs:
         run: gradle :app:assembleRelease --stacktrace
 
       - name: Build debug APK (no keystore)
-        if: steps.keystore.outputs.have_keystore != 'true' || inputs.build_debug
+        if: (steps.keystore.outputs.have_keystore != 'true' || inputs.build_debug) && !inputs.flow_control
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Stage the APK
+        if: ${{ !inputs.flow_control }}
         run: |
           mkdir -p out
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then cp app/build/outputs/apk/release/app-release.apk out/MovieHouse-release.apk; fi
@@ -77,6 +82,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      - name: Download Flow official release APK (control test)
+        if: ${{ inputs.flow_control }}
+        run: |
+          curl -fL -o flow.apk "https://github.com/Flow-Tube/Flow/releases/download/v3.0.5/flow.apk"
+          ls -lh flow.apk
 
       - name: Walk the app on an emulator
         env:
@@ -90,7 +101,7 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: bash ops/emu_drive.sh
+          script: ${{ inputs.flow_control && 'bash ops/flow_drive.sh' || 'bash ops/emu_drive.sh' }}
           pre-emulator-launch-script: |
             grep -i 'partition' "$HOME/.android/avd/test.avd/config.ini" || true
             sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=2048M/' "$HOME/.android/avd/test.avd/config.ini"
