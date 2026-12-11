@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sourovstore.moviehouse.CrashTrap
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
@@ -62,7 +63,8 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * Flow's settings are a list of sections, each opening its own sub-page —
  * that arrangement is what this screen follows now, in our own code: an
  * index (Personalisation, Playback & quality, Appearance & navigation,
- * Content, History & privacy, Notifications, Sync, About MH Tube), and
+ * Content, History & privacy, Notifications, Sync, About MH Tube,
+ * Crash report), and
  * one page per section. Back from a sub-page returns to the index; Back
  * on the index leaves Settings. Every control does something real in a
  * screen that already exists (see TubeSettingsStore): the video quality
@@ -103,6 +105,7 @@ private enum class TubeSettingsPage(val title: String) {
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
     ABOUT("About MH Tube"),
+    CRASH("Crash report"),
 }
 
 @Composable
@@ -227,6 +230,15 @@ fun TubeSettingsScreen(
                     title = "About MH Tube",
                     body = "What MH Tube is, and where its lists are kept.",
                     onTap = { pageName = TubeSettingsPage.ABOUT.name },
+                )
+                TubeSettingsNavRow(
+                    title = "Crash report",
+                    body = if (CrashTrap.lastCrash(context) != null) {
+                        "The newest crash on this device — read it, copy it or share it."
+                    } else {
+                        "No crash report on this device."
+                    },
+                    onTap = { pageName = TubeSettingsPage.CRASH.name },
                 )
             }
 
@@ -583,6 +595,8 @@ fun TubeSettingsScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+
+            TubeSettingsPage.CRASH -> TubeCrashReportContent()
         }
 
         Spacer(Modifier.height(24.dp))
