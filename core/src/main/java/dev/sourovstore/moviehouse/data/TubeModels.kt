@@ -338,6 +338,47 @@ data class TubeMusicAlbumPage(
 )
 
 /**
+ * One mood or genre button ("Chill", "Workout", "Bollywood"…): its title,
+ * the stripe colour YouTube gives it (an ARGB value, null when the button
+ * carries none — the screen falls back to the Tube accent), and the browse
+ * endpoint behind the tap. Both endpoint parts come from the response, so
+ * a token rotation cannot strand a button.
+ */
+data class TubeMoodItem(
+    val title: String,
+    val stripeColor: Long?,
+    val browseId: String,
+    val params: String?,
+)
+
+/** One Moods & genres category ("Moods", "Genres") and its buttons. */
+data class TubeMoodCategory(
+    val title: String,
+    val items: List<TubeMoodItem>,
+)
+
+/**
+ * One shelf of a generic Music browse page (a mood's page): its title and
+ * what stands in it, grouped by kind — songs play, albums and artists open
+ * their pages, playlists open the playlist screen. A kind with nothing in
+ * this shelf is an empty list, never a faked row.
+ */
+data class TubeMusicBrowseShelf(
+    val title: String,
+    val songs: List<TubeSong>,
+    val albums: List<TubeMusicAlbumCard>,
+    val artists: List<TubeChannel>,
+    val playlists: List<TubePlaylist>,
+)
+
+/** A generic Music browse page: its title, its shelves, the token for more. */
+data class TubeMusicBrowsePage(
+    val title: String?,
+    val shelves: List<TubeMusicBrowseShelf>,
+    val continuation: String?,
+)
+
+/**
  * One tab of an Explore destination's answer (the News destination's
  * "Top stories" / "Sports" / "World" row): the title, the browse id and
  * params behind the tap — both come from the response, so a token rotation

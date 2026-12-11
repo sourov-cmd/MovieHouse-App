@@ -150,6 +150,30 @@ internal sealed interface Screen {
     data class MhTubeMusicAlbum(val browseId: String, val title: String = "") : Screen
 
     /**
+     * MH Tube's Moods & genres (2026-12-12 — Music PART re-audit, see
+     * ui.mode.MhTubeMusicMoods): the categories of mood/genre buttons as
+     * WEB_REMIX. It needs a session, so a sign-out collapses it back to
+     * Auth like every other inside screen. Opened from the Music tab's
+     * Moods & genres door; a button pushes its browse page on top; Back
+     * returns to the shell.
+     */
+    data object MhTubeMusicMoods : Screen
+
+    /**
+     * One MH Tube music browse page (2026-12-12 — Music PART re-audit, see
+     * ui.mode.MhTubeMusicMoods): a mood button's shelves of songs, albums,
+     * artists and playlists as WEB_REMIX. The params are the button's own,
+     * from the Moods answer. It needs a session, so a sign-out collapses
+     * it back to Auth like every other inside screen. Back returns to
+     * Moods & genres.
+     */
+    data class MhTubeMusicBrowse(
+        val browseId: String,
+        val params: String = "",
+        val title: String = "",
+    ) : Screen
+
+    /**
      * MH Tube's settings (owner, 2026-12-10 — queue step 5, see
      * ui.mode.MhTubeSettings): the mode's own sectioned settings — playback,
      * history & privacy, about. It needs a session, so a sign-out collapses
@@ -336,6 +360,7 @@ internal sealed interface Screen {
                 MySpace, ProfileIntro, MhTubeIntro, MhTubeShell, MhTubeWatch("abc123"), MhTubeChannel("UCxxxx"),
                 MhTubePost("UgkxXXXX"), MhTubePlaylist("PLxxxx"), MhTubeLocalPlaylist("lp_xxxx"),
                 MhTubeMusicArtist("UCxxxx"), MhTubeMusicAlbum("MPREb_xxxx"),
+                MhTubeMusicMoods, MhTubeMusicBrowse("FEmusic_moods_and_genres_category", "params", "Chill"),
                 MhTubeSettings, MhTubeCategories, MhTubeNotifications,
                 MhTubeNotes, MhTubeRecap, MhTubeEqualizer, MhTubeSync, MhTubeOnboarding(), MhTubeRecognition,
             )
@@ -384,6 +409,7 @@ internal fun navKey(s: Screen): String = when (s) {
     is Screen.MhTubeLocalPlaylist -> "tubelocalplaylist:${s.playlistId}"
     is Screen.MhTubeMusicArtist -> "tubemusicartist:${s.browseId}"
     is Screen.MhTubeMusicAlbum -> "tubemusicalbum:${s.browseId}"
+    is Screen.MhTubeMusicBrowse -> "tubemusicbrowse:${s.browseId}:${s.params}"
     is Screen.MhTubeOnboarding -> "tubeonboarding:${s.editing}"
     else -> s::class.simpleName ?: "screen"
 }

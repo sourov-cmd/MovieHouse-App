@@ -104,6 +104,8 @@ import dev.sourovstore.moviehouse.ui.mode.TubeLocalPlaylistScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeEqualizerScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeMusicAlbumScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeMusicArtistScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeMusicBrowseScreen
+import dev.sourovstore.moviehouse.ui.mode.TubeMusicMoodsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeNotesScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeNotificationsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeRecapScreen
@@ -1202,6 +1204,7 @@ class MainActivity : FragmentActivity() {
                         onOpenNotes = { push(Screen.MhTubeNotes) },
                         onOpenRecap = { push(Screen.MhTubeRecap) },
                         onOpenRecognition = { push(Screen.MhTubeRecognition) },
+                        onOpenMusicMoods = { push(Screen.MhTubeMusicMoods) },
                     )
 
                     // MH TUBE WATCH (owner, 2026-12-10 — queue step 5, see ui.mode.MhTubeWatch):
@@ -1302,6 +1305,35 @@ class MainActivity : FragmentActivity() {
                         topInset = topInset,
                         onBack = { pop() },
                         onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
+                    )
+
+                    // MH TUBE MOODS & GENRES (2026-12-12 — Music PART
+                    // re-audit, see ui.mode.MhTubeMusicMoods): the mood/
+                    // genre categories as WEB_REMIX, opened from the Music
+                    // tab's door. A button pushes its browse page on top;
+                    // Back returns to the shell.
+                    Screen.MhTubeMusicMoods -> TubeMusicMoodsScreen(
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenMood = { id, params, title ->
+                            push(Screen.MhTubeMusicBrowse(id, params, title))
+                        },
+                    )
+
+                    // MH TUBE MUSIC BROWSE (2026-12-12 — Music PART
+                    // re-audit, see ui.mode.MhTubeMusicMoods): one mood's
+                    // shelves as WEB_REMIX. A song plays in the screen's
+                    // mini player; an album, artist or playlist row pushes
+                    // its page on top; Back returns to Moods & genres.
+                    is Screen.MhTubeMusicBrowse -> TubeMusicBrowseScreen(
+                        browseId = cur.browseId,
+                        params = cur.params,
+                        titleHint = cur.title,
+                        topInset = topInset,
+                        onBack = { pop() },
+                        onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
+                        onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                        onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                     )
 
                     // MH TUBE SETTINGS (owner, 2026-12-10 — queue step 5,

@@ -729,6 +729,40 @@ object TubeClient {
             ?.let { parseMusicSearch(it) }
     }
 
+    /**
+     * Moods & genres (browseId FEmusic_moods_and_genres) as WEB_REMIX on
+     * music.youtube.com — the categories of mood/genre buttons Flow's Music
+     * part opens from its explore shelf. Each button carries its own browse
+     * endpoint, which [musicBrowse] opens.
+     */
+    suspend fun musicMoods(): List<TubeMoodCategory>? {
+        return post(
+            "browse", TubeIdentity.WEB_REMIX,
+            "\"browseId\":\"FEmusic_moods_and_genres\"", base = MUSIC_BASE,
+        )?.let { parseMusicMoods(it) }
+    }
+
+    /**
+     * One generic Music browse page — a mood button's endpoint ([musicMoods])
+     * as WEB_REMIX on music.youtube.com. The answer is shelves of songs,
+     * albums, artists and playlists, grouped by kind in [parseMusicBrowse];
+     * [params] rides along only when the button carried one.
+     */
+    suspend fun musicBrowse(browseId: String, params: String? = null): TubeMusicBrowsePage? {
+        val extra = if (params.isNullOrBlank()) "\"browseId\":${q(browseId)}"
+        else "\"browseId\":${q(browseId)},\"params\":${q(params)}"
+        return post("browse", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
+            ?.let { parseMusicBrowse(it) }
+    }
+
+    /** The next page of a Music browse page: the browse continuation answer. */
+    suspend fun musicBrowseMore(continuation: String): TubeMusicBrowsePage? {
+        return post(
+            "browse", TubeIdentity.WEB_REMIX,
+            "\"continuation\":${q(continuation)}", base = MUSIC_BASE,
+        )?.let { parseMusicBrowse(it) }
+    }
+
     // ------------------------------------------------------- parsing (pure)
 
     /** The home browse answer: the first tab's rich grid, plus its next-page token. */
@@ -1994,6 +2028,216 @@ object TubeClient {
                 ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
         }
         return songs to token
+    }
+
+    /**
+     * The Moods & genres answer: the section list's grids, each a category
+     * ("Moods", "Genres") of navigation buttons. A carousel shelf of the
+     * same buttons (the explore answer's shape) reads as one category too.
+     * A button with no title or no browse endpoint is skipped, never fatal;
+     * a category left with no buttons is dropped. Null when the answer
+     * carries no section list at all — the screen then offers Retry, which
+     * is a different thing from an answer with no categories.
+     */
+    fun parseMusicMoods(root: JsonObject): List<TubeMoodCategory>? {
+        val sections = musicSections(root) ?: return null
+        val categories = mutableListOf<TubeMoodCategory>()
+        for (el in sections) {
+            val o = el as? JsonObject ?: continue
+            val grid = o.obj("gridRenderer")
+            val carousel = o.obj("musicCarouselShelfRenderer")
+            when {
+                grid != null -> {
+                    val title = grid.obj("header")?.obj("gridHeaderRenderer")
+                        ?.obj("title")?.text() ?: ""
+                    val items = grid.arr("items")?.mapNotNull { parseMusicMoodItem(it) }
+                        .orEmpty()
+                    if (items.isNotEmpty()) categories += TubeMoodCategory(title, items)
+                }
+                carousel != null -> {
+                    val title = carousel.obj("header")
+                        ?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")?.text()
+                        ?: ""
+                    val items = carousel.arr("contents")?.mapNotNull { parseMusicMoodItem(it) }
+                        .orEmpty()
+                    if (items.isNotEmpty()) categories += TubeMoodCategory(title, items)
+                }
+                // Anything else (message renderers, continuations) is
+                // skipped, never fatal.
+            }
+        }
+        return categories
+    }
+
+    /**
+     * One mood/genre button (`musicNavigationButtonRenderer`): the title,
+     * the left stripe colour when the button carries one, and the browse
+     * endpoint behind the tap. No title or no endpoint, no button.
+     */
+    fun parseMusicMoodItem(el: JsonElement): TubeMoodItem? {
+        val r = (el as? JsonObject)?.obj("musicNavigationButtonRenderer") ?: return null
+        val title = r.obj("buttonText")?.text()?.takeIf { it.isNotBlank() } ?: return null
+        val endpoint = r.obj("clickCommand")?.obj("browseEndpoint") ?: return null
+        val browseId = endpoint.str("browseId")?.takeIf { it.isNotBlank() } ?: return null
+        return TubeMoodItem(
+            title = title,
+            stripeColor = r.obj("solid")?.long("leftStripeColor"),
+            browseId = browseId,
+            params = endpoint.str("params")?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /**
+     * A generic Music browse answer (a mood's page): the header title when
+     * the answer carries one, then the section list's shelves — grids and
+     * carousel/plain shelves alike. Every row is classified by what its
+     * tap does, exactly as in [parseMusicSearch], plus playlists: a watch
+     * endpoint is a song, an MPREb_ browse an album, a UC browse an artist,
+     * a VL… browse a playlist; anything else is skipped, never shown as
+     * something it is not. A shelf left with nothing showable is dropped.
+     * Null when the answer carries no section list at all.
+     */
+    fun parseMusicBrowse(root: JsonObject): TubeMusicBrowsePage? {
+        val sections = musicSections(root) ?: return null
+        val header = root.obj("header")
+        val title = header?.obj("musicHeaderRenderer")?.obj("title")?.text()
+            ?: header?.obj("musicImmersiveHeaderRenderer")?.obj("title")?.text()
+            ?: header?.obj("musicDetailHeaderRenderer")?.obj("title")?.text()
+        val shelves = mutableListOf<TubeMusicBrowseShelf>()
+        var token: String? = null
+
+        fun shelfOf(title: String, items: JsonArray?) {
+            if (items == null) return
+            val songs = mutableListOf<TubeSong>()
+            val albums = mutableListOf<TubeMusicAlbumCard>()
+            val artists = mutableListOf<TubeChannel>()
+            val playlists = mutableListOf<TubePlaylist>()
+            for (item in items) {
+                val song = parseMusicSong(item)
+                if (song != null) { songs += song; continue }
+                val album = parseMusicAlbumCard(item)
+                if (album != null) { albums += album; continue }
+                val playlist = parseMusicPlaylistCard(item)
+                if (playlist != null) { playlists += playlist; continue }
+                when (val row = parseMusicBrowseRow(item)) {
+                    is TubeMusicAlbumCard -> albums += row
+                    is TubeChannel -> artists += row
+                    else -> Unit
+                }
+            }
+            if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()) {
+                return
+            }
+            shelves += TubeMusicBrowseShelf(
+                title = title,
+                songs = songs.distinctBy { it.videoId },
+                albums = albums.distinctBy { it.browseId },
+                artists = artists.distinctBy { it.channelId },
+                playlists = playlists.distinctBy { it.playlistId },
+            )
+        }
+
+        fun tokenOf(r: JsonObject?) {
+            if (token != null) return
+            token = r?.arr("continuations")?.firstNotNullOfOrNull { c ->
+                (c as? JsonObject)?.obj("continuationItemRenderer")
+                    ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+            }
+        }
+
+        fun walk(items: JsonArray) {
+            for (el in items) {
+                val o = el as? JsonObject ?: continue
+                when {
+                    o.containsKey("gridRenderer") -> {
+                        val grid = o.obj("gridRenderer")
+                        shelfOf(
+                            grid?.obj("header")?.obj("gridHeaderRenderer")
+                                ?.obj("title")?.text() ?: "",
+                            grid?.arr("items"),
+                        )
+                    }
+                    o.containsKey("musicCarouselShelfRenderer") ||
+                        o.containsKey("musicShelfRenderer") ||
+                        o.containsKey("musicCardShelfRenderer") -> {
+                        val shelf = o.obj("musicCarouselShelfRenderer")
+                            ?: o.obj("musicShelfRenderer")
+                            ?: o.obj("musicCardShelfRenderer")
+                        val shelfTitle = shelf?.obj("header")
+                            ?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")?.text()
+                            ?: shelf?.obj("title")?.text()
+                            ?: shelf?.obj("header")?.obj("musicCardShelfHeaderBasicRenderer")
+                                ?.obj("title")?.text()
+                            ?: ""
+                        shelfOf(shelfTitle, shelf?.arr("contents"))
+                        tokenOf(shelf)
+                    }
+                    o.containsKey("itemSectionRenderer") -> {
+                        val inner = o.obj("itemSectionRenderer")?.arr("contents")
+                        if (inner != null) {
+                            // Shelves inside walk as shelves; bare rows
+                            // stand as one untitled shelf.
+                            val hasShelf = inner.any { item ->
+                                val io = item as? JsonObject
+                                io != null && (
+                                    io.containsKey("gridRenderer") ||
+                                        io.containsKey("musicCarouselShelfRenderer") ||
+                                        io.containsKey("musicShelfRenderer") ||
+                                        io.containsKey("musicCardShelfRenderer")
+                                    )
+                            }
+                            if (hasShelf) walk(inner) else shelfOf("", inner)
+                        }
+                    }
+                    o.containsKey("continuationItemRenderer") -> {
+                        if (token == null) token = o.obj("continuationItemRenderer")
+                            ?.obj("continuationEndpoint")?.obj("continuationCommand")
+                            ?.str("token")
+                    }
+                    // Anything else is skipped, never fatal.
+                }
+            }
+        }
+        walk(sections)
+        return TubeMusicBrowsePage(title, shelves, token)
+    }
+
+    /**
+     * One playlist as a Music card or list row: its tap browses to VL… —
+     * the playlist id behind the VL prefix is the id the playlist screen
+     * opens. The subtitle (kind word dropped) stands as the channel line;
+     * a card with no VL browse is not a playlist and returns null.
+     */
+    fun parseMusicPlaylistCard(el: JsonElement): TubePlaylist? {
+        val o = el as? JsonObject ?: return null
+        val listRow = o.obj("musicResponsiveListItemRenderer")
+        val card = o.obj("musicTwoRowItemRenderer")
+        val browseId = (listRow ?: card)?.obj("navigationEndpoint")
+            ?.obj("browseEndpoint")?.str("browseId") ?: return null
+        if (!browseId.startsWith("VL") || browseId.length <= 2) return null
+        val columns = listRow?.arr("flexColumns")
+            ?.mapNotNull { (it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer") }
+            ?: emptyList()
+        val title = columns.getOrNull(0)?.obj("text")?.text()
+            ?: card?.obj("title")?.text() ?: ""
+        if (title.isBlank()) return null
+        val subtitleRuns = columns.getOrNull(1)?.obj("text")?.arr("runs")
+            ?: card?.obj("subtitle")?.arr("runs")
+        var parts = subtitleRuns?.mapNotNull { (it as? JsonObject)?.str("text") }
+            ?.map { it.trim() }?.filter { it.isNotEmpty() && it != "•" }
+            ?: emptyList()
+        if (parts.size > 1 && parts.first() in MUSIC_BROWSE_KINDS) parts = parts.drop(1)
+        val thumbnailUrl = listRow?.obj("thumbnail")?.obj("musicThumbnailRenderer")
+            ?.obj("thumbnail")?.bestThumb()
+            ?: card?.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")?.bestThumb()
+        return TubePlaylist(
+            playlistId = browseId.removePrefix("VL"),
+            title = title,
+            channelName = parts.joinToString(" • "),
+            thumbnailUrl = thumbnailUrl,
+            videoCountText = null,
+        )
     }
 
     /**

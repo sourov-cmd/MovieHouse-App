@@ -165,6 +165,7 @@ fun MhTubeShellScreen(
     onOpenNotes: () -> Unit = {},
     onOpenRecap: () -> Unit = {},
     onOpenRecognition: () -> Unit = {},
+    onOpenMusicMoods: () -> Unit = {},
 ) {
     // The tab as an ordinal: a plain Int the saver handles for sure.
     var tabIndex by rememberSaveable { mutableIntStateOf(TubeTab.HOME.ordinal) }
@@ -374,6 +375,7 @@ fun MhTubeShellScreen(
                     onOpenArtist = { id, name -> onOpenMusicArtist(id, name) },
                     onOpenAlbum = { id, title -> onOpenMusicAlbum(id, title) },
                     onOpenRecognition = onOpenRecognition,
+                    onOpenMoods = onOpenMusicMoods,
                 )
             } else if (tab == TubeTab.SUBSCRIPTIONS) {
                 // The Subscriptions tab renders its real feed (step 5,

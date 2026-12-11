@@ -94,6 +94,10 @@ import kotlinx.coroutines.launch
  * the result songs as its queue; an album or artist tap opens its
  * page. The last query and its results are kept in [TubeMusicMemory],
  * so leaving the tab and coming back shows them without asking again.
+ *
+ * Under the header, the Moods & genres door ([TubeMusicMoodsScreen]) —
+ * Flow's Music part reaches the same categories from its explore shelf;
+ * here the door stands on the tab itself, always in reach.
  */
 internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
@@ -111,6 +115,7 @@ fun TubeMusicScreen(
     onOpenArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenRecognition: () -> Unit = {},
+    onOpenMoods: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
 
@@ -377,6 +382,32 @@ fun TubeMusicScreen(
                         modifier = Modifier.size(22.dp),
                     )
                 }
+            }
+        }
+        if (!searchOpen) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MhCard)
+                    .clickable { onOpenMoods() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Moods & genres",
+                    color = MhTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Browse",
+                    color = MhTubeAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
         Box(
@@ -740,7 +771,7 @@ private fun TubeMusicSearchBody(
 
 /** A Music search section heading ("Songs", "Albums", "Artists"). */
 @Composable
-private fun TubeMusicSectionTitle(title: String) {
+internal fun TubeMusicSectionTitle(title: String) {
     Text(
         text = title,
         color = MhTextPrimary,
@@ -754,7 +785,7 @@ private fun TubeMusicSectionTitle(title: String) {
 
 /** One album or artist from Music search: poster (round for an artist), name, subtitle. */
 @Composable
-private fun TubeMusicBrowseRow(
+internal fun TubeMusicBrowseRow(
     title: String,
     subtitle: String,
     thumbnailUrl: String?,
@@ -809,7 +840,7 @@ private fun TubeMusicBrowseRow(
 
 /** The Music home (or a Music search) did not answer: plain words + Retry. */
 @Composable
-private fun TubeMusicError(title: String = "Could not load music", onRetry: () -> Unit) {
+internal fun TubeMusicError(title: String = "Could not load music", onRetry: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 32.dp),

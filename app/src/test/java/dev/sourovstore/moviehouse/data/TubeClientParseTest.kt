@@ -666,6 +666,57 @@ class TubeClientParseTest {
         assertEquals("MUSIC_SEARCH_TOKEN_2", result?.continuation)
     }
 
+@Test
+    fun `music moods parses categories buttons stripes and endpoints`() {
+        val categories = TubeClient.parseMusicMoods(obj(MUSIC_MOODS_JSON))
+        // The empty grid and the button with no endpoint stand nowhere.
+        assertEquals(2, categories?.size)
+        val moods = categories?.get(0)
+        assertEquals("Moods", moods?.title)
+        assertEquals(2, moods?.items?.size)
+        val chill = moods?.items?.get(0)
+        assertEquals("Chill", chill?.title)
+        assertEquals(4282731291L, chill?.stripeColor)
+        assertEquals("FEmusic_moods_and_genres_category", chill?.browseId)
+        assertEquals("ggMPOg1uX2NoaWxs", chill?.params)
+        // A button with no stripe colour keeps a null stripe, not a faked one.
+        val workout = moods?.items?.get(1)
+        assertEquals("Workout", workout?.title)
+        assertNull(workout?.stripeColor)
+        assertNull(workout?.params)
+        val genres = categories?.get(1)
+        assertEquals("Genres", genres?.title)
+        assertEquals("Bollywood", genres?.items?.get(0)?.title)
+        // No section list at all is null (Retry), not an empty answer.
+        assertNull(TubeClient.parseMusicMoods(obj("{}")))
+    }
+
+    @Test
+    fun `music browse parses a mood page grouped by kind`() {
+        val page = TubeClient.parseMusicBrowse(obj(MUSIC_BROWSE_JSON))
+        assertEquals("Chill", page?.title)
+        assertEquals(2, page?.shelves?.size)
+        val playlists = page?.shelves?.get(0)
+        assertEquals("Playlists", playlists?.title)
+        // The VL prefix comes off: the id the playlist screen opens.
+        assertEquals(1, playlists?.playlists?.size)
+        assertEquals("PLchill123", playlists?.playlists?.get(0)?.playlistId)
+        assertEquals("Chill Mix", playlists?.playlists?.get(0)?.title)
+        // The leading "Playlist" kind word is not the channel line.
+        assertEquals("YouTube Music", playlists?.playlists?.get(0)?.channelName)
+        // The album card in the same grid is an album, not a playlist.
+        assertEquals(1, playlists?.albums?.size)
+        assertEquals("MPREb_albumX", playlists?.albums?.get(0)?.browseId)
+        val songs = page?.shelves?.get(1)
+        assertEquals("Songs", songs?.title)
+        assertEquals(1, songs?.songs?.size)
+        assertEquals("bsong1", songs?.songs?.get(0)?.videoId)
+        assertEquals(1, songs?.artists?.size)
+        assertEquals("UCartistA", songs?.artists?.get(0)?.channelId)
+        assertEquals("MUSIC_BROWSE_TOKEN", page?.continuation)
+        assertNull(TubeClient.parseMusicBrowse(obj("{}")))
+    }
+
     @Test
     fun `a row without an id and an unknown renderer are skipped, not fatal`() {
         val feed = TubeClient.parseHome(obj(HOME_BROKEN_JSON))
@@ -1386,6 +1437,98 @@ class TubeClientParseTest {
           ],
           "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_SEARCH_TOKEN_2"}}}}]
         }}}
+        """
+
+const val MUSIC_MOODS_JSON = """
+        {"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"gridRenderer":{
+              "header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Moods"}]}}},
+              "items":[
+                {"musicNavigationButtonRenderer":{
+                  "buttonText":{"runs":[{"text":"Chill"}]},
+                  "solid":{"leftStripeColor":4282731291},
+                  "clickCommand":{"browseEndpoint":{"browseId":"FEmusic_moods_and_genres_category","params":"ggMPOg1uX2NoaWxs"}}
+                }},
+                {"musicNavigationButtonRenderer":{
+                  "buttonText":{"runs":[{"text":"Workout"}]},
+                  "clickCommand":{"browseEndpoint":{"browseId":"FEmusic_moods_and_genres_category"}}
+                }},
+                {"musicNavigationButtonRenderer":{
+                  "buttonText":{"runs":[{"text":"Nowhere"}]}
+                }}
+              ]
+            }},
+            {"gridRenderer":{
+              "header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Genres"}]}}},
+              "items":[
+                {"musicNavigationButtonRenderer":{
+                  "buttonText":{"runs":[{"text":"Bollywood"}]},
+                  "solid":{"leftStripeColor":4294967295},
+                  "clickCommand":{"browseEndpoint":{"browseId":"FEmusic_moods_and_genres_category","params":"ggMPOg1uX2JvbGx5"}}
+                }}
+              ]
+            }},
+            {"gridRenderer":{
+              "header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Empty"}]}}},
+              "items":[]
+            }}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_BROWSE_JSON = """
+        {"header":{"musicHeaderRenderer":{"title":{"runs":[{"text":"Chill"}]}}},
+         "contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"gridRenderer":{
+              "header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Playlists"}]}}},
+              "items":[
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/chillmix.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Chill Mix"}]},
+                  "subtitle":{"runs":[{"text":"Playlist"},{"text":" • "},{"text":"YouTube Music"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLchill123"}}
+                }},
+                {"musicTwoRowItemRenderer":{
+                  "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/album.jpg","width":120,"height":120}]}}},
+                  "title":{"runs":[{"text":"Album X"}]},
+                  "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"2024"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}
+                }}
+              ]
+            }},
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"Songs"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/bsong1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"bsong1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Browse Song"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},{"text":" • "},{"text":"3:01"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/artist.jpg","width":120,"height":120}]}}},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist A"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist"},{"text":" • "},{"text":"1.2M subscribers"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_BROWSE_TOKEN"}}}}
+          ]}}}}
+        ]}}}
         """
 
         const val HOME_JSON = """
