@@ -207,10 +207,12 @@ object Pip {
         var clips: Controls? = null
 
         /**
-         * Set by the MH Tube watch page while it is on screen (night queue 1).
-         * That page runs its own small player in MainActivity, so Home from it
-         * floats through here exactly like Clips — same window, same three
-         * buttons, at the video's own shape.
+         * Set by the MH Tube watch page while it is on screen (night queue 1),
+         * and by the Short on screen in the Shorts reel (2026-12-11) — the
+         * two never show together, so they share the one Tube slot. Both run
+         * their own small player in MainActivity, so Home from either floats
+         * through here exactly like Clips — same window, same three buttons,
+         * at the video's own shape (a tall window for a Short).
          */
         var tube: Controls? = null
 

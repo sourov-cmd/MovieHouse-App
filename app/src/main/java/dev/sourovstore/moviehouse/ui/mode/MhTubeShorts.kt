@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 
 import androidx.compose.material.icons.filled.Share
 
+import android.app.Activity
 import android.content.Intent
 import android.view.SurfaceView
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +57,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
@@ -63,6 +68,7 @@ import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
+import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -96,6 +102,18 @@ import kotlinx.coroutines.launch
  * the short and coming back resumes it only if it was playing, the watch
  * page's manners. No next/previous is offered: the reel's order is the
  * finger's, not a queue.
+ *
+ * Picture-in-picture (2026-12-11): the short on screen is also the
+ * frontmost Tube player ([Pip.Frontmost.tube], the watch page's slot —
+ * the two never show together), so Home while it plays shrinks the app
+ * into the floating window at the short's own measured shape when the
+ * Tube's PiP switch is on, the same rule MainActivity already applies
+ * to the watch page. Only the current page registers: a neighbouring
+ * page, the reel's end page, a paused short and a short that has not
+ * reached its first frame never float. In the window the page draws
+ * the picture alone (the shell hides its bars too) and the window's
+ * three buttons act on this player, play/pause through the same
+ * user-paused flag the tap uses so page and window never disagree.
  *
  * Like is LOCAL ([TubeLikeStore]): MH Tube signs into no YouTube account,
  * so there is no YouTube-side like to make, and neither the reel item nor
@@ -184,7 +202,17 @@ fun TubeShortsScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            // The floating window grows out of the reel, not out of the
+            // whole shell (see Pip.sourceRect); Pip crops this rectangle
+            // to the window's own shape before handing it over.
+            .onGloballyPositioned { coords ->
+                val r = coords.boundsInWindow()
+                Pip.sourceRect = android.graphics.Rect(
+                    r.left.toInt(), r.top.toInt(),
+                    r.right.toInt(), r.bottom.toInt(),
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -231,7 +259,7 @@ fun TubeShortsScreen(
                         TubeShortsEnd()
                     }
                 }
-                if (paging) {
+                if (paging && !Pip.active) {
                     CircularProgressIndicator(
                         color = Color.White,
                         strokeWidth = 2.dp,
@@ -261,11 +289,22 @@ private fun TubeShortPage(
     }
     var loading by remember(video.videoId) { mutableStateOf(playback == null) }
     var failed by remember(video.videoId) { mutableStateOf(false) }
-    var userPaused by remember(video.videoId) { mutableStateOf(false) }
+    // A state holder, not only a delegate: the floating window's
+    // play/pause button writes this same flag (see the PiP block below).
+    val userPausedState = remember(video.videoId) { mutableStateOf(false) }
+    var userPaused by userPausedState
+    // The short's own shape for the floating window, measured off the
+    // player; 9:16 until the first frame says otherwise.
+    val aspectState = remember(video.videoId) { mutableFloatStateOf(9f / 16f) }
+    // True once a frame has really played: nothing floats before that.
+    val startedState = remember(video.videoId) { mutableStateOf(false) }
 
     suspend fun loadPlayback() {
         loading = true
         failed = false
+        // A fresh answer has shown no frame yet (Retry included):
+        // nothing floats until this load reaches ready.
+        startedState.value = false
         val got = TubeClient.player(video.videoId)
         if (got != null) {
             playback = got
@@ -310,6 +349,7 @@ private fun TubeShortPage(
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
+                    startedState.value = true
                     playError = false
                     // The equalizer (queue step 5, equalizer screen): the
                     // session is real now, so the picked shape can ride
@@ -321,6 +361,12 @@ private fun TubeShortPage(
             override fun onPlayerError(error: PlaybackException) {
                 playError = true
                 buffering = false
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    aspectState.floatValue = videoSize.width.toFloat() *
+                        videoSize.pixelWidthHeightRatio / videoSize.height
+                }
             }
         }
         player.addListener(listener)
@@ -375,10 +421,88 @@ private fun TubeShortPage(
             if (isPlaying) TubeBackgroundPlay.onPlaying(context)
         }
     }
+    // Picture-in-picture (2026-12-11): only the short on screen is the
+    // frontmost Tube player, so Home floats this one and no other.
+    // Registering over the previous short on a swipe is safe the same
+    // way the media session is: the old page's dispose clears the slot
+    // only while it still holds its own controls. A short that ended
+    // with the loop off, or one carrying a player error, does not ask
+    // for a window; a rebuffering one still does (wantsToPlay).
+    DisposableEffect(player, isCurrent) {
+        if (!isCurrent) {
+            onDispose { }
+        } else {
+            val controls = object : Pip.Frontmost.Controls {
+                override val playing: Boolean get() = player.isPlaying
+                override val aspect: Float get() = aspectState.floatValue
+                override val started: Boolean get() = startedState.value
+                override val wantsToPlay: Boolean
+                    get() = (player.isPlaying || player.playWhenReady) &&
+                        player.playbackState != Player.STATE_ENDED &&
+                        player.playerError == null
+                override fun playPause() {
+                    if (player.isPlaying || player.playWhenReady) {
+                        userPausedState.value = true
+                        player.pause()
+                    } else {
+                        userPausedState.value = false
+                        // An ended short (loop off) starts again from
+                        // the top; play() alone would sit on the end.
+                        if (player.playbackState == Player.STATE_ENDED) {
+                            player.seekTo(0L)
+                        }
+                        player.play()
+                    }
+                }
+                override fun nudge(ms: Long) {
+                    runCatching {
+                        val d = player.duration
+                        val to = (player.currentPosition + ms).coerceAtLeast(0L)
+                        player.seekTo(
+                            if (d > 1_000L) to.coerceAtMost(d - 1_000L) else 0L
+                        )
+                    }
+                }
+            }
+            Pip.Frontmost.tube = controls
+            onDispose {
+                if (Pip.Frontmost.tube === controls) Pip.Frontmost.tube = null
+            }
+        }
+    }
+    // Keep the floating window's middle button honest, and its shape
+    // in step if the measured size arrives after the window opened.
+    LaunchedEffect(isCurrent, isPlaying, aspectState.floatValue) {
+        if (isCurrent && Pip.active) Pip.update(aspectState.floatValue, isPlaying)
+    }
+    // With Background play off, leaving the app pauses the short — the
+    // floating window is not leaving, it is still on screen (the watch
+    // page's rule). Closing the window is leaving, and pauses then.
     PauseWhenAway(
         player,
-        keepPlaying = { TubeSettingsStore.backgroundPlay },
+        keepPlaying = { TubeSettingsStore.backgroundPlay || Pip.active },
     )
+
+    // In the floating window this page draws the picture and nothing
+    // else — no rail, no title, no tap layer; the platform's own three
+    // buttons are the controls there. The shell hides its bars for the
+    // same window, so the picture is the whole of it. Fitted, not
+    // cropped: a short taller than the window's tallest shape keeps
+    // its whole picture with bars instead of losing its edges.
+    if (isCurrent && Pip.activeFor(context as? Activity)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                factory = { ctx -> SurfaceView(ctx) },
+                update = { sv ->
+                    player.setVideoSurfaceView(sv)
+                    player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                    sv.keepScreenOn = isPlaying
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
 
     Box(
         Modifier

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +65,7 @@ import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.widget.TubeWidgetNav
+import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
@@ -104,6 +107,11 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  *
  * Player design untouched; app UI English-only, no emojis; our own code only —
  * Flow's arrangement was measured from their repo, nothing copied from it.
+ *
+ * In the floating window (Shorts PiP, 2026-12-11) the shell draws no
+ * bars at all: the window is the short's picture alone, and a top bar
+ * and bottom bar shrunk into two inches would cover it. The tab under
+ * the window is untouched, so expanding returns to the same reel.
  */
 enum class TubeTab { HOME, SHORTS, MUSIC, SUBSCRIPTIONS, LIBRARY }
 
@@ -221,6 +229,10 @@ fun MhTubeShellScreen(
         }
     }
 
+    // This activity is the floating window (a Short floated on Home):
+    // no bars in there, the picture is the whole window.
+    val inPip = Pip.activeFor(LocalContext.current as? Activity)
+
     Column(
         Modifier
             .fillMaxSize()
@@ -229,77 +241,78 @@ fun MhTubeShellScreen(
         // Top bar: the mode's own identity, then search and the way out.
         // (Mode switching moves into the profile in queue step 6; until then
         // this button is the only way back to MovieHouse besides Back.)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = topInset)
-                .height(56.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(28.dp)) { MhTubeLogoMark() }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "MH Tube",
-                color = MhTextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.weight(1f))
-            // The grid opens the Categories screen (queue step 5, thirteenth
-            // screen): YouTube's Explore destinations, in Flow's arrangement.
-            IconButton(
-                onClick = onOpenCategories,
-                modifier = Modifier.semantics { contentDescription = "Categories" },
+        if (!inPip) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = topInset)
+                    .height(56.dp)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TubeIconCategories(22.dp, MhTextPrimary)
-            }
-            IconButton(onClick = { searchOpen = true }) {
-                Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
-            }
-            // The bell opens Notifications (queue step 5, fifteenth screen):
-            // new uploads from the followed channels, grouped by channel.
-            // Its number is the unread count from the notifications store —
-            // it clears when that screen finishes a refresh, so it is only
-            // ever the uploads found since the viewer last looked.
-            Box {
-                IconButton(onClick = onOpenNotifications) {
-                    Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                Box(Modifier.size(28.dp)) { MhTubeLogoMark() }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "MH Tube",
+                    color = MhTextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                // The grid opens the Categories screen (queue step 5, thirteenth
+                // screen): YouTube's Explore destinations, in Flow's arrangement.
+                IconButton(
+                    onClick = onOpenCategories,
+                    modifier = Modifier.semantics { contentDescription = "Categories" },
+                ) {
+                    TubeIconCategories(22.dp, MhTextPrimary)
                 }
-                val unread = TubeNotificationStore.unreadCount
-                if (unread > 0) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 5.dp, end = 5.dp)
-                            .clip(CircleShape)
-                            .background(MhRed)
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (unread > 9) "9+" else unread.toString(),
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
+                IconButton(onClick = { searchOpen = true }) {
+                    Icon(Icons.Filled.Search, contentDescription = "Search", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                }
+                // The bell opens Notifications (queue step 5, fifteenth screen):
+                // new uploads from the followed channels, grouped by channel.
+                // Its number is the unread count from the notifications store —
+                // it clears when that screen finishes a refresh, so it is only
+                // ever the uploads found since the viewer last looked.
+                Box {
+                    IconButton(onClick = onOpenNotifications) {
+                        Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                    }
+                    val unread = TubeNotificationStore.unreadCount
+                    if (unread > 0) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 5.dp)
+                                .clip(CircleShape)
+                                .background(MhRed)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (unread > 9) "9+" else unread.toString(),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
-            }
-            // The gear opens the mode's own settings (queue step 5,
-            // settings screen); the switch steps out to the picker.
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
-            }
-            IconButton(
-                onClick = onSwitchMode,
-                modifier = Modifier.semantics { contentDescription = "Switch mode" },
-            ) {
-                TubeIconSwitch(22.dp, MhTextPrimary)
+                // The gear opens the mode's own settings (queue step 5,
+                // settings screen); the switch steps out to the picker.
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MhTextPrimary, modifier = Modifier.size(22.dp))
+                }
+                IconButton(
+                    onClick = onSwitchMode,
+                    modifier = Modifier.semantics { contentDescription = "Switch mode" },
+                ) {
+                    TubeIconSwitch(22.dp, MhTextPrimary)
+                }
             }
         }
-
         Box(
             Modifier
                 .weight(1f)
@@ -379,41 +392,43 @@ fun MhTubeShellScreen(
         // Settings pick (always by default, as this bar always was). The bar
         // pads itself above the system navigation bar (NavigationBar's own
         // window insets), so no manual bottom inset is added here.
-        NavigationBar(containerColor = MhSurface) {
-            visibleTabs.forEach { entry ->
-                val selected = !searchOpen && tab == entry
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = {
-                        searchOpen = false
-                        tabIndex = entry.ordinal
-                    },
-                    icon = {
-                        TubeTabIcon(entry, if (selected) Color.White else MhTextSecondary, selected, 24.dp)
-                    },
-                    label = if (TubeSettingsStore.navLabels ==
-                        TubeSettingsStore.NAV_LABELS_NEVER
-                    ) {
-                        null
-                    } else {
-                        {
-                            Text(
-                                text = entry.label(),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                            )
-                        }
-                    },
-                    alwaysShowLabel = TubeSettingsStore.navLabels ==
-                        TubeSettingsStore.NAV_LABELS_ALWAYS,
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White,
-                        selectedTextColor = Color.White,
-                        unselectedIconColor = MhTextSecondary,
-                        unselectedTextColor = MhTextSecondary,
-                        indicatorColor = MhTubeAccent.copy(alpha = 0.25f),
-                    ),
-                )
+        if (!inPip) {
+            NavigationBar(containerColor = MhSurface) {
+                visibleTabs.forEach { entry ->
+                    val selected = !searchOpen && tab == entry
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = {
+                            searchOpen = false
+                            tabIndex = entry.ordinal
+                        },
+                        icon = {
+                            TubeTabIcon(entry, if (selected) Color.White else MhTextSecondary, selected, 24.dp)
+                        },
+                        label = if (TubeSettingsStore.navLabels ==
+                            TubeSettingsStore.NAV_LABELS_NEVER
+                        ) {
+                            null
+                        } else {
+                            {
+                                Text(
+                                    text = entry.label(),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        },
+                        alwaysShowLabel = TubeSettingsStore.navLabels ==
+                            TubeSettingsStore.NAV_LABELS_ALWAYS,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = Color.White,
+                            unselectedIconColor = MhTextSecondary,
+                            unselectedTextColor = MhTextSecondary,
+                            indicatorColor = MhTubeAccent.copy(alpha = 0.25f),
+                        ),
+                    )
+                }
             }
         }
     }
