@@ -84,6 +84,44 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `video lockup view model parses with its channel avatar`() {
+        val feed = TubeClient.parseHome(obj(HOME_VIDEO_LOCKUP_JSON))
+        // Video + live video + playlist + channel stand; the unknown
+        // kind between them is skipped, never fatal.
+        assertEquals(4, feed?.items?.size)
+        val first = (feed?.items?.get(0) as TubeFeedItem.Video).video
+        assertEquals("lk1", first.videoId)
+        assertEquals("Lockup video", first.title)
+        assertEquals("Lockup Channel", first.channelName)
+        // The channel id stands behind the avatar's tap, not the byline.
+        assertEquals("UClockup", first.channelId)
+        assertEquals("https://yt3.example/lockup-avatar.jpg", first.channelAvatarUrl)
+        // Poster sources arrive smallest-first; the largest wins.
+        assertEquals("https://i.ytimg.com/vi/lk1/mqdefault.jpg", first.thumbnailUrl)
+        assertEquals("21:51", first.durationText)
+        assertEquals("342K", first.viewCountText)
+        assertEquals("18h ago", first.publishedText)
+        assertFalse(first.isLive)
+        assertFalse(first.isShort)
+
+        val live = (feed?.items?.get(1) as TubeFeedItem.Video).video
+        assertTrue(live.isLive)
+        // A live row's badge is not a length and its age part is not a
+        // published time.
+        assertNull(live.durationText)
+        assertNull(live.publishedText)
+        assertEquals("1.2K watching", live.viewCountText)
+
+        val playlist = (feed?.items?.get(2) as TubeFeedItem.Playlist).playlist
+        assertEquals("PLlockup", playlist.playlistId)
+        assertEquals("12 videos", playlist.videoCountText)
+
+        val channel = (feed?.items?.get(3) as TubeFeedItem.Channel).channel
+        assertEquals("UCchanlockup", channel.channelId)
+        assertEquals("10K subscribers", channel.subscriberText)
+    }
+
+    @Test
     fun `reel chain parses entries, drops ads and reads the bare token`() {
         val page = TubeClient.parseShortsSequence(obj(REEL_CHAIN_JSON))
         // Two real shorts; the ad creative between them is dropped here,
@@ -1216,6 +1254,83 @@ class TubeClientParseTest {
               },
               "thumbnailViewModel":{"thumbnailViewModel":{"image":{"thumbnails":[
                 {"url":"https://i.ytimg.com/vi/sh9/oar2.jpg","width":210,"height":372}]}}}
+            }}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val HOME_VIDEO_LOCKUP_JSON = """
+        {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"richGridRenderer":{"contents":[
+            {"richItemRenderer":{"content":{"lockupViewModel":{
+              "contentId":"lk1","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+              "contentImage":{"thumbnailViewModel":{
+                "image":{"sources":[
+                  {"url":"https://i.ytimg.com/vi/lk1/hqdefault.jpg","width":168,"height":94},
+                  {"url":"https://i.ytimg.com/vi/lk1/mqdefault.jpg","width":336,"height":188}]},
+                "overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[
+                  {"thumbnailBadgeViewModel":{"text":"21:51","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}}]}}]
+              }},
+              "metadata":{"lockupMetadataViewModel":{
+                "title":{"content":"Lockup video"},
+                "image":{"decoratedAvatarViewModel":{
+                  "avatar":{"avatarViewModel":{"image":{"sources":[
+                    {"url":"https://yt3.example/lockup-avatar.jpg","width":68,"height":68}]}}},
+                  "rendererContext":{"commandContext":{"onTap":{"innertubeCommand":{
+                    "browseEndpoint":{"browseId":"UClockup"}}}}}
+                }},
+                "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                  {"metadataParts":[{"text":{"content":"Lockup Channel"}}]},
+                  {"metadataParts":[
+                    {"text":{"content":"342K"},"leadingIcon":{"name":"PLAY_ARROW_OUTLINED"}},
+                    {"text":{"content":"18h ago"}}]},
+                  {"badges":[{"badgeViewModel":{"badgeText":"New"}}]}
+                ]}}
+              }}
+            }}}},
+            {"richItemRenderer":{"content":{"lockupViewModel":{
+              "contentId":"lk2","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+              "contentImage":{"thumbnailViewModel":{
+                "image":{"sources":[{"url":"https://i.ytimg.com/vi/lk2/hqdefault.jpg","width":168,"height":94}]},
+                "overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[
+                  {"thumbnailBadgeViewModel":{"text":"LIVE","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"}}]}}]
+              }},
+              "metadata":{"lockupMetadataViewModel":{
+                "title":{"content":"Lockup live"},
+                "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                  {"metadataParts":[{"text":{"content":"Live Channel"}}]},
+                  {"metadataParts":[
+                    {"text":{"content":"1.2K watching"},"leadingIcon":{"name":"PLAY_ARROW_OUTLINED"}},
+                    {"text":{"content":"Live"}}]}
+                ]}}
+              }}
+            }}}},
+            {"richItemRenderer":{"content":{"lockupViewModel":{
+              "contentId":"zz9","contentType":"LOCKUP_CONTENT_TYPE_UNKNOWN_KIND",
+              "metadata":{"lockupMetadataViewModel":{"title":{"content":"Skipped"}}}
+            }}}},
+            {"richItemRenderer":{"content":{"lockupViewModel":{
+              "contentId":"PLlockup","contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST",
+              "contentImage":{"thumbnailViewModel":{"image":{"sources":[
+                {"url":"https://x/pl.jpg","width":168,"height":94}]}}},
+              "metadata":{"lockupMetadataViewModel":{
+                "title":{"content":"Lockup playlist"},
+                "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                  {"metadataParts":[{"text":{"content":"Lockup Channel"}}]},
+                  {"metadataParts":[{"text":{"content":"12 videos"}}]}
+                ]}}
+              }}
+            }}}},
+            {"richItemRenderer":{"content":{"lockupViewModel":{
+              "contentId":"UCchanlockup","contentType":"LOCKUP_CONTENT_TYPE_CHANNEL",
+              "metadata":{"lockupMetadataViewModel":{
+                "title":{"content":"Channel Lockup"},
+                "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                  {"metadataParts":[
+                    {"text":{"content":"10K subscribers"}},
+                    {"text":{"content":"42 videos"}}]}
+                ]}}
+              }}
             }}}}
           ]}}}}
         ]}}}

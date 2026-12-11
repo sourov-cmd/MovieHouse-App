@@ -2107,6 +2107,8 @@ object TubeClient {
             listOfNotNull(parseReelItem(o)?.let { TubeFeedItem.Video(it) })
         o.containsKey("shortsLockupViewModel") ->
             listOfNotNull(parseShortsLockup(o)?.let { TubeFeedItem.Video(it) })
+        o.containsKey("lockupViewModel") ->
+            listOfNotNull(parseLockupViewModel(o))
         o.containsKey("playlistVideoRenderer") ->
             listOfNotNull(parsePlaylistVideoRenderer(o)?.let { TubeFeedItem.Video(it) })
         else -> emptyList()
@@ -2224,6 +2226,136 @@ object TubeClient {
             isLive = false,
             isShort = true,
         )
+    }
+
+    /**
+     * The newer feed row: `lockupViewModel`, which YouTube now serves in
+     * place of `videoRenderer` / `compactVideoRenderer` on parts of Home,
+     * channel grids and the watch page's related column (measured
+     * 2026-12-11 against a captured watch-next answer's shape). Without
+     * this, such a row was skipped whole — no title, and no channel
+     * avatar beside it. The id and kind stand at the top (`contentId` /
+     * `contentType`); the title, the channel avatar and the metadata
+     * rows sit under `metadata.lockupMetadataViewModel`; the poster and
+     * its duration/LIVE badge under `contentImage.thumbnailViewModel`.
+     * Only the kinds this app has a screen for stand (video, Shorts,
+     * playlist, channel); every other kind is skipped, never fatal.
+     */
+    fun parseLockupViewModel(el: JsonElement): TubeFeedItem? {
+        val lockup = (el as? JsonObject)?.obj("lockupViewModel") ?: return null
+        val id = lockup.str("contentId")?.takeIf { it.isNotBlank() } ?: return null
+        val meta = lockup.obj("metadata")?.obj("lockupMetadataViewModel")
+        val title = meta?.obj("title")?.str("content") ?: ""
+        // The channel avatar beside the title, and the channel id behind
+        // its tap — the byline text itself carries no navigation.
+        val avatar = meta?.obj("image")?.obj("decoratedAvatarViewModel")
+        val avatarUrl = avatar?.obj("avatar")?.obj("avatarViewModel")
+            ?.obj("image")?.bestSourceUrl()
+        val channelId = avatar?.obj("rendererContext")?.obj("commandContext")
+            ?.obj("onTap")?.obj("innertubeCommand")?.obj("browseEndpoint")
+            ?.str("browseId")?.takeIf { it.isNotBlank() }
+        val poster = lockup.obj("contentImage")?.obj("thumbnailViewModel")
+        val thumbnailUrl = poster?.obj("image")?.bestSourceUrl()
+        // Metadata rows: [channel], [views (play-arrow icon), age], and a
+        // badges row. A channel grid's row drops the channel and starts
+        // at the views, so the channel is only the first row's first part
+        // when that row is not the views row.
+        val rows = meta?.obj("metadata")?.obj("contentMetadataViewModel")
+            ?.arr("metadataRows").orEmpty()
+            .mapNotNull { row ->
+                (row as? JsonObject)?.arr("metadataParts")
+                    ?.mapNotNull { it as? JsonObject }
+                    ?.takeIf { it.isNotEmpty() }
+            }
+        fun partText(part: JsonObject): String? =
+            part.obj("text")?.str("content")?.takeIf { it.isNotBlank() }
+        fun isViews(part: JsonObject): Boolean =
+            part.obj("leadingIcon")?.str("name") == "PLAY_ARROW_OUTLINED" ||
+                partText(part)?.let {
+                    it.contains("view", ignoreCase = true) ||
+                        it.contains("watching", ignoreCase = true)
+                } == true
+        val viewsRow = rows.firstOrNull { row -> row.any { isViews(it) } }
+        val viewsPart = viewsRow?.firstOrNull { isViews(it) }
+        val channelName = rows.firstOrNull()
+            ?.takeIf { it !== viewsRow }
+            ?.firstOrNull()?.let { partText(it) } ?: ""
+        // The thumbnail badge: a length, or LIVE by its style (its text
+        // can be a localised word, so the style decides, not the text).
+        val badges = poster?.arr("overlays").orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .flatMap { overlay ->
+                overlay.obj("thumbnailBottomOverlayViewModel")?.arr("badges")
+                    .orEmpty().mapNotNull { it as? JsonObject }
+            }
+            .mapNotNull { it.obj("thumbnailBadgeViewModel") }
+        val isLive = badges.any {
+            it.str("badgeStyle") == "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"
+        } || viewsPart?.let { partText(it) }
+            ?.contains("watching", ignoreCase = true) == true
+        val durationText = if (isLive) null else badges.firstNotNullOfOrNull {
+            it.str("text")?.takeIf { text -> text.contains(":") }
+        }
+        // The part beside the views is the age — except on a live row,
+        // where it repeats the live state and is not a published time.
+        val publishedText = if (isLive) null else viewsRow
+            ?.dropWhile { it !== viewsPart }?.getOrNull(1)
+            ?.let { partText(it) }
+        val allParts = rows.flatten().mapNotNull { partText(it) }
+        return when (lockup.str("contentType")) {
+            "LOCKUP_CONTENT_TYPE_VIDEO", "LOCKUP_CONTENT_TYPE_SHORTS" ->
+                TubeFeedItem.Video(
+                    TubeVideo(
+                        videoId = id,
+                        title = title,
+                        channelName = channelName,
+                        channelId = channelId,
+                        thumbnailUrl = thumbnailUrl,
+                        durationText = durationText,
+                        viewCountText = viewsPart?.let { partText(it) },
+                        publishedText = publishedText,
+                        isLive = isLive,
+                        isShort = lockup.str("contentType") == "LOCKUP_CONTENT_TYPE_SHORTS",
+                        channelAvatarUrl = avatarUrl,
+                    ),
+                )
+            "LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_SHOW",
+            "LOCKUP_CONTENT_TYPE_STATION", "LOCKUP_CONTENT_TYPE_PODCAST",
+            "LOCKUP_CONTENT_TYPE_ALBUM", "LOCKUP_CONTENT_TYPE_COURSE" ->
+                TubeFeedItem.Playlist(
+                    TubePlaylist(
+                        playlistId = id,
+                        title = title,
+                        channelName = channelName,
+                        thumbnailUrl = thumbnailUrl,
+                        videoCountText = allParts.firstOrNull {
+                            it.contains("video", ignoreCase = true)
+                        },
+                    ),
+                )
+            "LOCKUP_CONTENT_TYPE_CHANNEL" -> TubeFeedItem.Channel(
+                TubeChannel(
+                    channelId = id,
+                    name = title,
+                    thumbnailUrl = avatarUrl ?: thumbnailUrl,
+                    subscriberText = allParts.firstOrNull {
+                        it.contains("subscriber", ignoreCase = true)
+                    },
+                    videoCountText = allParts.firstOrNull {
+                        it.contains("video", ignoreCase = true)
+                    },
+                ),
+            )
+            else -> null
+        }
+    }
+
+    /** An image view model's `sources`, largest width wins — [bestThumb]'s twin for the newer shape. */
+    private fun JsonObject?.bestSourceUrl(): String? {
+        val sources = this?.arr("sources") ?: return null
+        return sources.mapNotNull { it as? JsonObject }
+            .maxByOrNull { it.int("width") ?: 0 }
+            ?.str("url")?.takeIf { it.isNotBlank() }
     }
 
     /**
