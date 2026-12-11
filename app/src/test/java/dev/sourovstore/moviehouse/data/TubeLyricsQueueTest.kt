@@ -2,6 +2,8 @@ package dev.sourovstore.moviehouse.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import kotlin.random.Random
 import org.junit.Test
 
 /**
@@ -62,6 +64,46 @@ class TubeLyricsQueueTest {
         assertEquals("c", q.jumpTo(2)?.current?.videoId)
         assertNull(q.jumpTo(3))
         assertNull(q.jumpTo(-1))
+    }
+
+    @Test
+    fun `shuffle keeps the playing song first and every song exactly once`() {
+        val five = listOf(song("a"), song("b"), song("c"), song("d"), song("e"))
+        val order = TubeMusicQueue.shuffledOrder(five, song("c"), Random(7))
+        assertEquals("c", order.first().videoId)
+        assertEquals(
+            listOf("a", "b", "c", "d", "e"),
+            order.map { it.videoId }.sorted(),
+        )
+        // Same seed, same order: the shuffle is made once, not re-rolled.
+        assertEquals(order, TubeMusicQueue.shuffledOrder(five, song("c"), Random(7)))
+        // Next walks the shuffled order, Previous walks back through it.
+        val q = TubeMusicQueue.of(order, song("c"))
+        assertEquals(order[1].videoId, q.next(TubeRepeatMode.OFF, auto = true)?.current?.videoId)
+        assertNull(q.previous())
+    }
+
+    @Test
+    fun `shuffle of a song outside the list leads with it, empty list is itself`() {
+        val order = TubeMusicQueue.shuffledOrder(shelf, song("z"), Random(7))
+        assertEquals("z", order.first().videoId)
+        assertEquals(listOf("a", "b", "c", "z"), order.map { it.videoId }.sorted())
+        assertEquals(
+            listOf("z"),
+            TubeMusicQueue.shuffledOrder(emptyList(), song("z"), Random(7)).map { it.videoId },
+        )
+    }
+
+    @Test
+    fun `same songs is order aside, duplicates counted`() {
+        assertTrue(TubeMusicQueue.sameSongs(shelf, listOf(song("c"), song("a"), song("b"))))
+        assertTrue(!TubeMusicQueue.sameSongs(shelf, listOf(song("a"), song("b"))))
+        assertTrue(
+            !TubeMusicQueue.sameSongs(
+                listOf(song("a"), song("a"), song("b")),
+                listOf(song("a"), song("b"), song("b")),
+            ),
+        )
     }
 
     @Test

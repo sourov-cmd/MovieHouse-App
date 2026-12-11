@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,7 +107,7 @@ class TubeAudioControl {
  * the song was tapped in ([queueSongs] — a shelf, top songs, an album's
  * tracks) and is told through [onSongChange] when the queue moves, so a
  * song ending plays the next in that list instead of stopping. Tapping
- * the bar opens the full player: seek, previous/next, repeat
+ * the bar opens the full player: seek, previous/next, shuffle, repeat
  * (off/all/one), the synced lyrics read from the song's own caption
  * track ([TubeClient.lyrics] — no track, no lyrics, said plainly), and
  * the queue list itself. The Music tab now uses this same player, so
@@ -127,11 +128,31 @@ fun TubeAudioMiniPlayer(
     var songError by remember { mutableStateOf(false) }
     var fullOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
+    var shuffle by remember { mutableStateOf(false) }
+    var shuffledSongs by remember { mutableStateOf<List<TubeSong>?>(null) }
     var lyricLines by remember { mutableStateOf<List<TubeLyricLine>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(false) }
 
-    // The queue the current song sits in: the host's list, or itself alone.
-    val queue = song?.let { TubeMusicQueue.of(queueSongs, it) }
+    // The queue the current song sits in: the host's list, or itself
+    // alone. With shuffle on it is that list's shuffled order (playing
+    // song first, made when shuffle was turned on); a different list
+    // tapped while shuffle stays on owes a fresh shuffle, made by the
+    // effect below — until it lands, the host's own order shows, never a
+    // stale shuffle of some other shelf.
+    val effectiveSongs = if (shuffle) {
+        shuffledSongs?.takeIf { TubeMusicQueue.sameSongs(it, queueSongs) } ?: queueSongs
+    } else {
+        queueSongs
+    }
+    val queue = song?.let { TubeMusicQueue.of(effectiveSongs, it) }
+    LaunchedEffect(shuffle, queueSongs, song?.videoId) {
+        val s = song
+        if (shuffle && s != null &&
+            shuffledSongs?.let { TubeMusicQueue.sameSongs(it, queueSongs) } != true
+        ) {
+            shuffledSongs = TubeMusicQueue.shuffledOrder(queueSongs, s)
+        }
+    }
 
     // This bar's own audio player: no surface, sound only. Built once for
     // the bar and released when the bar goes, so leaving the page stops it.
@@ -386,6 +407,7 @@ fun TubeAudioMiniPlayer(
             positionMs = positionMs,
             durationMs = durationMs,
             repeat = repeat,
+            shuffle = shuffle,
             lyricLines = lyricLines,
             lyricsLoading = lyricsLoading,
             onDismiss = { fullOpen = false },
@@ -400,6 +422,17 @@ fun TubeAudioMiniPlayer(
                     TubeRepeatMode.ONE -> TubeRepeatMode.OFF
                 }
             },
+            onToggleShuffle = {
+                if (shuffle) {
+                    shuffle = false
+                    shuffledSongs = null
+                } else {
+                    // The playing song stays first; the rest of its list
+                    // shuffles behind it (TubeMusicQueue.shuffledOrder).
+                    shuffledSongs = TubeMusicQueue.shuffledOrder(queueSongs, s)
+                    shuffle = true
+                }
+            },
             onJumpTo = { i ->
                 val target = queue?.jumpTo(i)?.current
                 if (target != null && target.videoId != s.videoId) onSongChange(target)
@@ -411,8 +444,9 @@ fun TubeAudioMiniPlayer(
 /**
  * The full music player, opened by tapping the mini bar: big poster,
  * title/artist, a seek line with the times, previous / play-pause /
- * next, the repeat pick (off -> all -> one), then the synced lyrics and
- * the queue. Lyrics highlight the line being sung and follow it; tapping
+ * next between the repeat pick (off -> all -> one) and shuffle, then the
+ * synced lyrics and the queue (in shuffled order while shuffle is on,
+ * so what the viewer sees is what plays next). Lyrics highlight the line being sung and follow it; tapping
  * a line seeks to it. A song with no caption track says so plainly —
  * lyrics are never invented or fetched from a third party.
  */
@@ -426,6 +460,7 @@ private fun TubeFullPlayerDialog(
     positionMs: Long,
     durationMs: Long,
     repeat: TubeRepeatMode,
+    shuffle: Boolean,
     lyricLines: List<TubeLyricLine>,
     lyricsLoading: Boolean,
     onDismiss: () -> Unit,
@@ -434,6 +469,7 @@ private fun TubeFullPlayerDialog(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onJumpTo: (Int) -> Unit,
 ) {
     var showQueue by remember { mutableStateOf(false) }
@@ -594,8 +630,20 @@ private fun TubeFullPlayerDialog(
                             modifier = Modifier.size(32.dp),
                         )
                     }
-                    // Balances the repeat button so play stays centred.
-                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        // One song has nothing to shuffle, but shuffle
+                        // already on can always be turned back off.
+                        enabled = shuffle || (queue?.songs?.size ?: 0) > 1,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = if (shuffle) "Shuffle on" else "Shuffle off",
+                            tint = if (shuffle) MhTubeAccent else MhTextSecondary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth()) {

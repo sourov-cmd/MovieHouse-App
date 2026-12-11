@@ -1,5 +1,7 @@
 package dev.sourovstore.moviehouse.data
 
+import kotlin.random.Random
+
 /**
  * MH TUBE — THE MUSIC QUEUE (night queue 1, lyrics/queue piece)
  * =============================================================================
@@ -12,6 +14,14 @@ package dev.sourovstore.moviehouse.data
  * the queue, ALL wraps to the first song, ONE replays the same song when
  * it ends on its own (a manual Next still moves on — that is how every
  * music player treats repeat-one).
+ *
+ * Shuffle is the same pick's other half: turning it on keeps the playing
+ * song first and shuffles the rest of the list behind it, so Next walks
+ * that shuffled order and Previous walks back through it; turning it off
+ * returns to the list's own order at whatever song is playing. The
+ * shuffled order is made once, when shuffle is turned on (or when a
+ * different list is tapped while it stays on) — never re-rolled per song,
+ * so the queue the viewer sees is the queue that plays.
  */
 enum class TubeRepeatMode { OFF, ALL, ONE }
 
@@ -57,5 +67,33 @@ data class TubeMusicQueue(
             return if (i >= 0) TubeMusicQueue(list, i)
             else TubeMusicQueue(listOf(song), 0)
         }
+
+        /**
+         * [list] in shuffled order with [current] first: the playing song
+         * never jumps, everything behind it is shuffled. Every song of the
+         * list appears exactly as many times as it did before (a list that
+         * carries the same song twice keeps both copies). A [current]
+         * outside the list leads the shuffled list, like [of] queues it
+         * alone. [random] is injectable so tests can pin the order.
+         */
+        fun shuffledOrder(
+            list: List<TubeSong>,
+            current: TubeSong,
+            random: Random = Random.Default,
+        ): List<TubeSong> {
+            val i = list.indexOfFirst { it.videoId == current.videoId }
+            if (i < 0) return listOf(current) + list.shuffled(random)
+            val rest = list.toMutableList().apply { removeAt(i) }
+            return listOf(list[i]) + rest.shuffled(random)
+        }
+
+        /**
+         * Whether two lists carry the same songs, order aside — how the
+         * player tells "the same shelf, shuffled" from "a different shelf
+         * was tapped", which is when a fresh shuffle is owed.
+         */
+        fun sameSongs(a: List<TubeSong>, b: List<TubeSong>): Boolean =
+            a.size == b.size &&
+                a.map { it.videoId }.sorted() == b.map { it.videoId }.sorted()
     }
 }

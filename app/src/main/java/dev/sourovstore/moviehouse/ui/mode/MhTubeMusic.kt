@@ -66,14 +66,15 @@ import kotlinx.coroutines.launch
  * A song tap plays AUDIO ONLY through the shared [TubeAudioMiniPlayer]
  * (the same player call as the watch page, only the audio stream, no
  * picture ever): the mini bar pinned under the list, and tapping it
- * opens the full player with seek, previous/next, repeat, synced lyrics
+ * opens the full player with seek, previous/next, shuffle, repeat,
+ * synced lyrics
  * and the queue. The queue is the shelf the song was tapped in, so a
  * song ending plays the next song on that shelf. Leaving the tab (or the
  * mode) releases the player, so a song stops — background play for Music
  * is still the player work later in step 5, not here.
  *
  * Deliberately NOT here yet: search inside Music (the shell's search
- * searches videos, not songs) and shuffle.
+ * searches videos, not songs).
  */
 internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
