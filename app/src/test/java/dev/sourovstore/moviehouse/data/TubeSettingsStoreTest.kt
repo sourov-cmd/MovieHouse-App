@@ -72,6 +72,35 @@ class TubeSettingsStoreTest {
     }
 
     @Test
+    fun `font and player appearance defaults are what the watch page already did`() {
+        assertEquals(TubeSettingsStore.CAPTION_SIZE_MEDIUM, TubeSettingsStore.captionTextSize)
+        assertEquals(TubeSettingsStore.CAPTION_WEIGHT_MEDIUM, TubeSettingsStore.captionWeight)
+        assertTrue(TubeSettingsStore.captionBackground)
+        assertEquals(TubeSettingsStore.CONTROLS_HIDE_DEFAULT, TubeSettingsStore.controlsAutoHide)
+        assertEquals(3_200L, TubeSettingsStore.controlsAutoHideMs())
+        assertEquals(1f, TubeSettingsStore.captionFontScale())
+        assertTrue(TubeSettingsStore.fullscreenLandscape)
+    }
+
+    @Test
+    fun `font and player appearance picks survive a re-init, bad picks are refused`() {
+        TubeSettingsStore.setCaptionTextSize(TubeSettingsStore.CAPTION_SIZE_EXTRA_LARGE)
+        TubeSettingsStore.setCaptionWeight(TubeSettingsStore.CAPTION_WEIGHT_BOLD)
+        TubeSettingsStore.setCaptionBackground(false)
+        TubeSettingsStore.setControlsAutoHide(TubeSettingsStore.CONTROLS_HIDE_NEVER)
+        TubeSettingsStore.setFullscreenLandscape(false)
+        TubeSettingsStore.setCaptionTextSize("Huge")
+        TubeSettingsStore.setControlsAutoHide("Soon")
+        TubeSettingsStore.init(context)
+        assertEquals(TubeSettingsStore.CAPTION_SIZE_EXTRA_LARGE, TubeSettingsStore.captionTextSize)
+        assertEquals(1.45f, TubeSettingsStore.captionFontScale())
+        assertEquals(TubeSettingsStore.CAPTION_WEIGHT_BOLD, TubeSettingsStore.captionWeight)
+        assertFalse(TubeSettingsStore.captionBackground)
+        assertEquals(null, TubeSettingsStore.controlsAutoHideMs())
+        assertFalse(TubeSettingsStore.fullscreenLandscape)
+    }
+
+    @Test
     fun `navigation and content picks survive a re-init, a bad label pick is refused`() {
         TubeSettingsStore.setNavLabels(TubeSettingsStore.NAV_LABELS_NEVER)
         TubeSettingsStore.setShowShortsTab(false)

@@ -622,14 +622,19 @@ fun TubeWatchScreen(
         }
     }
 
-    // Fullscreen: landscape, system bars away; leaving restores both
+    // Fullscreen: landscape (unless the viewer turned that off in
+    // Player appearance), system bars away; leaving restores both
     // (the Live player's pattern). Back steps out of fullscreen first.
     val activity = context as? Activity
-    LaunchedEffect(fullscreen) {
+    LaunchedEffect(fullscreen, TubeSettingsStore.fullscreenLandscape) {
         val a = activity ?: return@LaunchedEffect
         val controller = WindowInsetsControllerCompat(a.window, a.window.decorView)
         if (fullscreen) {
-            a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            a.requestedOrientation = if (TubeSettingsStore.fullscreenLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -651,9 +656,13 @@ fun TubeWatchScreen(
     BackHandler(enabled = fullscreen) { fullscreen = false }
     // Controls fade while playing, small player and fullscreen alike;
     // paused, or with the gear panel open, they stay.
-    LaunchedEffect(controlsVisible, isPlaying, playerSettingsOpen) {
-        if (controlsVisible && isPlaying && !playerSettingsOpen) {
-            delay(3200)
+    LaunchedEffect(
+        controlsVisible, isPlaying, playerSettingsOpen,
+        TubeSettingsStore.controlsAutoHide,
+    ) {
+        val hideMs = TubeSettingsStore.controlsAutoHideMs()
+        if (controlsVisible && isPlaying && !playerSettingsOpen && hideMs != null) {
+            delay(hideMs)
             controlsVisible = false
         }
     }
@@ -818,8 +827,13 @@ fun TubeWatchScreen(
                 Text(
                     text = cueText,
                     color = Color.White,
-                    fontSize = if (fullscreen) 18.sp else 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = ((if (fullscreen) 18f else 14f) *
+                        TubeSettingsStore.captionFontScale()).sp,
+                    fontWeight = when (TubeSettingsStore.captionWeight) {
+                        TubeSettingsStore.CAPTION_WEIGHT_NORMAL -> FontWeight.Normal
+                        TubeSettingsStore.CAPTION_WEIGHT_BOLD -> FontWeight.Bold
+                        else -> FontWeight.Medium
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(
@@ -831,7 +845,13 @@ fun TubeWatchScreen(
                             },
                         )
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.65f))
+                        .background(
+                            if (TubeSettingsStore.captionBackground) {
+                                Color.Black.copy(alpha = 0.65f)
+                            } else {
+                                Color.Transparent
+                            },
+                        )
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }

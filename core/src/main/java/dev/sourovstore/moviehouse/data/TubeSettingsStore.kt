@@ -29,6 +29,12 @@ import androidx.compose.runtime.setValue
  * Library always stay, Flow's rule) and the Home feed's standing content
  * filters (hide Shorts / live / watched rows); every default is exactly
  * the shape the shell and feed already had.
+ * The font / player-appearance sub-pages added the caption text size
+ * and weight, the caption background, how long the watch controls stay
+ * before fading, and whether fullscreen turns the phone landscape;
+ * every default is exactly what the watch page already did (medium
+ * caption text at medium weight on its dark band, controls fading
+ * after 3.2 seconds, fullscreen landscape).
  * Notifications landed with its screen
  * (queue step 5), so its switch lives here now — and the Equalizer row
  * landed with its screen the same way.
@@ -56,6 +62,11 @@ object TubeSettingsStore {
     private val _hideShortsInFeed = mutableStateOf(false)
     private val _hideLiveInFeed = mutableStateOf(false)
     private val _hideWatchedInFeed = mutableStateOf(false)
+    private val _captionTextSize = mutableStateOf(CAPTION_SIZE_MEDIUM)
+    private val _captionWeight = mutableStateOf(CAPTION_WEIGHT_MEDIUM)
+    private val _captionBackground = mutableStateOf(true)
+    private val _controlsAutoHide = mutableStateOf(CONTROLS_HIDE_DEFAULT)
+    private val _fullscreenLandscape = mutableStateOf(true)
 
     /** The video quality a watch page opens with ("Auto" = best available). */
     val preferredQuality: String get() = _preferredQuality.value
@@ -105,6 +116,21 @@ object TubeSettingsStore {
     /** Watched rows are left out of the Home feed, unless the Watched chip is tapped. */
     val hideWatchedInFeed: Boolean get() = _hideWatchedInFeed.value
 
+    /** Subtitle text size on the watch page (Medium = the size it always had). */
+    val captionTextSize: String get() = _captionTextSize.value
+
+    /** Subtitle text weight on the watch page (Medium = as it always was). */
+    val captionWeight: String get() = _captionWeight.value
+
+    /** Subtitles sit on their dark band, as they always have. */
+    val captionBackground: Boolean get() = _captionBackground.value
+
+    /** How long the watch controls stay up while playing before fading. */
+    val controlsAutoHide: String get() = _controlsAutoHide.value
+
+    /** Fullscreen turns the phone landscape, as it always has. */
+    val fullscreenLandscape: Boolean get() = _fullscreenLandscape.value
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         _preferredQuality.value = sp.getString(K_QUALITY, QUALITY_AUTO) ?: QUALITY_AUTO
@@ -125,6 +151,14 @@ object TubeSettingsStore {
         _hideShortsInFeed.value = sp.getBoolean(K_HIDE_SHORTS_FEED, false)
         _hideLiveInFeed.value = sp.getBoolean(K_HIDE_LIVE_FEED, false)
         _hideWatchedInFeed.value = sp.getBoolean(K_HIDE_WATCHED_FEED, false)
+        _captionTextSize.value = sp.getString(K_CAPTION_TEXT_SIZE, CAPTION_SIZE_MEDIUM)
+            ?.takeIf { it in CAPTION_SIZE_OPTIONS } ?: CAPTION_SIZE_MEDIUM
+        _captionWeight.value = sp.getString(K_CAPTION_WEIGHT, CAPTION_WEIGHT_MEDIUM)
+            ?.takeIf { it in CAPTION_WEIGHT_OPTIONS } ?: CAPTION_WEIGHT_MEDIUM
+        _captionBackground.value = sp.getBoolean(K_CAPTION_BACKGROUND, true)
+        _controlsAutoHide.value = sp.getString(K_CONTROLS_AUTO_HIDE, CONTROLS_HIDE_DEFAULT)
+            ?.takeIf { it in CONTROLS_HIDE_OPTIONS } ?: CONTROLS_HIDE_DEFAULT
+        _fullscreenLandscape.value = sp.getBoolean(K_FULLSCREEN_LANDSCAPE, true)
     }
 
     fun setPreferredQuality(quality: String) {
@@ -205,6 +239,50 @@ object TubeSettingsStore {
         if (::sp.isInitialized) sp.edit().putBoolean(K_HIDE_WATCHED_FEED, on).apply()
     }
 
+    fun setCaptionTextSize(option: String) {
+        if (option !in CAPTION_SIZE_OPTIONS) return
+        _captionTextSize.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_CAPTION_TEXT_SIZE, option).apply()
+    }
+
+    fun setCaptionWeight(option: String) {
+        if (option !in CAPTION_WEIGHT_OPTIONS) return
+        _captionWeight.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_CAPTION_WEIGHT, option).apply()
+    }
+
+    fun setCaptionBackground(on: Boolean) {
+        _captionBackground.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_CAPTION_BACKGROUND, on).apply()
+    }
+
+    fun setControlsAutoHide(option: String) {
+        if (option !in CONTROLS_HIDE_OPTIONS) return
+        _controlsAutoHide.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_CONTROLS_AUTO_HIDE, option).apply()
+    }
+
+    fun setFullscreenLandscape(on: Boolean) {
+        _fullscreenLandscape.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_FULLSCREEN_LANDSCAPE, on).apply()
+    }
+
+    /** The caption size pick as a scale on the watch page's standing sizes. */
+    fun captionFontScale(): Float = when (captionTextSize) {
+        CAPTION_SIZE_SMALL -> 0.85f
+        CAPTION_SIZE_LARGE -> 1.2f
+        CAPTION_SIZE_EXTRA_LARGE -> 1.45f
+        else -> 1f
+    }
+
+    /** The auto-hide pick in milliseconds, or null when controls never fade. */
+    fun controlsAutoHideMs(): Long? = when (controlsAutoHide) {
+        CONTROLS_HIDE_2S -> 2_000L
+        CONTROLS_HIDE_5S -> 5_000L
+        CONTROLS_HIDE_NEVER -> null
+        else -> 3_200L
+    }
+
     fun setPlaybackSpeed(speed: Float) {
         if (speed !in SPEEDS) return
         _playbackSpeed.value = speed
@@ -259,12 +337,42 @@ object TubeSettingsStore {
     private const val K_HIDE_SHORTS_FEED = "hide_shorts_feed"
     private const val K_HIDE_LIVE_FEED = "hide_live_feed"
     private const val K_HIDE_WATCHED_FEED = "hide_watched_feed"
+    private const val K_CAPTION_TEXT_SIZE = "caption_text_size"
+    private const val K_CAPTION_WEIGHT = "caption_weight"
+    private const val K_CAPTION_BACKGROUND = "caption_background"
+    private const val K_CONTROLS_AUTO_HIDE = "controls_auto_hide"
+    private const val K_FULLSCREEN_LANDSCAPE = "fullscreen_landscape"
 
     const val NAV_LABELS_ALWAYS = "Always"
     const val NAV_LABELS_SELECTED = "Selected only"
     const val NAV_LABELS_NEVER = "Never"
     val NAV_LABEL_OPTIONS: List<String> =
         listOf(NAV_LABELS_ALWAYS, NAV_LABELS_SELECTED, NAV_LABELS_NEVER)
+
+    const val CAPTION_SIZE_SMALL = "Small"
+    const val CAPTION_SIZE_MEDIUM = "Medium"
+    const val CAPTION_SIZE_LARGE = "Large"
+    const val CAPTION_SIZE_EXTRA_LARGE = "Extra large"
+    val CAPTION_SIZE_OPTIONS: List<String> = listOf(
+        CAPTION_SIZE_SMALL, CAPTION_SIZE_MEDIUM,
+        CAPTION_SIZE_LARGE, CAPTION_SIZE_EXTRA_LARGE,
+    )
+
+    const val CAPTION_WEIGHT_NORMAL = "Normal"
+    const val CAPTION_WEIGHT_MEDIUM = "Medium"
+    const val CAPTION_WEIGHT_BOLD = "Bold"
+    val CAPTION_WEIGHT_OPTIONS: List<String> = listOf(
+        CAPTION_WEIGHT_NORMAL, CAPTION_WEIGHT_MEDIUM, CAPTION_WEIGHT_BOLD,
+    )
+
+    const val CONTROLS_HIDE_2S = "2 seconds"
+    const val CONTROLS_HIDE_DEFAULT = "3.2 seconds"
+    const val CONTROLS_HIDE_5S = "5 seconds"
+    const val CONTROLS_HIDE_NEVER = "Never"
+    val CONTROLS_HIDE_OPTIONS: List<String> = listOf(
+        CONTROLS_HIDE_2S, CONTROLS_HIDE_DEFAULT,
+        CONTROLS_HIDE_5S, CONTROLS_HIDE_NEVER,
+    )
 
     /** The speeds the watch page offers, slowest first. */
     val SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)

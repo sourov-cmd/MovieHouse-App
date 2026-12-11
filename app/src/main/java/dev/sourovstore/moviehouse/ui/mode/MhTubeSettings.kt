@@ -2,6 +2,8 @@ package dev.sourovstore.moviehouse.ui.mode
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +73,11 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * switches drive the watch page's media session, floating window and
  * lock player, the navigation picks shape the shell's bottom bar
  * (labels; Shorts and Music tabs shown or hidden — Home, Subscriptions
- * and Library always stay, Flow's rule), and the content switches leave
+ * and Library always stay, Flow's rule), the Font & subtitles page
+ * shapes the watch page's caption text (size, weight, dark band, with
+ * a live preview), the Player appearance page shapes its controls
+ * (how long they stay before fading, whether fullscreen turns the
+ * phone landscape), and the content switches leave
  * Shorts / live / watched rows out of the Home feed. The Equalizer row
  * opens the equalizer page; the Sync row opens the sync page; Your
  * topics opens the topic picker.
@@ -90,6 +97,8 @@ private enum class TubeSettingsPage(val title: String) {
     INDEX("Settings"),
     PLAYBACK("Playback & quality"),
     APPEARANCE("Appearance & navigation"),
+    FONT("Font & subtitles"),
+    PLAYER_APPEARANCE("Player appearance"),
     CONTENT("Content"),
     HISTORY("History & privacy"),
     NOTIFICATIONS("Notifications"),
@@ -176,6 +185,21 @@ fun TubeSettingsScreen(
                         "Shorts tab ${if (TubeSettingsStore.showShortsTab) "shown" else "hidden"}, " +
                         "Music tab ${if (TubeSettingsStore.showMusicTab) "shown" else "hidden"}.",
                     onTap = { pageName = TubeSettingsPage.APPEARANCE.name },
+                )
+                TubeSettingsNavRow(
+                    title = "Font & subtitles",
+                    body = "Subtitle text ${TubeSettingsStore.captionTextSize.lowercase()}, " +
+                        "${TubeSettingsStore.captionWeight.lowercase()} weight, " +
+                        "dark band ${if (TubeSettingsStore.captionBackground) "on" else "off"}.",
+                    onTap = { pageName = TubeSettingsPage.FONT.name },
+                )
+                TubeSettingsNavRow(
+                    title = "Player appearance",
+                    body = "Controls hide after " +
+                        "${TubeSettingsStore.controlsAutoHide.lowercase()}, " +
+                        "fullscreen landscape " +
+                        "${if (TubeSettingsStore.fullscreenLandscape) "on" else "off"}.",
+                    onTap = { pageName = TubeSettingsPage.PLAYER_APPEARANCE.name },
                 )
                 TubeSettingsNavRow(
                     title = "Content",
@@ -315,6 +339,86 @@ fun TubeSettingsScreen(
                     text = "Home, Subscriptions and Library always stay in the " +
                         "bottom bar. MH Tube wears the MovieHouse dark look — " +
                         "there is no separate light theme.",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+
+            TubeSettingsPage.FONT -> {
+                TubeSettingsChoiceRow(
+                    title = "Subtitle text size",
+                    body = "The size of subtitle text on the watch page. " +
+                        "Medium is the size it has always had.",
+                    options = TubeSettingsStore.CAPTION_SIZE_OPTIONS,
+                    selected = TubeSettingsStore.captionTextSize,
+                    onPick = { TubeSettingsStore.setCaptionTextSize(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Subtitle text weight",
+                    body = "How heavy the subtitle text stands over the picture.",
+                    options = TubeSettingsStore.CAPTION_WEIGHT_OPTIONS,
+                    selected = TubeSettingsStore.captionWeight,
+                    onPick = { TubeSettingsStore.setCaptionWeight(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Dark band behind subtitles",
+                    body = "Subtitles sit on a dark band so they stay readable " +
+                        "over a bright picture. Off leaves the text alone.",
+                    checked = TubeSettingsStore.captionBackground,
+                    onChange = { TubeSettingsStore.setCaptionBackground(it) },
+                )
+                // A live preview in the pick itself, at the small
+                // player's standing size, so the choice is seen here.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Subtitles will look like this",
+                        color = Color.White,
+                        fontSize = (14f * TubeSettingsStore.captionFontScale()).sp,
+                        fontWeight = when (TubeSettingsStore.captionWeight) {
+                            TubeSettingsStore.CAPTION_WEIGHT_NORMAL -> FontWeight.Normal
+                            TubeSettingsStore.CAPTION_WEIGHT_BOLD -> FontWeight.Bold
+                            else -> FontWeight.Medium
+                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (TubeSettingsStore.captionBackground) {
+                                    Color.Black.copy(alpha = 0.65f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            TubeSettingsPage.PLAYER_APPEARANCE -> {
+                TubeSettingsChoiceRow(
+                    title = "Hide controls after",
+                    body = "While a video plays, how long the watch controls " +
+                        "stay up before fading. A tap brings them back; " +
+                        "paused, they always stay.",
+                    options = TubeSettingsStore.CONTROLS_HIDE_OPTIONS,
+                    selected = TubeSettingsStore.controlsAutoHide,
+                    onPick = { TubeSettingsStore.setControlsAutoHide(it) },
+                )
+                TubeSettingsSwitchRow(
+                    title = "Fullscreen turns landscape",
+                    body = "Opening fullscreen turns the phone sideways. " +
+                        "Off keeps the phone's own direction in fullscreen.",
+                    checked = TubeSettingsStore.fullscreenLandscape,
+                    onChange = { TubeSettingsStore.setFullscreenLandscape(it) },
+                )
+                Text(
+                    text = "These shape the MH Tube watch player only. " +
+                        "The MovieHouse player is unchanged.",
                     color = MhTextSecondary,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
