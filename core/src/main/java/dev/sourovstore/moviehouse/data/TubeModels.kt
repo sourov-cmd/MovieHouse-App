@@ -64,6 +64,20 @@ data class TubeSearchResult(
     val continuation: String?,
 )
 
+/**
+ * One page of the Shorts reel chain (`reel/reel_watch_sequence`). Its
+ * entries name a short and carry its poster, nothing more — no title,
+ * channel or count — so each [TubeVideo] here has those fields empty and
+ * the reel's player call fills them in when the short opens, exactly as
+ * it already does for a home-shelf short. [continuation] is the token
+ * for the next page; the chain is YouTube's endless anonymous reel feed,
+ * so a null token is the chain really ending, not a page boundary.
+ */
+data class TubeShortsPage(
+    val shorts: List<TubeVideo>,
+    val continuation: String?,
+)
+
 /** One stream from the player answer: a plain URL the player can open as-is. */
 data class TubeStream(
     val itag: Int,

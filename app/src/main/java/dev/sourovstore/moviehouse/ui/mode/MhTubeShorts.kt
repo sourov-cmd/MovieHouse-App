@@ -80,13 +80,20 @@ import kotlinx.coroutines.launch
  * =============================================================================
  * The vertical reel, on the step-4 client. There is no Shorts browse feed
  * to call: Flow's own probe (ExploreDestinations.kt, 2026-09-18) found
- * FEshorts HTTP 400 on every innertube client, so the reel is seeded from
- * the home feed's Shorts shelf instead — the [TubeClient] walkers now
- * unwrap `reelShelfRenderer` (and the newer `shortsLockupViewModel`) out
- * of the home grid, and this screen pages the home feed's continuation
- * for more shorts as the finger nears the end. When the home feed runs
- * out, the reel ends on a plain page that says so; the endless
- * `reel/reel_watch_sequence` chain is the later refinement, not this step.
+ * FEshorts HTTP 400 on every innertube client. The reel therefore runs on
+ * YouTube's own anonymous reel chain, `reel/reel_watch_sequence`
+ * ([TubeClient.shortsSequence], 2026-12-11): the seedless first page and
+ * then page after page as the finger nears the end, so the reel no
+ * longer ends where a feed does. A chain entry names its short and
+ * carries its poster only — the player call fills in title and channel
+ * when the short opens, as it already did for a shelf short. The home
+ * feed's Shorts shelf (the [TubeClient] walkers unwrap
+ * `reelShelfRenderer` and the newer `shortsLockupViewModel` out of the
+ * home grid) stands as the fallback it always was: if the chain does
+ * not answer at all, the reel seeds and pages from the shelf exactly as
+ * before, and only when both are exhausted does it end on the plain
+ * page that says so. A failed chain page is not the end — the next
+ * swipe asks again.
  *
  * Each page is its own small ExoPlayer (the watch page's pattern), built
  * for that short and released when the page goes; only the page on screen
@@ -125,14 +132,14 @@ import kotlinx.coroutines.launch
  * no count stands on the rail, because the reel item does not carry one
  * and a watch-next call per short just to print it is not made.
  *
- * The seeding pages the home feed — and when that feed came from the
- * Explore fallback ([TubeClient.homeFeed] on a network YouTube serves an
- * empty home to), its token is a browse continuation, so the next pages
- * come from [TubeClient.channelMore], like the Home tab. A fallback feed
- * carries no Shorts shelf (measured 2026-12-10: zero shorts in all five
- * fallback destinations), so on such a network the reel still ends
- * empty — honestly, the same way it does when the home feed itself
- * carries no shelf.
+ * The fallback seeding pages the home feed — and when that feed came
+ * from the Explore fallback ([TubeClient.homeFeed] on a network YouTube
+ * serves an empty home to), its token is a browse continuation, so the
+ * next pages come from [TubeClient.channelMore], like the Home tab. A
+ * fallback feed carries no Shorts shelf (measured 2026-12-10: zero
+ * shorts in all five fallback destinations), so on such a network the
+ * fallback still ends empty — but the chain is asked first, and it is
+ * not the home feed, so that network no longer decides the reel.
  */
 @Composable
 fun TubeShortsScreen(
@@ -141,10 +148,38 @@ fun TubeShortsScreen(
     var shorts by remember { mutableStateOf(TubeShortsMemory.shorts) }
     var homeToken by remember { mutableStateOf(TubeShortsMemory.homeContinuation) }
     var homeFallback by remember { mutableStateOf(TubeShortsMemory.homeFallback) }
+    var homeTried by remember { mutableStateOf(TubeShortsMemory.homeTried) }
+    var chainToken by remember { mutableStateOf(TubeShortsMemory.chainContinuation) }
+    var chainDone by remember { mutableStateOf(TubeShortsMemory.chainDone) }
     var loading by remember { mutableStateOf(false) }
     var paging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(TubeShortsMemory.failed) }
     val scope = rememberCoroutineScope()
+
+    fun save() {
+        TubeShortsMemory.put(
+            shorts, homeToken, failed = false, homeFallback,
+            homeTried, chainToken, chainDone,
+        )
+    }
+
+    /**
+     * One reel-chain page, dropping repeats. False only when neither
+     * identity answered; a page of repeats or ads alone is a real page
+     * (true, nothing added) and the caller may ask for the next one.
+     * A null token back is the chain ending, recorded as such — a
+     * failed call records nothing, so the next swipe retries it.
+     */
+    suspend fun loadChainPage(): Boolean {
+        if (chainDone) return true
+        val page = TubeClient.shortsSequence(chainToken) ?: return false
+        val have = shorts.map { it.videoId }.toSet()
+        shorts = shorts + page.shorts.filter { it.videoId !in have }
+        chainToken = page.continuation
+        if (chainToken == null) chainDone = true
+        save()
+        return true
+    }
 
     /** One home-feed page, keeping only its Shorts and dropping repeats. */
     suspend fun loadNextPage(): Boolean {
@@ -154,7 +189,11 @@ fun TubeShortsScreen(
         val feed = if (token == null) TubeClient.homeFeed()
             else if (homeFallback) TubeClient.channelMore(token)
             else TubeClient.homeFeed(token)
+        // A home call that does not answer is not "tried": the shelf
+        // is asked again on the next swipe, and the end page never
+        // stands on a failure.
         if (feed == null) return false
+        homeTried = true
         if (token == null) homeFallback = feed.fallback
         val have = shorts.map { it.videoId }.toSet()
         val fresh = feed.items
@@ -163,40 +202,74 @@ fun TubeShortsScreen(
             .filter { it.isShort && it.videoId !in have }
         shorts = shorts + fresh
         homeToken = feed.continuation
-        TubeShortsMemory.put(shorts, homeToken, failed = false, homeFallback)
+        save()
         return true
     }
 
     suspend fun loadFirst() {
         if (loading || shorts.isNotEmpty()) return
         loading = true
-        // The first home page does not always carry a Shorts shelf: keep
-        // paging (bounded) until a short shows up or the feed runs out,
-        // instead of showing an empty reel for a shelf one page down.
-        // The loop starts with no token — the first call is the plain
-        // home feed — and stops the moment the feed's token runs out,
-        // so it never re-asks for the first page.
-        var attempts = 0
-        while (shorts.isEmpty() && attempts < 4) {
-            attempts++
-            if (!loadNextPage()) break
-            if (homeToken == null) break
+        // The chain first: its seedless page carries one entry and the
+        // continuation of the rest, so page on (bounded) until the reel
+        // has a screenful to swipe, the chain ends, or it stops
+        // answering. Only then the home shelf, as before.
+        var chainAttempts = 0
+        while (shorts.size < 8 && !chainDone && chainAttempts < 3) {
+            chainAttempts++
+            if (!loadChainPage()) break
+        }
+        if (shorts.isEmpty()) {
+            // The first home page does not always carry a Shorts shelf:
+            // keep paging (bounded) until a short shows up or the feed
+            // runs out, instead of showing an empty reel for a shelf
+            // one page down. The loop starts with no token — the first
+            // call is the plain home feed — and stops the moment the
+            // feed's token runs out, so it never re-asks for it.
+            var attempts = 0
+            while (shorts.isEmpty() && attempts < 4) {
+                attempts++
+                if (!loadNextPage()) break
+                if (homeToken == null) break
+            }
         }
         if (shorts.isEmpty()) failed = true
-        TubeShortsMemory.put(shorts, homeToken, failed, homeFallback)
+        TubeShortsMemory.put(
+            shorts, homeToken, failed, homeFallback,
+            homeTried, chainToken, chainDone,
+        )
         loading = false
     }
 
     suspend fun loadMore() {
         if (paging || loading || shorts.isEmpty()) return
-        if (homeToken == null) return
+        if (chainDone && homeTried && homeToken == null) return
         paging = true
         val before = shorts.size
-        loadNextPage()
-        // A page with no new shorts is not the end of the reel while the
-        // feed still has pages: one more page, then the pager waits for the
-        // next swipe before asking again.
-        if (shorts.size == before && homeToken != null) loadNextPage()
+        // The chain carries the reel; the home shelf only stands behind
+        // it. A chain page of repeats alone is not the end while the
+        // chain still names a next page: ask on, bounded, then let the
+        // pager wait for the next swipe. A chain that does not answer
+        // at all falls back to one home page for this swipe and is
+        // asked again on the next — failure is never recorded as the
+        // end.
+        if (!chainDone) {
+            var attempts = 0
+            var answered = true
+            while (shorts.size == before && !chainDone && attempts < 3) {
+                attempts++
+                answered = loadChainPage()
+                if (!answered) break
+            }
+            if (!answered && (!homeTried || homeToken != null)) loadNextPage()
+            // The chain ended on a page that added nothing: the shelf
+            // behind it gets its turn in the same swipe.
+            if (answered && chainDone && shorts.size == before &&
+                (!homeTried || homeToken != null)
+            ) loadNextPage()
+        } else if (!homeTried || homeToken != null) {
+            loadNextPage()
+            if (shorts.size == before && homeToken != null) loadNextPage()
+        }
         paging = false
     }
 
@@ -223,9 +296,11 @@ fun TubeShortsScreen(
             failed -> TubeShortsError(onRetry = { scope.launch { failed = false; loadFirst() } })
             shorts.isEmpty() -> TubeShortsEmpty()
             else -> {
-                // One trailing page once the home feed is exhausted, saying
-                // plainly that the reel ends here.
-                val endPage = homeToken == null && !paging
+                // One trailing page once the chain has ended AND the
+                // home shelf behind it is exhausted, saying plainly
+                // that the reel ends here. While either can still
+                // answer there is no end page — the next swipe asks.
+                val endPage = chainDone && homeTried && homeToken == null && !paging
                 val pager = rememberPagerState(
                     initialPage = TubeShortsMemory.currentIndex
                         .coerceIn(0, (shorts.size - 1).coerceAtLeast(0)),
@@ -659,7 +734,14 @@ private fun TubeShortPage(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
-                        TubeLikeStore.toggle(video.videoId, video.title, video.thumbnailUrl)
+                        // A chain short's row carries no title: the
+                        // player answer's title is the one to keep, so
+                        // a liked Short never stands blank in Library.
+                        TubeLikeStore.toggle(
+                            video.videoId,
+                            playback?.title?.takeIf { it.isNotBlank() } ?: video.title,
+                            playback?.thumbnailUrl ?: video.thumbnailUrl,
+                        )
                     },
                 ) {
                     Icon(
@@ -746,7 +828,7 @@ private fun TubeShortsEnd() {
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "No more Shorts in this feed",
+            text = "No more Shorts to show",
             color = MhTextPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
@@ -754,7 +836,7 @@ private fun TubeShortsEnd() {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "The home feed has no more Shorts to show right now.",
+            text = "YouTube has no more Shorts to show right now.",
             color = MhTextSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
@@ -806,7 +888,7 @@ private fun TubeShortsEmpty() {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "YouTube answered, but the home feed came back with no Shorts.",
+            text = "YouTube answered, but no Shorts came back to show.",
             color = MhTextSecondary,
             fontSize = 14.sp,
         )
@@ -828,6 +910,15 @@ internal object TubeShortsMemory {
     /** True when the home feed being seeded came from the Explore fallback — its token pages with channelMore. */
     var homeFallback: Boolean = false
         private set
+    /** True once the home shelf behind the chain has been asked at all. */
+    var homeTried: Boolean = false
+        private set
+    /** The reel chain's next-page token; null before its first page and after its last. */
+    var chainContinuation: String? = null
+        private set
+    /** True only when the chain itself answered with no next page — never on a failed call. */
+    var chainDone: Boolean = false
+        private set
     var failed: Boolean = false
         private set
     var currentIndex: Int = 0
@@ -847,10 +938,21 @@ internal object TubeShortsMemory {
         commentsCache[videoId] = cache
     }
 
-    fun put(shorts: List<TubeVideo>, homeContinuation: String?, failed: Boolean, homeFallback: Boolean = false) {
+    fun put(
+        shorts: List<TubeVideo>,
+        homeContinuation: String?,
+        failed: Boolean,
+        homeFallback: Boolean = false,
+        homeTried: Boolean = false,
+        chainContinuation: String? = null,
+        chainDone: Boolean = false,
+    ) {
         this.shorts = shorts
         this.homeContinuation = homeContinuation
         this.failed = failed
         this.homeFallback = homeFallback
+        this.homeTried = homeTried
+        this.chainContinuation = chainContinuation
+        this.chainDone = chainDone
     }
 }

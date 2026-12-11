@@ -84,6 +84,35 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `reel chain parses entries, drops ads and reads the bare token`() {
+        val page = TubeClient.parseShortsSequence(obj(REEL_CHAIN_JSON))
+        // Two real shorts; the ad creative between them is dropped here,
+        // where it can still be told apart.
+        assertEquals(listOf("rc1", "rc2"), page.shorts.map { it.videoId })
+        val first = page.shorts[0]
+        assertTrue(first.isShort)
+        assertFalse(first.isLive)
+        // A chain entry carries a poster and nothing else: title and
+        // channel stay empty for the player call to fill in.
+        assertEquals("", first.title)
+        assertEquals("", first.channelName)
+        assertNull(first.channelId)
+        assertEquals("https://i.ytimg.com/vi/rc1/oar2.jpg", first.thumbnailUrl)
+        assertEquals("REEL_TOKEN_1", page.continuation)
+    }
+
+    @Test
+    fun `reel chain reads the wrapped token and skips repeats and id-less entries`() {
+        val page = TubeClient.parseShortsSequence(obj(REEL_CHAIN_WRAPPED_JSON))
+        assertEquals(listOf("rc3"), page.shorts.map { it.videoId })
+        assertEquals("REEL_TOKEN_2", page.continuation)
+        // No entries and no token is the chain really ending.
+        val end = TubeClient.parseShortsSequence(obj("{}"))
+        assertTrue(end.shorts.isEmpty())
+        assertNull(end.continuation)
+    }
+
+    @Test
     fun `search parses a video, a channel and a playlist`() {
         val result = TubeClient.parseSearch(obj(SEARCH_JSON))
         assertEquals(3, result?.items?.size)
@@ -1687,6 +1716,31 @@ class TubeClientParseTest {
             ]}}
           ]
         }}}
+        """
+
+        const val REEL_CHAIN_JSON = """
+        {"entries":[
+          {"command":{"reelWatchEndpoint":{
+            "videoId":"rc1",
+            "thumbnail":{"thumbnails":[
+              {"url":"https://i.ytimg.com/vi/rc1/oardefault.jpg","width":270,"height":480},
+              {"url":"https://i.ytimg.com/vi/rc1/oar2.jpg","width":405,"height":720}]}
+          }}},
+          {"command":{"reelWatchEndpoint":{
+            "videoId":"ad1","videoType":"REEL_VIDEO_TYPE_AD",
+            "adClientParams":{"isAd":true}
+          }}},
+          {"command":{"reelWatchEndpoint":{"videoId":"rc2"}}}
+        ],"continuation":"REEL_TOKEN_1"}
+        """
+
+        const val REEL_CHAIN_WRAPPED_JSON = """
+        {"entries":[
+          {"command":{"reelWatchEndpoint":{"videoId":"rc3"}}},
+          {"command":{"reelWatchEndpoint":{"videoId":"rc3"}}},
+          {"command":{"reelWatchEndpoint":{}}},
+          {"command":{}}
+        ],"continuationEndpoint":{"reelWatchSequenceEndpoint":{"sequenceParams":"REEL_TOKEN_2"}}}
         """
 
         const val CHANNEL_CONT_JSON = """

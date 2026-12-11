@@ -136,6 +136,18 @@ object TubeClient {
             "WEB_REMIX", "1.20241202.01.00",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         ),
+        /**
+         * The iOS app identity, for the Shorts reel chain only
+         * ([shortsSequence]): its page is a few kilobytes per entry,
+         * where ANDROID's carries a serialized prefetch of every
+         * reel's player answer and runs to megabytes for the same ids
+         * (Flow's measured note on the same route). The version is a
+         * compiled-in fallback like ANDROID's.
+         */
+        IOS(
+            "IOS", "21.03.1",
+            "com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)",
+        ),
     }
 
     /** Called beside [ModeStore.init] in MainActivity: restores the visitor identity. */
@@ -167,6 +179,10 @@ object TubeClient {
             append(",\"androidSdkVersion\":34")
             append(",\"osName\":\"Android\",\"osVersion\":\"14\"")
             append(",\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 8\"")
+        }
+        if (identity == TubeIdentity.IOS) {
+            append(",\"osName\":\"iOS\",\"osVersion\":\"18.2.22C152\"")
+            append(",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\"")
         }
         if (visitor != null) append(",\"visitorData\":").append(q(visitor))
         append("},\"user\":{\"lockedSafetyMode\":false},\"request\":{\"useSsl\":true}}")
@@ -393,6 +409,33 @@ object TubeClient {
         else "\"continuation\":${q(continuation)}"
         return post("next", TubeIdentity.WEB, extra)?.let { parseNext(it) }
     }
+
+    /**
+     * One page of the endless Shorts reel chain. There is no Shorts
+     * browse feed (FEshorts answers HTTP 400 on every identity), but
+     * `reel/reel_watch_sequence` is YouTube's own anonymous reel feed:
+     * asked with the seedless first-page token it answers one entry and
+     * the continuation of the rest, and every page names the next, so
+     * the reel need not end where the home feed's shelf does. Pass the
+     * previous page's token for the next page; null asks for the first.
+     *
+     * IOS first, for the small page (see [TubeIdentity.IOS]); ANDROID
+     * answers the same chain when IOS comes back empty or not at all.
+     * Null means neither identity answered — the reel keeps whatever it
+     * already has and asks again on the next swipe.
+     */
+    suspend fun shortsSequence(continuation: String? = null): TubeShortsPage? {
+        val extra = "\"sequenceParams\":${q(continuation ?: SHORTS_FIRST_PAGE)}"
+        val ios = post("reel/reel_watch_sequence", TubeIdentity.IOS, extra)
+            ?.let { parseShortsSequence(it) }
+        if (ios != null && ios.shorts.isNotEmpty()) return ios
+        val android = post("reel/reel_watch_sequence", TubeIdentity.ANDROID, extra)
+            ?.let { parseShortsSequence(it) }
+        return android?.takeIf { it.shorts.isNotEmpty() } ?: ios ?: android
+    }
+
+    /** The seedless reel chain's first page: YouTube's own token for it. */
+    private const val SHORTS_FIRST_PAGE = "CA8%3D"
 
     /**
      * One page of a video's comments: the token the watch-next answer
@@ -1958,6 +2001,48 @@ object TubeClient {
      * unwraps rich items, item sections and shelves, collects the rows and
      * the one continuation token. Unknown renderers are skipped, never fatal.
      */
+    /**
+     * A reel-chain answer ([shortsSequence]): `entries`, each naming its
+     * short under `command.reelWatchEndpoint` with a poster and nothing
+     * else — no title, channel or count on any identity, so those stay
+     * empty for the player call to fill in. Ad creatives ride the chain
+     * interleaved with real shorts and are dropped here, where they can
+     * still be told apart (`videoType` on the app identities,
+     * `adClientParams.isAd` on every one); to the player call they are
+     * ordinary uploads. The next page's token stands bare on the app
+     * identities and wrapped in an endpoint on the web ones — both are
+     * read. A repeated id inside one page stands once.
+     */
+    fun parseShortsSequence(root: JsonObject): TubeShortsPage {
+        val seen = mutableSetOf<String>()
+        val shorts = root.arr("entries").orEmpty().mapNotNull { entry ->
+            val endpoint = (entry as? JsonObject)?.obj("command")
+                ?.obj("reelWatchEndpoint") ?: return@mapNotNull null
+            if (endpoint.str("videoType") == "REEL_VIDEO_TYPE_AD") return@mapNotNull null
+            if (endpoint.obj("adClientParams")?.bool("isAd") == true) return@mapNotNull null
+            val id = endpoint.str("videoId")?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            if (!seen.add(id)) return@mapNotNull null
+            TubeVideo(
+                videoId = id,
+                title = "",
+                channelName = "",
+                channelId = null,
+                thumbnailUrl = endpoint.obj("thumbnail")?.bestThumb(),
+                durationText = null,
+                viewCountText = null,
+                publishedText = null,
+                isLive = false,
+                isShort = true,
+            )
+        }
+        val wrapped = root.obj("continuationEndpoint")
+        val token = root.str("continuation")
+            ?: wrapped?.obj("continuationCommand")?.str("token")
+            ?: wrapped?.obj("reelWatchSequenceEndpoint")?.str("sequenceParams")
+        return TubeShortsPage(shorts, token?.takeIf { it.isNotBlank() })
+    }
+
     fun parseContents(contents: JsonArray): Pair<List<TubeFeedItem>, String?> {
         val items = mutableListOf<TubeFeedItem>()
         var token: String? = null
