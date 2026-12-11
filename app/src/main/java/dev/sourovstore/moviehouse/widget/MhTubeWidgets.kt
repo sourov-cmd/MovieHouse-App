@@ -23,6 +23,7 @@ import dev.sourovstore.moviehouse.data.TubeDownloadRules
 import dev.sourovstore.moviehouse.data.TubeDownloadWidgetEntry
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeNowPlayingAction
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStats
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
@@ -65,9 +66,15 @@ import dev.sourovstore.moviehouse.ui.mode.TubeBackgroundPlay
  *    widget never fetches, and a position drawn once would stand stale.
  *    With Background play off it never starts sound from the home
  *    screen — a play tap opens the app to the page holding the item.
+ *  - [MhTubePlaylistWidget] — playlist: the first videos of one of the
+ *    viewer's own local lists. Placing it asks which list (the
+ *    configuration screen; "always the newest" is a choice too), each
+ *    widget keeps its own choice, a row tap opens that video and the
+ *    header opens the list itself. A chosen list since deleted shows
+ *    an honest empty state, never a different list in its place.
  *
- * Turntable and playlist (a configuration screen) are Flow's other
- * widgets and land with their own pieces — not faked here.
+ * Turntable is Flow's other widget and lands with its own piece —
+ * not faked here.
  *
  * A tap carries only a destination id (or a video id + title hint) into
  * MainActivity, where [TubeWidgetRules] decides whether it is followed;
@@ -79,6 +86,7 @@ object TubeWidgets {
     const val EXTRA_TUBE_OPEN = "mh_tube_open"
     const val EXTRA_TUBE_VIDEO = "mh_tube_video"
     const val EXTRA_TUBE_TITLE = "mh_tube_title"
+    const val EXTRA_TUBE_PLAYLIST = "mh_tube_playlist"
     internal const val ACTION_REFRESH_RECENT =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_REFRESH"
     internal const val ACTION_REFRESH_WEEK =
@@ -89,6 +97,8 @@ object TubeWidgets {
         "dev.sourovstore.moviehouse.TUBE_WIDGET_REPEAT_REFRESH"
     internal const val ACTION_REFRESH_NOW_PLAYING =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_NOW_PLAYING_REFRESH"
+    internal const val ACTION_REFRESH_PLAYLIST =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_PLAYLIST_REFRESH"
     internal const val ACTION_NOW_PLAYING_CONTROL =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_NOW_PLAYING_CONTROL"
     internal const val EXTRA_NOW_PLAYING_ACTION = "mh_tube_now_playing_action"
@@ -148,6 +158,38 @@ object TubeWidgets {
         }
     }
 
+    /** Redraw every playlist widget, each under its own saved choice. */
+    fun refreshPlaylist(context: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MhTubePlaylistWidget::class.java),
+            )
+            for (id in ids) manager.updateAppWidget(id, buildPlaylist(context, id))
+        }
+    }
+
+    // Which list each playlist widget stands for, by widget id. An
+    // empty choice is "always the newest list" (also the never-chosen
+    // state, which behaves the same — see TubeWidgetRules).
+    private const val PLAYLIST_PREF = "mh_tube_widget_playlist"
+
+    internal fun playlistChoice(context: Context, widgetId: Int): String? =
+        context.getSharedPreferences(PLAYLIST_PREF, Context.MODE_PRIVATE)
+            .getString("widget_$widgetId", null)
+
+    internal fun savePlaylistChoice(context: Context, widgetId: Int, playlistId: String?) {
+        context.getSharedPreferences(PLAYLIST_PREF, Context.MODE_PRIVATE).edit()
+            .putString("widget_$widgetId", playlistId.orEmpty())
+            .apply()
+    }
+
+    internal fun clearPlaylistChoice(context: Context, widgetId: Int) {
+        context.getSharedPreferences(PLAYLIST_PREF, Context.MODE_PRIVATE).edit()
+            .remove("widget_$widgetId")
+            .apply()
+    }
+
     private fun flags(): Int {
         var f = PendingIntent.FLAG_UPDATE_CURRENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) f = f or PendingIntent.FLAG_IMMUTABLE
@@ -175,6 +217,21 @@ object TubeWidgets {
             putExtra(EXTRA_TUBE_VIDEO, videoId)
             putExtra(EXTRA_TUBE_TITLE, title)
             data = Uri.parse("moviehouse://tube/watch/$videoId")
+        }
+        return PendingIntent.getActivity(context, request, intent, flags())
+    }
+
+    internal fun openPlaylist(
+        context: Context,
+        playlistId: String,
+        name: String,
+        request: Int,
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(EXTRA_TUBE_PLAYLIST, playlistId)
+            putExtra(EXTRA_TUBE_TITLE, name)
+            data = Uri.parse("moviehouse://tube/playlist/$playlistId")
         }
         return PendingIntent.getActivity(context, request, intent, flags())
     }
@@ -643,6 +700,119 @@ object TubeWidgets {
             }
         }
 
+    private val playlistRowIds = listOf(
+        R.id.mh_tube_playlist_row_0, R.id.mh_tube_playlist_row_1,
+        R.id.mh_tube_playlist_row_2,
+    )
+    private val playlistTitleIds = listOf(
+        R.id.mh_tube_playlist_title_0, R.id.mh_tube_playlist_title_1,
+        R.id.mh_tube_playlist_title_2,
+    )
+    private val playlistStateIds = listOf(
+        R.id.mh_tube_playlist_state_0, R.id.mh_tube_playlist_state_1,
+        R.id.mh_tube_playlist_state_2,
+    )
+
+    internal fun buildPlaylist(context: Context, widgetId: Int): RemoteViews =
+        RemoteViews(context.packageName, R.layout.mh_tube_widget_playlist).apply {
+            val refresh = Intent(context, MhTubePlaylistWidget::class.java)
+                .setAction(ACTION_REFRESH_PLAYLIST)
+            setOnClickPendingIntent(
+                R.id.mh_tube_playlist_refresh,
+                PendingIntent.getBroadcast(context, 201, refresh, flags()),
+            )
+            // The store reads its own preferences; the widget process may
+            // be the first thing of ours the phone started.
+            val chosen = playlistChoice(context, widgetId)
+            val list = runCatching {
+                TubePlaylistStore.init(context)
+                TubeWidgetRules.playlistForWidget(TubePlaylistStore.playlists, chosen)
+            }.getOrNull()
+            if (list == null) {
+                // No list at all, or the chosen one was deleted: say which,
+                // and the tap opens the Library where the lists stand.
+                setTextViewText(
+                    R.id.mh_tube_playlist_name,
+                    context.getString(R.string.tube_widget_playlist_title),
+                )
+                setOnClickPendingIntent(
+                    R.id.mh_tube_playlist_header,
+                    open(context, TubeWidgetDestination.LIBRARY, 200),
+                )
+                setViewVisibility(R.id.mh_tube_playlist_empty, View.VISIBLE)
+                setTextViewText(
+                    R.id.mh_tube_playlist_empty,
+                    if (chosen.isNullOrBlank()) {
+                        context.getString(R.string.tube_widget_playlist_empty)
+                    } else {
+                        "That playlist was deleted. Tap to open your Library."
+                    },
+                )
+                setOnClickPendingIntent(
+                    R.id.mh_tube_playlist_empty,
+                    open(context, TubeWidgetDestination.LIBRARY, 202),
+                )
+                setViewVisibility(R.id.mh_tube_playlist_summary, View.GONE)
+                for (rowId in playlistRowIds) setViewVisibility(rowId, View.GONE)
+                return@apply
+            }
+            setTextViewText(R.id.mh_tube_playlist_name, "MH Tube · ${list.name}")
+            setOnClickPendingIntent(
+                R.id.mh_tube_playlist_header,
+                openPlaylist(context, list.playlistId, list.name, 200),
+            )
+            val items = runCatching {
+                TubePlaylistStore.allItems()
+                    .filter { it.playlistId == list.playlistId }
+                    .sortedBy { it.addedAt }
+            }.getOrDefault(emptyList())
+            val rows = TubeWidgetRules.playlistRows(items)
+            val count = items.size
+            setViewVisibility(
+                R.id.mh_tube_playlist_empty,
+                if (rows.isEmpty()) View.VISIBLE else View.GONE,
+            )
+            if (rows.isEmpty()) {
+                setTextViewText(
+                    R.id.mh_tube_playlist_empty,
+                    "No videos in ${list.name} yet. Tap to open it.",
+                )
+                setOnClickPendingIntent(
+                    R.id.mh_tube_playlist_empty,
+                    openPlaylist(context, list.playlistId, list.name, 202),
+                )
+            }
+            setViewVisibility(
+                R.id.mh_tube_playlist_summary,
+                if (rows.isEmpty()) View.GONE else View.VISIBLE,
+            )
+            if (rows.isNotEmpty()) {
+                val videoWord = if (count == 1) "video" else "videos"
+                setTextViewText(
+                    R.id.mh_tube_playlist_summary,
+                    "$count $videoWord · in the order they were added",
+                )
+            }
+            for (i in playlistRowIds.indices) {
+                val row = rows.getOrNull(i)
+                if (row == null) {
+                    setViewVisibility(playlistRowIds[i], View.GONE)
+                    continue
+                }
+                setViewVisibility(playlistRowIds[i], View.VISIBLE)
+                setTextViewText(playlistTitleIds[i], row.title)
+                setTextViewText(
+                    playlistStateIds[i],
+                    listOf("${i + 1}", row.channelName)
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                )
+                setOnClickPendingIntent(
+                    playlistRowIds[i],
+                    openVideo(context, row.videoId, row.title, 210 + i),
+                )
+            }
+        }
+
     /**
      * A now-playing button was tapped. Runs on the main thread, where the
      * registered player lives; with no player registered (the process
@@ -752,6 +922,7 @@ class MhTubeDownloadsWidget : AppWidgetProvider() {
 sealed interface TubeWidgetRequest {
     data class Destination(val dest: TubeWidgetDestination) : TubeWidgetRequest
     data class Video(val videoId: String, val title: String) : TubeWidgetRequest
+    data class LocalPlaylist(val playlistId: String, val name: String) : TubeWidgetRequest
 }
 
 /** On repeat: the videos and songs played at least twice, most played first. */
@@ -789,6 +960,28 @@ class MhTubeNowPlayingWidget : AppWidgetProvider() {
                     intent.getStringExtra(TubeWidgets.EXTRA_NOW_PLAYING_ACTION),
                 )
         }
+    }
+}
+
+/**
+ * Playlist: one local list, chosen per widget when it is placed.
+ * Removing the widget forgets its choice, so a widget id the launcher
+ * later reuses never inherits a stranger's list.
+ */
+class MhTubePlaylistWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildPlaylist(context, id))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == TubeWidgets.ACTION_REFRESH_PLAYLIST) {
+            TubeWidgets.refreshPlaylist(context)
+        }
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        for (id in ids) TubeWidgets.clearPlaylistChoice(context, id)
     }
 }
 

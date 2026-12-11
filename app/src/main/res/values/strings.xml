@@ -44,4 +44,8 @@
     <string name="tube_widget_now_forward">Forward 10 seconds</string>
     <string name="tube_widget_now_previous">Previous song</string>
     <string name="tube_widget_now_next">Next song</string>
+    <string name="tube_widget_playlist_label">MH Tube playlist</string>
+    <string name="tube_widget_playlist_description">One of your MH Tube playlists, chosen when you place the widget</string>
+    <string name="tube_widget_playlist_title">MH Tube · Playlist</string>
+    <string name="tube_widget_playlist_empty">No playlist to show. Tap to open your Library.</string>
 </resources>

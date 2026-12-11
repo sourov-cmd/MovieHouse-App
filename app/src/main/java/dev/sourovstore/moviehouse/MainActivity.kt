@@ -396,6 +396,13 @@ class MainActivity : FragmentActivity() {
                     TubeWidgetRules.titleFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_TITLE)),
                 )
             }
+        TubeWidgetRules.playlistIdFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_PLAYLIST))
+            ?.let { id ->
+                TubeWidgetNav.pending = TubeWidgetRequest.LocalPlaylist(
+                    id,
+                    TubeWidgetRules.titleFor(intent.getStringExtra(TubeWidgets.EXTRA_TUBE_TITLE)),
+                )
+            }
         // A shared link was tapped: that title's page, once the shell is up (see ShareLink).
         dev.sourovstore.moviehouse.share.ShareLink.parse(intent.data)?.let {
             dev.sourovstore.moviehouse.share.ShareLink.pending = it
@@ -913,6 +920,10 @@ class MainActivity : FragmentActivity() {
                             replace(Screen.MhTubeShell)
                             push(Screen.MhTubeWatch(want.videoId, want.title))
                         }
+                        is TubeWidgetRequest.LocalPlaylist -> {
+                            replace(Screen.MhTubeShell)
+                            push(Screen.MhTubeLocalPlaylist(want.playlistId, want.name))
+                        }
                         is TubeWidgetRequest.Destination -> {
                             if (want.dest == TubeWidgetDestination.RECOGNIZE) {
                                 replace(Screen.MhTubeShell)
@@ -968,6 +979,12 @@ class MainActivity : FragmentActivity() {
                 // or a removal), never on a timer (see widget/MhTubeWidgets).
                 LaunchedEffect(Downloads.revision) {
                     TubeWidgets.refreshDownloads(this@MainActivity)
+                }
+
+                // The playlist widgets redraw when a list or a video in
+                // one changes, never on a timer (see widget/MhTubeWidgets).
+                LaunchedEffect(TubePlaylistStore.playlists, TubePlaylistStore.allItems()) {
+                    TubeWidgets.refreshPlaylist(this@MainActivity)
                 }
 
                 LaunchedEffect(WidgetNav.title, stack.last()) {

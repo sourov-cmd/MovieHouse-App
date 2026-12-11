@@ -311,6 +311,56 @@ class TubeWidgetTest {
     }
 
     @Test
+    fun `a playlist widget stands for its chosen list, or the newest`() {
+        val newest = TubeLocalPlaylist("lp_new1", "Newest", 3000)
+        val older = TubeLocalPlaylist("lp_old1", "Older", 2000)
+        val lists = listOf(newest, older)
+        // No choice, and the "always newest" choice, stand for the newest.
+        assertEquals(newest, TubeWidgetRules.playlistForWidget(lists, null))
+        assertEquals(newest, TubeWidgetRules.playlistForWidget(lists, ""))
+        // A chosen list stands even though a newer one exists.
+        assertEquals(older, TubeWidgetRules.playlistForWidget(lists, "lp_old1"))
+        // A chosen list since deleted stands for nothing — never a
+        // different list silently in its place.
+        assertNull(TubeWidgetRules.playlistForWidget(lists, "lp_gone1"))
+        assertNull(TubeWidgetRules.playlistForWidget(emptyList(), null))
+        // Only our own list-id shape is followed from a tap.
+        assertEquals("lp_abc_123", TubeWidgetRules.playlistIdFor(" lp_abc_123 "))
+        assertNull(TubeWidgetRules.playlistIdFor(null))
+        assertNull(TubeWidgetRules.playlistIdFor("PLyoutube123"))
+        assertNull(TubeWidgetRules.playlistIdFor("lp_bad/id"))
+        assertNull(TubeWidgetRules.playlistIdFor("lp_"))
+    }
+
+    @Test
+    fun `playlist widget rows are the first videos in added order`() {
+        fun item(id: String, at: Long) = TubeLocalPlaylistItem(
+            playlistId = "lp_list1", videoId = id, title = "Video $id",
+            channelName = "Channel", thumbnailUrl = null, addedAt = at,
+        )
+        val rows = TubeWidgetRules.playlistRows(
+            listOf(
+                item("aaaaaaaaaaa", 1000),
+                item("bbbbbbbbbbb", 2000),
+                // The same video again is the same tap, never a second row.
+                item("aaaaaaaaaaa", 3000),
+                // An id the tap could not follow is skipped, not shown.
+                item("bad/id", 4000),
+                item("ccccccccccc", 5000),
+                item("ddddddddddd", 6000),
+            ),
+        )
+        assertEquals(
+            listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"),
+            rows.map { it.videoId },
+        )
+        assertEquals(
+            emptyList<TubeLocalPlaylistItem>(),
+            TubeWidgetRules.playlistRows(emptyList()),
+        )
+    }
+
+    @Test
     fun `now playing never starts sound behind the background play switch`() {
         // Switch on: every control may act.
         for (action in TubeNowPlayingAction.entries) {

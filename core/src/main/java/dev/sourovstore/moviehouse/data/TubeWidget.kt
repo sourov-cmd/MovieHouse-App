@@ -8,17 +8,20 @@ package dev.sourovstore.moviehouse.data
  * downloads — measured from their tree). MH Tube's set so far: quick
  * actions, continue watching (the local history), recognize, your week
  * (the local watch-time ledger), downloads (the local Tube shelf), on
- * repeat (the same ledger, folded by plays), and now playing (the item
- * the background registration holds, with its controls). Turntable and
- * playlist land with their own pieces; nothing here pretends at them.
+ * repeat (the same ledger, folded by plays), now playing (the item
+ * the background registration holds, with its controls), and playlist
+ * (one of the viewer's own local lists, chosen per widget when it is
+ * placed). Turntable lands with its own piece; nothing here pretends
+ * at it.
  *
  * This file is only the decisions, kept pure so they are tested without a
  * launcher: which destination a widget tap asked for, whether a video id
  * carried by a tap is one we follow, which history rows the continue
  * widget shows, how the your-week widget folds the watch-time ledger,
  * which downloads the downloads widget shows and counts, which
- * videos and songs the on-repeat widget can honestly call repeated, and
- * what the now-playing widget may show and do for the registered item.
+ * videos and songs the on-repeat widget can honestly call repeated,
+ * what the now-playing widget may show and do for the registered item,
+ * and which local list a playlist widget stands for.
  * The drawing lives
  * in the app module's widget package, in
  * the same RemoteViews shape as the MovieHouse widget — no new widget
@@ -253,6 +256,51 @@ object TubeWidgetRules {
             canResume = backgroundPlay,
         )
     }
+
+    /**
+     * The local playlist a tap (or a widget's saved choice) named, or
+     * null. Our own lists carry ids of the shape [TubePlaylistStore]
+     * mints ("lp_" plus base-36 parts); nothing outside that shape is
+     * ever followed, so a stranger's intent cannot name a list.
+     */
+    fun playlistIdFor(extra: String?): String? {
+        val id = extra?.trim() ?: return null
+        if (id.length !in 4..80 || !id.startsWith("lp_")) return null
+        if (!id.all { it.isLetterOrDigit() || it == '-' || it == '_' }) return null
+        return id
+    }
+
+    /**
+     * Which local list a playlist widget stands for. No saved choice
+     * (the viewer picked "always the newest", or never chose) stands
+     * for the newest list, first in [playlists] as the store reads it.
+     * A saved choice whose list has since been deleted stands for
+     * nothing — the widget says so plainly instead of silently showing
+     * a different list under the place the viewer chose.
+     */
+    fun playlistForWidget(
+        playlists: List<TubeLocalPlaylist>,
+        chosenId: String?,
+    ): TubeLocalPlaylist? {
+        val chosen = chosenId?.trim().orEmpty()
+        if (chosen.isEmpty()) return playlists.firstOrNull()
+        return playlists.firstOrNull { it.playlistId == chosen }
+    }
+
+    /**
+     * The rows the playlist widget shows: the list's first videos, in
+     * the order they were added (the detail screen's order), at most
+     * [max], a video never twice and never without an id the tap
+     * could follow.
+     */
+    fun playlistRows(
+        items: List<TubeLocalPlaylistItem>,
+        max: Int = 3,
+    ): List<TubeLocalPlaylistItem> =
+        items
+            .filter { videoIdFor(it.videoId) != null }
+            .distinctBy { it.videoId }
+            .take(max.coerceAtLeast(0))
 
     /**
      * Whether a now-playing control may act on the player where it

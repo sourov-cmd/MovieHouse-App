@@ -235,6 +235,30 @@
                 android:resource="@xml/mh_tube_widget_repeat_info" />
         </receiver>
         <receiver
+            android:name=".widget.MhTubePlaylistWidget"
+            android:exported="false"
+            android:label="@string/tube_widget_playlist_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_tube_widget_playlist_info" />
+        </receiver>
+        <!-- Placing the playlist widget asks which local list it stands
+             for; the launcher starts this, so it is exported, and it
+             only ever reads the viewer's own lists. -->
+        <activity
+            android:name=".widget.MhTubePlaylistWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/tube_widget_playlist_label"
+            android:theme="@style/Theme.MovieHouse.Watch">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <receiver
             android:name=".widget.MhTubeNowPlayingWidget"
             android:exported="false"
             android:label="@string/tube_widget_now_label">
