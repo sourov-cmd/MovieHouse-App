@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.input.ImeAction
@@ -920,13 +921,17 @@ fun DetailScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
+                        // The poster's proven loading path (MbImg, as WideArtwork
+                        // uses), blurred like the hero's own backdrop: the raw
+                        // URL asked for at 16x24 never reached the page on the
+                        // owner's phone (probe v3 strips read the page colour
+                        // exactly), so the glow had no source to draw.
                         AsyncImage(
-                            model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                                .data(glowPoster).size(16, 24).build(),
+                            model = MbImg.poster(glowPoster),
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
                             alpha = 0.65f,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().blur(22.dp),
                         )
                     }
                     Box(

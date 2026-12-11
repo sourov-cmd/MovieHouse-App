@@ -35,6 +35,40 @@ data class ContentRect(val left: Float, val top: Float, val right: Float, val bo
     val height: Float get() = bottom - top
 }
 
+/** One black-bar rectangle around the picture, in stage pixels (Ambient mode). */
+data class AmbientBarRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+/**
+ * The bar rectangles the Ambient wash may paint: everything in the stage the
+ * picture itself does not cover. The wash is drawn OVER the picture's surface
+ * but clipped to exactly these rectangles (2026-12-11), because the probe
+ * proved the wash bitmap bright while the bars read pure black when it was
+ * drawn under the picture — some layer between the wash and the window ate
+ * it. Clipped to the bars, the picture's own pixels are never touched, so
+ * the player design is unchanged; a picture covering the whole stage (zoom,
+ * stretch, bars removed) leaves no rectangle and no wash is drawn at all.
+ * [panX]/[panY] shift the picture's centre, as graphicsLayer translation does.
+ */
+fun ambientBarRects(
+    boxW: Float, boxH: Float, picW: Float, picH: Float,
+    panX: Float = 0f, panY: Float = 0f,
+): List<AmbientBarRect> {
+    if (boxW <= 1f || boxH <= 1f || picW <= 0f || picH <= 0f) return emptyList()
+    if (!boxW.isFinite() || !boxH.isFinite() || !picW.isFinite() || !picH.isFinite()) return emptyList()
+    val picLeft = ((boxW - picW) / 2f + panX).coerceIn(0f, boxW)
+    val picRight = ((boxW + picW) / 2f + panX).coerceIn(0f, boxW)
+    val picTop = ((boxH - picH) / 2f + panY).coerceIn(0f, boxH)
+    val picBottom = ((boxH + picH) / 2f + panY).coerceIn(0f, boxH)
+    val rects = mutableListOf<AmbientBarRect>()
+    if (picLeft > 1f) rects += AmbientBarRect(0f, 0f, picLeft, boxH)
+    if (boxW - picRight > 1f) rects += AmbientBarRect(picRight, 0f, boxW, boxH)
+    if (picTop > 1f && picRight - picLeft > 1f) rects += AmbientBarRect(picLeft, 0f, picRight, picTop)
+    if (boxH - picBottom > 1f && picRight - picLeft > 1f) {
+        rects += AmbientBarRect(picLeft, picBottom, picRight, boxH)
+    }
+    return rects
+}
+
 /** ছবিকে কতটুকু বড় ও কোন দিকে সরাতে হবে। scale = 1 মানে কিছুই করার নেই। */
 data class PictureTransform(val scale: Float, val panX: Float, val panY: Float) {
     companion object { val NONE = PictureTransform(1f, 0f, 0f) }

@@ -3,6 +3,8 @@ package dev.sourovstore.moviehouse.player
 import dev.sourovstore.moviehouse.ui.player.BAR_MAX_SCALE
 import dev.sourovstore.moviehouse.ui.player.ContentRect
 import dev.sourovstore.moviehouse.ui.player.PictureFit
+import dev.sourovstore.moviehouse.ui.player.AmbientBarRect
+import dev.sourovstore.moviehouse.ui.player.ambientBarRects
 import dev.sourovstore.moviehouse.ui.player.autoFill
 import dev.sourovstore.moviehouse.ui.player.barsRemoved
 import dev.sourovstore.moviehouse.ui.player.contentRect
@@ -237,5 +239,50 @@ class AutoFillTest {
         assertEquals(0, lumaOf(black)[0])
         // গাঢ় লাল কালো নয় — এটাকে পট্টি ধরা যাবে না
         assertTrue(lumaOf(red)[0] > 22)
+    }
+
+    @Test
+    fun `ambient wash paints only the side bars of a 16-9 film on a wider screen`() {
+        // 2340x1080 stage, 1920x1080 picture centred: 210px bars each side.
+        assertEquals(
+            listOf(
+                AmbientBarRect(0f, 0f, 210f, 1080f),
+                AmbientBarRect(2130f, 0f, 2340f, 1080f),
+            ),
+            ambientBarRects(2340f, 1080f, 1920f, 1080f),
+        )
+    }
+
+    @Test
+    fun `ambient wash paints only the top and bottom bars of a wide film`() {
+        // 1920x1080 stage, 1920x800 picture centred: 140px bars top and bottom.
+        assertEquals(
+            listOf(
+                AmbientBarRect(0f, 0f, 1920f, 140f),
+                AmbientBarRect(0f, 940f, 1920f, 1080f),
+            ),
+            ambientBarRects(1920f, 1080f, 1920f, 800f),
+        )
+    }
+
+    @Test
+    fun `ambient wash paints nothing when the picture covers the stage`() {
+        assertTrue(ambientBarRects(1920f, 1080f, 1920f, 1080f).isEmpty())
+        // Zoomed past the edges: still nothing, never over the picture.
+        assertTrue(ambientBarRects(1920f, 1080f, 2400f, 1350f).isEmpty())
+        assertTrue(ambientBarRects(0f, 1080f, 1920f, 1080f).isEmpty())
+        assertTrue(ambientBarRects(1920f, 1080f, Float.NaN, 1080f).isEmpty())
+    }
+
+    @Test
+    fun `ambient bars follow a panned picture`() {
+        // Picture pushed 100px right: left bar grows, right bar shrinks.
+        assertEquals(
+            listOf(
+                AmbientBarRect(0f, 0f, 310f, 1080f),
+                AmbientBarRect(2230f, 0f, 2340f, 1080f),
+            ),
+            ambientBarRects(2340f, 1080f, 1920f, 1080f, panX = 100f),
+        )
     }
 }

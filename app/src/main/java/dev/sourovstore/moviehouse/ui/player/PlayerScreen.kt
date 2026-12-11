@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -75,6 +76,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -91,7 +93,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import androidx.compose.ui.layout.ContentScale
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -1927,9 +1928,11 @@ fun PlayerScreen(
             val bmp = sampleFrameBitmap(view)
             if (bmp != null) {
                 successes += 1
-                val old = frameWash
+                // The replaced frame is NOT recycled here: the Image still on
+                // screen may be drawing it until recomposition lands, and a
+                // recycled bitmap draws black. At 24px wide the old frame is
+                // the garbage collector's problem, not ours.
                 frameWash = bmp
-                if (old != null && old !== bmp) old.recycle()
             }
             // Probe v3 (the grid): v2 proved the wash is bright (avg
             // rgb(113,99,83)) while the two strips it sampled read pure
@@ -2047,54 +2050,6 @@ fun PlayerScreen(
                 }
             }
 
-            // Ambient mode on the big picture (owner, 2026-12-03; reworked twice
-            // on his phone tests, last 2026-12-04 fix round 4). The first wash
-            // read the title's BlurHash — but the home feed's cards carry no
-            // hash at all (measured live: 210 titles, zero blur fields), so for
-            // anything opened from Home there was nothing to draw and the bars
-            // stayed black; the poster fetch behind it was a second silent
-            // failure waiting on the network. The wash now comes FIRST from
-            // the playing frame itself, sampled tiny by the loop above — the
-            // source that exists for every title, changing with the scene.
-            // The hash and the poster remain, in that order, for the moments
-            // before the first frame lands.
-            if (Settings.ambientBars) {
-                val fw = frameWash
-                val wash = blurPainter(blurHint)
-                when {
-                    fw != null -> {
-                        androidx.compose.foundation.Image(
-                            bitmap = fw.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            alpha = 0.85f,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.08f)))
-                    }
-                    wash != null -> {
-                        androidx.compose.foundation.Image(
-                            painter = wash,
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            alpha = 0.85f,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.08f)))
-                    }
-                    !posterHint.isNullOrBlank() -> {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context).data(posterHint).size(24, 24).build(),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            alpha = 0.9f,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.10f)))
-                    }
-                }
-            }
-
             Box(
                 base.graphicsLayer {
                     scaleX = zoom * autoFit.scale
@@ -2124,6 +2079,62 @@ fun PlayerScreen(
                         }
                     },
                 )
+            }
+            // Ambient mode on the big picture (owner, 2026-12-03; reworked
+            // 2026-12-11). The wash comes FIRST from the playing frame itself,
+            // sampled tiny by the loop above; the hash and the poster remain,
+            // in that order, for the moments before the first frame lands.
+            // The 2026-12-04 probe proved this wash bright (avg rgb(113,91,84))
+            // while the bars read pure black: drawn UNDER the picture, some
+            // layer between it and the window ate it. It is now drawn over
+            // the surface but clipped to the bar rectangles only
+            // (ambientBarRects), so it cannot be buried and the picture's own
+            // pixels are never touched. No bars (zoom/stretch) = no wash.
+            if (Settings.ambientBars) {
+                val barRects = ambientBarRects(
+                    boxW, boxH,
+                    picW * zoom * autoFit.scale, picH * zoom * autoFit.scale,
+                    autoFit.panX * zoom, autoFit.panY * zoom,
+                )
+                if (barRects.isNotEmpty()) {
+                    val barClip = GenericShape { _, _ ->
+                        barRects.forEach { r -> addRect(Rect(r.left, r.top, r.right, r.bottom)) }
+                    }
+                    val fw = frameWash
+                    val wash = blurPainter(blurHint)
+                    when {
+                        fw != null -> {
+                            androidx.compose.foundation.Image(
+                                bitmap = fw.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                alpha = 0.85f,
+                                modifier = Modifier.fillMaxSize().clip(barClip),
+                            )
+                            Box(Modifier.fillMaxSize().clip(barClip).background(Color.Black.copy(alpha = 0.08f)))
+                        }
+                        wash != null -> {
+                            androidx.compose.foundation.Image(
+                                painter = wash,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                alpha = 0.85f,
+                                modifier = Modifier.fillMaxSize().clip(barClip),
+                            )
+                            Box(Modifier.fillMaxSize().clip(barClip).background(Color.Black.copy(alpha = 0.08f)))
+                        }
+                        !posterHint.isNullOrBlank() -> {
+                            AsyncImage(
+                                model = MbImg.poster(posterHint),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                alpha = 0.9f,
+                                modifier = Modifier.fillMaxSize().clip(barClip),
+                            )
+                            Box(Modifier.fillMaxSize().clip(barClip).background(Color.Black.copy(alpha = 0.10f)))
+                        }
+                    }
+                }
             }
         }
 
