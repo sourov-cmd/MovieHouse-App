@@ -52,9 +52,12 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeHomeChip
 import dev.sourovstore.moviehouse.data.TubeHomeChips
+import dev.sourovstore.moviehouse.data.TubeHomeMix
+import dev.sourovstore.moviehouse.data.TubeHomeMixes
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -98,8 +101,11 @@ import kotlinx.coroutines.launch
  * queue 1): All / New to you / Recently uploaded / Live / Watched, in the
  * arrangement the owner saw in Flow. The chips filter the loaded feed
  * ([TubeHomeChips] — New to you and Watched read the local history);
- * they do not ask YouTube for a different feed, and Flow's interest
- * chips and Mixes are not faked without a recommendation source. A chip
+ * they do not ask YouTube for a different feed. Flow's interest chips
+ * are not faked without a recommendation source; the Mix chips after
+ * the topics are built from this phone's own history and follows
+ * ([TubeHomeMixes]) and load through the search door, already-watched
+ * videos dropped. A chip
  * showing almost nothing pages the feed on a bounded number of times
  * looking for more, then says so plainly with a Load more button.
  *
@@ -145,6 +151,21 @@ fun TubeHomeFeed(
     var topicLoading by remember(activeTopic) { mutableStateOf(false) }
     var topicPaging by remember(activeTopic) { mutableStateOf(false) }
     var topicFailed by remember(activeTopic) { mutableStateOf(topicCache?.failed ?: false) }
+    // The viewer's own mixes, from the local history and follows. Both
+    // stores are Compose state, so watching or following rebuilds the
+    // chips without a reload; a fresh phone simply has none.
+    val mixes = TubeHomeMixes.build(
+        history = TubeHistoryStore.history,
+        followedNames = TubeFollowStore.followedChannels().map { it.name },
+    )
+    var mixId by remember { mutableStateOf(TubeHomeMemory.mixId) }
+    val activeMix = mixes.firstOrNull { it.id == mixId }
+    val mixCache = activeMix?.let { TubeHomeMemory.mixPages[it.id] }
+    var mixItems by remember(activeMix?.id) { mutableStateOf(mixCache?.items ?: emptyList()) }
+    var mixContinuation by remember(activeMix?.id) { mutableStateOf(mixCache?.continuation) }
+    var mixLoading by remember(activeMix?.id) { mutableStateOf(false) }
+    var mixPaging by remember(activeMix?.id) { mutableStateOf(false) }
+    var mixFailed by remember(activeMix?.id) { mutableStateOf(mixCache?.failed ?: false) }
     val scope = rememberCoroutineScope()
 
     suspend fun loadFirst() {
@@ -217,6 +238,41 @@ fun TubeHomeFeed(
         topicPaging = false
     }
 
+    suspend fun loadMix(wanted: TubeHomeMix) {
+        if (mixLoading || mixItems.isNotEmpty()) return
+        mixLoading = true
+        mixFailed = false
+        val got = TubeClient.search(wanted.query)
+        val rows = got?.items ?: emptyList()
+        val token = got?.continuation
+        TubeHomeMemory.putMix(wanted.id, rows, token, failed = got == null)
+        // The viewer may have moved to another chip while this loaded;
+        // the cache above keeps the page either way.
+        if (TubeHomeMemory.mixId == wanted.id) {
+            mixItems = rows
+            mixContinuation = token
+            mixFailed = got == null
+        }
+        mixLoading = false
+    }
+
+    suspend fun loadMixMore(wanted: TubeHomeMix) {
+        val token = mixContinuation ?: return
+        if (mixPaging || mixLoading || mixItems.isEmpty()) return
+        mixPaging = true
+        val got = TubeClient.search(wanted.query, token)
+        if (got != null) {
+            val have = mixItems.map { it.key() }.toSet()
+            val rows = mixItems + got.items.filterNot { it.key() in have }
+            TubeHomeMemory.putMix(wanted.id, rows, got.continuation, failed = false)
+            if (TubeHomeMemory.mixId == wanted.id) {
+                mixItems = rows
+                mixContinuation = got.continuation
+            }
+        }
+        mixPaging = false
+    }
+
     // What the picked chip shows out of the loaded feed. The history ids
     // are Compose state, so watching a video moves it between New to you
     // and Watched without a reload.
@@ -225,9 +281,15 @@ fun TubeHomeFeed(
     // watched) sit over whichever rows are showing; an explicit Live or
     // Watched chip pick wins over its own filter (see TubeHomeChips).
     val displayed = TubeHomeChips.applyContentFilters(
-        items = if (activeTopic != null) topicItems
-            else TubeHomeChips.filter(items, chip, watchedIds),
-        chip = if (activeTopic != null) null else chip,
+        items = when {
+            activeTopic != null -> topicItems
+            // A mix offers more from channels already returned to, so
+            // it shows videos only and never one already watched here.
+            activeMix != null -> mixItems.filterIsInstance<TubeFeedItem.Video>()
+                .filter { it.video.videoId !in watchedIds }
+            else -> TubeHomeChips.filter(items, chip, watchedIds)
+        },
+        chip = if (activeTopic != null || activeMix != null) null else chip,
         watchedIds = watchedIds,
         hideShorts = TubeSettingsStore.hideShortsInFeed,
         hideLive = TubeSettingsStore.hideLiveInFeed,
@@ -239,13 +301,17 @@ fun TubeHomeFeed(
         val wanted = activeTopic ?: return@LaunchedEffect
         if (topicItems.isEmpty() && !topicFailed) loadTopic(wanted)
     }
+    LaunchedEffect(activeMix?.id) {
+        val wanted = activeMix ?: return@LaunchedEffect
+        if (mixItems.isEmpty() && !mixFailed) loadMix(wanted)
+    }
 
     // A thin chip view pages the feed on, at most three extra pages per
     // pick, looking for rows the chip can show (a Live row, a recent
     // upload). The counter is spent before the fetch, so a failed page
     // cannot loop.
     LaunchedEffect(chip, displayed.size, continuation) {
-        if (activeTopic == null && chip != TubeHomeChip.ALL && displayed.size < 3 &&
+        if (activeTopic == null && activeMix == null && chip != TubeHomeChip.ALL && displayed.size < 3 &&
             continuation != null && chipPages < 3 && !loading
         ) {
             chipPages++
@@ -265,13 +331,18 @@ fun TubeHomeFeed(
     // One page ahead of the finger: the next page is fetched while four rows
     // are still unread rather than when the list ends. Counted on the rows
     // the chip shows, so a filtered view pages too.
-    LaunchedEffect(listState, displayed.size, activeTopic) {
+    LaunchedEffect(listState, displayed.size, activeTopic, activeMix?.id) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         }.collect { last ->
             if (displayed.isNotEmpty() && last >= displayed.size - 4) {
-                val wanted = activeTopic
-                if (wanted != null) loadTopicMore(wanted) else loadMore()
+                val wantedTopic = activeTopic
+                val wantedMix = activeMix
+                when {
+                    wantedTopic != null -> loadTopicMore(wantedTopic)
+                    wantedMix != null -> loadMixMore(wantedMix)
+                    else -> loadMore()
+                }
             }
         }
     }
@@ -281,15 +352,20 @@ fun TubeHomeFeed(
     var previousChip by remember { mutableStateOf<TubeHomeChip?>(null) }
     var previousTopic by remember { mutableStateOf<TubeTopic?>(null) }
     var topicSeen by remember { mutableStateOf(false) }
-    LaunchedEffect(chip, activeTopic) {
+    var previousMixId by remember { mutableStateOf<String?>(null) }
+    var mixSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(chip, activeTopic, activeMix?.id) {
         if ((previousChip != null && previousChip != chip) ||
-            (topicSeen && previousTopic != activeTopic)
+            (topicSeen && previousTopic != activeTopic) ||
+            (mixSeen && previousMixId != activeMix?.id)
         ) {
             listState.scrollToItem(0)
         }
         previousChip = chip
         previousTopic = activeTopic
         topicSeen = true
+        previousMixId = activeMix?.id
+        mixSeen = true
     }
 
     Column(
@@ -309,12 +385,14 @@ fun TubeHomeFeed(
             items(TubeHomeChip.entries, key = { it.name }) { entry ->
                 TubeHomeChipPill(
                     label = entry.label,
-                    picked = activeTopic == null && chip == entry,
+                    picked = activeTopic == null && activeMix == null && chip == entry,
                 ) {
                     chip = entry
                     TubeHomeMemory.chip = entry
                     topic = null
                     TubeHomeMemory.topic = null
+                    mixId = null
+                    TubeHomeMemory.mixId = null
                     chipPages = 0
                 }
             }
@@ -325,6 +403,19 @@ fun TubeHomeFeed(
                 ) {
                     topic = entry
                     TubeHomeMemory.topic = entry
+                    mixId = null
+                    TubeHomeMemory.mixId = null
+                }
+            }
+            items(mixes, key = { it.id }) { entry ->
+                TubeHomeChipPill(
+                    label = entry.label,
+                    picked = activeMix?.id == entry.id,
+                ) {
+                    mixId = entry.id
+                    TubeHomeMemory.mixId = entry.id
+                    topic = null
+                    TubeHomeMemory.topic = null
                 }
             }
             item { Spacer(Modifier.width(12.dp)) }
@@ -343,11 +434,22 @@ fun TubeHomeFeed(
                     onRetry = { scope.launch { loadTopic(activeTopic) } },
                 )
                 activeTopic != null && displayed.isEmpty() -> TubeTopicEmpty(activeTopic)
-                loading && activeTopic == null ->
+                activeMix != null && mixLoading ->
                     CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-                failed && activeTopic == null ->
+                activeMix != null && mixFailed -> TubeFeedError(
+                    onRetry = { scope.launch { loadMix(activeMix) } },
+                )
+                activeMix != null && displayed.isEmpty() -> TubeMixEmpty(
+                    mix = activeMix,
+                    canLoadMore = mixContinuation != null,
+                    paging = mixPaging,
+                    onLoadMore = { scope.launch { loadMixMore(activeMix) } },
+                )
+                loading && activeTopic == null && activeMix == null ->
+                    CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+                failed && activeTopic == null && activeMix == null ->
                     TubeFeedError(onRetry = { scope.launch { loadFirst() } })
-                items.isEmpty() && activeTopic == null -> TubeFeedEmpty()
+                items.isEmpty() && activeTopic == null && activeMix == null -> TubeFeedEmpty()
                 displayed.isEmpty() -> TubeChipEmpty(
                     chip = chip,
                     canLoadMore = continuation != null,
@@ -365,7 +467,7 @@ fun TubeHomeFeed(
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }
                     }
-                    if (paging || topicPaging) {
+                    if (paging || topicPaging || mixPaging) {
                         item {
                             Box(
                                 Modifier
@@ -796,6 +898,52 @@ private fun TubeTopicEmpty(topic: TubeTopic) {
     }
 }
 
+/** A mix with nothing new to show: plain words, and a way to look deeper. */
+@Composable
+private fun TubeMixEmpty(
+    mix: TubeHomeMix,
+    canLoadMore: Boolean,
+    paging: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Nothing new in ${mix.label}",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (canLoadMore) {
+                "Everything loaded so far is already in your history. Load more to keep looking."
+            } else {
+                "Everything this mix found is already in your history."
+            },
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        if (canLoadMore) {
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onLoadMore,
+                enabled = !paging,
+                colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+            ) {
+                Text(
+                    if (paging) "Loading" else "Load more",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
 /** The first load failed (no network, or YouTube did not answer): plain words + Retry. */
 @Composable
 private fun TubeFeedError(onRetry: () -> Unit) {
@@ -871,9 +1019,18 @@ internal object TubeHomeMemory {
     /** Loaded topic pages, kept per topic like the Categories destinations. */
     var topicPages: Map<TubeTopic, TubeTopicCache> = emptyMap()
         private set
+    /** The picked mix chip's id, when one is showing instead. */
+    var mixId: String? = null
+    /** Loaded mix pages, kept per mix id like the topic pages. */
+    var mixPages: Map<String, TubeTopicCache> = emptyMap()
+        private set
 
     fun putTopic(topic: TubeTopic, items: List<TubeFeedItem>, continuation: String?, failed: Boolean) {
         topicPages = topicPages + (topic to TubeTopicCache(items, continuation, failed))
+    }
+
+    fun putMix(id: String, items: List<TubeFeedItem>, continuation: String?, failed: Boolean) {
+        mixPages = mixPages + (id to TubeTopicCache(items, continuation, failed))
     }
 
     fun put(items: List<TubeFeedItem>, continuation: String?, failed: Boolean, fallback: Boolean = false) {

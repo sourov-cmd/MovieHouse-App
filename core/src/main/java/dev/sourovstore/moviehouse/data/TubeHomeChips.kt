@@ -14,9 +14,10 @@ package dev.sourovstore.moviehouse.data
  * history", "Watched" means "in it", "Live" means the row carries the
  * live badge, and "Recently uploaded" reads the relative published time
  * the row itself carries ("3 hours ago") and keeps the last seven days,
- * newest first. Flow's interest/theme chips and Mixes need a
- * recommendation source MH Tube does not have yet — they are not faked
- * here; they land when that source exists.
+ * newest first. Flow's interest/theme chips need a recommendation
+ * source MH Tube does not have — they are not faked here. The Mix
+ * chips beside these are built from this phone's own history and
+ * follows instead (see TubeHomeMixes).
  */
 enum class TubeHomeChip(val label: String) {
     ALL("All"),
