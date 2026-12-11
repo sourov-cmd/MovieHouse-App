@@ -825,8 +825,8 @@ internal object TubeChannelMemory {
             this.channelId = channelId
             page = null
             videos = emptyList()
-            continuation = null
-            failed = false
+            this.continuation = null
+            this.failed = false
             scrollIndex = 0
             scrollOffset = 0
             searchScrollIndex = 0
