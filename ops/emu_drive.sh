@@ -214,6 +214,29 @@ if [ -n "${MH_EMU_EMAIL:-}" ] && [ -n "${MH_EMU_PASSWORD:-}" ]; then
   shot 01c-mhtube-intro; dump 01c-mhtube-intro
   sleep 6
   shot 01d-mhtube-home; dump 01d-mhtube-home
+  # Flow parity shots (owner, 2026-12-11): skip onboarding if it shows,
+  # open the first video, and capture the small player with controls,
+  # fullscreen with controls, and fullscreen with controls hidden.
+  tap_text "Skip" || true
+  sleep 4
+  shot 01d2-mhtube-home; dump 01d2-mhtube-home
+  tap_xy 540 700
+  sleep 8
+  shot 01d3-mhtube-watch; dump 01d3-mhtube-watch
+  tap_xy 540 350
+  sleep 1
+  shot 01d4-mhtube-small-controls; dump 01d4-mhtube-small-controls
+  tap_text "Fullscreen" || true
+  sleep 3
+  tap_xy 1200 540
+  sleep 1
+  shot 01d5-mhtube-fullscreen-controls; dump 01d5-mhtube-fullscreen-controls
+  sleep 6
+  shot 01d6-mhtube-fullscreen-clean; dump 01d6-mhtube-fullscreen-clean
+  adb shell input keyevent 4
+  sleep 2
+  adb shell input keyevent 4
+  sleep 2
   adb shell input keyevent 4
   sleep 2
   shot 01e-door-return; dump 01e-door-return

@@ -84,12 +84,14 @@ private object LiveHubMemory {
     var tab: Int = 0
     var source: Int = 0
     var catId: String = ""
+    var guide: Boolean = false
     var sportsCat: String = ""
     // The lists' own places, kept with the rest (owner, 2026-11-26: the
     // exact scroll position too, not only the tab and the filters).
     // The states live here because the hub leaves composition in play.
     val sportsListState = LazyListState()
     val tvGridState = LazyGridState()
+    val tvGuideState = LazyListState()
     private val rowStates = mutableMapOf<String, LazyListState>()
     fun rowState(key: String): LazyListState = rowStates.getOrPut(key) { LazyListState() }
 }
@@ -103,6 +105,7 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
     var tab by remember { mutableStateOf(LiveHubMemory.tab) } // 0 = Sports, 1 = TV
     var source by remember { mutableStateOf(LiveHubMemory.source) } // 0 = Pro, 1 = VIP
     var catId by remember { mutableStateOf(LiveHubMemory.catId) }
+    var guide by remember { mutableStateOf(LiveHubMemory.guide) }
     var sportsCat by remember { mutableStateOf(LiveHubMemory.sportsCat) }
     var pickFor by remember { mutableStateOf<LiveEvent?>(null) }
     var pickVod by remember { mutableStateOf(false) }
@@ -128,6 +131,7 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
     LaunchedEffect(tab) { LiveHubMemory.tab = tab }
     LaunchedEffect(source) { LiveHubMemory.source = source }
     LaunchedEffect(catId) { LiveHubMemory.catId = catId }
+    LaunchedEffect(guide) { LiveHubMemory.guide = guide }
     LaunchedEffect(sportsCat) { LiveHubMemory.sportsCat = sportsCat }
     LaunchedEffect(Unit) {
         load()
@@ -155,7 +159,7 @@ fun LiveHubScreen(onPlay: (Route.LivePlay) -> Unit) {
                     if (f == null) {
                         if (tvFailed) TvGlitch(Modifier.fillMaxSize(), focusButtons = true) { load() }
                         else CenterMessage("Loading channels…")
-                    } else TvTab(f, source, catId, onSource = { source = it; catId = "" }, onCat = { catId = it }, onChannel = { ch, all ->
+                    } else TvTab(f, source, catId, guide, now, onSource = { source = it; catId = "" }, onCat = { catId = it }, onGuide = { guide = it }, onChannel = { ch, all ->
                         onPlay(
                             Route.LivePlay(
                                 title = ch.name,
@@ -442,8 +446,11 @@ private fun TvTab(
     feed: LiveTvFeed,
     source: Int,
     catId: String,
+    guide: Boolean,
+    now: Long,
     onSource: (Int) -> Unit,
     onCat: (String) -> Unit,
+    onGuide: (Boolean) -> Unit,
     onChannel: (TvChannel, List<TvChannel>) -> Unit,
 ) {
     val src = if (source == 0) feed.pro else feed.vip
@@ -452,9 +459,16 @@ private fun TvTab(
         // The sources get their own row inside the TV tab (owner,
         // 2026-11-26: not on the same line as the Sports/TV tabs —
         // as on the phone, where Pro/VIP live inside the TV section).
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 8.dp)) {
-            item { HubChip("Pro", source == 0) { onSource(0) } }
-            item { HubChip("VIP", source == 1) { onSource(1) } }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HubChip("Pro", source == 0) { onSource(0) }
+            Spacer(Modifier.width(10.dp))
+            HubChip("VIP", source == 1) { onSource(1) }
+            Spacer(Modifier.weight(1f))
+            // Channels (the released grid) stays the default; the guide
+            // is the phone's now/next rows at TV size (queue step 7).
+            HubChip("Channels", !guide) { onGuide(false) }
+            Spacer(Modifier.width(10.dp))
+            HubChip("Guide", guide) { onGuide(true) }
         }
         Spacer(Modifier.height(14.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 8.dp)) {
@@ -464,6 +478,13 @@ private fun TvTab(
         Spacer(Modifier.height(16.dp))
         if (shown.isEmpty()) {
             CenterMessage("No channels here right now.")
+        } else if (guide) {
+            TvEpgGuide(
+                channels = shown,
+                now = now,
+                state = LiveHubMemory.tvGuideState,
+                modifier = Modifier.fillMaxSize(),
+            ) { ch -> onChannel(ch, src.channels) }
         } else {
             LazyVerticalGrid(
                 state = LiveHubMemory.tvGridState,
