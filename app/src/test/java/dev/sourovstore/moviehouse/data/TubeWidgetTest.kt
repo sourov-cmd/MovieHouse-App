@@ -150,4 +150,64 @@ class TubeWidgetTest {
         assertEquals(0L, week.days.sumOf { it.seconds })
         assertEquals(0f, week.days.maxOf { it.fraction })
     }
+
+    private fun download(
+        id: String,
+        bytes: Long,
+        completed: Boolean = false,
+        active: Boolean = false,
+    ) = TubeDownloadWidgetEntry(
+        videoId = id,
+        title = "Video $id",
+        channelName = "Channel",
+        stateText = "720p · Downloaded",
+        bytesDownloaded = bytes,
+        completed = completed,
+        active = active,
+    )
+
+    @Test
+    fun `download rows are the newest three, one per video, never unfollowable`() {
+        val rows = TubeWidgetRules.downloadRows(
+            listOf(
+                download("aaaaaaaaaaa", 100, active = true),
+                download("bad/id", 100, completed = true),
+                download("bbbbbbbbbbb", 200, completed = true),
+                // A second quality of the first video: the same tap, no row.
+                download("aaaaaaaaaaa", 50, completed = true),
+                download("ccccccccccc", 300, completed = true),
+                download("ddddddddddd", 400, completed = true),
+            ),
+        )
+        assertEquals(
+            listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"),
+            rows.map { it.videoId },
+        )
+        assertEquals(
+            emptyList<TubeDownloadWidgetEntry>(),
+            TubeWidgetRules.downloadRows(emptyList()),
+        )
+    }
+
+    @Test
+    fun `download summary counts videos once and every file's bytes`() {
+        val summary = TubeWidgetRules.downloadSummary(
+            listOf(
+                download("aaaaaaaaaaa", 100, active = true),
+                // Same video, second quality already saved: one video,
+                // ready and active at once, both files' bytes held.
+                download("aaaaaaaaaaa", 50, completed = true),
+                download("bbbbbbbbbbb", 200, completed = true),
+                download("ccccccccccc", -5),
+                download("bad/id", 999, completed = true),
+            ),
+        )
+        assertEquals(3, summary.videos)
+        assertEquals(2, summary.ready)
+        assertEquals(1, summary.active)
+        assertEquals(350L, summary.bytesDownloaded)
+        val empty = TubeWidgetRules.downloadSummary(emptyList())
+        assertEquals(0, empty.videos)
+        assertEquals(0L, empty.bytesDownloaded)
+    }
 }

@@ -7,14 +7,17 @@ package dev.sourovstore.moviehouse.data
  * actions, recognize, continue watching, on repeat, playlist, your week,
  * downloads — measured from their tree). MH Tube's set so far is the ones
  * that need no playing session and no configuration screen: quick actions,
- * continue watching (the local history), recognize, and your week (the
- * local watch-time ledger). The rest land with their own pieces; nothing
+ * continue watching (the local history), recognize, your week (the local
+ * watch-time ledger), and downloads (the local Tube shelf). The rest land
+ * with their own pieces; nothing
  * here pretends at them.
  *
  * This file is only the decisions, kept pure so they are tested without a
  * launcher: which destination a widget tap asked for, whether a video id
  * carried by a tap is one we follow, which history rows the continue
- * widget shows, and how the your-week widget folds the watch-time ledger. The drawing lives in the app module's widget package, in
+ * widget shows, how the your-week widget folds the watch-time ledger, and
+ * which downloads the downloads widget shows and counts. The drawing lives
+ * in the app module's widget package, in
  * the same RemoteViews shape as the MovieHouse widget — no new widget
  * library, and the widget never touches the network.
  *
@@ -115,6 +118,40 @@ object TubeWidgetRules {
             },
         )
     }
+    /**
+     * The rows the downloads widget shows: the newest downloads, at most
+     * [max], one row per video (a second quality of the same video is the
+     * same tap) and never a video id the tap could not follow. The input
+     * stands newest first, as the Library shelf reads it.
+     */
+    fun downloadRows(
+        downloads: List<TubeDownloadWidgetEntry>,
+        max: Int = 3,
+    ): List<TubeDownloadWidgetEntry> =
+        downloads
+            .filter { videoIdFor(it.videoId) != null }
+            .distinctBy { it.videoId }
+            .take(max.coerceAtLeast(0))
+
+    /**
+     * The downloads widget's headline numbers, folded from every download
+     * on the shelf — not only the rows shown, so the headline never
+     * understates what is saved. Videos and ready/active counts are per
+     * video (two qualities are one video); the bytes are every file's,
+     * because that is what the phone is holding.
+     */
+    fun downloadSummary(
+        downloads: List<TubeDownloadWidgetEntry>,
+    ): TubeDownloadsWidgetSummary {
+        val valid = downloads.filter { videoIdFor(it.videoId) != null }
+        return TubeDownloadsWidgetSummary(
+            videos = valid.map { it.videoId }.distinct().size,
+            ready = valid.filter { it.completed }.map { it.videoId }.distinct().size,
+            active = valid.filter { it.active }.map { it.videoId }.distinct().size,
+            bytesDownloaded = valid.sumOf { it.bytesDownloaded.coerceAtLeast(0L) },
+        )
+    }
+
 }
 
 /** One day of the your-week widget: its local midnight, its seconds, its bar height. */
@@ -134,4 +171,29 @@ data class TubeWeekWidgetSummary(
     val topChannelName: String?,
     val topChannelSeconds: Long,
     val days: List<TubeWeekWidgetDay>,
+)
+
+/**
+ * One Tube download as the downloads widget needs it: the app module folds
+ * the engine's own download into this shape (its state line already worded
+ * by the shelf), so these rules stay free of the download engine.
+ */
+data class TubeDownloadWidgetEntry(
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    /** The shelf's own line: quality, state, size, days left. */
+    val stateText: String,
+    val bytesDownloaded: Long,
+    val completed: Boolean,
+    /** Downloading or waiting to download right now. */
+    val active: Boolean,
+)
+
+/** The downloads widget's headline: videos saved, ready, moving, and bytes held. */
+data class TubeDownloadsWidgetSummary(
+    val videos: Int,
+    val ready: Int,
+    val active: Int,
+    val bytesDownloaded: Long,
 )

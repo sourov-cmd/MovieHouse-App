@@ -27,4 +27,8 @@
     <string name="tube_widget_week_description">Your MH Tube watch time over the last seven days</string>
     <string name="tube_widget_week_title">MH Tube · Your week</string>
     <string name="tube_widget_week_empty">No watch time in the last 7 days yet. Tap to open MH Tube.</string>
+    <string name="tube_widget_downloads_label">MH Tube downloads</string>
+    <string name="tube_widget_downloads_description">Your MH Tube videos saved for offline</string>
+    <string name="tube_widget_downloads_title">MH Tube · Downloads</string>
+    <string name="tube_widget_downloads_empty">No downloads yet. Tap to open your Library.</string>
 </resources>

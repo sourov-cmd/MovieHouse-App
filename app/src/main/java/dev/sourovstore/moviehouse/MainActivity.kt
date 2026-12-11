@@ -961,6 +961,13 @@ class MainActivity : FragmentActivity() {
                     TubeWidgets.refreshWeek(this@MainActivity)
                 }
 
+                // The downloads widget redraws when the download engine
+                // reports a change (a transfer moving, finishing, failing,
+                // or a removal), never on a timer (see widget/MhTubeWidgets).
+                LaunchedEffect(Downloads.revision) {
+                    TubeWidgets.refreshDownloads(this@MainActivity)
+                }
+
                 LaunchedEffect(WidgetNav.title, stack.last()) {
                     val want = WidgetNav.title ?: return@LaunchedEffect
                     if (stack.last() != Screen.Shell) return@LaunchedEffect

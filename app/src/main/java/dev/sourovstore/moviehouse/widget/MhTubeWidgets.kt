@@ -15,11 +15,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.R
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.offline.Download
+import dev.sourovstore.moviehouse.data.ProfileStore
+import dev.sourovstore.moviehouse.data.TubeDownloadRules
+import dev.sourovstore.moviehouse.data.TubeDownloadWidgetEntry
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeWatchStats
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.data.TubeWidgetRules
+import dev.sourovstore.moviehouse.download.DownloadMeta
+import dev.sourovstore.moviehouse.download.TubeDownloads
+import dev.sourovstore.moviehouse.download.sizeText
 
 /**
  * MH TUBE ON THE HOME SCREEN (night queue 1 — widgets, first set)
@@ -37,10 +45,15 @@ import dev.sourovstore.moviehouse.data.TubeWidgetRules
  *  - [MhTubeWeekWidget] — your week: the last seven calendar days folded
  *    from the local watch-time ledger (total, video/music split, top
  *    channel, one bar per day), a tap opens the Recap screen.
+ *  - [MhTubeDownloadsWidget] — downloads: the active profile's Tube shelf
+ *    (headline counts and bytes, the newest rows with the shelf's own
+ *    state line), a row tap opens that video — the watch page plays the
+ *    saved copy — and the header opens the Library tab, where the shelf
+ *    itself stands. No posters, like continue watching.
  *
  * Now playing / turntable (a playing session to control), playlist (a
- * configuration screen), on repeat and downloads are Flow's other
- * widgets and land with their own pieces — not faked here.
+ * configuration screen) and on repeat are Flow's other widgets and land
+ * with their own pieces — not faked here.
  *
  * A tap carries only a destination id (or a video id + title hint) into
  * MainActivity, where [TubeWidgetRules] decides whether it is followed;
@@ -56,6 +69,8 @@ object TubeWidgets {
         "dev.sourovstore.moviehouse.TUBE_WIDGET_REFRESH"
     internal const val ACTION_REFRESH_WEEK =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_WEEK_REFRESH"
+    internal const val ACTION_REFRESH_DOWNLOADS =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_DOWNLOADS_REFRESH"
 
     /** Redraw every continue-watching widget already on a home screen. */
     fun refreshRecent(context: Context) {
@@ -76,6 +91,17 @@ object TubeWidgets {
                 ComponentName(context, MhTubeWeekWidget::class.java),
             )
             for (id in ids) manager.updateAppWidget(id, buildWeek(context))
+        }
+    }
+
+    /** Redraw every downloads widget already on a home screen. */
+    fun refreshDownloads(context: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MhTubeDownloadsWidget::class.java),
+            )
+            for (id in ids) manager.updateAppWidget(id, buildDownloads(context))
         }
     }
 
@@ -275,6 +301,101 @@ object TubeWidgets {
                 setTextViewText(weekTimeIds[i], weekDayTime(day.seconds))
             }
         }
+
+    private val downloadRowIds = listOf(
+        R.id.mh_tube_downloads_row_0, R.id.mh_tube_downloads_row_1,
+        R.id.mh_tube_downloads_row_2,
+    )
+    private val downloadTitleIds = listOf(
+        R.id.mh_tube_downloads_title_0, R.id.mh_tube_downloads_title_1,
+        R.id.mh_tube_downloads_title_2,
+    )
+    private val downloadStateIds = listOf(
+        R.id.mh_tube_downloads_state_0, R.id.mh_tube_downloads_state_1,
+        R.id.mh_tube_downloads_state_2,
+    )
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    internal fun buildDownloads(context: Context): RemoteViews =
+        RemoteViews(context.packageName, R.layout.mh_tube_widget_downloads).apply {
+            setOnClickPendingIntent(
+                R.id.mh_tube_downloads_header,
+                open(context, TubeWidgetDestination.LIBRARY, 150),
+            )
+            val refresh = Intent(context, MhTubeDownloadsWidget::class.java)
+                .setAction(ACTION_REFRESH_DOWNLOADS)
+            setOnClickPendingIntent(
+                R.id.mh_tube_downloads_refresh,
+                PendingIntent.getBroadcast(context, 151, refresh, flags()),
+            )
+            // The shelf is the active profile's, and the widget process may
+            // be the first thing of ours the phone started: read who is
+            // active before asking, or a fresh process would show the Main
+            // profile's shelf under whoever is really signed in.
+            val entries = runCatching {
+                ProfileStore.init(context)
+                TubeDownloads.all(context).mapNotNull { download ->
+                    val meta = DownloadMeta.fromBytes(download.request.data)
+                    val videoId = meta?.tubeVideoId?.takeIf { it.isNotBlank() }
+                        ?: TubeDownloadRules.videoIdOf(download.request.id)
+                        ?: return@mapNotNull null
+                    TubeDownloadWidgetEntry(
+                        videoId = videoId,
+                        title = meta?.title.orEmpty(),
+                        channelName = meta?.tubeChannel.orEmpty(),
+                        stateText = TubeDownloads.stateText(download),
+                        bytesDownloaded = download.bytesDownloaded,
+                        completed = download.state == Download.STATE_COMPLETED,
+                        active = download.state == Download.STATE_DOWNLOADING ||
+                            download.state == Download.STATE_QUEUED,
+                    )
+                }
+            }.getOrDefault(emptyList())
+            val summary = TubeWidgetRules.downloadSummary(entries)
+            val rows = TubeWidgetRules.downloadRows(entries)
+            setViewVisibility(
+                R.id.mh_tube_downloads_empty,
+                if (rows.isEmpty()) View.VISIBLE else View.GONE,
+            )
+            setOnClickPendingIntent(
+                R.id.mh_tube_downloads_empty,
+                open(context, TubeWidgetDestination.LIBRARY, 152),
+            )
+            setViewVisibility(
+                R.id.mh_tube_downloads_summary,
+                if (rows.isEmpty()) View.GONE else View.VISIBLE,
+            )
+            if (rows.isNotEmpty()) {
+                val videoWord = if (summary.videos == 1) "video" else "videos"
+                val parts = mutableListOf("${summary.videos} $videoWord")
+                if (summary.ready > 0) parts += "${summary.ready} ready offline"
+                if (summary.active > 0) parts += "${summary.active} downloading"
+                sizeText(summary.bytesDownloaded)?.let { parts += it }
+                setTextViewText(
+                    R.id.mh_tube_downloads_summary,
+                    parts.joinToString(" · "),
+                )
+            }
+            for (i in downloadRowIds.indices) {
+                val row = rows.getOrNull(i)
+                if (row == null) {
+                    setViewVisibility(downloadRowIds[i], View.GONE)
+                    continue
+                }
+                setViewVisibility(downloadRowIds[i], View.VISIBLE)
+                setTextViewText(downloadTitleIds[i], row.title)
+                setTextViewText(
+                    downloadStateIds[i],
+                    listOf(row.channelName, row.stateText)
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                )
+                setOnClickPendingIntent(
+                    downloadRowIds[i],
+                    openVideo(context, row.videoId, row.title, 160 + i),
+                )
+            }
+        }
+
 }
 
 /** Quick actions: Search, Shorts, Music, Library in one row. */
@@ -315,6 +436,20 @@ class MhTubeWeekWidget : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == TubeWidgets.ACTION_REFRESH_WEEK) {
             TubeWidgets.refreshWeek(context)
+        }
+    }
+}
+
+/** Downloads: the active profile's Tube shelf, newest first. */
+class MhTubeDownloadsWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildDownloads(context))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == TubeWidgets.ACTION_REFRESH_DOWNLOADS) {
+            TubeWidgets.refreshDownloads(context)
         }
     }
 }
