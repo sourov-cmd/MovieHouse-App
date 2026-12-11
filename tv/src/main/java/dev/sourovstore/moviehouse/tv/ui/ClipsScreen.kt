@@ -233,6 +233,15 @@ fun ClipsScreen(onOpen: (Card) -> Unit, seed: List<Card>? = null, seedAt: Int = 
             delay(400)
         }
     }
+    // The daily watch limit (TvDailyLimit.kt): clips count like a film.
+    LaunchedEffect(paused, buffering, current?.clip?.miniId) {
+        TvDailyLimit.playing = current != null && !paused && !buffering
+    }
+    val limitSignalAtOpen = remember { TvDailyLimit.pauseSignal }
+    LaunchedEffect(TvDailyLimit.pauseSignal) {
+        if (TvDailyLimit.pauseSignal > limitSignalAtOpen) { player.pause(); paused = true }
+    }
+    DisposableEffect(player) { onDispose { TvDailyLimit.playing = false } }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) player.pause() }

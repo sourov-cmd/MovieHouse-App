@@ -88,7 +88,12 @@ private enum class AdultStep { NONE, AGE, PIN1, PIN2, ASK_OFF, ASK_CHANGE, CHANG
 fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pane by remember { mutableStateOf(Pane.ACCOUNT) }
+    // The daily-limit overlay's Switch profile button lands here, on the
+    // Profiles pane itself (TvProfilesDoor), not on Account.
+    var pane by remember {
+        mutableStateOf(if (TvProfilesDoor.openProfiles) Pane.PROFILES else Pane.ACCOUNT)
+    }
+    LaunchedEffect(Unit) { TvProfilesDoor.openProfiles = false }
     var step by remember { mutableStateOf(AdultStep.NONE) }
     var firstPin by remember { mutableStateOf("") }
     val paneFr = remember { Pane.entries.associateWith { FocusRequester() } }

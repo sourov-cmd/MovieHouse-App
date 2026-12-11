@@ -30,6 +30,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.MaterialTheme
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.data.HistorySync
+import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.MyList
 import dev.sourovstore.moviehouse.security.Guard
 import dev.sourovstore.moviehouse.tv.player.PlayerScreen
@@ -62,6 +63,9 @@ import dev.sourovstore.moviehouse.tv.ui.SideNav
 import dev.sourovstore.moviehouse.tv.ui.BrowseBack
 import dev.sourovstore.moviehouse.tv.ui.WelcomeScreen
 import dev.sourovstore.moviehouse.tv.ui.ExitHint
+import dev.sourovstore.moviehouse.tv.ui.TvDailyLimit
+import dev.sourovstore.moviehouse.tv.ui.TvDailyLimitOverlay
+import dev.sourovstore.moviehouse.tv.ui.TvProfilesDoor
 import kotlinx.coroutines.launch
 
 class TvActivity : ComponentActivity() {
@@ -192,6 +196,41 @@ class TvActivity : ComponentActivity() {
         }
         fun openTab(tab: dev.sourovstore.moviehouse.data.MovieBoxClient.Tab) { push(Route.Browse(tab.id, tab.title)) }
         val top = stack.last()
+        // The active profile's daily watch limit (owner, 2026-12-10; TV
+        // parity 2026-12-11): while a player actually plays under a
+        // limited profile the minutes count (TvDailyLimit.playing, fed by
+        // the film/Live/Clips players); at the limit playback pauses and
+        // the overlay below shows — the phone's rule on the shared store.
+        // Settings is exempt from the overlay so switching profile (the
+        // overlay's own button lands there) is never fought by it, and a
+        // profile with no limit — the released default — never counts.
+        var limitHit by remember { mutableStateOf(false) }
+        val topNow by androidx.compose.runtime.rememberUpdatedState(top)
+        fun inSettings() = (topNow as? Route.Main)?.section == Route.Section.SETTINGS
+        fun checkLimit() {
+            val profile = ProfileStore.active
+            if (profile == null || profile.dailyLimitMinutes <= 0) {
+                limitHit = false
+                return
+            }
+            if (!inSettings() && ProfileStore.limitReached(profile) && !limitHit) {
+                TvDailyLimit.pauseForLimit()
+                limitHit = true
+            }
+        }
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                val profile = ProfileStore.active ?: continue
+                if (profile.dailyLimitMinutes > 0 && TvDailyLimit.playing) {
+                    ProfileStore.addWatchSeconds(profile.id, 30)
+                }
+                checkLimit()
+            }
+        }
+        // Entering a profile already over today's limit (or leaving
+        // Settings under one) stops at once, not up to 30 s later.
+        LaunchedEffect(top, ProfileStore.active?.id) { checkLimit() }
         val showUpdate = !updateLater && !whatsNew && askPinFor == null && top is Route.Main &&
             TvUpdater.updateAvailable() && TvUpdater.state != "ready"
         // BACK ON HOME NEVER CLOSES THE APP BY ACCIDENT (v1.2, owner 2026-10-01). v1.1 closed it
@@ -202,7 +241,7 @@ class TvActivity : ComponentActivity() {
         var navFocused by remember { mutableStateOf(false) }
         LaunchedEffect(routeKey(top)) { navFocused = false }
         LaunchedEffect(exitHintAt) { if (exitHintAt > 0L) { kotlinx.coroutines.delay(2_500); exitHintAt = 0L } }
-        BackHandler(enabled = top !is Route.Player && top !is Route.LivePlay && !whatsNew && askPinFor == null && !showUpdate) {
+        BackHandler(enabled = top !is Route.Player && top !is Route.LivePlay && !whatsNew && askPinFor == null && !showUpdate && !limitHit) {
             // Back on a top-level page other than Home goes to Home first, like every TV app.
             if (top is Route.Main && top.section != Route.Section.HOME && stack.size == 1) {
                 stack[0] = Route.Main(Route.Section.HOME)
@@ -222,7 +261,7 @@ class TvActivity : ComponentActivity() {
             // An overlay REPLACES the page while it is up: a page left underneath kept its own
             // focus, and OK went to a card behind "What's new" (found on the lab TV, v1.1).
             // The page comes back exactly where it was (saveable state + FocusMemory).
-            if (!whatsNew && askPinFor == null && !showUpdate) holder.SaveableStateProvider(key = routeKey(top)) {
+            if (!whatsNew && askPinFor == null && !showUpdate && !limitHit) holder.SaveableStateProvider(key = routeKey(top)) {
                 when (top) {
                     Route.Welcome -> WelcomeScreen(onStart = { push(Route.Login) })
                     Route.Login -> LoginScreen(onSignedIn = { stack.clear(); stack.add(Route.Main(Route.Section.HOME)) })
@@ -305,6 +344,15 @@ class TvActivity : ComponentActivity() {
                     onCancel = { askPinFor = null },
                 )
                 BackHandler { askPinFor = null }
+            }
+            if (limitHit) {
+                TvDailyLimitOverlay(onSwitchProfile = {
+                    limitHit = false
+                    TvProfilesDoor.openProfiles = true
+                    stack.clear()
+                    stack.add(Route.Main(Route.Section.SETTINGS))
+                })
+                BackHandler { /* switching profile is the only way on */ }
             }
             if (exitHintAt > 0L) ExitHint(Modifier.align(Alignment.BottomCenter))
             if (showUpdate) {

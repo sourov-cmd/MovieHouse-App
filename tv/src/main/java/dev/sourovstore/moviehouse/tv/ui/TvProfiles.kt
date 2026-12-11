@@ -78,13 +78,17 @@ import kotlinx.coroutines.launch
  * on through [Settings.familyModeEffective] without touching the switch.
  *
  * Managing profiles is here too, in the phone's shape: Manage turns the
- * rows into editors (name and brand-family colour), Add profile creates
- * a custom one up to the same five-profile limit, only a custom profile
- * can be deleted (its list and history on this TV go with it), and
- * setting, changing or removing a PIN first proves the account password
- * — Netflix's rule, so nobody can lock the owner out of their own
- * profile. The name and the password are typed on the TV keyboard, the
- * same field the sign-in page uses.
+ * rows into editors (name, brand-family colour, daily watch limit), Add
+ * profile creates a custom one up to the same five-profile limit, only a
+ * custom profile can be deleted (its list and history on this TV go with
+ * it), and setting, changing or removing a PIN — or changing the daily
+ * limit, a parental control — first proves the account password, so
+ * nobody can lock the owner out of their own profile and a child cannot
+ * raise their own limit. The limit itself is kept by TvActivity's
+ * counting loop (TvDailyLimit.kt): minutes count only while a player
+ * actually plays, and at the limit playback pauses behind the
+ * "Time's up for today" screen. The name and the password are typed on
+ * the TV keyboard, the same field the sign-in page uses.
  *
  * Data separation is the core scope keys: Main keeps today's exact keys
  * and the account mirror (list/history sync — the core sync already
@@ -93,12 +97,10 @@ import kotlinx.coroutines.launch
  * and language/subtitle preferences on this TV only; the account server
  * does not know profiles yet, on either app.
  *
- * Deliberately not here yet: the daily watch limit (setting it lands
- * together with enforcing it on TV, so the TV never offers a limit it
- * does not keep), choosing an avatar icon (TV rows draw the name's
- * first letter), and a "Who's watching?" door at startup — entering a
- * profile is a Settings choice for now, so the released startup flow
- * is unchanged.
+ * Deliberately not here yet: choosing an avatar icon (TV rows draw the
+ * name's first letter), and a "Who's watching?" door at startup —
+ * entering a profile is a Settings choice for now, so the released
+ * startup flow is unchanged.
  */
 @Composable
 fun TvProfilesPane(onEntered: (MhProfile) -> Unit) {
@@ -194,13 +196,15 @@ fun TvProfilesPane(onEntered: (MhProfile) -> Unit) {
             ProfileEditorOverlay(
                 existing = null,
                 onDismiss = { creating = false },
-                onSave = { name, colour ->
+                onSave = { name, colour, limit ->
                     // The editor already refused a blank name; a null here
                     // is the five-profile limit arriving under it.
-                    if (ProfileStore.createCustom(name, colour, "person") == null) {
+                    val created = ProfileStore.createCustom(name, colour, "person")
+                    if (created == null) {
                         "That profile could not be created. You may already have " +
                             "${ProfileStore.MAX_CUSTOM} profiles of your own."
                     } else {
+                        if (limit > 0) ProfileStore.setDailyLimit(created.id, limit)
                         creating = false
                         null
                     }
@@ -216,9 +220,23 @@ fun TvProfilesPane(onEntered: (MhProfile) -> Unit) {
             ProfileEditorOverlay(
                 existing = profile,
                 onDismiss = { editing = null },
-                onSave = { name, colour ->
-                    ProfileStore.update(profile.id, name, colour, null)
-                    editing = null
+                onSave = { name, colour, limit ->
+                    if (limit != profile.dailyLimitMinutes) {
+                        // The limit is a parental control: changing it
+                        // proves the account password first, like a PIN
+                        // change (the phone's gate exactly), so the child
+                        // cannot raise their own limit. The editor stays
+                        // open behind the gate; a wrong password changes
+                        // nothing.
+                        passwordGate = {
+                            ProfileStore.update(profile.id, name, colour, null)
+                            ProfileStore.setDailyLimit(profile.id, limit)
+                            editing = null
+                        }
+                    } else {
+                        ProfileStore.update(profile.id, name, colour, null)
+                        editing = null
+                    }
                     null
                 },
                 onDelete = if (profile.deletable) {
@@ -414,22 +432,24 @@ private fun AddProfileRow(onClick: () -> Unit) {
 
 /**
  * Create or edit one profile, full screen over the pane like the PIN pad:
- * name (TV keyboard), brand-family colour, and — for an existing profile —
- * its PIN actions and, for a custom profile only, Delete behind a
- * confirm. [onSave] returns an error line to show, or null when saved.
- * PIN changes are gated by the account password in the caller.
+ * name (TV keyboard), brand-family colour, daily watch limit (the phone's
+ * choices), and — for an existing profile — its PIN actions and, for a
+ * custom profile only, Delete behind a confirm. [onSave] returns an error
+ * line to show, or null when saved. PIN and limit changes are gated by
+ * the account password in the caller.
  */
 @Composable
 private fun ProfileEditorOverlay(
     existing: MhProfile?,
     onDismiss: () -> Unit,
-    onSave: (name: String, colour: Long) -> String?,
+    onSave: (name: String, colour: Long, limitMinutes: Int) -> String?,
     onDelete: (() -> Unit)?,
     onSetPin: (() -> Unit)?,
     onRemovePin: (() -> Unit)?,
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var colour by remember { mutableStateOf(existing?.colourArgb ?: ProfileStore.PALETTE[0]) }
+    var limit by remember { mutableStateOf(existing?.dailyLimitMinutes ?: 0) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
@@ -439,7 +459,7 @@ private fun ProfileEditorOverlay(
             error = "Give the profile a name."
             return
         }
-        error = onSave(name.trim(), colour)
+        error = onSave(name.trim(), colour, limit)
     }
 
     Box(
@@ -479,6 +499,12 @@ private fun ProfileEditorOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ProfileStore.PALETTE.forEach { c ->
                     ColourChoice(c, selected = c == colour) { colour = c }
+                }
+            }
+            Text("Daily watch limit", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DailyLimitChoices.forEach { minutes ->
+                    LimitChoice(minutes, selected = limit == minutes) { limit = minutes }
                 }
             }
             error?.let {
@@ -554,10 +580,32 @@ private fun ColourChoice(colourArgb: Long, selected: Boolean, onClick: () -> Uni
     }
 }
 
+@Composable
+private fun LimitChoice(minutes: Int, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) Mh.Red else Mh.Card,
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+    ) {
+        Text(
+            dailyLimitLabel(minutes),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+        )
+    }
+}
+
 /**
  * The account-password gate (Netflix's rule, the phone's exactly):
- * setting, changing or removing a profile PIN first proves the account
- * password, so nobody can lock the owner out of their own profile.
+ * setting, changing or removing a profile PIN — or changing its daily
+ * watch limit — first proves the account password, so nobody can lock
+ * the owner out of their own profile or raise a child's limit.
  */
 @Composable
 private fun PasswordGateOverlay(
@@ -578,7 +626,7 @@ private fun PasswordGateOverlay(
         }
         val mail = Account.email
         if (mail == null) {
-            error = "Sign in again to change PINs."
+            error = "Sign in again to make this change."
             return
         }
         busy = true
@@ -601,8 +649,8 @@ private fun PasswordGateOverlay(
         ) {
             Text("Account password", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "PIN changes need your account password, so nobody can lock you " +
-                    "out of your own profile.",
+                "PIN and daily-limit changes need your account password, so " +
+                    "nobody can lock you out of your own profile or raise a limit.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             TvTextField(
@@ -692,7 +740,17 @@ private fun TvTextField(
 }
 
 /** The one honest line under a profile's name: what entering it means. */
-private fun profileLine(profile: MhProfile, active: Boolean): String = when {
+private fun profileLine(profile: MhProfile, active: Boolean): String =
+    profileLineBase(profile, active) + limitSuffix(profile)
+
+private fun limitSuffix(profile: MhProfile): String =
+    if (profile.dailyLimitMinutes > 0) {
+        " · Daily limit " + dailyLimitLabel(profile.dailyLimitMinutes)
+    } else {
+        ""
+    }
+
+private fun profileLineBase(profile: MhProfile, active: Boolean): String = when {
     active -> "Watching now"
     profile.kind == ProfileKind.MAIN -> "Your account list and history, shared with your phone"
     profile.kind == ProfileKind.KIDS -> "Family Mode stays on; 18+ titles stay hidden"
@@ -706,8 +764,8 @@ private fun profileLine(profile: MhProfile, active: Boolean): String = when {
 
 /** The line under a profile's name in Manage: what can be done to it. */
 private fun manageLine(profile: MhProfile): String = when {
-    profile.deletable -> "Rename, recolour, PIN or delete"
+    profile.deletable -> "Rename, recolour, daily limit, PIN or delete"
     profile.kind == ProfileKind.PRIVATE && !ProfileStore.privateActivated ->
-        "Rename or recolour; its PIN is set by activating it"
-    else -> "Rename, recolour or PIN; this profile cannot be deleted"
-}
+        "Rename, recolour or daily limit; its PIN is set by activating it"
+    else -> "Rename, recolour, daily limit or PIN; this profile cannot be deleted"
+} + limitSuffix(profile)

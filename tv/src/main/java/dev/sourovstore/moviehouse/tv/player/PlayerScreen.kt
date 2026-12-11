@@ -79,6 +79,7 @@ import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.MhButton
 import dev.sourovstore.moviehouse.tv.ui.PlayRequest
 import dev.sourovstore.moviehouse.tv.ui.Spinner
+import dev.sourovstore.moviehouse.tv.ui.TvDailyLimit
 import dev.sourovstore.moviehouse.tv.ui.TvIcons
 import dev.sourovstore.moviehouse.ui.player.rungLabel
 import dev.sourovstore.moviehouse.tv.ui.focusSoon
@@ -116,6 +117,18 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onOpenTitle: (Card) -
      * app's AudioTrack still started). ON_STOP now pauses and saves the position; coming back
      * finds the film paused with the controls up, like the phone app (WatchActivity.onStop).
      */
+    // The daily watch limit (TvDailyLimit.kt): report real playing, and
+    // pause when TvActivity signals the limit ran out. The signal count
+    // this screen arrived with is remembered, so an old signal can never
+    // pause a film opened later.
+    LaunchedEffect(pb.phase) {
+        TvDailyLimit.playing = pb.phase == TvPlayback.Phase.PLAYING
+    }
+    val limitSignalAtOpen = remember { TvDailyLimit.pauseSignal }
+    LaunchedEffect(TvDailyLimit.pauseSignal) {
+        if (TvDailyLimit.pauseSignal > limitSignalAtOpen) { pb.pause(); controls = true }
+    }
+    DisposableEffect(pb) { onDispose { TvDailyLimit.playing = false } }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(pb, owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->

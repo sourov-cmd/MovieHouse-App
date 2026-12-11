@@ -60,6 +60,7 @@ import dev.sourovstore.moviehouse.tv.ui.CenterMessage
 import dev.sourovstore.moviehouse.tv.ui.Mh
 import dev.sourovstore.moviehouse.tv.ui.Route
 import dev.sourovstore.moviehouse.tv.ui.Spinner
+import dev.sourovstore.moviehouse.tv.ui.TvDailyLimit
 import dev.sourovstore.moviehouse.tv.ui.TvGlitch
 import dev.sourovstore.moviehouse.tv.ui.TvIcons
 import kotlinx.coroutines.delay
@@ -83,6 +84,18 @@ fun TvLiveScreen(route: Route.LivePlay, onExit: () -> Unit) {
         pb.start()
         onDispose { pb.release() }
     }
+    // The daily watch limit (TvDailyLimit.kt): report real playing, and
+    // pause when TvActivity signals the limit ran out. The signal count
+    // this screen arrived with is remembered, so an old signal can never
+    // pause a channel opened later.
+    LaunchedEffect(pb.phase) {
+        TvDailyLimit.playing = pb.phase == TvLivePlayback.Phase.PLAYING
+    }
+    val limitSignalAtOpen = remember { TvDailyLimit.pauseSignal }
+    LaunchedEffect(TvDailyLimit.pauseSignal) {
+        if (TvDailyLimit.pauseSignal > limitSignalAtOpen) pb.pause()
+    }
+    DisposableEffect(pb) { onDispose { TvDailyLimit.playing = false } }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(pb, owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
