@@ -107,6 +107,19 @@ object FocusMemory {
 /** The key a card is remembered by. */
 fun cardKey(c: MhCard): String = c.type + ":" + (c.mbId ?: c.id.toString())
 
+/**
+ * Pure, tested: one card per [cardKey], first one wins, order kept.
+ *
+ * A lazy row/grid item's key must be the card alone, never card + index. With the index in
+ * the key, a list that shifts under the viewer (a sync merging history, a shelf refreshing,
+ * a row removed) changes the focused card's key, so its item is disposed while the row's
+ * focusRestorer still remembers it — and the next focus entry pins that disposed item:
+ * "Pin should not be called on an already disposed item", the TV crash seen across the
+ * fleet on 1.2.13. Stable keys need unique cards, so duplicates (the same title handed
+ * twice by a shelf) are dropped here instead of being kept apart by their index.
+ */
+fun distinctCards(cards: List<MhCard>): List<MhCard> = cards.distinctBy { cardKey(it) }
+
 /** Card widths in dp (fallback for grids that do not measure). 1080p TVs are 960 dp wide. */
 object CardSize {
     val PosterW: Dp = 116.dp
@@ -341,12 +354,12 @@ fun Shelf(
     val aspect = fit.cardW / fit.cardH
     // A chart needs room for its numbers beside 2:3 posters; wide cards are never ranked.
     val ranked = ranked && aspect < 1f
-    val shown = if (ranked) cards.take(10) else cards
+    val shown = distinctCards(cards).let { if (ranked) it.take(10) else it }
     val state = rememberLazyListState()
     if (onNeedMore != null && !ranked) {
-        LaunchedEffect(state, cards.size) {
+        LaunchedEffect(state, shown.size) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-                .collect { last -> if (last >= cards.size - 6) onNeedMore() }
+                .collect { last -> if (last >= shown.size - 6) onNeedMore() }
         }
     }
     var focusedIdx by remember { mutableIntStateOf(-1) }
@@ -380,7 +393,7 @@ fun Shelf(
                 contentPadding = PaddingValues(horizontal = FocusRoom, vertical = FocusRoom),
                 horizontalArrangement = Arrangement.spacedBy(fit.gap),
             ) {
-                itemsIndexed(shown, key = { i, c -> cardKey(c) + "#" + i }, contentType = { _, _ -> if (ranked) "ranked" else "poster" }) { i, c ->
+                itemsIndexed(shown, key = { _, c -> cardKey(c) }, contentType = { _, _ -> if (ranked) "ranked" else "poster" }) { i, c ->
                     if (ranked) {
                         Row(verticalAlignment = Alignment.Top) {
                             RankNumber(i + 1, focusedIdx == i, Modifier.width(rankW).height(fit.cardH))
@@ -701,11 +714,12 @@ fun PosterGrid(
         val spec = remember(density) {
             with(density) { TvScroll.keepInside(FocusRoom.toPx(), (gapV + 12.dp + CaptionH).toPx()) }
         }
+        val shown = distinctCards(cards)
         val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         if (onNeedMore != null) {
-            LaunchedEffect(state, cards.size) {
+            LaunchedEffect(state, shown.size) {
                 snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-                    .collect { last -> if (last >= cards.size - 14) onNeedMore() }
+                    .collect { last -> if (last >= shown.size - 14) onNeedMore() }
             }
         }
         Column(Modifier.fillMaxSize()) {
@@ -721,7 +735,7 @@ fun PosterGrid(
                     verticalArrangement = Arrangement.spacedBy(gapV),
                     horizontalArrangement = Arrangement.spacedBy(fit.gap),
                 ) {
-                    itemsIndexed(cards, key = { i, c -> cardKey(c) + "#" + i }, contentType = { _, _ -> "poster" }) { i, c ->
+                    itemsIndexed(shown, key = { _, c -> cardKey(c) }, contentType = { _, _ -> "poster" }) { i, c ->
                         PosterCard(
                             c, screen, width = fit.cardW, progress = progressOf(c), caption = captionOf(c),
                             badge = badgeOf(c), autoFocus = autoFocusFirst && i == 0,

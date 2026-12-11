@@ -173,6 +173,23 @@ class TvRulesTest {
         assertEquals("Watched", dev.sourovstore.moviehouse.tv.ui.historyCaption(null, null, 0, 0))
     }
 
+    @Test fun shelfAndGridKeysAreTheCardAlone() {
+        // The fleet Pin crash: an index in the lazy key disposed the focused card's item
+        // whenever the list shifted, and focusRestorer then pinned the disposed item.
+        // Keys are the card alone now, so duplicates must go first (first one wins).
+        val a = dev.sourovstore.moviehouse.data.Card(id = 1, title = "A")
+        val aAgain = dev.sourovstore.moviehouse.data.Card(id = 1, title = "A again")
+        val b = dev.sourovstore.moviehouse.data.Card(id = 2, type = "tv", title = "B")
+        val bMovie = dev.sourovstore.moviehouse.data.Card(id = 2, title = "B the film")
+        assertEquals(
+            listOf("A", "B", "B the film"),
+            dev.sourovstore.moviehouse.tv.ui.distinctCards(listOf(a, b, aAgain, bMovie)).map { it.title },
+        )
+        assertEquals(emptyList<dev.sourovstore.moviehouse.data.Card>(), dev.sourovstore.moviehouse.tv.ui.distinctCards(emptyList()))
+        val common = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/Common.kt").readText()
+        assertFalse(common.contains("cardKey(c) + \"#\""))
+    }
+
     @Test fun clipsPlayTheRungTheBoxCanAfford() {
         val v = { r: String -> dev.sourovstore.moviehouse.data.MovieBoxMobile.ClipVariant("u$r", 0, 0, r, 0) }
         val clip = dev.sourovstore.moviehouse.data.MovieBoxMobile.Clip(
