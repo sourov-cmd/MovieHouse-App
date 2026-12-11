@@ -74,6 +74,7 @@ import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
+import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeRecognitionStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -484,6 +485,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's watch history (queue step 5, Library screen): the
         // local history store, so the Library tab shows what was watched.
         TubeHistoryStore.init(applicationContext)
+        // MH Tube's recent searches (queue step 5, search refinements):
+        // the local list the search panel shows before typing.
+        TubeRecentSearchStore.init(applicationContext)
         // MH Tube's own playlists (queue step 5, playlist screen): the
         // local list store, so the Library tab shows the viewer's lists.
         TubePlaylistStore.init(applicationContext)

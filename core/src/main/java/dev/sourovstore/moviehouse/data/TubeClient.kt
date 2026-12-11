@@ -310,12 +310,48 @@ object TubeClient {
         "UCrpQ4p1Ql_hG8rKXIKM1MOQ" to null, // Fashion
     )
 
-    /** Search. Pass the previous page's token (and no query) for the next page. */
-    suspend fun search(query: String, continuation: String? = null): TubeSearchResult? {
-        val extra = if (continuation == null) "\"query\":${q(query)}"
-        else "\"continuation\":${q(continuation)}"
+    /**
+     * Search. Pass the previous page's token (and no query) for the next
+     * page. [filters] ride in the `params` token on the first page only —
+     * a continuation token already carries the search it came from.
+     */
+    suspend fun search(
+        query: String,
+        continuation: String? = null,
+        filters: TubeSearchFilters = TubeSearchFilters.DEFAULT,
+    ): TubeSearchResult? {
+        val extra = if (continuation == null) {
+            val params = filters.params()
+            "\"query\":${q(query)}" + if (params != null) ",\"params\":${q(params)}" else ""
+        } else "\"continuation\":${q(continuation)}"
         return post("search", TubeIdentity.WEB, extra)?.let { parseSearch(it) }
     }
+
+    /**
+     * Typeahead suggestions while typing, from YouTube's suggest host —
+     * not an innertube door, and never retried: a suggestion the viewer
+     * has typed past is worth nothing, and the next keystroke asks again.
+     * Empty when the host does not answer.
+     */
+    suspend fun searchSuggestions(query: String): List<TubeSuggestion> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.length < 2) return@withContext emptyList()
+            runCatching {
+                val url = "https://suggestqueries-clients6.youtube.com/complete/search" +
+                    "?client=youtube&ds=yt&hl=en&gl=US&q=" +
+                    java.net.URLEncoder.encode(trimmed, "UTF-8")
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", TubeIdentity.WEB.userAgent)
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use emptyList()
+                    val body = res.body?.string() ?: return@use emptyList()
+                    TubeSearchSuggestions.parse(body)
+                }
+            }.getOrDefault(emptyList())
+        }
 
     /** The streams for one video — the play call, as ANDROID_VR. Null = not playable. */
     suspend fun player(videoId: String): TubePlayback? {

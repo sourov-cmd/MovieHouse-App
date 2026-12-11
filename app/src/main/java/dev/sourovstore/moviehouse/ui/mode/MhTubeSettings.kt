@@ -43,6 +43,7 @@ import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
+import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeTopics
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
@@ -355,7 +356,8 @@ fun TubeSettingsScreen(
             TubeSettingsPage.HISTORY -> {
                 TubeSettingsSwitchRow(
                     title = "Save watch history",
-                    body = "Videos and songs you open appear in the Library tab.",
+                    body = "Videos and songs you open appear in the Library tab, " +
+                        "and searches you submit appear as recent searches.",
                     checked = TubeSettingsStore.saveHistory,
                     onChange = { TubeSettingsStore.setSaveHistory(it) },
                 )
@@ -369,6 +371,19 @@ fun TubeSettingsScreen(
                             confirming = null
                         } else {
                             confirming = "history"
+                        }
+                    },
+                )
+                TubeSettingsClearRow(
+                    title = "Clear recent searches",
+                    countText = "${TubeRecentSearchStore.recent.size} searches",
+                    confirming = confirming == "recent-searches",
+                    onTap = {
+                        if (confirming == "recent-searches") {
+                            TubeRecentSearchStore.clear()
+                            confirming = null
+                        } else {
+                            confirming = "recent-searches"
                         }
                     },
                 )
