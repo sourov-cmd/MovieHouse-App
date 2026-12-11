@@ -203,6 +203,30 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `player parses the live manifest and live-now truth`() {
+        val live = TubeClient.parsePlayer(obj(PLAYER_LIVE_JSON))
+        assertTrue(live?.isLive == true)
+        assertTrue(live?.isLiveNow == true)
+        assertEquals("https://example.com/live.m3u8", live?.hlsManifestUrl)
+        // A finished stream: live content, but not live now and no
+        // manifest — its recording plays its files like any upload.
+        val finished = TubeClient.parsePlayer(obj(PLAYER_FINISHED_LIVE_JSON))
+        assertTrue(finished?.isLive == true)
+        assertFalse(finished?.isLiveNow == true)
+        assertNull(finished?.hlsManifestUrl)
+        assertEquals(18, finished?.bestMuxed?.itag)
+        // Live now by the broadcast details alone, manifest absent:
+        // the player call asks IOS for the manifest in this shape.
+        val noManifest = TubeClient.parsePlayer(obj(PLAYER_LIVE_NO_MANIFEST_JSON))
+        assertTrue(noManifest?.isLiveNow == true)
+        assertNull(noManifest?.hlsManifestUrl)
+        // An ordinary upload is none of these.
+        val upload = TubeClient.parsePlayer(obj(PLAYER_JSON))
+        assertFalse(upload?.isLiveNow == true)
+        assertNull(upload?.hlsManifestUrl)
+    }
+
+    @Test
     fun `player answers that cannot play come back null`() {
         val playback = TubeClient.parsePlayer(obj(PLAYER_ERROR_JSON))
         assertNull(playback)
@@ -1404,6 +1428,38 @@ class TubeClientParseTest {
            {"baseUrl":"https://example.com/timedtext?lang=xx",
             "name":{"simpleText":"No language"}}
          ]}}}
+        """
+
+        const val PLAYER_LIVE_JSON = """
+        {"playabilityStatus":{"status":"OK"},
+         "videoDetails":{"videoId":"live1","title":"Live now","author":"Some Channel",
+           "channelId":"UCxxxx","lengthSeconds":"0","viewCount":"5000","isLiveContent":true},
+         "streamingData":{"hlsManifestUrl":"https://example.com/live.m3u8",
+           "formats":[],"adaptiveFormats":[]},
+         "microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":
+           {"isLiveNow":true,"startTimestamp":"2026-12-11T14:00:00+00:00"}}}}
+        """
+
+        const val PLAYER_FINISHED_LIVE_JSON = """
+        {"playabilityStatus":{"status":"OK"},
+         "videoDetails":{"videoId":"live2","title":"Was live","author":"Some Channel",
+           "channelId":"UCxxxx","lengthSeconds":"3600","viewCount":"9000","isLiveContent":true},
+         "streamingData":{
+           "formats":[{"itag":18,"mimeType":"video/mp4","bitrate":500000,
+             "width":640,"height":360,"qualityLabel":"360p","url":"https://example.com/v18"}],
+           "adaptiveFormats":[]},
+         "microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":
+           {"isLiveNow":false,"startTimestamp":"2026-12-10T14:00:00+00:00",
+            "endTimestamp":"2026-12-10T15:00:00+00:00"}}}}
+        """
+
+        const val PLAYER_LIVE_NO_MANIFEST_JSON = """
+        {"playabilityStatus":{"status":"OK"},
+         "videoDetails":{"videoId":"live3","title":"Live, no manifest","author":"Some Channel",
+           "channelId":"UCxxxx","lengthSeconds":"0","viewCount":"7000","isLiveContent":true},
+         "streamingData":{"formats":[],"adaptiveFormats":[]},
+         "microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":
+           {"isLiveNow":true}}}}
         """
 
         const val PLAYER_ERROR_JSON = """

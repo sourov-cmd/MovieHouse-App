@@ -161,10 +161,12 @@ import kotlinx.coroutines.launch
  * Quality is a choice of the streams the play call
  * returned (Auto + each quality label), and the opening pick follows the
  * viewer's preferred quality in the Tube's settings (queue step 5,
- * settings screen) — Auto opens the best, as before. Live videos: the play
- * call returns no progressive streams for a live video (only an HLS
- * manifest, which the client does not parse yet), so a live tap honestly
- * says it cannot play instead of spinning forever. The channel name opens
+ * settings screen) — Auto opens the best, as before. A video live now
+ * plays from the HLS manifest its play answer carries (the client asks
+ * IOS for it when the VR answer has none): the manifest's renditions
+ * are the qualities, so no quality chips stand for it and the foot
+ * says LIVE instead of a length. A finished stream is not live now —
+ * its recording plays its files like any upload. The channel name opens
  * the channel screen (queue step 5, fourth screen), where Subscribe lives
  * as a local follow.
  * Save lands here (queue step 5, playlist screen): the Save button opens
@@ -398,7 +400,7 @@ fun TubeWatchScreen(
             // the saved file is the one that opens; a chip tap after this
             // is the viewer asking for the network stream instead.
             offlineCopy = TubeDownloads.completedFor(context, videoId) != null
-            chosenQuality = if (offlineCopy) null
+            chosenQuality = if (offlineCopy || got.isLiveNow) null
                 else TubeSettingsStore.preferredStream(got)
             // The viewer opened this video: it goes into the local watch
             // history (Library tab), newest first — unless the viewer
@@ -925,7 +927,12 @@ fun TubeWatchScreen(
                     var fsSeeking by remember { mutableStateOf(false) }
                     var fsSeekTo by remember { mutableLongStateOf(0L) }
                     Slider(
-                        value = if (fsSeeking) fsSeekTo.toFloat() else positionMs.toFloat(),
+                        // Clamped: a live window's position can stand
+                        // past the length the player reports, and the
+                        // slider must not be handed a value outside
+                        // its own range.
+                        value = (if (fsSeeking) fsSeekTo.toFloat() else positionMs.toFloat())
+                            .coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
                         onValueChange = { fsSeeking = true; fsSeekTo = it.toLong() },
                         onValueChangeFinished = {
                             player.seekTo(fsSeekTo)
@@ -939,7 +946,11 @@ fun TubeWatchScreen(
                         ),
                         modifier = Modifier.weight(1f),
                     )
-                    Text(fmtTime(durationMs), color = Color.White, fontSize = 12.sp)
+                    Text(
+                        if (playback?.isLiveNow == true) "LIVE" else fmtTime(durationMs),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                    )
                     // Speed cycles through the offered speeds.
                     Box(
                         Modifier
@@ -991,9 +1002,13 @@ fun TubeWatchScreen(
                 // Like/Dislike/Save/Download and Comments already sit
                 // under the picture, as in Flow's pair.
                 val nextVideo = related.firstOrNull { it.videoId != videoId }
-                val qualityStreams = playback?.videoStreams
-                    .orEmpty()
-                    .filter { it.qualityLabel != null }
+                // Live now plays the manifest, whose renditions the
+                // player picks itself — no file quality to cycle.
+                val qualityStreams = if (playback?.isLiveNow == true) {
+                    emptyList()
+                } else {
+                    playback?.videoStreams.orEmpty()
+                }.filter { it.qualityLabel != null }
                     .sortedByDescending { it.height }
                     .distinctBy { it.qualityLabel }
                 fun cycleQuality() {
@@ -1166,11 +1181,11 @@ fun TubeWatchScreen(
                     var smallSeeking by remember { mutableStateOf(false) }
                     var smallSeekTo by remember { mutableLongStateOf(0L) }
                     Slider(
-                        value = if (smallSeeking) {
+                        value = (if (smallSeeking) {
                             smallSeekTo.toFloat()
                         } else {
                             positionMs.toFloat()
-                        },
+                        }).coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
                         onValueChange = {
                             smallSeeking = true
                             smallSeekTo = it.toLong()
@@ -1192,7 +1207,11 @@ fun TubeWatchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${fmtTime(positionMs)} / ${fmtTime(durationMs)}",
+                            text = if (playback?.isLiveNow == true) {
+                                "${fmtTime(positionMs)} • LIVE"
+                            } else {
+                                "${fmtTime(positionMs)} / ${fmtTime(durationMs)}"
+                            },
                             color = Color.White,
                             fontSize = 12.sp,
                         )
@@ -1256,7 +1275,7 @@ fun TubeWatchScreen(
                                         text = listOfNotNull(
                                             pb.channelName.takeIf { it.isNotBlank() },
                                             formatViews(pb.viewCount),
-                                            if (pb.isLive) "LIVE" else null,
+                                            if (pb.isLiveNow) "LIVE" else null,
                                         ).joinToString(" • "),
                                         color = MhTextSecondary,
                                         fontSize = 13.sp,
@@ -1306,8 +1325,11 @@ fun TubeWatchScreen(
                                     }
                                     // Quality: Auto first, then every playable
                                     // picture the play call returned, best first.
-                                    val qualities = pb.videoStreams
-                                        .sortedByDescending { it.height }
+                                    val qualities = if (pb.isLiveNow) {
+                                        emptyList()
+                                    } else {
+                                        pb.videoStreams.sortedByDescending { it.height }
+                                    }
                                     if (qualities.isNotEmpty()) {
                                         Spacer(Modifier.height(10.dp))
                                         TubeQualityRow(
@@ -1697,11 +1719,15 @@ fun TubeWatchScreen(
 }
 
 /**
- * What the player opens for this answer and this quality pick. A muxed
- * stream opens alone; a picture-only stream opens merged with the best
- * sound-only stream. Null when nothing playable exists at all (a live
- * video, or an answer with only ciphered streams). Shared with the Shorts
- * reel, which plays the same answers one short at a time.
+ * What the player opens for this answer and this quality pick. Live
+ * now, the HLS manifest opens first — its renditions are the
+ * qualities, and a live answer's progressive files, when it offers
+ * any, are not the live picture. Otherwise a muxed stream opens
+ * alone; a picture-only stream opens merged with the best sound-only
+ * stream. Null when nothing playable exists at all (an answer with
+ * only ciphered streams, or live now with no manifest from either
+ * identity). Shared with the Shorts reel, which plays the same
+ * answers one short at a time.
  */
 internal fun tubeMediaSource(
     pb: TubePlayback,
@@ -1730,6 +1756,35 @@ internal fun tubeMediaSource(
                         .build(),
                 ),
             )
+            .build()
+        return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
+            .createMediaSource(item)
+    }
+    val hls = pb.hlsManifestUrl?.takeIf { it.isNotBlank() }
+    if (pb.isLiveNow && hls != null) {
+        // The manifest, declared as HLS so the factory builds the HLS
+        // source (the Live player's own shape); a picked caption rides
+        // merged in exactly as it does over a file.
+        val item = MediaItem.Builder()
+            .setUri(hls)
+            .setMimeType(MimeTypes.APPLICATION_M3U8)
+            .apply {
+                if (caption != null) {
+                    setSubtitleConfigurations(
+                        listOf(
+                            MediaItem.SubtitleConfiguration.Builder(
+                                android.net.Uri.parse(caption.vttUrl()),
+                            )
+                                .setMimeType(MimeTypes.TEXT_VTT)
+                                .setLanguage(caption.languageCode)
+                                .setSelectionFlags(
+                                    androidx.media3.common.C.SELECTION_FLAG_DEFAULT,
+                                )
+                                .build(),
+                        ),
+                    )
+                }
+            }
             .build()
         return DefaultMediaSourceFactory(DefaultHttpDataSource.Factory())
             .createMediaSource(item)

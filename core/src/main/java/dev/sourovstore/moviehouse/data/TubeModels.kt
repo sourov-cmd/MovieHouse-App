@@ -143,6 +143,22 @@ data class TubePlayback(
     val thumbnailUrl: String? = null,
     /** Caption tracks the answer offers; empty when the video has none. */
     val captions: List<TubeCaptionTrack> = emptyList(),
+    /**
+     * The live HLS manifest (`streamingData.hlsManifestUrl`), when the
+     * answer carries one. A stream that is live now plays from this
+     * manifest — its renditions are the qualities, picked by the player
+     * as the network allows — instead of the progressive files above,
+     * which a live answer may not offer at all. Null for an ordinary
+     * upload and for a finished stream, which play their files.
+     */
+    val hlsManifestUrl: String? = null,
+    /**
+     * Live right now, as opposed to [isLive] (live content, which stays
+     * true after the stream ends and its recording plays as a video).
+     * Read from the answer's own live-broadcast details, or from the
+     * manifest's presence when those are absent.
+     */
+    val isLiveNow: Boolean = false,
 ) {
     val videoStreams: List<TubeStream> get() = streams.filter { !it.isAudioOnly && it.playable }
     val audioStreams: List<TubeStream> get() = streams.filter { it.isAudioOnly && it.playable }

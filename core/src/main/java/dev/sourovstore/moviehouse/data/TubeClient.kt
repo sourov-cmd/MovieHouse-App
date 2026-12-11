@@ -372,10 +372,28 @@ object TubeClient {
             }.getOrDefault(emptyList())
         }
 
-    /** The streams for one video — the play call, as ANDROID_VR. Null = not playable. */
+    /**
+     * The streams for one video — the play call, as ANDROID_VR. Null =
+     * not playable. One exception: a video that is live now but whose
+     * VR answer carries no HLS manifest (the identity that gives plain
+     * files is not the one that reliably gives the live manifest) is
+     * asked again as IOS, and only the manifest — and the live-now
+     * truth — is taken from that answer; everything else stays the VR
+     * answer's. A finished stream with playable files never makes the
+     * second call: it plays its files like any upload.
+     */
     suspend fun player(videoId: String): TubePlayback? {
-        return post("player", TubeIdentity.ANDROID_VR, "\"videoId\":${q(videoId)}")
-            ?.let { parsePlayer(it) }
+        val pb = post("player", TubeIdentity.ANDROID_VR, "\"videoId\":${q(videoId)}")
+            ?.let { parsePlayer(it) } ?: return null
+        val needsManifest = pb.hlsManifestUrl == null &&
+            (pb.isLiveNow || (pb.isLive && pb.videoStreams.isEmpty()))
+        if (!needsManifest) return pb
+        val ios = post("player", TubeIdentity.IOS, "\"videoId\":${q(videoId)}")
+            ?.let { parsePlayer(it) } ?: return pb
+        return pb.copy(
+            hlsManifestUrl = ios.hlsManifestUrl,
+            isLiveNow = pb.isLiveNow || ios.isLiveNow,
+        )
     }
 
     /**
@@ -739,6 +757,12 @@ object TubeClient {
         val streaming = root.obj("streamingData") ?: return null
         val formats = (streaming.arr("formats") ?: emptyList()).mapNotNull { parseStream(it, muxed = true) } +
             (streaming.arr("adaptiveFormats") ?: emptyList()).mapNotNull { parseStream(it) }
+        // Live now: the manifest a live answer carries, and the
+        // broadcast details beside it. isLiveContent alone stays true
+        // for the finished stream's recording, so it cannot say this.
+        val hls = streaming.str("hlsManifestUrl")?.takeIf { it.isNotBlank() }
+        val liveNow = root.obj("microformat")?.obj("playerMicroformatRenderer")
+            ?.obj("liveBroadcastDetails")?.bool("isLiveNow") == true || hls != null
         return TubePlayback(
             videoId = videoId,
             title = details.str("title") ?: "",
@@ -752,6 +776,8 @@ object TubeClient {
             // smallest first — the largest wins, like everywhere else.
             thumbnailUrl = details.obj("thumbnail")?.bestThumb(),
             captions = parseCaptionTracks(root),
+            hlsManifestUrl = hls,
+            isLiveNow = liveNow,
         )
     }
 
