@@ -37,6 +37,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.DownloadRequest
 import coil3.compose.AsyncImage
@@ -48,6 +49,7 @@ import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.MovieBoxCards
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.MovieBoxMobile
+import dev.sourovstore.moviehouse.data.PlayerBufferBudget
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.SubtitleCache
 import dev.sourovstore.moviehouse.data.SubtitleTrack
@@ -287,6 +289,19 @@ fun ClipsScreen(
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
+            // Bytes win over time, sized from this phone's heap — the film
+            // players' ceiling (PlayerBufferBudget, 2026-12-11). A clip
+            // starts beside a paused film player that keeps its codec and
+            // buffer, and the MediaCodec crash rows are native allocation
+            // failures under exactly that combined pressure; Media3's
+            // default load control knows nothing of this phone's heap.
+            // Durations stay Media3's defaults — only the ceiling is ours.
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setTargetBufferBytes(PlayerBufferBudget.targetBytes(PlayerBufferBudget.heapMb(ctx)))
+                    .setPrioritizeTimeOverSizeThresholds(false)
+                    .build()
+            )
             .build().apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = 1f

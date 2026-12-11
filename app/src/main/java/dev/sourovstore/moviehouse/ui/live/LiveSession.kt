@@ -15,12 +15,14 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.sourovstore.moviehouse.data.LiveServer
+import dev.sourovstore.moviehouse.data.PlayerBufferBudget
 import dev.sourovstore.moviehouse.ui.player.PlaybackHost
 import dev.sourovstore.moviehouse.ui.player.declaredMime
 import dev.sourovstore.moviehouse.ui.player.httpFactory
@@ -259,6 +261,19 @@ object LiveSession {
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
+            // Bytes win over time, sized from this phone's heap — the film
+            // players' ceiling (PlayerBufferBudget, 2026-12-11). Live runs
+            // beside a paused film player that keeps its codec and buffer,
+            // and the MediaCodec crash rows are native allocation failures
+            // under exactly that combined pressure; Media3's default load
+            // control knows nothing of this phone's heap. Durations stay
+            // Media3's defaults — only the byte ceiling is ours.
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setTargetBufferBytes(PlayerBufferBudget.targetBytes(PlayerBufferBudget.heapMb(appCtx)))
+                    .setPrioritizeTimeOverSizeThresholds(false)
+                    .build()
+            )
             .build()
         p.addListener(listener)
         p.setMediaItem(

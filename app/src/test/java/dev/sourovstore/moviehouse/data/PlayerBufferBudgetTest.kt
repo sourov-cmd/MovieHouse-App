@@ -49,4 +49,24 @@ class PlayerBufferBudgetTest {
         assertTrue(host.contains("setBufferDurationsMs(20_000, 60_000, 2_500, 4_000)"))
         assertTrue(full.contains("setBufferDurationsMs(50_000, 240_000, 700, 3_000)"))
     }
+
+    @Test
+    fun `live and clips carry the same ceiling beside a paused film`() {
+        // The MediaCodec rows are native allocation failures; Live and Clips
+        // each start beside a paused film player holding its codec and
+        // buffer, so their buffers are bounded by the same heap ceiling.
+        val live = File(
+            "src/main/java/dev/sourovstore/moviehouse/ui/live/LiveSession.kt",
+        ).readText()
+        val clips = File(
+            "src/main/java/dev/sourovstore/moviehouse/ui/clips/ClipsScreen.kt",
+        ).readText()
+        for (src in listOf(live, clips)) {
+            assertTrue(src.contains("setTargetBufferBytes(PlayerBufferBudget.targetBytes"))
+            assertTrue(src.contains("setPrioritizeTimeOverSizeThresholds(false)"))
+            assertTrue(!src.contains("setPrioritizeTimeOverSizeThresholds(true)"))
+            // No durations of ours: Media3's defaults stand for these two.
+            assertTrue(!src.contains("setBufferDurationsMs"))
+        }
+    }
 }
