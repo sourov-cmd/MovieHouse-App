@@ -1,5 +1,6 @@
 package dev.sourovstore.moviehouse.ui.mode
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -15,12 +16,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,10 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,11 +58,13 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeMusicHome
+import dev.sourovstore.moviehouse.data.TubeMusicSearchResult
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -73,14 +86,23 @@ import kotlinx.coroutines.launch
  * mode) releases the player, so a song stops — background play for Music
  * is still the player work later in step 5, not here.
  *
- * Deliberately NOT here yet: search inside Music (the shell's search
- * searches videos, not songs).
+ * Search inside Music lives here too: the header's search button opens
+ * a field over the shelves ([TubeClient.musicSearch] as WEB_REMIX —
+ * the shell's search searches videos, not songs), grouped Songs /
+ * Albums / Artists as the answer groups them. A song tap plays it with
+ * the result songs as its queue; an album or artist tap opens its
+ * page. The last query and its results are kept in [TubeMusicMemory],
+ * so leaving the tab and coming back shows them without asking again.
  */
 internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
     var failed: Boolean = false
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
+    var searchOpen: Boolean = false
+    var searchQuery: String = ""
+    var searchResult: TubeMusicSearchResult? = null
+    var searchFailed: Boolean = false
 }
 
 @Composable
@@ -102,6 +124,94 @@ fun TubeMusicScreen(
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
     var isPlaying by remember { mutableStateOf(false) }
     val audioControl = remember { TubeAudioControl() }
+    val focusManager = LocalFocusManager.current
+
+    // Music search, over the shelves: the field, its results, and the
+    // words those results belong to (the shell search page's shape).
+    var searchOpen by remember { mutableStateOf(TubeMusicMemory.searchOpen) }
+    var searchQuery by remember { mutableStateOf(TubeMusicMemory.searchQuery) }
+    var searchResult by remember { mutableStateOf(TubeMusicMemory.searchResult) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var searchPaging by remember { mutableStateOf(false) }
+    var searchFailed by remember { mutableStateOf(TubeMusicMemory.searchFailed) }
+    var lastSearched by remember { mutableStateOf(TubeMusicMemory.searchQuery) }
+    var searchGeneration by remember { mutableStateOf(0) }
+
+    fun rememberSearch() {
+        TubeMusicMemory.searchOpen = searchOpen
+        TubeMusicMemory.searchQuery = searchQuery
+        TubeMusicMemory.searchResult = searchResult
+        TubeMusicMemory.searchFailed = searchFailed
+    }
+
+    suspend fun runMusicSearch(q: String) {
+        if (q.length < 2) return
+        val generation = ++searchGeneration
+        searchLoading = true
+        val result = TubeClient.musicSearch(q)
+        // Words changed while asking: this answer belongs to the old
+        // words and is thrown away, never shown under the new ones.
+        if (generation != searchGeneration || searchQuery.trim() != q) {
+            if (generation == searchGeneration) searchLoading = false
+            return
+        }
+        if (result != null) {
+            searchResult = result
+            searchFailed = false
+        } else {
+            searchFailed = true
+        }
+        lastSearched = q
+        searchLoading = false
+        rememberSearch()
+    }
+
+    suspend fun loadMoreMusicSearch() {
+        val token = searchResult?.continuation ?: return
+        if (searchPaging || searchLoading) return
+        searchPaging = true
+        val next = TubeClient.musicSearch(lastSearched, token)
+        if (next != null && searchQuery.trim() == lastSearched) {
+            val have = searchResult
+            searchResult = TubeMusicSearchResult(
+                songs = (have?.songs.orEmpty() + next.songs).distinctBy { it.videoId },
+                albums = (have?.albums.orEmpty() + next.albums).distinctBy { it.browseId },
+                artists = (have?.artists.orEmpty() + next.artists).distinctBy { it.channelId },
+                continuation = next.continuation,
+            )
+            rememberSearch()
+        }
+        searchPaging = false
+    }
+
+    // Live search, debounced like the shell's: 300 ms after the last
+    // keystroke, two letters minimum, words already searched not asked
+    // for again.
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            if (q.isEmpty()) {
+                searchGeneration++
+                searchLoading = false
+                searchResult = null
+                searchFailed = false
+                lastSearched = ""
+                rememberSearch()
+            }
+            return@LaunchedEffect
+        }
+        if (q == lastSearched) return@LaunchedEffect
+        searchResult = null
+        searchFailed = false
+        delay(300)
+        if (searchQuery.trim() == q) runMusicSearch(q)
+    }
+
+    // Back closes Music search before the shell's Back leaves the tab.
+    BackHandler(enabled = searchOpen) {
+        searchOpen = false
+        TubeMusicMemory.searchOpen = false
+    }
 
     suspend fun loadMusic() {
         loading = true
@@ -157,29 +267,115 @@ fun TubeMusicScreen(
             .fillMaxSize()
             .background(MhBg),
     ) {
-        // The tab's own header: the microphone opens Recognize music
-        // (night queue 1), in Flow's arrangement — it sits on the Music
-        // screen there, not in the shell's top bar.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Music",
-                color = MhTextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onOpenRecognition) {
-                Icon(
-                    Icons.Filled.Mic,
-                    contentDescription = "Recognize music",
-                    tint = MhTextPrimary,
-                    modifier = Modifier.size(22.dp),
+        // The tab's own header: search inside Music and the microphone
+        // (Recognize music, night queue 1) sit on the Music screen, in
+        // Flow's arrangement — not in the shell's top bar. While search
+        // is open the header is the field row, the shell search page's
+        // own shape.
+        if (searchOpen) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = {
+                    searchOpen = false
+                    TubeMusicMemory.searchOpen = false
+                }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MhCard)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MhTextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search songs, albums, artists",
+                                color = MhTextSecondary,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(MhTubeAccent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                                scope.launch { runMusicSearch(searchQuery.trim()) }
+                            }),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Box(Modifier.clickable { searchQuery = "" }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Clear",
+                                tint = MhTextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Music",
+                    color = MhTextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
                 )
+                IconButton(onClick = {
+                    searchOpen = true
+                    TubeMusicMemory.searchOpen = true
+                }) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = "Search music",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(onClick = onOpenRecognition) {
+                    Icon(
+                        Icons.Filled.Mic,
+                        contentDescription = "Recognize music",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
         Box(
@@ -189,6 +385,27 @@ fun TubeMusicScreen(
             contentAlignment = Alignment.Center,
         ) {
             when {
+                searchOpen -> TubeMusicSearchBody(
+                    query = searchQuery.trim(),
+                    result = searchResult,
+                    loading = searchLoading,
+                    paging = searchPaging,
+                    failed = searchFailed,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    onRetry = { scope.launch { runMusicSearch(searchQuery.trim()) } },
+                    onLoadMore = { scope.launch { loadMoreMusicSearch() } },
+                    onOpenSong = { song ->
+                        if (currentSong?.videoId == song.videoId) {
+                            audioControl.togglePlay?.invoke()
+                        } else {
+                            queueSongs = searchResult?.songs.orEmpty()
+                            currentSong = song
+                        }
+                    },
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
+                )
                 loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
                 failed -> TubeMusicError(onRetry = { scope.launch { loadMusic() } })
                 home == null || home?.shelves.isNullOrEmpty() -> {
@@ -385,15 +602,219 @@ internal fun TubeMusicSongRow(
     }
 }
 
-/** The Music home did not answer: plain words + Retry. */
+/**
+ * Music search's body: idle / loading / failed / no-results in plain
+ * words, else the answer's own grouping — Songs (a tap plays, the
+ * result songs are the queue), Albums and Artists (a tap opens the
+ * page) — with Load more while a next page exists.
+ */
 @Composable
-private fun TubeMusicError(onRetry: () -> Unit) {
+private fun TubeMusicSearchBody(
+    query: String,
+    result: TubeMusicSearchResult?,
+    loading: Boolean,
+    paging: Boolean,
+    failed: Boolean,
+    currentSong: TubeSong?,
+    isPlaying: Boolean,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpenSong: (TubeSong) -> Unit,
+    onOpenArtist: (browseId: String, name: String) -> Unit,
+    onOpenAlbum: (browseId: String, title: String) -> Unit,
+) {
+    val empty = result == null ||
+        (result.songs.isEmpty() && result.albums.isEmpty() && result.artists.isEmpty())
+    when {
+        loading && empty -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
+        failed -> TubeMusicError(title = "Could not search music", onRetry = onRetry)
+        query.length < 2 -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
+            Text(
+                text = if (query.length == 1) "Keep typing" else "Search music",
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (query.length == 1) "Search starts at two letters."
+                else "Search songs, albums and artists.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        empty -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
+            Text(
+                text = "No results",
+                color = MhTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Nothing found for \"$query\". Try different words.",
+                color = MhTextSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        else -> {
+            val found = result ?: return
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (found.songs.isNotEmpty()) {
+                    item { TubeMusicSectionTitle("Songs") }
+                    items(found.songs, key = { "song:" + it.videoId }) { song ->
+                        TubeMusicSongRow(
+                            song = song,
+                            playing = currentSong?.videoId == song.videoId && isPlaying,
+                            onOpen = { onOpenSong(song) },
+                            onOpenArtist = { id -> onOpenArtist(id, song.artist) },
+                            onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+                        )
+                    }
+                }
+                if (found.albums.isNotEmpty()) {
+                    item { TubeMusicSectionTitle("Albums") }
+                    items(found.albums, key = { "album:" + it.browseId }) { album ->
+                        TubeMusicBrowseRow(
+                            title = album.title,
+                            subtitle = album.subtitle,
+                            thumbnailUrl = album.thumbnailUrl,
+                            round = false,
+                            onOpen = { onOpenAlbum(album.browseId, album.title) },
+                        )
+                    }
+                }
+                if (found.artists.isNotEmpty()) {
+                    item { TubeMusicSectionTitle("Artists") }
+                    items(found.artists, key = { "artist:" + it.channelId }) { artist ->
+                        TubeMusicBrowseRow(
+                            title = artist.name,
+                            subtitle = artist.subscriberText ?: "",
+                            thumbnailUrl = artist.thumbnailUrl,
+                            round = true,
+                            onOpen = { onOpenArtist(artist.channelId, artist.name) },
+                        )
+                    }
+                }
+                if (found.continuation != null) {
+                    item {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (paging) {
+                                CircularProgressIndicator(
+                                    color = MhTubeAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                Button(
+                                    onClick = onLoadMore,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+                                ) {
+                                    Text("Load more", color = MhTextPrimary, fontSize = 14.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+        }
+    }
+}
+
+/** A Music search section heading ("Songs", "Albums", "Artists"). */
+@Composable
+private fun TubeMusicSectionTitle(title: String) {
+    Text(
+        text = title,
+        color = MhTextPrimary,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+/** One album or artist from Music search: poster (round for an artist), name, subtitle. */
+@Composable
+private fun TubeMusicBrowseRow(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String?,
+    round: Boolean,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(if (round) CircleShape else RoundedCornerShape(6.dp))
+                .background(MhCard),
+        ) {
+            if (!thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The Music home (or a Music search) did not answer: plain words + Retry. */
+@Composable
+private fun TubeMusicError(title: String = "Could not load music", onRetry: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 32.dp),
     ) {
         Text(
-            text = "Could not load music",
+            text = title,
             color = MhTextPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,

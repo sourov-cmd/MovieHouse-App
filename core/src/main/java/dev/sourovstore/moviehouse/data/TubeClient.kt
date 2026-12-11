@@ -582,6 +582,21 @@ object TubeClient {
             ?.let { parseMusicShelfContinuation(it) } ?: (emptyList<TubeSong>() to null)
     }
 
+    /**
+     * Search inside Music, as WEB_REMIX on music.youtube.com — the shell's
+     * search searches videos on youtube.com, this one searches songs,
+     * albums and artists where they live. No type filter is sent, so the
+     * answer's own grouping (Songs / Albums / Artists shelves) is what
+     * [parseMusicSearch] reads back. Pass the previous page's token (and
+     * no query) for the next page.
+     */
+    suspend fun musicSearch(query: String, continuation: String? = null): TubeMusicSearchResult? {
+        val extra = if (continuation == null) "\"query\":${q(query)}"
+        else "\"continuation\":${q(continuation)}"
+        return post("search", TubeIdentity.WEB_REMIX, extra, base = MUSIC_BASE)
+            ?.let { parseMusicSearch(it) }
+    }
+
     // ------------------------------------------------------- parsing (pure)
 
     /** The home browse answer: the first tab's rich grid, plus its next-page token. */
@@ -1441,8 +1456,10 @@ object TubeClient {
                 ?.mapNotNull { (it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer") }
                 ?: emptyList()
             val title = columns.getOrNull(0)?.obj("text")?.text() ?: ""
-            val secondRuns = columns.getOrNull(1)?.obj("text")?.arr("runs")
-                ?.mapNotNull { it as? JsonObject } ?: emptyList()
+            val secondRuns = dropMusicTypePrefix(
+                columns.getOrNull(1)?.obj("text")?.arr("runs")
+                    ?.mapNotNull { it as? JsonObject } ?: emptyList(),
+            )
             val secondLine = secondRuns.mapNotNull { it.str("text") }
                 .filterNot { it.trim() == "•" }
             val videoId = listRow.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
@@ -1465,8 +1482,10 @@ object TubeClient {
             )
         }
         if (card != null) {
-            val subtitleRuns = card.obj("subtitle")?.arr("runs")
-                ?.mapNotNull { it as? JsonObject } ?: emptyList()
+            val subtitleRuns = dropMusicTypePrefix(
+                card.obj("subtitle")?.arr("runs")
+                    ?.mapNotNull { it as? JsonObject } ?: emptyList(),
+            )
             val subtitle = subtitleRuns.mapNotNull { it.str("text") }
                 .filterNot { it.trim() == "•" }
             val videoId = card.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
@@ -1672,6 +1691,141 @@ object TubeClient {
         }
         return songs to token
     }
+
+    /**
+     * Search rows lead their second line with the kind of thing they are
+     * ("Song • Artist • Album • 3:45" — the request locale is English, so
+     * the word is too). That word is not the artist: drop it when at
+     * least an artist and one more run follow it, so a home row whose
+     * artist is honestly called "Song" keeps its name.
+     */
+    private fun dropMusicTypePrefix(runs: List<JsonObject>): List<JsonObject> {
+        val content = runs.filterNot { it.str("text")?.trim() == "•" }
+        val first = content.firstOrNull()?.str("text")?.trim()
+        return if (content.size >= 3 && (first == "Song" || first == "Video")) {
+            content.drop(1)
+        } else {
+            runs
+        }
+    }
+
+    /**
+     * A Music search answer: the tabbed results' section list, whose
+     * shelves group songs, albums and artists — or a continuation answer
+     * (a section-list continuation, or one shelf's own continuation).
+     * Every row is classified by what its tap does: a watch endpoint is
+     * a song, an MPREb_ browse is an album, a UC browse is an artist;
+     * anything else (a playlist, a plain video card with no song row)
+     * is skipped, never shown as something it is not. Null when the
+     * answer carries no results section at all; an empty result when it
+     * carries one with nothing we can show — the screen tells those
+     * apart (Retry vs "No results").
+     */
+    fun parseMusicSearch(root: JsonObject): TubeMusicSearchResult? {
+        // One shelf's continuation page is songs only.
+        if (root.obj("continuationContents")?.obj("musicShelfContinuation") != null) {
+            val (songs, token) = parseMusicShelfContinuation(root)
+            return TubeMusicSearchResult(songs.distinctBy { it.videoId }, emptyList(), emptyList(), token)
+        }
+        val sections = root.obj("contents")?.obj("tabbedSearchResultsRenderer")
+            ?.arr("tabs")?.firstNotNullOfOrNull { tab ->
+                (tab as? JsonObject)?.obj("tabRenderer")?.obj("content")
+                    ?.obj("sectionListRenderer")?.arr("contents")
+            }
+            ?: root.obj("continuationContents")?.obj("sectionListContinuation")?.arr("contents")
+            ?: return null
+        val songs = mutableListOf<TubeSong>()
+        val albums = mutableListOf<TubeMusicAlbumCard>()
+        val artists = mutableListOf<TubeChannel>()
+        var token: String? = null
+
+        fun classify(item: JsonElement) {
+            parseMusicSong(item)?.let { songs += it; return }
+            parseMusicAlbumCard(item)?.let { albums += it; return }
+            when (val row = parseMusicBrowseRow(item)) {
+                is TubeMusicAlbumCard -> albums += row
+                is TubeChannel -> artists += row
+                else -> Unit
+            }
+        }
+
+        fun walk(items: JsonArray?) {
+            items?.forEach { el ->
+                val o = el as? JsonObject ?: return@forEach
+                when {
+                    o.containsKey("musicShelfRenderer") ||
+                        o.containsKey("musicCarouselShelfRenderer") ||
+                        o.containsKey("musicCardShelfRenderer") -> {
+                        val shelf = o.obj("musicShelfRenderer")
+                            ?: o.obj("musicCarouselShelfRenderer")
+                            ?: o.obj("musicCardShelfRenderer")
+                        shelf?.arr("contents")?.forEach { classify(it) }
+                        if (token == null) token = shelf?.arr("continuations")
+                            ?.firstNotNullOfOrNull { c ->
+                                (c as? JsonObject)?.obj("continuationItemRenderer")
+                                    ?.obj("continuationEndpoint")?.obj("continuationCommand")
+                                    ?.str("token")
+                            }
+                    }
+                    o.containsKey("itemSectionRenderer") ->
+                        walk(o.obj("itemSectionRenderer")?.arr("contents"))
+                    o.containsKey("continuationItemRenderer") -> {
+                        if (token == null) token = o.obj("continuationItemRenderer")
+                            ?.obj("continuationEndpoint")?.obj("continuationCommand")?.str("token")
+                    }
+                    else -> classify(el)
+                }
+            }
+        }
+        walk(sections)
+        return TubeMusicSearchResult(
+            songs = songs.distinctBy { it.videoId },
+            albums = albums.distinctBy { it.browseId },
+            artists = artists.distinctBy { it.channelId },
+            continuation = token,
+        )
+    }
+
+    /**
+     * One search row that browses instead of playing: a list row (or
+     * two-row card) whose tap opens an album (MPREb_…) or an artist
+     * (UC…). The subtitle's leading kind word ("Album • Artist • 2024",
+     * "Artist • 1.2M subscribers") is dropped — the section heading
+     * already says which it is. Anything else returns null.
+     */
+    private fun parseMusicBrowseRow(el: JsonElement): Any? {
+        val o = el as? JsonObject ?: return null
+        val listRow = o.obj("musicResponsiveListItemRenderer")
+        val card = o.obj("musicTwoRowItemRenderer")
+        val browseId = (listRow ?: card)?.obj("navigationEndpoint")
+            ?.obj("browseEndpoint")?.str("browseId") ?: return null
+        val isAlbum = browseId.startsWith("MPREb_")
+        if (!isAlbum && !browseId.startsWith("UC")) return null
+        val columns = listRow?.arr("flexColumns")
+            ?.mapNotNull { (it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer") }
+            ?: emptyList()
+        val title = columns.getOrNull(0)?.obj("text")?.text()
+            ?: card?.obj("title")?.text() ?: ""
+        val subtitleRuns = columns.getOrNull(1)?.obj("text")?.arr("runs")
+            ?: card?.obj("subtitle")?.arr("runs")
+        var parts = subtitleRuns?.mapNotNull { (it as? JsonObject)?.str("text") }
+            ?.map { it.trim() }?.filter { it.isNotEmpty() && it != "•" }
+            ?: emptyList()
+        if (parts.size > 1 && parts.first() in MUSIC_BROWSE_KINDS) parts = parts.drop(1)
+        val subtitle = parts.joinToString(" • ")
+        val thumbnailUrl = listRow?.obj("thumbnail")?.obj("musicThumbnailRenderer")
+            ?.obj("thumbnail")?.bestThumb()
+            ?: card?.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")?.bestThumb()
+        return if (isAlbum) {
+            TubeMusicAlbumCard(browseId, title, subtitle, thumbnailUrl)
+        } else {
+            TubeChannel(browseId, title, thumbnailUrl, subtitle.ifBlank { null }, null)
+        }
+    }
+
+    /** The kind words a browse row's subtitle can lead with (English request locale). */
+    private val MUSIC_BROWSE_KINDS = setOf("Album", "Artist", "Single", "EP", "Playlist")
 
     /**
      * Walks a contents array (home grid, search section, watch-next column):

@@ -251,6 +251,20 @@ data class TubeMusicHome(
 )
 
 /**
+ * One page of Music search: the songs, albums and artists YouTube Music
+ * grouped under those words, with the token for the next page (null = no
+ * more). Playlists and plain videos in the same answer are not carried:
+ * there is no Music playlist page to open them on yet, and a video row
+ * here would pretend to be a song.
+ */
+data class TubeMusicSearchResult(
+    val songs: List<TubeSong>,
+    val albums: List<TubeMusicAlbumCard>,
+    val artists: List<TubeChannel>,
+    val continuation: String?,
+)
+
+/**
  * One album as a two-row card (an artist page's Albums shelf): the browse
  * id behind the card (MPREb_…), its title, the subtitle line
  * ("Album • 2024") and a square poster. The card opens the album page —

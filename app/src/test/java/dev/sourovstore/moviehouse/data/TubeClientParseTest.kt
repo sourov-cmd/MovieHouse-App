@@ -499,6 +499,50 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `music search parses songs albums artists and the token`() {
+        val result = TubeClient.parseMusicSearch(obj(MUSIC_SEARCH_JSON))
+        // The top-result card shelf duplicates the first song: kept once.
+        assertEquals(2, result?.songs?.size)
+        val first = result?.songs?.get(0)
+        assertEquals("ssong1", first?.videoId)
+        assertEquals("Search Song One", first?.title)
+        // The leading "Song" kind word is not the artist.
+        assertEquals("Artist A", first?.artist)
+        assertEquals("Album X", first?.album)
+        assertEquals("3:45", first?.durationText)
+        assertEquals("UCartistA", first?.artistBrowseId)
+        assertEquals("MPREb_albumX", first?.albumBrowseId)
+        val second = result?.songs?.get(1)
+        assertEquals("ssong2", second?.videoId)
+        assertEquals("Artist B", second?.artist)
+        assertNull(second?.album)
+        // The playlist row in the same shelf is not shown as anything.
+        assertEquals(1, result?.albums?.size)
+        val album = result?.albums?.get(0)
+        assertEquals("MPREb_albumX", album?.browseId)
+        assertEquals("Album X", album?.title)
+        // The leading "Album" kind word is dropped from the subtitle.
+        assertEquals("Artist A • 2024", album?.subtitle)
+        assertEquals(1, result?.artists?.size)
+        val artist = result?.artists?.get(0)
+        assertEquals("UCartistA", artist?.channelId)
+        assertEquals("Artist A", artist?.name)
+        assertEquals("1.2M subscribers", artist?.subscriberText)
+        assertEquals("MUSIC_SEARCH_TOKEN", result?.continuation)
+    }
+
+    @Test
+    fun `music search continuation parses a shelf page of songs`() {
+        val result = TubeClient.parseMusicSearch(obj(MUSIC_SEARCH_CONT_JSON))
+        assertEquals(1, result?.songs?.size)
+        assertEquals("ssong3", result?.songs?.get(0)?.videoId)
+        assertEquals("Artist A", result?.songs?.get(0)?.artist)
+        assertEquals(0, result?.albums?.size)
+        assertEquals(0, result?.artists?.size)
+        assertEquals("MUSIC_SEARCH_TOKEN_2", result?.continuation)
+    }
+
+    @Test
     fun `a row without an id and an unknown renderer are skipped, not fatal`() {
         val feed = TubeClient.parseHome(obj(HOME_BROKEN_JSON))
         assertEquals(1, feed?.items?.size)
@@ -927,6 +971,120 @@ class TubeClientParseTest {
             }}
           ],
           "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"SHELF_TOKEN_2"}}}}]
+        }}}
+        """
+
+        const val MUSIC_SEARCH_JSON = """
+        {"contents":{"tabbedSearchResultsRenderer":{"tabs":[
+          {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicCardShelfRenderer":{
+              "title":{"runs":[{"text":"Search Song One"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/ssong1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"ssong1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Search Song One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Song"},{"text":" • "},
+                      {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},{"text":" • "},
+                      {"text":"Album X","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}},{"text":" • "},
+                      {"text":"3:45"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"Songs"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/ssong1/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"ssong1"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Search Song One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Song"},{"text":" • "},
+                      {"text":"Artist A","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}}},{"text":" • "},
+                      {"text":"Album X","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}}},{"text":" • "},
+                      {"text":"3:45"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/ssong2/hqdefault.jpg","width":120,"height":120}]}}},
+                  "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                    "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"ssong2"}}}}}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Search Song Two"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Song"},{"text":" • "},{"text":"Artist B"},{"text":" • "},{"text":"4:02"}]}}}
+                  ]
+                }},
+                {"musicResponsiveListItemRenderer":{
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLplaylist1"}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"A playlist"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Playlist"},{"text":" • "},{"text":"Artist A"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"Albums"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/album.jpg","width":120,"height":120}]}}},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_albumX"}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album X"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Album"},{"text":" • "},{"text":"Artist A"},{"text":" • "},{"text":"2024"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"musicShelfRenderer":{
+              "title":{"runs":[{"text":"Artists"}]},
+              "contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"url":"https://example.com/artist.jpg","width":120,"height":120}]}}},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}},
+                  "flexColumns":[
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist A"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                      {"text":"Artist"},{"text":" • "},{"text":"1.2M subscribers"}]}}}
+                  ]
+                }}
+              ]
+            }},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_SEARCH_TOKEN"}}}}
+          ]}}}}
+        ]}}}
+        """
+
+        const val MUSIC_SEARCH_CONT_JSON = """
+        {"continuationContents":{"musicShelfContinuation":{
+          "contents":[
+            {"musicResponsiveListItemRenderer":{
+              "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                {"url":"https://i.ytimg.com/vi/ssong3/hqdefault.jpg","width":120,"height":120}]}}},
+              "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{
+                "musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"ssong3"}}}}}},
+              "flexColumns":[
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Search Song Three"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                  {"text":"Song"},{"text":" • "},{"text":"Artist A"},{"text":" • "},{"text":"2:58"}]}}}
+              ]
+            }}
+          ],
+          "continuations":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"MUSIC_SEARCH_TOKEN_2"}}}}]
         }}}
         """
 
