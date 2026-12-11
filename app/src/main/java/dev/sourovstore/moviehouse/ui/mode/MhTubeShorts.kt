@@ -62,6 +62,7 @@ import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
+import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
@@ -86,6 +87,15 @@ import kotlinx.coroutines.launch
  * resumes; the display stays awake while a short plays. The player call
  * fills in what the reel item does not carry — the channel name and id —
  * so the channel row under the title opens the channel screen.
+ *
+ * Leaving the app (2026-12-11): with the Tube's Background play switch
+ * on, the short on screen registers with [TubeBackgroundPlay] — media
+ * notification and lock-screen player naming that short — and its sound
+ * keeps playing; swiping registers the new short's player over the old
+ * one and the session rebinds to it. With the switch off, leaving pauses
+ * the short and coming back resumes it only if it was playing, the watch
+ * page's manners. No next/previous is offered: the reel's order is the
+ * finger's, not a queue.
  *
  * Like is LOCAL ([TubeLikeStore]): MH Tube signs into no YouTube account,
  * so there is no YouTube-side like to make, and neither the reel item nor
@@ -316,6 +326,9 @@ private fun TubeShortPage(
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            // The page is gone, so its session goes with it (identity-
+            // checked inside: the short swiped to keeps its session).
+            TubeBackgroundPlay.unregister(context, player)
             TubeEq.detach(player)
             player.release()
         }
@@ -337,6 +350,36 @@ private fun TubeShortPage(
         player.playWhenReady = isCurrent && !userPaused && playback != null
     }
 
+    // Background play (2026-12-11): only the short on screen registers,
+    // and only once its player answer is in, so the session never names
+    // a short that is not the one that would be heard. Swiping on does
+    // not unregister this page: the next short registers its own player
+    // over this one and the session rebinds to it, so the notification
+    // never flickers down and up per swipe. (On the reel's end page the
+    // last short stays in the notification, paused, until the tab is
+    // left and its page goes.) With the switch off nothing here starts
+    // a service; PauseWhenAway then pauses on leaving the app (a
+    // neighbouring page is never playing, so it never resumes).
+    LaunchedEffect(isCurrent, playback, isPlaying) {
+        val pb = playback
+        if (isCurrent && pb != null) {
+            TubeBackgroundPlay.register(
+                context, player,
+                TubeBackgroundPlay.NowPlaying(
+                    videoId = video.videoId,
+                    title = pb.title.ifBlank { video.title },
+                    channelName = pb.channelName,
+                    posterUrl = pb.thumbnailUrl ?: video.thumbnailUrl,
+                ),
+            )
+            if (isPlaying) TubeBackgroundPlay.onPlaying(context)
+        }
+    }
+    PauseWhenAway(
+        player,
+        keepPlaying = { TubeSettingsStore.backgroundPlay },
+    )
+
     Box(
         Modifier
             .fillMaxSize()
@@ -345,7 +388,16 @@ private fun TubeShortPage(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { if (!loading && !failed && !playError) userPaused = !userPaused },
+            ) {
+                if (!loading && !failed && !playError) {
+                    if (isPlaying || player.playWhenReady) {
+                        userPaused = true
+                    } else {
+                        userPaused = false
+                        player.play()
+                    }
+                }
+            },
     ) {
         if (isCurrent) {
             AndroidView(
@@ -403,7 +455,7 @@ private fun TubeShortPage(
                     .size(56.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { userPaused = false },
+                    .clickable { userPaused = false; player.play() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

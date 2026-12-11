@@ -83,8 +83,9 @@ import kotlinx.coroutines.launch
  * synced lyrics
  * and the queue. The queue is the shelf the song was tapped in, so a
  * song ending plays the next song on that shelf. Leaving the tab (or the
- * mode) releases the player, so a song stops — background play for Music
- * is still the player work later in step 5, not here.
+ * mode) releases the player, so a song stops; leaving the app keeps it
+ * playing under the Background play switch, through the shared mini
+ * player's own registration (see MhTubeAudioPlayer).
  *
  * Search inside Music lives here too: the header's search button opens
  * a field over the shelves ([TubeClient.musicSearch] as WEB_REMIX —

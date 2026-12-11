@@ -249,7 +249,7 @@ fun TubeSettingsScreen(
                 )
                 TubeSettingsSwitchRow(
                     title = "Lock screen player",
-                    body = "Locking the phone while a video plays in the background " +
+                    body = "Locking the phone while a video, song or Short plays in the background " +
                         "shows a whole-screen player over the lock screen. " +
                         "Needs Background play on.",
                     checked = TubeSettingsStore.lockScreenPlayer,

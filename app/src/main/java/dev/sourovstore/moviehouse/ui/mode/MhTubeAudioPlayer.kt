@@ -67,6 +67,7 @@ import dev.sourovstore.moviehouse.data.TubeRepeatMode
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -99,6 +100,11 @@ class TubeAudioControl {
  * [onPlayingChanged], when playback starts and stops, so its rows can show
  * which song is playing. The player itself lives here and is released when
  * this bar goes — leaving the page stops the song, like the Music tab.
+ * Leaving the APP is different (2026-12-11): with the Tube's Background
+ * play switch on, the song registers with [TubeBackgroundPlay] — media
+ * notification and lock-screen player, next/previous walking this queue —
+ * and keeps playing; with it off, leaving pauses the song and coming back
+ * resumes it only if it was playing, the watch page's manners.
  * A played song goes into the local watch history (Library tab), on the
  * player answer, like the watch page's. A song with no audio stream says so
  * in the bar instead of spinning.
@@ -126,6 +132,10 @@ fun TubeAudioMiniPlayer(
 
     var songLoading by remember { mutableStateOf(false) }
     var songError by remember { mutableStateOf(false) }
+    // The song whose audio is actually in the player — what the background
+    // session may name. A song still loading, or one that could not play,
+    // is never named while the previous song is what would be heard.
+    var loadedSong by remember { mutableStateOf<TubeSong?>(null) }
     var fullOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
     var shuffle by remember { mutableStateOf(false) }
@@ -245,6 +255,9 @@ fun TubeAudioMiniPlayer(
         onDispose {
             player.removeListener(listener)
             control?.togglePlay = null
+            // The bar is gone, so its session goes with it (identity-checked
+            // inside: another page's registration is never taken down).
+            TubeBackgroundPlay.unregister(context, player)
             flushSession()
             TubeEq.detach(player)
             player.release()
@@ -286,6 +299,7 @@ fun TubeAudioMiniPlayer(
             player.setMediaSource(source)
             player.prepare()
             player.playWhenReady = true
+            loadedSong = s
         } else {
             songError = true
         }
@@ -297,6 +311,40 @@ fun TubeAudioMiniPlayer(
         lyricLines = if (pb != null) TubeClient.lyrics(pb) else emptyList()
         lyricsLoading = false
     }
+
+    // Background play (2026-12-11): the loaded song registers for the
+    // media session, with the queue's next/previous while they have
+    // somewhere to go — next only with a next song (or repeat-all to wrap
+    // to), previous always, since at the head it restarts the song, like
+    // the full player's own button. The walk is only handed over while
+    // the loaded song is the host's current one, so a tap during the next
+    // song's load cannot skip past it. With the switch off nothing here
+    // starts a service; PauseWhenAway then pauses on leaving the app.
+    LaunchedEffect(loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat) {
+        val ls = loadedSong ?: return@LaunchedEffect
+        val walk = tubeMusicSessionWalk(
+            loadedIsCurrent = ls.videoId == song?.videoId,
+            hasNext = queue?.hasNext == true,
+            repeatAll = repeat == TubeRepeatMode.ALL,
+        )
+        TubeBackgroundPlay.register(
+            context, player,
+            TubeBackgroundPlay.NowPlaying(
+                videoId = ls.videoId,
+                title = ls.title,
+                channelName = ls.artist,
+                posterUrl = ls.thumbnailUrl,
+                isMusic = true,
+                onNext = if (walk.next) ({ advance(auto = false) }) else null,
+                onPrevious = if (walk.previous) ({ goPrevious() }) else null,
+            ),
+        )
+        if (isPlaying) TubeBackgroundPlay.onPlaying(context)
+    }
+    PauseWhenAway(
+        player,
+        keepPlaying = { TubeSettingsStore.backgroundPlay },
+    )
 
     // Nothing to show until a song is picked.
     val s = song ?: return
@@ -386,7 +434,12 @@ fun TubeAudioMiniPlayer(
                             )
                         }
                     }
-                    IconButton(onClick = { player.stop(); fullOpen = false; onClose() }) {
+                    IconButton(onClick = {
+                        player.stop()
+                        TubeBackgroundPlay.unregister(context, player)
+                        fullOpen = false
+                        onClose()
+                    }) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Stop",
