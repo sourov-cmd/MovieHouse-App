@@ -60,9 +60,11 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * =============================================================================
  * The first entry into MH Tube, in the arrangement the owner saw in Flow's
  * onboarding video: a topics step (sections of chips, pick at least three,
- * selected chips turn brand red with a check, progress bars on top, Skip),
- * then a notifications step, then the Home feed. Our own design and code —
- * Flow's arrangement only, nothing copied.
+ * selected chips turn brand red with a check), then playback, Home-feed and
+ * history steps, then a notifications step, then the Home feed. Five real
+ * steps, one progress segment each across the top with Skip at the top
+ * right, as the paired Flow screenshot showed them (2026-12-11). Our own
+ * design and code — Flow's arrangement only, nothing copied.
  *
  * The picks are real, not decoration: each picked topic becomes a chip on
  * the Home feed that loads that topic's videos ([TubeTopic.query] through
@@ -75,8 +77,10 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * [editing] is the same topics step opened later from the Tube settings:
  * one step, any number of picks (including none), Save instead of
  * Continue, and Back leaves without saving. On the first run Back on the
- * topics step is Skip, and Back on the notifications step returns to the
- * topics — the flow never strands the viewer.
+ * topics step is Skip, and Back on any later step returns to the step
+ * before it — the flow never strands the viewer. The middle steps flip
+ * the same switches the Tube settings carry, so every choice is real and
+ * can be changed again there.
  */
 @Composable
 fun TubeOnboardingScreen(
@@ -85,7 +89,8 @@ fun TubeOnboardingScreen(
     onFinished: () -> Unit,
     onCancel: () -> Unit = onFinished,
 ) {
-    // 0 = topics, 1 = notifications (first run only). Kept across rotation,
+    // 0 = topics, 1 = playback, 2 = Home feed, 3 = history,
+    // 4 = notifications (first run only). Kept across rotation,
     // with the picks as their stored names.
     var step by rememberSaveable { mutableIntStateOf(0) }
     var pickedNames by rememberSaveable {
@@ -105,8 +110,8 @@ fun TubeOnboardingScreen(
 
     BackHandler {
         when {
-            step == 1 -> step = 0
             editing -> onCancel()
+            step > 0 -> step -= 1
             else -> skip()
         }
     }
@@ -128,21 +133,44 @@ fun TubeOnboardingScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(12.dp))
-            // Progress bars: one per step, filled up to the step on screen.
-            // Editing is a single step, so it shows no bars.
+            // Progress bars: one segment per step, filled up to the step on
+            // screen, with Skip at the top right (the paired Flow shot).
+            // Editing is a single step, so it shows neither.
             if (!editing) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(2) { index ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (index <= step) MhTubeAccent else MhCard),
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        repeat(TubeTopics.STEPS) { index ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (index < TubeTopics.filledSegments(step)) {
+                                            MhTubeAccent
+                                        } else {
+                                            MhCard
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                    TextButton(onClick = { skip() }) {
+                        Text(
+                            "Skip",
+                            color = MhTubeAccent,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
             if (step == 0) {
@@ -190,7 +218,7 @@ fun TubeOnboardingScreen(
                 for ((section, topics) in TubeTopics.sections) {
                     Spacer(Modifier.height(22.dp))
                     Text(
-                        text = section,
+                        text = section.uppercase(),
                         color = MhTextDim,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -232,14 +260,6 @@ fun TubeOnboardingScreen(
 
                 Spacer(Modifier.height(28.dp))
                 val canContinue = TubeTopics.canContinue(picked.size, editing)
-                if (!editing && !canContinue) {
-                    Text(
-                        text = "${TubeTopics.MIN_PICKS - picked.size} more to go",
-                        color = MhTextSecondary,
-                        fontSize = 14.sp,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                }
                 Button(
                     onClick = {
                         if (editing) {
@@ -256,21 +276,103 @@ fun TubeOnboardingScreen(
                         .height(52.dp),
                 ) {
                     Text(
-                        text = if (editing) "Save topics" else "Continue",
+                        text = when {
+                            editing -> "Save topics"
+                            !canContinue -> "Pick ${TubeTopics.MIN_PICKS - picked.size} more"
+                            else -> "Continue"
+                        },
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                if (!editing) {
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(onClick = { skip() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Skip", color = MhTextSecondary, fontSize = 15.sp)
-                    }
-                }
+            } else if (step == 1) {
+                OnboardingStepHeader(
+                    title = "Playback your way",
+                    body = "How a video behaves when you leave it, pause it, " +
+                        "or let it finish. Change any of these later in MH Tube settings.",
+                    onBack = { step = 0 },
+                )
+                OnboardingSwitchRow(
+                    title = "Play next video automatically",
+                    body = "A finished video moves on to the first related video.",
+                    checked = TubeSettingsStore.autoplayNext,
+                    onChange = { TubeSettingsStore.setAutoplayNext(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Background play",
+                    body = "Leaving the app keeps the sound going, with media controls.",
+                    checked = TubeSettingsStore.backgroundPlay,
+                    onChange = { TubeSettingsStore.setBackgroundPlay(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Picture-in-picture",
+                    body = "Going Home while a video plays shrinks it into a floating window.",
+                    checked = TubeSettingsStore.pictureInPicture,
+                    onChange = { TubeSettingsStore.setPictureInPicture(it) },
+                )
+                OnboardingContinueButton { step = 2 }
+            } else if (step == 2) {
+                OnboardingStepHeader(
+                    title = "Shape your Home feed",
+                    body = "What the Home feed leaves out, and which tabs sit " +
+                        "in the bottom bar. Your topic chips always stay.",
+                    onBack = { step = 1 },
+                )
+                OnboardingSwitchRow(
+                    title = "Hide Shorts in Home feed",
+                    body = "Shorts rows are left out of Home; the Shorts tab is untouched.",
+                    checked = TubeSettingsStore.hideShortsInFeed,
+                    onChange = { TubeSettingsStore.setHideShortsInFeed(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Hide live videos in Home feed",
+                    body = "Live rows are left out of Home, unless the Live chip is tapped.",
+                    checked = TubeSettingsStore.hideLiveInFeed,
+                    onChange = { TubeSettingsStore.setHideLiveInFeed(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Hide watched videos in Home feed",
+                    body = "Watched rows are left out of Home, unless the Watched chip is tapped.",
+                    checked = TubeSettingsStore.hideWatchedInFeed,
+                    onChange = { TubeSettingsStore.setHideWatchedInFeed(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Show Shorts tab",
+                    body = "The Shorts tab sits in the bottom bar.",
+                    checked = TubeSettingsStore.showShortsTab,
+                    onChange = { TubeSettingsStore.setShowShortsTab(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Show Music tab",
+                    body = "The Music tab sits in the bottom bar.",
+                    checked = TubeSettingsStore.showMusicTab,
+                    onChange = { TubeSettingsStore.setShowMusicTab(it) },
+                )
+                OnboardingContinueButton { step = 3 }
+            } else if (step == 3) {
+                OnboardingStepHeader(
+                    title = "History and Shorts",
+                    body = "What MH Tube remembers on this device. Nothing here " +
+                        "is sent to YouTube — MH Tube signs into no account.",
+                    onBack = { step = 2 },
+                )
+                OnboardingSwitchRow(
+                    title = "Save watch history",
+                    body = "Videos and songs you open go into the Library tab's history.",
+                    checked = TubeSettingsStore.saveHistory,
+                    onChange = { TubeSettingsStore.setSaveHistory(it) },
+                )
+                OnboardingSwitchRow(
+                    title = "Loop Shorts",
+                    body = "A Short plays again until you swipe to the next one.",
+                    checked = TubeSettingsStore.loopShorts,
+                    onChange = { TubeSettingsStore.setLoopShorts(it) },
+                )
+                OnboardingContinueButton { step = 4 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { step = 0 }) {
+                    IconButton(onClick = { step = 3 }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = null,
@@ -359,5 +461,85 @@ fun TubeOnboardingScreen(
             }
             Spacer(Modifier.height(28.dp))
         }
+    }
+}
+
+/** A later step's title, one honest line under it, and its way back. */
+@Composable
+private fun OnboardingStepHeader(title: String, body: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MhTextPrimary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Text(
+            text = title,
+            color = MhTextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(text = body, color = MhTextSecondary, fontSize = 15.sp)
+    Spacer(Modifier.height(22.dp))
+}
+
+/** One real Tube setting on an onboarding step — the settings switch itself. */
+@Composable
+private fun OnboardingSwitchRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MhCard)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(text = body, color = MhTextSecondary, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = MhTubeAccent),
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+/** The Continue button every middle step ends with. */
+@Composable
+private fun OnboardingContinueButton(onClick: () -> Unit) {
+    Spacer(Modifier.height(16.dp))
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp),
+    ) {
+        Text(
+            text = "Continue",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }

@@ -25,22 +25,74 @@ enum class TubeTopic(
     /** What the Home topic chip asks YouTube for, through the search door. */
     val query: String,
 ) {
-    MOVIES("Movies & trailers", "Watch", "movie trailers"),
-    COMEDY("Comedy", "Watch", "comedy videos"),
-    MUSIC("Music", "Watch", "music videos"),
-    LIVE("Live now", "Watch", "live stream"),
-    GAMING("Gaming", "Play & follow", "gaming videos"),
-    SPORTS("Sports", "Play & follow", "sports highlights"),
-    CRICKET("Cricket", "Play & follow", "cricket highlights"),
-    FOOTBALL("Football", "Play & follow", "football highlights"),
+    // Gaming first, as deep as the paired Flow screenshot showed it
+    // (2026-12-11): the general chip plus the games and corners under it.
+    GAMING("Gaming", "Gaming", "gaming videos"),
+    MINECRAFT("Minecraft", "Gaming", "Minecraft gameplay"),
+    FORTNITE("Fortnite", "Gaming", "Fortnite gameplay"),
+    GTA("GTA", "Gaming", "GTA gameplay"),
+    CALL_OF_DUTY("Call of Duty", "Gaming", "Call of Duty gameplay"),
+    VALORANT("Valorant", "Gaming", "Valorant gameplay"),
+    LEAGUE_OF_LEGENDS("League of Legends", "Gaming", "League of Legends gameplay"),
+    POKEMON("Pokemon", "Gaming", "Pokemon videos"),
+    NINTENDO("Nintendo", "Gaming", "Nintendo games"),
+    PLAYSTATION("PlayStation", "Gaming", "PlayStation games"),
+    XBOX("Xbox", "Gaming", "Xbox games"),
+    PC_GAMING("PC Gaming", "Gaming", "PC gaming"),
+    ESPORTS("Esports", "Gaming", "esports tournaments"),
+    SPEEDRUNS("Speedruns", "Gaming", "game speedruns"),
+    GAME_REVIEWS("Game Reviews", "Gaming", "video game reviews"),
+    INDIE_GAMES("Indie Games", "Gaming", "indie games"),
+    RETRO_GAMING("Retro Gaming", "Gaming", "retro gaming"),
+    MOBILE_GAMES("Mobile Games", "Gaming", "mobile games"),
+    ROBLOX("Roblox", "Gaming", "Roblox gameplay"),
+    APEX_LEGENDS("Apex Legends", "Gaming", "Apex Legends gameplay"),
+    FIFA_GAME("FIFA", "Gaming", "FIFA game gameplay"),
+
+    MOVIES("Movies & trailers", "Entertainment", "movie trailers"),
+    COMEDY("Comedy", "Entertainment", "comedy videos"),
+    MUSIC("Music", "Entertainment", "music videos"),
+    LIVE("Live now", "Entertainment", "live stream"),
+    DRAMA_SERIES("Drama & series", "Entertainment", "tv drama series"),
+    ANIMATION("Animation", "Entertainment", "animated short films"),
+    DOCUMENTARIES("Documentaries", "Entertainment", "documentary films"),
+    PODCASTS("Podcasts", "Entertainment", "video podcasts"),
+    STAND_UP("Stand-up", "Entertainment", "stand-up comedy specials"),
+    KIDS_FAMILY("Kids & family", "Entertainment", "kids family videos"),
+
+    SPORTS("Sports", "Sports", "sports highlights"),
+    CRICKET("Cricket", "Sports", "cricket highlights"),
+    FOOTBALL("Football", "Sports", "football highlights"),
+    TENNIS("Tennis", "Sports", "tennis highlights"),
+    BASKETBALL("Basketball", "Sports", "basketball highlights"),
+    FORMULA_ONE("Formula 1", "Sports", "Formula 1 highlights"),
+    WRESTLING("Wrestling", "Sports", "wrestling matches"),
+    BADMINTON("Badminton", "Sports", "badminton matches"),
+    OLYMPICS("Olympics", "Sports", "Olympics highlights"),
+
     NEWS("News", "Learn & keep up", "latest news"),
     LEARNING("Learning", "Learn & keep up", "learn something new"),
     TECH("Technology", "Learn & keep up", "technology reviews"),
     SCIENCE("Science", "Learn & keep up", "science explained"),
+    HISTORY("History", "Learn & keep up", "history documentaries"),
+    SPACE("Space", "Learn & keep up", "space exploration"),
+    BUSINESS("Money & business", "Learn & keep up", "business and finance explained"),
+    CODING("Coding", "Learn & keep up", "programming tutorials"),
+    AI_TECH("AI & future tech", "Learn & keep up", "artificial intelligence news"),
+    LANGUAGES("Languages", "Learn & keep up", "language learning lessons"),
+
     COOKING("Cooking", "Every day", "cooking recipes"),
     TRAVEL("Travel", "Every day", "travel videos"),
     FASHION("Fashion & beauty", "Every day", "fashion and beauty"),
     FITNESS("Fitness", "Every day", "fitness workouts"),
+    DIY("DIY & home", "Every day", "DIY home projects"),
+    GARDENING("Gardening", "Every day", "gardening tips"),
+    PETS("Pets & animals", "Every day", "pets and animals"),
+    CARS("Cars", "Every day", "car reviews"),
+    PHOTOGRAPHY("Photography", "Every day", "photography tips"),
+    ART("Art & drawing", "Every day", "art and drawing tutorials"),
+    BOOKS("Books", "Every day", "book reviews"),
+    HEALTH("Health", "Every day", "health and wellness tips"),
 }
 
 /** The topic catalogue's pure rules — no Android, checked by plain tests. */
@@ -48,6 +100,17 @@ object TubeTopics {
 
     /** The first run asks for at least this many picks (Skip stays open). */
     const val MIN_PICKS = 3
+
+    /**
+     * The first run's steps, one progress segment each (the paired Flow
+     * screenshot's five bars, 2026-12-11): topics, playback, Home feed,
+     * history, notifications. Every segment is a real step on screen —
+     * the bars never promise a step that is not there.
+     */
+    const val STEPS = 5
+
+    /** Segments filled on [step] (0-based), clamped to the bar's length. */
+    fun filledSegments(step: Int): Int = (step + 1).coerceIn(1, STEPS)
 
     /** The sections in their shown order, each with its topics in order. */
     val sections: List<Pair<String, List<TubeTopic>>> =

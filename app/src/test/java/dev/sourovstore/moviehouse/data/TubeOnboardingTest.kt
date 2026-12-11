@@ -52,4 +52,41 @@ class TubeOnboardingTest {
             TubeTopic.entries.map { it.query }.toSet().size,
         )
     }
+
+    @Test
+    fun `catalogue is deep and gaming leads it`() {
+        // The paired Flow screenshot (2026-12-11) showed 21 chips under
+        // Gaming alone; the whole catalogue must be far past the old 16.
+        assertTrue(TubeTopic.entries.size >= 60)
+        val (firstSection, gaming) = TubeTopics.sections.first()
+        assertEquals("Gaming", firstSection)
+        assertEquals(21, gaming.size)
+        assertTrue(gaming.contains(TubeTopic.MINECRAFT))
+        assertTrue(gaming.contains(TubeTopic.FIFA_GAME))
+        // Labels are unique too, so no chip can be mistaken for another.
+        assertEquals(
+            TubeTopic.entries.size,
+            TubeTopic.entries.map { it.label }.toSet().size,
+        )
+    }
+
+    @Test
+    fun `topics picked before the catalogue grew still decode`() {
+        val oldNames = listOf(
+            "MOVIES", "COMEDY", "MUSIC", "LIVE", "GAMING", "SPORTS",
+            "CRICKET", "FOOTBALL", "NEWS", "LEARNING", "TECH", "SCIENCE",
+            "COOKING", "TRAVEL", "FASHION", "FITNESS",
+        )
+        assertEquals(oldNames.size, TubeTopics.decode(oldNames).size)
+    }
+
+    @Test
+    fun `five progress segments fill one per step`() {
+        assertEquals(5, TubeTopics.STEPS)
+        assertEquals(1, TubeTopics.filledSegments(0))
+        assertEquals(3, TubeTopics.filledSegments(2))
+        assertEquals(5, TubeTopics.filledSegments(4))
+        assertEquals(1, TubeTopics.filledSegments(-2))
+        assertEquals(5, TubeTopics.filledSegments(9))
+    }
 }
