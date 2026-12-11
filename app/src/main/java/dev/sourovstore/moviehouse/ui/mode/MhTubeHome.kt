@@ -81,9 +81,9 @@ import kotlinx.coroutines.launch
  * A tap on a video row opens the watch page ([TubeWatchScreen]); a tap on
  * a channel row opens the channel screen ([TubeChannelScreen]).
  *
- * Deliberately NOT here yet: Shorts rows still open the watch page — the
- * vertical reel lives on the Shorts tab (step 5, sixth screen); tapping a
- * Shorts row into the reel at that video is a later piece.
+ * A Shorts row tapped here opens the vertical reel at that video
+ * (2026-12-11, the shell's door); when the viewer hid the Shorts tab
+ * it keeps the watch page instead.
  * Each video row carries the channel avatar beside its title and a
  * three-dot menu (Flow parity gap 1, 2026-12-11): the avatar URL comes
  * from the row's own renderer ([TubeVideo.channelAvatarUrl] — no extra

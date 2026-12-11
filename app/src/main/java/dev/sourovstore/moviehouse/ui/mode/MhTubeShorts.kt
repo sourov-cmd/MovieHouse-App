@@ -132,6 +132,12 @@ import kotlinx.coroutines.launch
  * no count stands on the rail, because the reel item does not carry one
  * and a watch-next call per short just to print it is not made.
  *
+ * Opening a Short from elsewhere (2026-12-11): a Short tapped in the
+ * Home feed or in Search opens this reel at that video
+ * ([TubeShortsMemory.requestOpen]) instead of the watch page — the
+ * tapped short stands first (or at its place if the reel already
+ * holds it), and swiping on continues into the reel's own chain.
+ *
  * The fallback seeding pages the home feed — and when that feed came
  * from the Explore fallback ([TubeClient.homeFeed] on a network YouTube
  * serves an empty home to), its token is a browse continuation, so the
@@ -925,6 +931,28 @@ internal object TubeShortsMemory {
 
     private val playbacks = mutableMapOf<String, TubePlayback>()
     private val commentsCache = mutableMapOf<String, TubeShortCommentsCache>()
+
+    /**
+     * A Short tapped in Home or Search opens the reel at that video.
+     * Already in the reel: only the place moves, nothing is duplicated
+     * or reordered. Not in it yet: it stands at the front, ahead of
+     * whatever the reel already holds, and the chain/home tokens are
+     * untouched, so swiping on pages the reel exactly as before. A
+     * remembered failure is cleared — the tapped short is here, so
+     * the reel must not open on its error page. The shell only calls
+     * this when the Shorts tab is showing; a hidden tab keeps the
+     * watch page, so hiding Shorts is never overridden by a tap.
+     */
+    fun requestOpen(video: TubeVideo) {
+        val at = shorts.indexOfFirst { it.videoId == video.videoId }
+        if (at >= 0) {
+            currentIndex = at
+        } else {
+            shorts = listOf(video) + shorts
+            currentIndex = 0
+        }
+        failed = false
+    }
 
     fun playback(videoId: String): TubePlayback? = playbacks[videoId]
 

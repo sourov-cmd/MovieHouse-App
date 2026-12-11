@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
+import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.widget.TubeWidgetNav
 import dev.sourovstore.moviehouse.ui.player.Pip
@@ -218,6 +219,22 @@ fun MhTubeShellScreen(
         }
     }
 
+    // A Short tapped in Home or Search opens the reel at that video
+    // (2026-12-11), not the watch page; every other video opens the
+    // watch page as before. When the viewer hid the Shorts tab in
+    // Settings the tap keeps the watch page — hiding Shorts is their
+    // choice and a feed row must not override it. Subscriptions and
+    // Library rows are unchanged: this door is Home/Search only.
+    fun openHomeOrSearchVideo(video: TubeVideo) {
+        if (video.isShort && TubeSettingsStore.showShortsTab) {
+            TubeShortsMemory.requestOpen(video)
+            searchOpen = false
+            tabIndex = TubeTab.SHORTS.ordinal
+        } else {
+            onOpenVideo(video.videoId, video.title)
+        }
+    }
+
     // Back closes Search, then returns to Home, and only on Home steps out of
     // the mode to the picker — the shell's own handler wins over MainActivity's
     // global one while the shell is showing.
@@ -321,20 +338,22 @@ fun MhTubeShellScreen(
         ) {
             if (searchOpen) {
                 // Search is a page over the current tab (step 5, third screen);
-                // a tap on a video row opens the watch page, a tap on a channel
-                // row opens the channel screen (fourth screen), Back closes it.
+                // a tap on a video row opens the watch page (a Short opens
+                // the reel at that video), a tap on a channel row opens the
+                // channel screen (fourth screen), Back closes it.
                 TubeSearchScreen(
-                    onOpenVideo = { video -> onOpenVideo(video.videoId, video.title) },
+                    onOpenVideo = { video -> openHomeOrSearchVideo(video) },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                     onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
                     onBack = { searchOpen = false },
                 )
             } else if (tab == TubeTab.HOME) {
                 // The Home tab renders its real feed (step 5, first screen);
-                // a tap on a video row opens the watch page (second screen),
-                // a tap on a channel row opens the channel screen (fourth).
+                // a tap on a video row opens the watch page (second screen;
+                // a Short opens the reel at that video), a tap on a channel
+                // row opens the channel screen (fourth).
                 TubeHomeFeed(
-                    onOpenVideo = { video -> onOpenVideo(video.videoId, video.title) },
+                    onOpenVideo = { video -> openHomeOrSearchVideo(video) },
                     onOpenChannel = { channel -> onOpenChannel(channel.channelId, channel.name) },
                     onOpenPlaylist = { playlist -> onOpenPlaylist(playlist.playlistId, playlist.title) },
                 )
