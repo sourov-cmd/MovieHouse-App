@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ModeComment
 import androidx.compose.material.icons.filled.Share
 
@@ -65,6 +66,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeVideo
@@ -125,7 +127,11 @@ import kotlinx.coroutines.launch
  *
  * Like is LOCAL ([TubeLikeStore]): MH Tube signs into no YouTube account,
  * so there is no YouTube-side like to make, and neither the reel item nor
- * the player answer carries a like count to show. Share sends the plain
+ * the player answer carries a like count to show. Save (2026-12-12) opens
+ * the watch page's own [TubeSaveSheet] over the reel — the short goes into
+ * the viewer's local playlists, the rail mark fills while it sits in any
+ * of them, and the player answer's title/channel/poster are what get kept,
+ * so a chain short never saves blank. Share sends the plain
  * shorts link out through the system share sheet. Comments (2026-12-11)
  * open the watch page's own comments plumbing in a sheet over the reel
  * ([TubeShortCommentsSheet]) — read-only, the short looping behind it;
@@ -386,6 +392,7 @@ private fun TubeShortPage(
     // state, before the picture-only return below, so floating into the
     // window hides the sheet without losing that it was open.
     var commentsOpen by remember(video.videoId) { mutableStateOf(false) }
+    var saveOpen by remember(video.videoId) { mutableStateOf(false) }
 
     suspend fun loadPlayback() {
         loading = true
@@ -791,6 +798,31 @@ private fun TubeShortPage(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
+                        // Only the short on screen opens its Save sheet,
+                        // like Comments above.
+                        if (isCurrent) saveOpen = true
+                    },
+                ) {
+                    val saved = TubePlaylistStore.playlists.any {
+                        TubePlaylistStore.contains(it.playlistId, video.videoId)
+                    }
+                    Icon(
+                        Icons.Filled.Bookmark,
+                        contentDescription = null,
+                        tint = if (saved) MhTubeAccent else Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (saved) "Saved" else "Save",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable {
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(
@@ -813,6 +845,19 @@ private fun TubeShortPage(
                 }
             }
         }
+    }
+    if (saveOpen && isCurrent) {
+        TubeSaveSheet(
+            video = video.copy(
+                title = playback?.title?.takeIf { it.isNotBlank() } ?: video.title,
+                channelName = playback?.channelName?.takeIf { it.isNotBlank() }
+                    ?: video.channelName,
+                channelId = playback?.channelId ?: video.channelId,
+                thumbnailUrl = playback?.thumbnailUrl ?: video.thumbnailUrl,
+                isShort = true,
+            ),
+            onDismiss = { saveOpen = false },
+        )
     }
     if (commentsOpen && isCurrent) {
         TubeShortCommentsSheet(
