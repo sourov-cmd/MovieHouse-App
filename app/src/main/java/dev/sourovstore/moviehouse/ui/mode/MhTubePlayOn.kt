@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,11 +58,12 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * when the button was tapped, so the code does not change under the
  * scanner while this phone keeps playing.
  *
- * Deliberately NOT here yet: driving a linked device (play/pause/seek on
- * the other screen) — Flow's PlayOn does that over its Sync pairing, and
- * MH Tube's pairing is the Sync screen's next piece. The sheet says so
- * plainly instead of pretending at a device list. Cast is not this either:
- * the owner ordered Cast removed on 2026-12-03 and it stays removed.
+ * Driving the other device (play/pause/seek on that screen) is the
+ * "Control another device" path below ([TubePlayOnController], night
+ * queue 1): it pairs with the code that device shows in its Sync screen
+ * and drives it over the sealed session, with that viewer's Allow. Cast
+ * is not this either: the owner ordered Cast removed on 2026-12-03 and
+ * it stays removed.
  */
 @Composable
 fun TubePlayOnSheet(
@@ -74,11 +77,13 @@ fun TubePlayOnSheet(
     val url = remember(videoId, positionMs) { TubePlayOn.watchUrl(videoId, positionMs) }
     val qr = remember(url) { qrBitmap(url) }
     var copied by remember(url) { mutableStateOf(false) }
+    var controlling by remember(videoId) { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(16.dp))
                 .background(MhCard)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -101,7 +106,14 @@ fun TubePlayOnSheet(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(16.dp))
-            if (qr != null) {
+            if (controlling) {
+                TubePlayOnController(
+                    videoId = videoId,
+                    title = title,
+                    positionMs = positionMs,
+                    onClose = onDismiss,
+                )
+            } else if (qr != null) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -136,6 +148,7 @@ fun TubePlayOnSheet(
                     textAlign = TextAlign.Center,
                 )
             }
+            if (!controlling) {
             Spacer(Modifier.height(16.dp))
             Row {
                 Button(
@@ -165,16 +178,27 @@ fun TubePlayOnSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Remote control of a linked device comes with Sync pairing — " +
-                    "this hands the video over at the same place.",
-                color = MhTextSecondary,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-            )
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = MhTextPrimary, fontSize = 14.sp)
+            }
+            if (!controlling) {
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { controlling = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+                ) {
+                    Text("Control another device", color = Color.White, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "The other device shows a PlayOn code in its " +
+                        "Sync screen; scanning it plays this video there " +
+                        "and drives it from here.",
+                    color = MhTextSecondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = onDismiss) {
+                    Text("Close", color = MhTextPrimary, fontSize = 14.sp)
+                }
             }
         }
     }

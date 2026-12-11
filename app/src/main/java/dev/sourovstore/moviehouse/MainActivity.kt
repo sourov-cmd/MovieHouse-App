@@ -107,6 +107,7 @@ import dev.sourovstore.moviehouse.ui.mode.TubeNotificationsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeRecapScreen
 import dev.sourovstore.moviehouse.ui.mode.TubePlaylistScreen
 import dev.sourovstore.moviehouse.ui.mode.TubePostScreen
+import dev.sourovstore.moviehouse.ui.mode.TubePlayOnReceiver
 import dev.sourovstore.moviehouse.ui.mode.TubeSettingsScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeSyncScreen
 import dev.sourovstore.moviehouse.ui.mode.TubeRecognitionScreen
@@ -918,6 +919,26 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
+                }
+
+                // PlayOn remote control (night queue 1): the controlling
+                // device asked this one to open a video. The receiver is
+                // only ever started from inside MH Tube (Sync screen), so
+                // the watch page pushes over wherever the viewer stands
+                // in the mode; Back returns there. Consumed once.
+                LaunchedEffect(TubePlayOnReceiver.openRequest, stack.last()) {
+                    val want = TubePlayOnReceiver.openRequest
+                        ?: return@LaunchedEffect
+                    val top = stack.last()
+                    if (!top.requiresSession) return@LaunchedEffect
+                    TubePlayOnReceiver.openRequest = null
+                    push(
+                        Screen.MhTubeWatch(
+                            want.videoId,
+                            want.title,
+                            want.positionMs,
+                        ),
+                    )
                 }
 
                 // The continue-watching widget redraws when the history changes,

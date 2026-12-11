@@ -774,7 +774,7 @@ internal fun TubeLanSyncSection() {
 }
 
 /** This device's address on the Wi-Fi — a private IPv4, or null off Wi-Fi. */
-private fun lanIpv4(): String? {
+internal fun lanIpv4(): String? {
     val addresses = mutableListOf<String>()
     val interfaces = runCatching { NetworkInterface.getNetworkInterfaces() }
         .getOrNull() ?: return null
@@ -797,7 +797,7 @@ private fun lanIpv4(): String? {
     }
 }
 
-private fun writeLine(output: OutputStream, line: String) {
+internal fun writeLine(output: OutputStream, line: String) {
     output.write((line + "\n").toByteArray(Charsets.UTF_8))
     output.flush()
 }
@@ -807,14 +807,14 @@ private fun writeLine(output: OutputStream, line: String) {
  * and a stranger on the Wi-Fi must not be able to pour endless bytes
  * into the app while it waits.
  */
-private fun readLineLimited(input: InputStream): String? {
+internal fun readLineLimited(input: InputStream, maxBytes: Int = MAX_LINE_BYTES): String? {
     val out = ByteArrayOutputStream()
     while (true) {
         val b = input.read()
         if (b == -1) return null
         if (b == '\n'.code) break
         out.write(b)
-        if (out.size() > MAX_LINE_BYTES) {
+        if (out.size() > maxBytes) {
             throw IOException("The other device sent too much. Nothing was changed.")
         }
     }
@@ -827,7 +827,7 @@ private fun readLineLimited(input: InputStream): String? {
  * scan, written for this screen. Unbound when the step leaves.
  */
 @Composable
-private fun TubeQrCamera(onText: (String) -> Unit) {
+internal fun TubeQrCamera(onText: (String) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val previewView = remember {

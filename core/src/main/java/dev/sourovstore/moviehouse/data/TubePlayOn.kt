@@ -5,9 +5,9 @@ package dev.sourovstore.moviehouse.data
  * step 5, play-on screen, first piece)
  * =============================================================================
  * Flow's PlayOn drives a linked device over its Sync pairing (a live LAN
- * session, a 6-digit check, remote control). MH Tube has no linked devices
- * yet — that pairing is the Sync screen's next piece — so this first piece
- * hands the video over the way that works today on any device: a plain
+ * session, a 6-digit check, remote control). That driving half now exists
+ * too ([TubePlayOnRemote], night queue 1); this first piece remains the
+ * hand-over that works on any device, paired or not: a plain
  * YouTube watch link carrying the place the viewer has reached, shown as a
  * QR code to scan with the other device's camera and offered through the
  * share sheet and the clipboard. The other device opens the video at the

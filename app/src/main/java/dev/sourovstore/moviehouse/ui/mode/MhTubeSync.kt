@@ -291,6 +291,7 @@ fun TubeSyncScreen(onBack: () -> Unit) {
         }
 
         TubeLanSyncSection()
+        TubePlayOnReceiverSection()
         Spacer(Modifier.height(24.dp))
     }
 }
