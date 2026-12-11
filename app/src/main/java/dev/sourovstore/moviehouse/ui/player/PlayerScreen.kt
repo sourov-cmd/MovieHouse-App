@@ -551,8 +551,13 @@ fun PlayerScreen(
                 // empty and then refused to resume until it was four seconds deep again.
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(50_000, 240_000, 700, 3_000)
-                    .setPrioritizeTimeOverSizeThresholds(true)
-                    .setBackBuffer(30_000, true)
+                    // Bytes win over time (2026-12-11, the OOM crash rows): 240 s of a
+                    // heavy copy is several times a small phone's whole heap, so the
+                    // deep buffer keeps its seconds only until the byte ceiling —
+                    // see PlayerBufferBudget. Start/rebuffer numbers are untouched.
+                    .setTargetBufferBytes(PlayerBufferBudget.targetBytes(PlayerBufferBudget.heapMb(context)))
+                    .setPrioritizeTimeOverSizeThresholds(false)
+                    .setBackBuffer(PlayerBufferBudget.backBufferMs(PlayerBufferBudget.heapMb(context)), true)
                     .build()
             )
             .setTrackSelector(

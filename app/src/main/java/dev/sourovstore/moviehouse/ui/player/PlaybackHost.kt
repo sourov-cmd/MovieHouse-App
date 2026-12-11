@@ -431,7 +431,11 @@ object PlaybackHost {
                  * a stall from turning into a second one.
                  */
                 .setBufferDurationsMs(20_000, 60_000, 2_500, 4_000)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                // Bytes win over time (2026-12-11, the OOM crash rows): the durations
+                // above are the measured pair and stay, but they may no longer fill a
+                // small phone's whole heap — see PlayerBufferBudget.
+                .setTargetBufferBytes(PlayerBufferBudget.targetBytes(PlayerBufferBudget.heapMb(context)))
+                .setPrioritizeTimeOverSizeThresholds(false)
                 /*
                  * −10 s WITHOUT A RELOAD (owner, 2026-09-29: *“PIP তে ১০ সেকেন্ড করে কাটাকাটি
                  * করে দেখা হচ্ছে তখন … ভিডিও একটু থেমে থাকে”*). Media3 throws away every
@@ -440,7 +444,7 @@ object PlaybackHost {
                  * kept the last 30 s since 1.2.2x; this one, which plays the page and both
                  * floating windows, never did. About 8 MB at 1080p.
                  */
-                .setBackBuffer(30_000, true)
+                .setBackBuffer(PlayerBufferBudget.backBufferMs(PlayerBufferBudget.heapMb(context)), true)
                 .build()
         )
         .setTrackSelector(
