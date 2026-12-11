@@ -2719,12 +2719,16 @@ fun PlayerScreen(
                         SheetToggleRow("Night mode", Settings.nightMode) {
                             Settings.updateNightMode(!Settings.nightMode)
                         }
-                        // Ambient mode/glow rows are hidden in 1.2.71 (owner's
-                        // release call, 2026-12-04): the wash never reached the
-                        // screen on the owner's phone (probe v3 grid: the bars
-                        // read pure black while the wash averaged rgb(113,91,84)),
-                        // so a switch that does nothing does not ship. The wash
-                        // code and the probe stay; the rows return with the fix.
+                        // Ambient rows restored with the bar-rectangle fix
+                        // (2026-12-11): the wash now draws over the surface
+                        // clipped to the bars, so it cannot be buried. The
+                        // owner's phone test is the proof.
+                        SheetToggleRow("Ambient mode", Settings.ambientBars) {
+                            Settings.updateAmbientBars(!Settings.ambientBars)
+                        }
+                        SheetToggleRow("Ambient glow", Settings.ambient) {
+                            Settings.updateAmbient(!Settings.ambient)
+                        }
                         SheetToggleRow("Stats for nerds", Settings.stats) {
                             Settings.updateStats(!Settings.stats)
                         }

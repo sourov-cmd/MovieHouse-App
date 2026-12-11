@@ -38,6 +38,26 @@ class MhDownloadService : DownloadService(
     0,
 ) {
 
+    /*
+     * A REFUSED FOREGROUND START MUST NOT CRASH THE SERVICE (crash backlog,
+     * 2026-12-11). Media3's onStartCommand calls startForeground itself; when
+     * Android refuses that — the service woken by the scheduler or a restart
+     * while the app is in the background, the dataSync restrictions on
+     * Android 14+ — the refusal is an IllegalStateException
+     * (ForegroundServiceStartNotAllowedException) thrown inside the service,
+     * where no caller can catch it, and the whole app dies with it. Catching
+     * it here and stopping leaves every download queued in the manager's own
+     * index: nothing is lost, and the next foreground open starts the service
+     * where Android allows it (Downloads.resumeAll).
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
+        try {
+            super.onStartCommand(intent, flags, startId)
+        } catch (e: IllegalStateException) {
+            stopSelf(startId)
+            START_NOT_STICKY
+        }
+
     override fun getDownloadManager(): DownloadManager {
         Downloads.init(this)
         ensureChannel(this)
