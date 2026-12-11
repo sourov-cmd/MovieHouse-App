@@ -9,10 +9,10 @@ package dev.sourovstore.moviehouse.data
  * actions, continue watching (the local history), recognize, your week
  * (the local watch-time ledger), downloads (the local Tube shelf), on
  * repeat (the same ledger, folded by plays), now playing (the item
- * the background registration holds, with its controls), and playlist
+ * the background registration holds, with its controls), playlist
  * (one of the viewer's own local lists, chosen per widget when it is
- * placed). Turntable lands with its own piece; nothing here pretends
- * at it.
+ * placed), and turntable (that same registered item as a record, with
+ * the one play/pause control).
  *
  * This file is only the decisions, kept pure so they are tested without a
  * launcher: which destination a widget tap asked for, whether a video id
@@ -21,7 +21,8 @@ package dev.sourovstore.moviehouse.data
  * which downloads the downloads widget shows and counts, which
  * videos and songs the on-repeat widget can honestly call repeated,
  * what the now-playing widget may show and do for the registered item,
- * and which local list a playlist widget stands for.
+ * which local list a playlist widget stands for, and how the turntable
+ * record is labelled and sized for that item.
  * The drawing lives
  * in the app module's widget package, in
  * the same RemoteViews shape as the MovieHouse widget — no new widget
@@ -258,6 +259,45 @@ object TubeWidgetRules {
     }
 
     /**
+     * What the turntable widget shows for the registered item, or null
+     * when there is nothing it may honestly name. The record is drawn
+     * on the phone from this state alone — the poster is a URL and the
+     * widget never touches the network, so no artwork is fetched or
+     * faked: the label carries the title's first letter or digit (the
+     * channel's, then "M", when the title has none) and a colour picked
+     * steadily from the video id, so the same item always wears the
+     * same record. A playing record stands full size; paused or
+     * finished it stands smaller, the one motion a still RemoteViews
+     * drawing can honestly show — it does not spin.
+     */
+    fun turntableState(
+        videoId: String,
+        title: String,
+        channelName: String,
+        isMusic: Boolean,
+        isShort: Boolean,
+        wantsToPlay: Boolean,
+        ended: Boolean,
+        backgroundPlay: Boolean,
+    ): TubeTurntableWidgetState? {
+        val now = nowPlayingState(
+            videoId = videoId, title = title, channelName = channelName,
+            isMusic = isMusic, isShort = isShort, wantsToPlay = wantsToPlay,
+            ended = ended, hasNext = false, hasPrevious = false,
+            backgroundPlay = backgroundPlay,
+        ) ?: return null
+        val initial = (title + channelName)
+            .firstOrNull { it.isLetterOrDigit() }
+            ?.uppercaseChar()?.toString() ?: "M"
+        return TubeTurntableWidgetState(
+            nowPlaying = now,
+            labelInitial = initial,
+            labelColourIndex = videoId.sumOf { it.code } % 4,
+            discScalePermille = if (now.showPause) 1000 else 840,
+        )
+    }
+
+    /**
      * The local playlist a tap (or a widget's saved choice) named, or
      * null. Our own lists carry ids of the shape [TubePlaylistStore]
      * mints ("lp_" plus base-36 parts); nothing outside that shape is
@@ -381,6 +421,20 @@ data class TubeOnRepeatEntry(
     val secondsWatched: Long,
     val lastPlayedAt: Long,
     val isSong: Boolean,
+)
+
+/**
+ * The registered item as the turntable widget draws it: the now-playing
+ * facts, the record label's letter and steady colour, and the disc's
+ * size (full while playing, smaller paused or finished).
+ */
+data class TubeTurntableWidgetState(
+    val nowPlaying: TubeNowPlayingWidgetState,
+    val labelInitial: String,
+    /** 0..3, steady for one video id — the drawing picks the colour. */
+    val labelColourIndex: Int,
+    /** 1000 playing, 840 paused or finished. */
+    val discScalePermille: Int,
 )
 
 /** The registered item as the now-playing widget shows and controls it. */

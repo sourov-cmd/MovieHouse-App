@@ -117,7 +117,7 @@ object TubeBackgroundPlay {
         private set
 
     /**
-     * The now-playing widget reads this registration, so it redraws when
+     * The now-playing and turntable widgets read this registration, so it redraws when
      * the item or its playing state changes — a pause from the
      * notification must not leave a Pause button standing on the home
      * screen. One listener, moved to whichever player is registered;
@@ -127,11 +127,11 @@ object TubeBackgroundPlay {
     private var appContext: Context? = null
     private val widgetListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            appContext?.let { TubeWidgets.refreshNowPlaying(it) }
+            appContext?.let { TubeWidgets.refreshPlayback(it) }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            appContext?.let { TubeWidgets.refreshNowPlaying(it) }
+            appContext?.let { TubeWidgets.refreshPlayback(it) }
         }
     }
 
@@ -150,7 +150,7 @@ object TubeBackgroundPlay {
             exo.addListener(widgetListener)
             watched = exo
         }
-        TubeWidgets.refreshNowPlaying(context)
+        TubeWidgets.refreshPlayback(context)
         if (TubeSettingsStore.backgroundPlay && exo.isPlaying) start(context)
     }
 
@@ -163,7 +163,7 @@ object TubeBackgroundPlay {
             exo.removeListener(widgetListener)
             watched = null
         }
-        TubeWidgets.refreshNowPlaying(context)
+        TubeWidgets.refreshPlayback(context)
         stop(context)
     }
 

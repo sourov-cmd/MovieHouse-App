@@ -6,6 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.view.View
@@ -72,9 +75,14 @@ import dev.sourovstore.moviehouse.ui.mode.TubeBackgroundPlay
  *    widget keeps its own choice, a row tap opens that video and the
  *    header opens the list itself. A chosen list since deleted shows
  *    an honest empty state, never a different list in its place.
- *
- * Turntable is Flow's other widget and lands with its own piece —
- * not faked here.
+ *  - [MhTubeTurntableWidget] — turntable: the registered item as a
+ *    record with the one play/pause control. The disc is drawn on the
+ *    phone (grooves, a steady label colour, the title's first letter)
+ *    because the poster is a URL the widget never fetches; a playing
+ *    record stands full size, paused or finished smaller. It does not
+ *    spin — a still RemoteViews drawing claiming motion would be a
+ *    fake — and with Background play off its play tap opens the app,
+ *    like now playing.
  *
  * A tap carries only a destination id (or a video id + title hint) into
  * MainActivity, where [TubeWidgetRules] decides whether it is followed;
@@ -99,6 +107,8 @@ object TubeWidgets {
         "dev.sourovstore.moviehouse.TUBE_WIDGET_NOW_PLAYING_REFRESH"
     internal const val ACTION_REFRESH_PLAYLIST =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_PLAYLIST_REFRESH"
+    internal const val ACTION_REFRESH_TURNTABLE =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_TURNTABLE_REFRESH"
     internal const val ACTION_NOW_PLAYING_CONTROL =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_NOW_PLAYING_CONTROL"
     internal const val EXTRA_NOW_PLAYING_ACTION = "mh_tube_now_playing_action"
@@ -156,6 +166,23 @@ object TubeWidgets {
             )
             for (id in ids) manager.updateAppWidget(id, buildNowPlaying(context))
         }
+    }
+
+    /** Redraw every turntable widget already on a home screen. */
+    fun refreshTurntable(context: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MhTubeTurntableWidget::class.java),
+            )
+            for (id in ids) manager.updateAppWidget(id, buildTurntable(context))
+        }
+    }
+
+    /** Both widgets that stand for the registered item, redrawn together. */
+    fun refreshPlayback(context: Context) {
+        refreshNowPlaying(context)
+        refreshTurntable(context)
     }
 
     /** Redraw every playlist widget, each under its own saved choice. */
@@ -582,8 +609,9 @@ object TubeWidgets {
         context: Context,
         action: TubeNowPlayingAction,
         request: Int,
+        target: Class<*> = MhTubeNowPlayingWidget::class.java,
     ): PendingIntent {
-        val intent = Intent(context, MhTubeNowPlayingWidget::class.java)
+        val intent = Intent(context, target)
             .setAction(ACTION_NOW_PLAYING_CONTROL)
             .putExtra(EXTRA_NOW_PLAYING_ACTION, action.id)
             .setData(Uri.parse("moviehouse://tube/now-playing/${action.id}"))
@@ -698,6 +726,146 @@ object TubeWidgets {
                     },
                 )
             }
+        }
+
+    /**
+     * The record itself, drawn here: black grooves, a coloured label
+     * with the title's first letter, and the spindle hole. No poster is
+     * fetched — the widget never touches the network — and nothing
+     * spins; [scalePermille] is the whole motion (full playing,
+     * smaller paused), drawn as clear margin around a smaller disc.
+     */
+    private fun turntableDisc(
+        initial: String,
+        colourIndex: Int,
+        scalePermille: Int,
+        empty: Boolean,
+    ): Bitmap {
+        val size = 360
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val centre = size / 2f
+        val radius = centre * scalePermille / 1000f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = if (empty) 0xFF2A2C31.toInt() else 0xFF111214.toInt()
+        canvas.drawCircle(centre, centre, radius, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = 0xFF2E3036.toInt()
+        var groove = radius * 0.94f
+        while (groove > radius * 0.46f) {
+            canvas.drawCircle(centre, centre, groove, paint)
+            groove -= radius * 0.075f
+        }
+        val labelColours = listOf(
+            0xFFE50914.toInt(), 0xFF3EA6FF.toInt(),
+            0xFF2FBF71.toInt(), 0xFFF5A623.toInt(),
+        )
+        paint.style = Paint.Style.FILL
+        paint.color = if (empty) {
+            0xFF3A3D44.toInt()
+        } else {
+            labelColours[colourIndex.mod(labelColours.size)]
+        }
+        canvas.drawCircle(centre, centre, radius * 0.42f, paint)
+        paint.color = 0xFFFFFFFF.toInt()
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = radius * 0.42f
+        paint.isFakeBoldText = true
+        val baseline = centre - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(initial, centre, baseline, paint)
+        paint.color = 0xFF111214.toInt()
+        canvas.drawCircle(centre, centre, radius * 0.07f, paint)
+        return bitmap
+    }
+
+    internal fun buildTurntable(context: Context): RemoteViews =
+        RemoteViews(context.packageName, R.layout.mh_tube_widget_turntable).apply {
+            setOnClickPendingIntent(
+                R.id.mh_tube_turn_header,
+                openApp(context, 220),
+            )
+            val refresh = Intent(context, MhTubeTurntableWidget::class.java)
+                .setAction(ACTION_REFRESH_TURNTABLE)
+            setOnClickPendingIntent(
+                R.id.mh_tube_turn_refresh,
+                PendingIntent.getBroadcast(context, 221, refresh, flags()),
+            )
+            // The registration lives in this process, as now playing: a
+            // widget process the phone started first holds no player,
+            // and the empty record is the honest answer there.
+            val state = runCatching {
+                val now = TubeBackgroundPlay.nowPlaying
+                val exo = TubeBackgroundPlay.player
+                if (now == null || exo == null) {
+                    null
+                } else {
+                    TubeWidgetRules.turntableState(
+                        videoId = now.videoId,
+                        title = now.title,
+                        channelName = now.channelName,
+                        isMusic = now.isMusic,
+                        isShort = now.isShort,
+                        wantsToPlay = exo.playWhenReady,
+                        ended = exo.playbackState == Player.STATE_ENDED,
+                        backgroundPlay = TubeSettingsStore.backgroundPlay,
+                    )
+                }
+            }.getOrNull()
+            if (state == null) {
+                setImageViewBitmap(
+                    R.id.mh_tube_turn_disc,
+                    turntableDisc("M", 0, 840, empty = true),
+                )
+                setOnClickPendingIntent(
+                    R.id.mh_tube_turn_disc,
+                    open(context, TubeWidgetDestination.MUSIC, 222),
+                )
+                setTextViewText(
+                    R.id.mh_tube_turn_title,
+                    context.getString(R.string.tube_widget_turn_empty),
+                )
+                setTextViewText(
+                    R.id.mh_tube_turn_sub,
+                    context.getString(R.string.tube_widget_turn_empty_sub),
+                )
+                setViewVisibility(R.id.mh_tube_turn_toggle, View.GONE)
+                return@apply
+            }
+            val now = state.nowPlaying
+            setImageViewBitmap(
+                R.id.mh_tube_turn_disc,
+                turntableDisc(
+                    state.labelInitial, state.labelColourIndex,
+                    state.discScalePermille, empty = false,
+                ),
+            )
+            setOnClickPendingIntent(R.id.mh_tube_turn_disc, openApp(context, 222))
+            setTextViewText(R.id.mh_tube_turn_title, now.title)
+            setTextViewText(
+                R.id.mh_tube_turn_sub,
+                listOf(now.kindLabel, now.channelName, now.stateLabel)
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+            )
+            setViewVisibility(R.id.mh_tube_turn_toggle, View.VISIBLE)
+            setImageViewResource(
+                R.id.mh_tube_turn_toggle,
+                if (now.showPause) R.drawable.ic_pip_pause else R.drawable.ic_pip_play,
+            )
+            // Starting sound needs the Background play switch, as now
+            // playing: without it, a play tap opens the app instead.
+            val resumeTap = now.canResume || now.showPause
+            setOnClickPendingIntent(
+                R.id.mh_tube_turn_toggle,
+                if (resumeTap) {
+                    control(
+                        context, TubeNowPlayingAction.TOGGLE, 223,
+                        MhTubeTurntableWidget::class.java,
+                    )
+                } else {
+                    openApp(context, 223)
+                },
+            )
         }
 
     private val playlistRowIds = listOf(
@@ -857,7 +1025,7 @@ object TubeWidgets {
                 }
             }
         }
-        refreshNowPlaying(context)
+        refreshPlayback(context)
     }
 
 }
@@ -982,6 +1150,30 @@ class MhTubePlaylistWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         for (id in ids) TubeWidgets.clearPlaylistChoice(context, id)
+    }
+}
+
+/**
+ * Turntable: the registered item as a record with one play/pause
+ * control. Its control tap lands here and is acted on by the same
+ * handler as now playing, switch re-read and all.
+ */
+class MhTubeTurntableWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildTurntable(context))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            TubeWidgets.ACTION_REFRESH_TURNTABLE ->
+                TubeWidgets.refreshTurntable(context)
+            TubeWidgets.ACTION_NOW_PLAYING_CONTROL ->
+                TubeWidgets.handleNowPlayingControl(
+                    context,
+                    intent.getStringExtra(TubeWidgets.EXTRA_NOW_PLAYING_ACTION),
+                )
+        }
     }
 }
 

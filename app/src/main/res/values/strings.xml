@@ -48,4 +48,10 @@
     <string name="tube_widget_playlist_description">One of your MH Tube playlists, chosen when you place the widget</string>
     <string name="tube_widget_playlist_title">MH Tube · Playlist</string>
     <string name="tube_widget_playlist_empty">No playlist to show. Tap to open your Library.</string>
+    <string name="tube_widget_turn_label">MH Tube turntable</string>
+    <string name="tube_widget_turn_description">The MH Tube song or video playing now, as a record you can pause and resume</string>
+    <string name="tube_widget_turn_title">MH Tube · Turntable</string>
+    <string name="tube_widget_turn_empty">Nothing on the turntable</string>
+    <string name="tube_widget_turn_empty_sub">Tap the record to open MH Tube Music</string>
+    <string name="tube_widget_turn_disc">Turntable record</string>
 </resources>

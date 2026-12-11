@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MH Tube turntable: the registered item as a record with one
+     play/pause control. The disc bitmap is drawn on the phone; no
+     poster is fetched and nothing spins. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/mh_widget_bg"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:id="@+id/mh_tube_turn_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:text="@string/tube_widget_turn_title"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/mh_tube_turn_refresh"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:contentDescription="@string/widget_refresh"
+            android:padding="2dp"
+            android:src="@drawable/mh_widget_refresh" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/mh_tube_turn_disc"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1"
+        android:adjustViewBounds="true"
+        android:contentDescription="@string/tube_widget_turn_disc"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/mh_tube_turn_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/mh_tube_turn_sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:textColor="#FF9A9CA3"
+        android:textSize="11sp" />
+
+    <ImageView
+        android:id="@+id/mh_tube_turn_toggle"
+        android:layout_width="72dp"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/mh_widget_play_bg"
+        android:contentDescription="@string/tube_widget_now_toggle"
+        android:padding="11dp"
+        android:src="@drawable/ic_pip_play"
+        android:visibility="gone" />
+</LinearLayout>

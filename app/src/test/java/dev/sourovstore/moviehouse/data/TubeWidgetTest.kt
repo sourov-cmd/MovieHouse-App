@@ -411,4 +411,55 @@ class TubeWidgetTest {
             ),
         )
     }
+
+    @Test
+    fun `turntable record is labelled from the title and sized by state`() {
+        val playing = TubeWidgetRules.turntableState(
+            videoId = "aaaaaaaaaaa", title = "  blue sky", channelName = "Artist",
+            isMusic = true, isShort = false, wantsToPlay = true, ended = false,
+            backgroundPlay = true,
+        )
+        assertEquals("B", playing?.labelInitial)
+        assertEquals(1000, playing?.discScalePermille)
+        assertEquals("Song", playing?.nowPlaying?.kindLabel)
+        assertEquals(true, playing?.nowPlaying?.showPause)
+        // The same item always wears the same label colour, in range.
+        val again = TubeWidgetRules.turntableState(
+            videoId = "aaaaaaaaaaa", title = "blue sky", channelName = "Artist",
+            isMusic = true, isShort = false, wantsToPlay = false, ended = false,
+            backgroundPlay = false,
+        )
+        assertEquals(playing?.labelColourIndex, again?.labelColourIndex)
+        assertTrue(again!!.labelColourIndex in 0..3)
+        // Paused stands smaller, and starting sound still needs the switch.
+        assertEquals(840, again.discScalePermille)
+        assertEquals(false, again.nowPlaying.canResume)
+    }
+
+    @Test
+    fun `turntable falls back for its letter and refuses a bad id`() {
+        // No letter or digit in the title: the channel's stands; none
+        // anywhere: "M", never an invented artwork.
+        val fromChannel = TubeWidgetRules.turntableState(
+            videoId = "bbbbbbbbbbb", title = "---", channelName = "zebra",
+            isMusic = false, isShort = false, wantsToPlay = true, ended = true,
+            backgroundPlay = true,
+        )
+        assertEquals("Z", fromChannel?.labelInitial)
+        assertEquals("Finished", fromChannel?.nowPlaying?.stateLabel)
+        assertEquals(840, fromChannel?.discScalePermille)
+        val bare = TubeWidgetRules.turntableState(
+            videoId = "ccccccccccc", title = "", channelName = "",
+            isMusic = false, isShort = false, wantsToPlay = false, ended = false,
+            backgroundPlay = true,
+        )
+        assertEquals("M", bare?.labelInitial)
+        assertNull(
+            TubeWidgetRules.turntableState(
+                videoId = "bad/id", title = "X", channelName = "Y",
+                isMusic = true, isShort = false, wantsToPlay = true,
+                ended = false, backgroundPlay = true,
+            ),
+        )
+    }
 }
