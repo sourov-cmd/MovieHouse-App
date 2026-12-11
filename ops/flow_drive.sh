@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Control test (owner, 2026-12-11): does Flow itself play video on this
+# same emulator network? If Flow plays and MH Tube does not, our play
+# path is at fault; if Flow also fails, the network is. Installs Flow's
+# official release APK (downloaded by the workflow), walks onboarding ->
+# Home -> first video -> fullscreen, screenshotting every stop. These
+# shots are also the Flow side of the side-by-side parity comparison.
+set -u
+PKG=io.github.aedev.flow
+mkdir -p shots
+
+shot() { adb exec-out screencap -p > "shots/$1.png" 2>/dev/null; echo "shot: $1"; }
+dump() { adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "shots/$1.xml" >/dev/null 2>&1; }
+
+tap_text() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1
+  local pt
+  pt=$(python3 - "$1" <<'PY'
+import re, sys
+try:
+    xml = open('/tmp/dump.xml', encoding='utf-8', errors='replace').read()
+except Exception:
+    sys.exit(1)
+want = sys.argv[1].lower()
+best = None
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    t = re.search(r'text="([^"]*)"', tag)
+    d = re.search(r'content-desc="([^"]*)"', tag)
+    label = ((t.group(1) if t else '') + ' ' + (d.group(1) if d else '')).strip()
+    if not want or want not in label.lower():
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not b:
+        continue
+    clickable = 'clickable="true"' in tag
+    exact = label.lower().strip() == want
+    rank = (0 if exact and clickable else 1 if clickable else 2 if exact else 3)
+    if best is None or rank < best[0]:
+        best = (rank, (int(b.group(1)) + int(b.group(3))) // 2, (int(b.group(2)) + int(b.group(4))) // 2)
+if best:
+    print(best[1], best[2])
+    sys.exit(0)
+sys.exit(1)
+PY
+) || return 1
+  echo "tap_text '$1' -> $pt"
+  adb shell input tap $pt
+  return 0
+}
+
+tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
+
+adb install -r flow.apk || { echo "FLOW INSTALL FAILED"; shot 00-install-failed; exit 0; }
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+sleep 8
+shot 01-flow-start; dump 01-flow-start
+
+# Onboarding: skip whatever steps appear (Skip / Get started / Continue /
+# Next / Done / Not now), a few rounds, screenshotting along the way.
+for i in 1 2 3 4 5 6; do
+  tap_text "Skip" || tap_text "Get started" || tap_text "Not now" || \
+  tap_text "Continue" || tap_text "Next" || tap_text "Done" || break
+  sleep 3
+  shot 02-flow-onboarding-$i; dump 02-flow-onboarding-$i
+done
+sleep 6
+shot 03-flow-home; dump 03-flow-home
+
+# Open the first video (upper-middle of the feed).
+tap_xy 540 700
+sleep 10
+shot 04-flow-watch; dump 04-flow-watch
+tap_xy 540 350
+sleep 1
+shot 05-flow-small-controls; dump 05-flow-small-controls
+
+# Fullscreen if the button is there.
+tap_text "Fullscreen" || tap_xy 980 560
+sleep 3
+tap_xy 1200 540
+sleep 1
+shot 06-flow-fullscreen-controls; dump 06-flow-fullscreen-controls
+sleep 6
+shot 07-flow-fullscreen-clean; dump 07-flow-fullscreen-clean
+adb shell input keyevent 4
+sleep 2
+shot 08-flow-after-fullscreen; dump 08-flow-after-fullscreen
+echo "flow drive done"

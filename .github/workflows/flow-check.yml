@@ -1,0 +1,60 @@
+name: Flow control check (screenshots)
+
+# Manual-only control test (owner, 2026-12-11): run Flow itself on the
+# same emulator network and see whether ITS video plays. Publishes
+# screenshots to the ci-flow-shots branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Flow official release APK
+        run: |
+          curl -fL -o flow.apk "https://github.com/Flow-Tube/Flow/releases/download/v3.0.5/flow.apk"
+          ls -lh flow.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Walk Flow on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash ops/flow_drive.sh
+
+      - name: Publish screenshots to the ci-flow-shots branch
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -d shots ] || { echo "no screenshots"; exit 0; }
+          out=$(mktemp -d)
+          cp -r shots "$out/flow"
+          cd "$out"
+          git init -q
+          git checkout -qb ci-flow-shots
+          git config user.email "ci@moviehouse.local"
+          git config user.name "MovieHouse CI"
+          echo "flow run ${GITHUB_RUN_ID} on ${GITHUB_SHA} (${GITHUB_REF_NAME})" > RUN.txt
+          git add -A
+          git commit -qm "flow screenshots ${GITHUB_RUN_ID} on ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-flow-shots
+          echo "pushed to branch ci-flow-shots"
