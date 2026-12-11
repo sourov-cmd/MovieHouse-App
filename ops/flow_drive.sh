@@ -59,7 +59,7 @@ shot 01-flow-start; dump 01-flow-start
 
 # Onboarding: skip whatever steps appear (Skip / Get started / Continue /
 # Next / Done / Not now), a few rounds, screenshotting along the way.
-for i in 1 2 3 4 5 6; do
+for i in 1 2 3 4 5 6 7 8 9 10; do
   tap_text "Skip" || tap_text "Get started" || tap_text "Not now" || \
   tap_text "Continue" || tap_text "Next" || tap_text "Done" || tap_text "Start watching" || break
   sleep 3
@@ -90,10 +90,8 @@ shot 08-flow-after-fullscreen; dump 08-flow-after-fullscreen
 echo "flow drive done"
 
 # --- Full option tour (owner, 2026-12-11): every tab + settings pages ---
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-sleep 5
-tap_text "Start watching" || true
-sleep 8
+for i in 1 2 3 4 5; do tap_text "Skip" || tap_text "Start watching" || tap_text "Continue" || break; sleep 3; done
+sleep 6
 shot 10-flow-home; dump 10-flow-home
 tap_xy 540 700
 sleep 10

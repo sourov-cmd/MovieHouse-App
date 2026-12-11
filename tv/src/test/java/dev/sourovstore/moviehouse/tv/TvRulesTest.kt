@@ -323,4 +323,32 @@ class TvRulesTest {
         assertTrue(settings.contains("fun adultOnHome(): Boolean = !familyModeEffective"))
         assertTrue(settings.contains("familyModeEffective && (adult || mature || unrated)"))
     }
+
+    @Test fun tvProfilesCanBeCreatedEditedAndDeletedUnderThePhoneRules() {
+        // TV profile manage (2026-12-11): create/rename/recolour/delete and
+        // PIN changes on the shared store, under the phone's rules.
+        val pane = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/TvProfiles.kt").readText()
+        // Creation is offered only under the same five-custom limit, and a
+        // refused creation is said plainly instead of closing silently.
+        assertTrue(pane.contains("if (ProfileStore.canCreateCustom())"))
+        assertTrue(pane.contains("ProfileStore.createCustom(name, colour, \"person\") == null"))
+        // Editing goes through the store's update; only a deletable
+        // (custom) profile is ever offered Delete, and deleting wipes its
+        // scoped list and history on this TV.
+        assertTrue(pane.contains("ProfileStore.update(profile.id, name, colour, null)"))
+        assertTrue(pane.contains("onDelete = if (profile.deletable)"))
+        assertTrue(pane.contains("val deleted = ProfileStore.delete(profile.id)"))
+        // PIN changes prove the account password first (Netflix's rule):
+        // both the set-PIN route and clearing a PIN sit behind the gate,
+        // and the gate checks the password with the account itself.
+        assertTrue(pane.indexOf("passwordGate = {") in 0 until pane.indexOf("setPinFor = profile"))
+        assertTrue(pane.indexOf("passwordGate = {") in 0 until pane.indexOf("ProfileStore.clearPin(profile.id)"))
+        assertTrue(pane.contains("Account.passwordLogin(mail, password)"))
+        assertTrue(pane.contains("ProfileStore.setPin(profile.id, pin)"))
+        // Private keeps one PIN route: an unactivated Private profile is
+        // not offered the editor's set-PIN (activation sets its first PIN),
+        // and its PIN can never be removed from the editor.
+        assertTrue(pane.contains("profile.kind == ProfileKind.PRIVATE && !ProfileStore.privateActivated"))
+        assertTrue(pane.contains("profile.locked && profile.kind != ProfileKind.PRIVATE"))
+    }
 }
