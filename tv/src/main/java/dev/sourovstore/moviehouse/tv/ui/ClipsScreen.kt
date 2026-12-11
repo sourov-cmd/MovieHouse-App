@@ -181,7 +181,7 @@ fun ClipsScreen(onOpen: (Card) -> Unit, seed: List<Card>? = null, seedAt: Int = 
     }
 
     var retries by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Settings.familyMode, retries) {
+    LaunchedEffect(Settings.familyModeEffective, retries) {
         if (feed.isEmpty()) {
             working = true
             fill(6)

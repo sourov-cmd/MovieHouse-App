@@ -929,7 +929,7 @@ object Settings {
         )
     }
 
-    fun blocked(adult: Boolean) = familyMode && adult
+    fun blocked(adult: Boolean) = familyModeEffective && adult
 
     /**
      * May an 18+ row be drawn on the home page? All three locks, in order.
@@ -937,7 +937,7 @@ object Settings {
      * Read by the home page and by nothing else. Deliberately a single function so the
      * rule cannot drift apart between two screens.
      */
-    fun adultOnHome(): Boolean = !familyMode && adultConsent && adultAgeConfirmed
+    fun adultOnHome(): Boolean = !familyModeEffective && adultConsent && adultAgeConfirmed
 
     /**
      * What Family Mode hides. Adult titles, obviously — and MovieBox titles nobody has
@@ -947,7 +947,7 @@ object Settings {
      * only thing that hides a title.
      */
     fun hidden(adult: Boolean, mature: Boolean, unrated: Boolean) =
-        familyMode && (adult || mature || unrated)
+        familyModeEffective && (adult || mature || unrated)
 
     // The same list the gateway uses, so a title can never be adult on one side and not on
     // the other. Regional forms included: R18 and M18 (Singapore), MA15+ and R18+

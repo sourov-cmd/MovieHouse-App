@@ -19,6 +19,7 @@ import dev.sourovstore.moviehouse.data.ClipTaste
 import dev.sourovstore.moviehouse.data.Connectivity
 import dev.sourovstore.moviehouse.data.MovieBoxClient
 import dev.sourovstore.moviehouse.data.MyList
+import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.Settings
 
 /**
@@ -41,6 +42,10 @@ class TvApp : Application(), SingletonImageLoader.Factory {
         AppIdentity.init("tv", BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
         val mem = MemoryProfile.init(this)
         Log.i("MHTV", "memory " + mem.describe())
+        // Profiles first (owner, 2026-12-10; TV parity 2026-12-11): which
+        // profile is active decides the data scope Settings loads under.
+        // Main is the default, so a TV that never switches runs as released.
+        ProfileStore.init(this)
         Settings.init(this)
         MovieBoxClient.init(this)
         ClipTaste.init(this)

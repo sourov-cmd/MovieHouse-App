@@ -51,6 +51,9 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.sourovstore.moviehouse.account.Account
 import dev.sourovstore.moviehouse.data.AppIdentity
+import dev.sourovstore.moviehouse.data.HistorySync
+import dev.sourovstore.moviehouse.data.MyList
+import dev.sourovstore.moviehouse.data.ProfileKind
 import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.tv.BuildConfig
 import dev.sourovstore.moviehouse.tv.MemoryProfile
@@ -60,6 +63,8 @@ import kotlinx.coroutines.launch
 
 private enum class Pane(val label: String, val icon: ImageVector) {
     ACCOUNT("Account", TvIcons.Person),
+    /** Who is watching (owner, 2026-12-10; TV parity): TvProfiles.kt. */
+    PROFILES("Profiles", TvIcons.Person),
     PLAYBACK("Playback", TvIcons.Play),
     SUBTITLES("Subtitles", TvIcons.Captions),
     PARENTAL("Parental controls", TvIcons.Lock),
@@ -123,7 +128,16 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
-            LazyColumn(
+            // Profiles renders its own list (its PIN pad is a full-screen overlay,
+            // which cannot live inside a lazy item).
+            if (pane == Pane.PROFILES) TvProfilesPane(onEntered = { profile ->
+                // Back on Main: bring the account list/history over at once, like
+                // sign-in does. Other profiles are local; the core sync refuses them.
+                if (profile.kind == ProfileKind.MAIN) scope.launch {
+                    runCatching { HistorySync.sync() }
+                    runCatching { MyList.sync() }
+                }
+            }) else LazyColumn(
                 Modifier.fillMaxSize().focusRestorer().focusGroup(),
                 contentPadding = PaddingValues(start = 44.dp, top = 44.dp, end = 56.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -209,6 +223,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onWhatsNew: () -> Unit) {
                             }
                         }
                     }
+                    Pane.PROFILES -> Unit // rendered above, outside the lazy list
                     Pane.SCREENS -> item(key = "screens") { ScreensPane() }
                     Pane.LEGAL -> item(key = "legal") { LegalPane(onRead = { reader = it }) }
                     Pane.ABOUT -> item(key = "about") { AboutPane(onWhatsNew) }

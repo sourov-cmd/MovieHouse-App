@@ -300,4 +300,27 @@ class TvRulesTest {
         val dup = listOf("spider-man brand new day", "Spider-Man: Brand New Day", "Spider", "spider man", "Spider-Man")
         assertEquals(listOf("Spider-Man: Brand New Day", "Spider-Man"), k.suggestionsFor(dup, "spider", adultOk = false))
     }
+
+    @Test fun tvProfilesUseTheSharedStoreAndKidsHidesAdult() {
+        // TV parity (2026-12-11): the profile store starts before Settings,
+        // so the active profile decides the data scope from the first frame;
+        // Main is the default, so a TV that never switches runs as released.
+        val app = File("src/main/java/dev/sourovstore/moviehouse/tv/TvApp.kt").readText()
+        assertTrue(app.indexOf("ProfileStore.init(this)") in 0 until app.indexOf("Settings.init(this)"))
+        val pane = File("src/main/java/dev/sourovstore/moviehouse/tv/ui/TvProfiles.kt").readText()
+        // The phone's entry rules, on the shared store: PIN before a locked
+        // or Private profile, Private activation, Guest wiping on exit.
+        assertTrue(pane.contains("ProfileStore.needsPin(profile)"))
+        assertTrue(pane.contains("ProfileStore.verifyPin(profile.id, pin)"))
+        assertTrue(pane.contains("ProfileStore.activatePrivate(pin)"))
+        assertTrue(pane.contains("MyList.wipeProfile(scope)"))
+        assertTrue(pane.contains("Settings.wipeProfileHistory(scope)"))
+        assertTrue(pane.contains("Settings.loadProfilePrefs()"))
+        // Kids forces Family Mode on in the rules the catalogue obeys, not
+        // only in the phone's screens.
+        val settings = File("../core/src/main/java/dev/sourovstore/moviehouse/data/Settings.kt").readText()
+        assertTrue(settings.contains("fun blocked(adult: Boolean) = familyModeEffective && adult"))
+        assertTrue(settings.contains("fun adultOnHome(): Boolean = !familyModeEffective"))
+        assertTrue(settings.contains("familyModeEffective && (adult || mature || unrated)"))
+    }
 }

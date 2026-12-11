@@ -153,7 +153,7 @@ fun BrowseScreen(
         return
     }
     LaunchedEffect(tab.id) { HomeStore.loadTab(tab) }
-    LaunchedEffect(Settings.familyMode) { HomeStore.familyModeIs(Settings.familyMode) }
+    LaunchedEffect(Settings.familyModeEffective) { HomeStore.familyModeIs(Settings.familyModeEffective) }
 
     val shelves = HomeStore.shelves[tab.id]
     val resume = remember(tab.id) { if (home) HomeStore.continueWatching() else emptyList() }
