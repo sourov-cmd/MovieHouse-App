@@ -23,4 +23,8 @@
     <string name="tube_widget_recent_title">MH Tube · Continue watching</string>
     <string name="tube_widget_recent_empty">Nothing watched yet. Tap to open MH Tube.</string>
     <string name="tube_widget_recognize_sub">Tap to listen</string>
+    <string name="tube_widget_week_label">MH Tube your week</string>
+    <string name="tube_widget_week_description">Your MH Tube watch time over the last seven days</string>
+    <string name="tube_widget_week_title">MH Tube · Your week</string>
+    <string name="tube_widget_week_empty">No watch time in the last 7 days yet. Tap to open MH Tube.</string>
 </resources>

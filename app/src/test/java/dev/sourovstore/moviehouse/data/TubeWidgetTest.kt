@@ -3,6 +3,7 @@ package dev.sourovstore.moviehouse.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Calendar
 
 /**
  * The MH Tube widgets' pure rules, checked directly — a widget tap is an
@@ -83,5 +84,70 @@ class TubeWidgetTest {
             emptyList<TubeHistoryEntry>(),
             TubeWidgetRules.recentRows(listOf(entry("aaaaaaaaaaa", 1)), max = 0),
         )
+    }
+
+    private fun session(
+        id: String,
+        channel: String,
+        seconds: Long,
+        at: Long,
+        isSong: Boolean = false,
+    ) = TubeWatchSession(
+        videoId = id,
+        title = "Video $id",
+        channelName = channel,
+        thumbnailUrl = null,
+        secondsWatched = seconds,
+        startedAt = at,
+        isSong = isSong,
+    )
+
+    @Test
+    fun `your week folds the last seven calendar days and its bars sum to its total`() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 11, 23, 7, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        fun daysAgo(days: Int, hour: Int): Long = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, -days)
+            set(Calendar.HOUR_OF_DAY, hour)
+        }.timeInMillis
+        val week = TubeWidgetRules.weekSummary(
+            listOf(
+                session("aaaaaaaaaaa", "Channel A", 3600, daysAgo(0, 20)),
+                session("bbbbbbbbbbb", "Channel B", 600, daysAgo(0, 21), isSong = true),
+                session("ccccccccccc", "Channel A", 1800, daysAgo(6, 9)),
+                // The eighth calendar day: the Recap screen's rolling period
+                // still holds its evening, the widget's seven days do not.
+                session("ddddddddddd", "Channel A", 9999, daysAgo(7, 23)),
+                // A clock moved backwards: not counted until it has happened.
+                session("eeeeeeeeeee", "Channel A", 500, now + 60 * 60 * 1000),
+            ),
+            now,
+        )
+        assertEquals(6000L, week.totalSeconds)
+        assertEquals(5400L, week.videoSeconds)
+        assertEquals(600L, week.songSeconds)
+        assertEquals(3, week.sessions)
+        assertEquals("Channel A", week.topChannelName)
+        assertEquals(5400L, week.topChannelSeconds)
+        assertEquals(7, week.days.size)
+        assertEquals(1800L, week.days[0].seconds)
+        assertEquals(4200L, week.days[6].seconds)
+        assertEquals(week.totalSeconds, week.days.sumOf { it.seconds })
+        assertEquals(1f, week.days[6].fraction)
+        assertEquals(1800f / 4200f, week.days[0].fraction)
+    }
+
+    @Test
+    fun `your week of an empty ledger is seven quiet days`() {
+        val week = TubeWidgetRules.weekSummary(emptyList(), 1_700_000_000_000L)
+        assertEquals(0L, week.totalSeconds)
+        assertEquals(0, week.sessions)
+        assertNull(week.topChannelName)
+        assertEquals(7, week.days.size)
+        assertEquals(0L, week.days.sumOf { it.seconds })
+        assertEquals(0f, week.days.maxOf { it.fraction })
     }
 }

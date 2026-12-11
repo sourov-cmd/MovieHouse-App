@@ -5,15 +5,16 @@ package dev.sourovstore.moviehouse.data
  * =============================================================================
  * Flow ships nine home-screen widgets (now playing, turntable, quick
  * actions, recognize, continue watching, on repeat, playlist, your week,
- * downloads — measured from their tree). MH Tube's first set is the three
+ * downloads — measured from their tree). MH Tube's set so far is the ones
  * that need no playing session and no configuration screen: quick actions,
- * continue watching (the local history) and recognize. The rest land with
- * their own pieces; nothing here pretends at them.
+ * continue watching (the local history), recognize, and your week (the
+ * local watch-time ledger). The rest land with their own pieces; nothing
+ * here pretends at them.
  *
  * This file is only the decisions, kept pure so they are tested without a
  * launcher: which destination a widget tap asked for, whether a video id
- * carried by a tap is one we follow, and which history rows the continue
- * widget shows. The drawing lives in the app module's widget package, in
+ * carried by a tap is one we follow, which history rows the continue
+ * widget shows, and how the your-week widget folds the watch-time ledger. The drawing lives in the app module's widget package, in
  * the same RemoteViews shape as the MovieHouse widget — no new widget
  * library, and the widget never touches the network.
  *
@@ -30,6 +31,7 @@ enum class TubeWidgetDestination(val id: String) {
     SUBSCRIPTIONS("tube_subscriptions"),
     LIBRARY("tube_library"),
     RECOGNIZE("tube_recognize"),
+    RECAP("tube_recap"),
 }
 
 object TubeWidgetRules {
@@ -64,4 +66,72 @@ object TubeWidgetRules {
             .filter { videoIdFor(it.videoId) != null }
             .distinctBy { it.videoId }
             .take(max.coerceAtLeast(0))
+
+    /**
+     * The your-week widget's fold of the watch-time ledger: the last seven
+     * calendar days, today included, oldest first. The totals are folded
+     * from exactly those days, so the seven day bars always add up to the
+     * total the widget prints — the Recap screen's rolling seven-day
+     * period can differ by the part of the eighth day it still holds, and
+     * a widget whose bars did not sum to its headline would be lying.
+     * A session dated after [now] (a clock moved backwards) is not counted:
+     * it has not happened yet on this phone's clock.
+     */
+    fun weekSummary(
+        sessions: List<TubeWatchSession>,
+        now: Long = System.currentTimeMillis(),
+    ): TubeWeekWidgetSummary {
+        val today = TubeWatchStats.dayStart(now)
+        val dayStarts = (6 downTo 0).map { back ->
+            java.util.Calendar.getInstance().apply {
+                timeInMillis = today
+                add(java.util.Calendar.DAY_OF_YEAR, -back)
+            }.timeInMillis
+        }
+        val inWeek = sessions.filter {
+            it.startedAt <= now && TubeWatchStats.dayStart(it.startedAt) in dayStarts
+        }
+        val byDay = inWeek.groupBy { TubeWatchStats.dayStart(it.startedAt) }
+            .mapValues { (_, rows) -> rows.sumOf { it.secondsWatched } }
+        val busiest = byDay.values.maxOrNull() ?: 0L
+        val topChannel = inWeek
+            .groupBy { it.channelName.ifBlank { "Unknown channel" } }
+            .mapValues { (_, rows) -> rows.sumOf { it.secondsWatched } }
+            .maxByOrNull { it.value }
+        return TubeWeekWidgetSummary(
+            totalSeconds = inWeek.sumOf { it.secondsWatched },
+            videoSeconds = inWeek.filterNot { it.isSong }.sumOf { it.secondsWatched },
+            songSeconds = inWeek.filter { it.isSong }.sumOf { it.secondsWatched },
+            sessions = inWeek.size,
+            topChannelName = topChannel?.key,
+            topChannelSeconds = topChannel?.value ?: 0L,
+            days = dayStarts.map { start ->
+                val seconds = byDay[start] ?: 0L
+                TubeWeekWidgetDay(
+                    dayStart = start,
+                    seconds = seconds,
+                    fraction = if (busiest > 0) seconds.toFloat() / busiest else 0f,
+                )
+            },
+        )
+    }
 }
+
+/** One day of the your-week widget: its local midnight, its seconds, its bar height. */
+data class TubeWeekWidgetDay(
+    val dayStart: Long,
+    val seconds: Long,
+    /** This day against the week's busiest day, 0f..1f — the bar the widget draws. */
+    val fraction: Float,
+)
+
+/** The your-week widget's numbers: seven calendar days folded from the ledger. */
+data class TubeWeekWidgetSummary(
+    val totalSeconds: Long,
+    val videoSeconds: Long,
+    val songSeconds: Long,
+    val sessions: Int,
+    val topChannelName: String?,
+    val topChannelSeconds: Long,
+    val days: List<TubeWeekWidgetDay>,
+)

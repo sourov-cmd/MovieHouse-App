@@ -917,6 +917,9 @@ class MainActivity : FragmentActivity() {
                             if (want.dest == TubeWidgetDestination.RECOGNIZE) {
                                 replace(Screen.MhTubeShell)
                                 push(Screen.MhTubeRecognition)
+                            } else if (want.dest == TubeWidgetDestination.RECAP) {
+                                replace(Screen.MhTubeShell)
+                                push(Screen.MhTubeRecap)
                             } else {
                                 TubeWidgetNav.shellRequest = want.dest
                                 if (top != Screen.MhTubeShell) replace(Screen.MhTubeShell)
@@ -949,6 +952,13 @@ class MainActivity : FragmentActivity() {
                 // never on a timer (see widget/MhTubeWidgets).
                 LaunchedEffect(TubeHistoryStore.history) {
                     TubeWidgets.refreshRecent(this@MainActivity)
+                }
+
+                // The your-week widget redraws when a session lands in the
+                // watch-time ledger, never on a timer of ours (the launcher
+                // rolls its days over hourly — see widget/MhTubeWidgets).
+                LaunchedEffect(TubeWatchStatsStore.sessions) {
+                    TubeWidgets.refreshWeek(this@MainActivity)
                 }
 
                 LaunchedEffect(WidgetNav.title, stack.last()) {

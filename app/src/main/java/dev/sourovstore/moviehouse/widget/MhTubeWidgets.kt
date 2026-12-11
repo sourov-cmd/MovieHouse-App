@@ -16,13 +16,15 @@ import androidx.compose.runtime.setValue
 import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.R
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
+import dev.sourovstore.moviehouse.data.TubeWatchStats
+import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.data.TubeWidgetRules
 
 /**
  * MH TUBE ON THE HOME SCREEN (night queue 1 — widgets, first set)
  * =============================================================================
- * Flow ships nine widgets; MH Tube's first set is the three that need no
+ * Flow ships nine widgets; MH Tube's set so far is the ones that need no
  * playing session and no configuration screen, drawn in the MovieHouse
  * widget's own RemoteViews shape (our dark grey, the Tube blue, English
  * labels, no emojis) rather than a new widget library:
@@ -32,10 +34,13 @@ import dev.sourovstore.moviehouse.data.TubeWidgetRules
  *    rows, a tap opens that video. No posters: the widget never touches
  *    the network, and the history's poster is a URL, not a file.
  *  - [MhTubeRecognizeWidget] — one tap into the recognize screen.
+ *  - [MhTubeWeekWidget] — your week: the last seven calendar days folded
+ *    from the local watch-time ledger (total, video/music split, top
+ *    channel, one bar per day), a tap opens the Recap screen.
  *
  * Now playing / turntable (a playing session to control), playlist (a
- * configuration screen), on repeat, your week and downloads are Flow's
- * other widgets and land with their own pieces — not faked here.
+ * configuration screen), on repeat and downloads are Flow's other
+ * widgets and land with their own pieces — not faked here.
  *
  * A tap carries only a destination id (or a video id + title hint) into
  * MainActivity, where [TubeWidgetRules] decides whether it is followed;
@@ -49,6 +54,8 @@ object TubeWidgets {
     const val EXTRA_TUBE_TITLE = "mh_tube_title"
     internal const val ACTION_REFRESH_RECENT =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_REFRESH"
+    internal const val ACTION_REFRESH_WEEK =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_WEEK_REFRESH"
 
     /** Redraw every continue-watching widget already on a home screen. */
     fun refreshRecent(context: Context) {
@@ -58,6 +65,17 @@ object TubeWidgets {
                 ComponentName(context, MhTubeRecentWidget::class.java),
             )
             for (id in ids) manager.updateAppWidget(id, buildRecent(context))
+        }
+    }
+
+    /** Redraw every your-week widget already on a home screen. */
+    fun refreshWeek(context: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MhTubeWeekWidget::class.java),
+            )
+            for (id in ids) manager.updateAppWidget(id, buildWeek(context))
         }
     }
 
@@ -173,6 +191,90 @@ object TubeWidgets {
                 open(context, TubeWidgetDestination.RECOGNIZE, 130),
             )
         }
+    private val weekDayIds = listOf(
+        R.id.mh_tube_week_day_0, R.id.mh_tube_week_day_1, R.id.mh_tube_week_day_2,
+        R.id.mh_tube_week_day_3, R.id.mh_tube_week_day_4, R.id.mh_tube_week_day_5,
+        R.id.mh_tube_week_day_6,
+    )
+    private val weekBarIds = listOf(
+        R.id.mh_tube_week_bar_0, R.id.mh_tube_week_bar_1, R.id.mh_tube_week_bar_2,
+        R.id.mh_tube_week_bar_3, R.id.mh_tube_week_bar_4, R.id.mh_tube_week_bar_5,
+        R.id.mh_tube_week_bar_6,
+    )
+    private val weekTimeIds = listOf(
+        R.id.mh_tube_week_time_0, R.id.mh_tube_week_time_1, R.id.mh_tube_week_time_2,
+        R.id.mh_tube_week_time_3, R.id.mh_tube_week_time_4, R.id.mh_tube_week_time_5,
+        R.id.mh_tube_week_time_6,
+    )
+
+    /** A day column's time, short enough for its column: "0m", "<1m", "42m", "1h 5m". */
+    private fun weekDayTime(seconds: Long): String = when {
+        seconds <= 0 -> "0m"
+        seconds < 60 -> "<1m"
+        else -> TubeWatchStats.formatWatchTime(seconds)
+    }
+
+    internal fun buildWeek(context: Context): RemoteViews =
+        RemoteViews(context.packageName, R.layout.mh_tube_widget_week).apply {
+            setOnClickPendingIntent(
+                R.id.mh_tube_week_root,
+                open(context, TubeWidgetDestination.RECAP, 140),
+            )
+            val refresh = Intent(context, MhTubeWeekWidget::class.java)
+                .setAction(ACTION_REFRESH_WEEK)
+            setOnClickPendingIntent(
+                R.id.mh_tube_week_refresh,
+                PendingIntent.getBroadcast(context, 141, refresh, flags()),
+            )
+            // The store reads its own preferences; the widget process may be
+            // the first thing of ours the phone started.
+            val week = runCatching {
+                TubeWatchStatsStore.init(context)
+                TubeWidgetRules.weekSummary(TubeWatchStatsStore.sessions)
+            }.getOrNull()
+            val empty = week == null || week.sessions == 0
+            setViewVisibility(
+                R.id.mh_tube_week_empty,
+                if (empty) View.VISIBLE else View.GONE,
+            )
+            setViewVisibility(
+                R.id.mh_tube_week_body,
+                if (empty) View.GONE else View.VISIBLE,
+            )
+            if (week == null || empty) return@apply
+            setTextViewText(
+                R.id.mh_tube_week_total,
+                TubeWatchStats.formatWatchTime(week.totalSeconds),
+            )
+            val sessionWord = if (week.sessions == 1) "session" else "sessions"
+            setTextViewText(
+                R.id.mh_tube_week_split,
+                "Video ${TubeWatchStats.formatWatchTime(week.videoSeconds)}" +
+                    " · Music ${TubeWatchStats.formatWatchTime(week.songSeconds)}" +
+                    " · ${week.sessions} $sessionWord",
+            )
+            setViewVisibility(
+                R.id.mh_tube_week_top,
+                if (week.topChannelName == null) View.GONE else View.VISIBLE,
+            )
+            if (week.topChannelName != null) {
+                setTextViewText(
+                    R.id.mh_tube_week_top,
+                    "Top: ${week.topChannelName} · " +
+                        TubeWatchStats.formatWatchTime(week.topChannelSeconds),
+                )
+            }
+            val dayNames = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+            for (i in week.days.indices) {
+                val day = week.days[i]
+                val weekday = java.util.Calendar.getInstance().apply {
+                    timeInMillis = day.dayStart
+                }.get(java.util.Calendar.DAY_OF_WEEK)
+                setTextViewText(weekDayIds[i], dayNames[weekday - 1])
+                setProgressBar(weekBarIds[i], 100, (day.fraction * 100).toInt(), false)
+                setTextViewText(weekTimeIds[i], weekDayTime(day.seconds))
+            }
+        }
 }
 
 /** Quick actions: Search, Shorts, Music, Library in one row. */
@@ -200,6 +302,20 @@ class MhTubeRecentWidget : AppWidgetProvider() {
 class MhTubeRecognizeWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildRecognize(context))
+    }
+}
+
+/** Your week: the last seven calendar days from the watch-time ledger. */
+class MhTubeWeekWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildWeek(context))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == TubeWidgets.ACTION_REFRESH_WEEK) {
+            TubeWidgets.refreshWeek(context)
+        }
     }
 }
 
