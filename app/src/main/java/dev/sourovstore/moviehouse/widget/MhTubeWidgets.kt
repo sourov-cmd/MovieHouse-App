@@ -50,10 +50,14 @@ import dev.sourovstore.moviehouse.download.sizeText
  *    state line), a row tap opens that video — the watch page plays the
  *    saved copy — and the header opens the Library tab, where the shelf
  *    itself stands. No posters, like continue watching.
+ *  - [MhTubeRepeatWidget] — on repeat: the videos and songs the local
+ *    watch-time ledger holds at least twice, most played first, a row
+ *    tap opens that video and the header opens the Recap screen, where
+ *    the ranked lists stand. Nothing played once is padded in.
  *
- * Now playing / turntable (a playing session to control), playlist (a
- * configuration screen) and on repeat are Flow's other widgets and land
- * with their own pieces — not faked here.
+ * Now playing / turntable (a playing session to control) and playlist (a
+ * configuration screen) are Flow's other widgets and land with their own
+ * pieces — not faked here.
  *
  * A tap carries only a destination id (or a video id + title hint) into
  * MainActivity, where [TubeWidgetRules] decides whether it is followed;
@@ -71,6 +75,8 @@ object TubeWidgets {
         "dev.sourovstore.moviehouse.TUBE_WIDGET_WEEK_REFRESH"
     internal const val ACTION_REFRESH_DOWNLOADS =
         "dev.sourovstore.moviehouse.TUBE_WIDGET_DOWNLOADS_REFRESH"
+    internal const val ACTION_REFRESH_REPEAT =
+        "dev.sourovstore.moviehouse.TUBE_WIDGET_REPEAT_REFRESH"
 
     /** Redraw every continue-watching widget already on a home screen. */
     fun refreshRecent(context: Context) {
@@ -102,6 +108,17 @@ object TubeWidgets {
                 ComponentName(context, MhTubeDownloadsWidget::class.java),
             )
             for (id in ids) manager.updateAppWidget(id, buildDownloads(context))
+        }
+    }
+
+    /** Redraw every on-repeat widget already on a home screen. */
+    fun refreshRepeat(context: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MhTubeRepeatWidget::class.java),
+            )
+            for (id in ids) manager.updateAppWidget(id, buildRepeat(context))
         }
     }
 
@@ -396,6 +413,79 @@ object TubeWidgets {
             }
         }
 
+    private val repeatRowIds = listOf(
+        R.id.mh_tube_repeat_row_0, R.id.mh_tube_repeat_row_1,
+        R.id.mh_tube_repeat_row_2,
+    )
+    private val repeatTitleIds = listOf(
+        R.id.mh_tube_repeat_title_0, R.id.mh_tube_repeat_title_1,
+        R.id.mh_tube_repeat_title_2,
+    )
+    private val repeatStateIds = listOf(
+        R.id.mh_tube_repeat_state_0, R.id.mh_tube_repeat_state_1,
+        R.id.mh_tube_repeat_state_2,
+    )
+
+    internal fun buildRepeat(context: Context): RemoteViews =
+        RemoteViews(context.packageName, R.layout.mh_tube_widget_repeat).apply {
+            setOnClickPendingIntent(
+                R.id.mh_tube_repeat_header,
+                open(context, TubeWidgetDestination.RECAP, 170),
+            )
+            val refresh = Intent(context, MhTubeRepeatWidget::class.java)
+                .setAction(ACTION_REFRESH_REPEAT)
+            setOnClickPendingIntent(
+                R.id.mh_tube_repeat_refresh,
+                PendingIntent.getBroadcast(context, 171, refresh, flags()),
+            )
+            // The store reads its own preferences; the widget process may be
+            // the first thing of ours the phone started.
+            val rows = runCatching {
+                TubeWatchStatsStore.init(context)
+                TubeWidgetRules.onRepeatRows(TubeWatchStatsStore.sessions)
+            }.getOrDefault(emptyList())
+            setViewVisibility(
+                R.id.mh_tube_repeat_empty,
+                if (rows.isEmpty()) View.VISIBLE else View.GONE,
+            )
+            setOnClickPendingIntent(
+                R.id.mh_tube_repeat_empty,
+                open(context, TubeWidgetDestination.HOME, 172),
+            )
+            setViewVisibility(
+                R.id.mh_tube_repeat_summary,
+                if (rows.isEmpty()) View.GONE else View.VISIBLE,
+            )
+            if (rows.isNotEmpty()) {
+                setTextViewText(
+                    R.id.mh_tube_repeat_summary,
+                    "Played at least twice · most played first",
+                )
+            }
+            for (i in repeatRowIds.indices) {
+                val row = rows.getOrNull(i)
+                if (row == null) {
+                    setViewVisibility(repeatRowIds[i], View.GONE)
+                    continue
+                }
+                setViewVisibility(repeatRowIds[i], View.VISIBLE)
+                setTextViewText(repeatTitleIds[i], row.title)
+                setTextViewText(
+                    repeatStateIds[i],
+                    listOf(
+                        if (row.isSong) "Song" else "Video",
+                        row.channelName,
+                        "played ${row.plays} times",
+                        TubeWatchStats.formatWatchTime(row.secondsWatched),
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                )
+                setOnClickPendingIntent(
+                    repeatRowIds[i],
+                    openVideo(context, row.videoId, row.title, 180 + i),
+                )
+            }
+        }
+
 }
 
 /** Quick actions: Search, Shorts, Music, Library in one row. */
@@ -458,6 +548,20 @@ class MhTubeDownloadsWidget : AppWidgetProvider() {
 sealed interface TubeWidgetRequest {
     data class Destination(val dest: TubeWidgetDestination) : TubeWidgetRequest
     data class Video(val videoId: String, val title: String) : TubeWidgetRequest
+}
+
+/** On repeat: the videos and songs played at least twice, most played first. */
+class MhTubeRepeatWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) manager.updateAppWidget(id, TubeWidgets.buildRepeat(context))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == TubeWidgets.ACTION_REFRESH_REPEAT) {
+            TubeWidgets.refreshRepeat(context)
+        }
+    }
 }
 
 /**

@@ -210,4 +210,60 @@ class TubeWidgetTest {
         assertEquals(0, empty.videos)
         assertEquals(0L, empty.bytesDownloaded)
     }
+
+    @Test
+    fun `on repeat is only what was played twice, most played first`() {
+        val now = 1_700_000_000_000L
+        val rows = TubeWidgetRules.onRepeatRows(
+            listOf(
+                // Three plays: stands first however short they were.
+                session("aaaaaaaaaaa", "Channel A", 60, now - 3000),
+                session("aaaaaaaaaaa", "Channel A", 60, now - 2000),
+                session("aaaaaaaaaaa", "Channel A", 60, now - 1000),
+                // Two long plays of a song: second, on time over the next.
+                session("bbbbbbbbbbb", "Artist B", 900, now - 5000, isSong = true),
+                session("bbbbbbbbbbb", "Artist B", 900, now - 4000, isSong = true),
+                // Two short plays: third.
+                session("ccccccccccc", "Channel C", 30, now - 6000),
+                session("ccccccccccc", "Channel C", 30, now - 500),
+                // Played once: not a repeat, never padded in.
+                session("ddddddddddd", "Channel D", 9999, now - 100),
+                // A second play dated after now does not count yet, so
+                // this one still stands at a single play.
+                session("eeeeeeeeeee", "Channel E", 60, now - 100),
+                session("eeeeeeeeeee", "Channel E", 60, now + 60_000),
+                // An id the tap could not follow, however often played.
+                session("bad/id", "Channel F", 60, now - 100),
+                session("bad/id", "Channel F", 60, now - 50),
+            ),
+            now = now,
+        )
+        assertEquals(
+            listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"),
+            rows.map { it.videoId },
+        )
+        assertEquals(3, rows[0].plays)
+        assertEquals(180L, rows[0].secondsWatched)
+        assertEquals(now - 1000, rows[0].lastPlayedAt)
+        assertEquals(false, rows[0].isSong)
+        assertEquals(2, rows[1].plays)
+        assertEquals(1800L, rows[1].secondsWatched)
+        assertEquals(true, rows[1].isSong)
+    }
+
+    @Test
+    fun `on repeat of an empty or single-play ledger is empty`() {
+        val now = 1_700_000_000_000L
+        assertEquals(
+            emptyList<TubeOnRepeatEntry>(),
+            TubeWidgetRules.onRepeatRows(emptyList(), now = now),
+        )
+        assertEquals(
+            emptyList<TubeOnRepeatEntry>(),
+            TubeWidgetRules.onRepeatRows(
+                listOf(session("aaaaaaaaaaa", "Channel A", 600, now - 1000)),
+                now = now,
+            ),
+        )
+    }
 }

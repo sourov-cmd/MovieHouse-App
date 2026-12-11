@@ -31,4 +31,8 @@
     <string name="tube_widget_downloads_description">Your MH Tube videos saved for offline</string>
     <string name="tube_widget_downloads_title">MH Tube · Downloads</string>
     <string name="tube_widget_downloads_empty">No downloads yet. Tap to open your Library.</string>
+    <string name="tube_widget_repeat_label">MH Tube on repeat</string>
+    <string name="tube_widget_repeat_description">The MH Tube videos and songs you play again and again</string>
+    <string name="tube_widget_repeat_title">MH Tube · On repeat</string>
+    <string name="tube_widget_repeat_empty">Nothing on repeat yet. Play a video or song twice and it will stand here.</string>
 </resources>

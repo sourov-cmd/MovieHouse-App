@@ -8,15 +8,17 @@ package dev.sourovstore.moviehouse.data
  * downloads — measured from their tree). MH Tube's set so far is the ones
  * that need no playing session and no configuration screen: quick actions,
  * continue watching (the local history), recognize, your week (the local
- * watch-time ledger), and downloads (the local Tube shelf). The rest land
+ * watch-time ledger), downloads (the local Tube shelf), and on repeat
+ * (the same ledger, folded by plays). The rest land
  * with their own pieces; nothing
  * here pretends at them.
  *
  * This file is only the decisions, kept pure so they are tested without a
  * launcher: which destination a widget tap asked for, whether a video id
  * carried by a tap is one we follow, which history rows the continue
- * widget shows, how the your-week widget folds the watch-time ledger, and
- * which downloads the downloads widget shows and counts. The drawing lives
+ * widget shows, how the your-week widget folds the watch-time ledger,
+ * which downloads the downloads widget shows and counts, and which
+ * videos and songs the on-repeat widget can honestly call repeated. The drawing lives
  * in the app module's widget package, in
  * the same RemoteViews shape as the MovieHouse widget — no new widget
  * library, and the widget never touches the network.
@@ -152,6 +154,44 @@ object TubeWidgetRules {
         )
     }
 
+    /**
+     * The rows the on-repeat widget shows: videos and songs the ledger
+     * holds at least twice — one play is not a repeat, and the widget
+     * never pads itself with things played once. Ranked by plays, then
+     * by time, then by the latest play, so the thing reached for most
+     * stands first; the title, channel and song flag come from the
+     * latest session, so a renamed video shows its newest name. A
+     * session dated after [now] (a clock moved backwards) is not
+     * counted, as in [weekSummary], and neither is an id the tap could
+     * not follow.
+     */
+    fun onRepeatRows(
+        sessions: List<TubeWatchSession>,
+        max: Int = 3,
+        now: Long = System.currentTimeMillis(),
+    ): List<TubeOnRepeatEntry> =
+        sessions
+            .filter { it.startedAt <= now && videoIdFor(it.videoId) != null }
+            .groupBy { it.videoId }
+            .mapNotNull { (id, rows) ->
+                if (rows.size < 2) return@mapNotNull null
+                val latest = rows.maxBy { it.startedAt }
+                TubeOnRepeatEntry(
+                    videoId = id,
+                    title = latest.title.ifBlank { "Untitled video" },
+                    channelName = latest.channelName,
+                    plays = rows.size,
+                    secondsWatched = rows.sumOf { it.secondsWatched.coerceAtLeast(0L) },
+                    lastPlayedAt = latest.startedAt,
+                    isSong = latest.isSong,
+                )
+            }
+            .sortedWith(
+                compareByDescending<TubeOnRepeatEntry> { it.plays }
+                    .thenByDescending { it.secondsWatched }
+                    .thenByDescending { it.lastPlayedAt },
+            )
+            .take(max.coerceAtLeast(0))
 }
 
 /** One day of the your-week widget: its local midnight, its seconds, its bar height. */
@@ -196,4 +236,16 @@ data class TubeDownloadsWidgetSummary(
     val ready: Int,
     val active: Int,
     val bytesDownloaded: Long,
+)
+
+/** One repeated video or song as the on-repeat widget shows it. */
+data class TubeOnRepeatEntry(
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    /** Play sessions the ledger holds for it — always at least two. */
+    val plays: Int,
+    val secondsWatched: Long,
+    val lastPlayedAt: Long,
+    val isSong: Boolean,
 )

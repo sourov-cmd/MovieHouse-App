@@ -165,7 +165,7 @@
         <!-- MH Tube home-screen widgets (night queue 1 — see widget/MhTubeWidgets):
              quick actions, continue watching from the local history, recognize,
              your week from the local watch-time ledger, downloads from the
-             local Tube shelf. -->
+             local Tube shelf, on repeat from the same ledger. -->
         <receiver
             android:name=".widget.MhTubeQuickWidget"
             android:exported="false"
@@ -222,6 +222,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mh_tube_widget_downloads_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MhTubeRepeatWidget"
+            android:exported="false"
+            android:label="@string/tube_widget_repeat_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mh_tube_widget_repeat_info" />
         </receiver>
 
         <!-- Background play (owner, 2026-09-29 — see ui/player/BackgroundPlay): the one player

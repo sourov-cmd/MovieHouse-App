@@ -959,6 +959,8 @@ class MainActivity : FragmentActivity() {
                 // rolls its days over hourly — see widget/MhTubeWidgets).
                 LaunchedEffect(TubeWatchStatsStore.sessions) {
                     TubeWidgets.refreshWeek(this@MainActivity)
+                    // On repeat folds the same ledger, so it redraws with it.
+                    TubeWidgets.refreshRepeat(this@MainActivity)
                 }
 
                 // The downloads widget redraws when the download engine
