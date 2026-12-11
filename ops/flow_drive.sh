@@ -52,7 +52,7 @@ PY
 
 tap_xy() { echo "tap_xy $1 $2"; adb shell input tap "$1" "$2"; }
 
-adb install -r flow.apk || { echo "FLOW INSTALL FAILED"; shot 00-install-failed; exit 0; }
+adb shell cmd uimode night yes; adb install -r flow.apk || { echo "FLOW INSTALL FAILED"; shot 00-install-failed; exit 0; }
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
 sleep 8
 shot 01-flow-start; dump 01-flow-start
@@ -61,7 +61,7 @@ shot 01-flow-start; dump 01-flow-start
 # Next / Done / Not now), a few rounds, screenshotting along the way.
 for i in 1 2 3 4 5 6; do
   tap_text "Skip" || tap_text "Get started" || tap_text "Not now" || \
-  tap_text "Continue" || tap_text "Next" || tap_text "Done" || break
+  tap_text "Continue" || tap_text "Next" || tap_text "Done" || tap_text "Start watching" || break
   sleep 3
   shot 02-flow-onboarding-$i; dump 02-flow-onboarding-$i
 done
@@ -88,3 +88,39 @@ adb shell input keyevent 4
 sleep 2
 shot 08-flow-after-fullscreen; dump 08-flow-after-fullscreen
 echo "flow drive done"
+
+# --- Full option tour (owner, 2026-12-11): every tab + settings pages ---
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+sleep 5
+tap_text "Start watching" || true
+sleep 8
+shot 10-flow-home; dump 10-flow-home
+tap_xy 540 700
+sleep 10
+shot 11-flow-watch; dump 11-flow-watch
+tap_xy 540 350
+sleep 1
+shot 12-flow-small-controls; dump 12-flow-small-controls
+tap_text "Fullscreen" || tap_xy 980 560
+sleep 3
+tap_xy 1200 540
+sleep 1
+shot 13-flow-fullscreen-controls; dump 13-flow-fullscreen-controls
+sleep 6
+shot 14-flow-fullscreen-clean; dump 14-flow-fullscreen-clean
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+sleep 3
+for tab in Shorts Music Subscriptions Library Home; do
+  tap_text "$tab" || true
+  sleep 6
+  shot "15-flow-tab-$tab"; dump "15-flow-tab-$tab"
+done
+tap_text "Settings" || tap_xy 900 200
+sleep 4
+shot 16-flow-settings; dump 16-flow-settings
+adb shell input swipe 540 1800 540 600 400
+sleep 2
+shot 17-flow-settings-scrolled; dump 17-flow-settings-scrolled
+echo "flow tour done"
