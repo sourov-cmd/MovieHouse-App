@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.sourovstore.moviehouse.MainActivity
 import dev.sourovstore.moviehouse.data.Perf
+import dev.sourovstore.moviehouse.data.TubeLyricLine
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 
 /**
@@ -85,6 +86,12 @@ object TubeBackgroundPlay {
      * short. [onNext]/[onPrevious] are a song queue's walk, handed over
      * only while that walk has somewhere to go; without them the session
      * offers no next/previous at all, as the watch page always has.
+     * A song also hands over its synced lyrics ([lyricLines], from its
+     * own caption track — the same lines the full player shows) so the
+     * lock screen player can show the line being sung;
+     * [lyricsLoading] tells "still fetching" from "this song has none".
+     * Videos and shorts hand over neither, so no lyric is ever shown
+     * for them.
      */
     data class NowPlaying(
         val videoId: String,
@@ -94,6 +101,8 @@ object TubeBackgroundPlay {
         val isMusic: Boolean = false,
         val onNext: (() -> Unit)? = null,
         val onPrevious: (() -> Unit)? = null,
+        val lyricLines: List<TubeLyricLine> = emptyList(),
+        val lyricsLoading: Boolean = false,
     )
 
     @Volatile

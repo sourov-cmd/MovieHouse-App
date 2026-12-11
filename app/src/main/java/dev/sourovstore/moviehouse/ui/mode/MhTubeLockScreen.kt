@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.Perf
+import dev.sourovstore.moviehouse.data.TubeLyrics
 import dev.sourovstore.moviehouse.ui.common.IconPause
 import dev.sourovstore.moviehouse.ui.common.IconPlay
 import dev.sourovstore.moviehouse.ui.common.IconSkip
@@ -82,9 +85,12 @@ import kotlinx.coroutines.delay
  *
  * Flow's lockscreen arrangement (cover card, track text, controls,
  * unlock hint) is what this follows, in our own code; none of their GPL
- * code is copied. Lyrics on the lock screen are not here: the watch
- * page's captions are not kept beside the background player, and a line
- * invented from nothing would be a fake.
+ * code is copied. A song also shows its synced lyrics here — the line
+ * being sung, with the one before and after it — from the same
+ * caption-track lines the full player shows, handed over with the
+ * background registration; a song with no caption track says so
+ * plainly, and a video or short shows no lyrics at all. No line is
+ * invented from nothing.
  */
 
 /** The one rule for showing the lock screen, kept pure so it can be tested. */
@@ -94,6 +100,20 @@ internal fun tubeLockScreenShouldShow(
     hasPlayer: Boolean,
     isPlaying: Boolean,
 ): Boolean = backgroundPlay && lockScreenPlayer && hasPlayer && isPlaying
+
+/**
+ * Which lyric lines the lock screen shows at [positionMs]: the line
+ * being sung with one before and one after it (three lines, fewer at
+ * the song's ends or in a short song; before the first line, the
+ * opening lines). Kept pure so it can be tested; the active line
+ * itself is [TubeLyrics.activeIndex]'s rule, shared with the full
+ * player.
+ */
+internal fun tubeLockScreenLyricWindow(lineCount: Int, activeIndex: Int): List<Int> {
+    if (lineCount <= 0) return emptyList()
+    val start = (activeIndex - 1).coerceIn(0, (lineCount - 3).coerceAtLeast(0))
+    return (start until minOf(start + 3, lineCount)).toList()
+}
 
 class MhTubeLockScreenActivity : ComponentActivity() {
 
@@ -190,7 +210,10 @@ class MhTubeLockScreenActivity : ComponentActivity() {
 @Composable
 private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
     val player = TubeBackgroundPlay.player
-    val now = TubeBackgroundPlay.nowPlaying
+    // Read live, not once: a song queue moving on behind the lock
+    // screen (or its lyrics arriving) re-registers what is playing,
+    // and this screen must name — and sing — the song actually heard.
+    var now by remember { mutableStateOf(TubeBackgroundPlay.nowPlaying) }
     if (player == null || now == null) {
         LaunchedEffect(Unit) { onClose() }
         return
@@ -209,6 +232,11 @@ private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
                 onClose()
                 break
             }
+            now = TubeBackgroundPlay.nowPlaying
+            if (now == null) {
+                onClose()
+                break
+            }
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             playing = player.isPlaying
@@ -217,12 +245,16 @@ private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
     }
 
     val shownMs = seekDrag?.toLong() ?: positionMs
+    val shown = now ?: return
 
     Column(
         Modifier
             .fillMaxSize()
             .background(MhBg)
             .statusBarsPadding()
+            // Scrollable so the lyrics block can never push the
+            // controls or the unlock hint off a short screen.
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 28.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -247,10 +279,10 @@ private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
                 .background(MhCard),
             contentAlignment = Alignment.Center,
         ) {
-            if (!now.posterUrl.isNullOrBlank()) {
+            if (!shown.posterUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = now.posterUrl,
-                    contentDescription = now.title,
+                    model = shown.posterUrl,
+                    contentDescription = shown.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -261,7 +293,7 @@ private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
 
         Spacer(Modifier.height(24.dp))
         Text(
-            text = now.title.ifBlank { "MH Tube" },
+            text = shown.title.ifBlank { "MH Tube" },
             color = MhTextPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
@@ -269,15 +301,58 @@ private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
-        if (now.channelName.isNotBlank()) {
+        if (shown.channelName.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = now.channelName,
+                text = shown.channelName,
                 color = MhTextSecondary,
                 fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+
+        if (shown.isMusic) {
+            Spacer(Modifier.height(18.dp))
+            // The synced lyrics: the line being sung stands out, its
+            // neighbours sit quieter around it. Read-only here — a
+            // lock-screen tap seeking the song would be an accident
+            // waiting to happen; the full player keeps tap-to-seek.
+            val activeLine = TubeLyrics.activeIndex(shown.lyricLines, shownMs)
+            when {
+                shown.lyricsLoading -> Text(
+                    text = "Loading lyrics…",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                shown.lyricLines.isEmpty() -> Text(
+                    text = "No lyrics for this song",
+                    color = MhTextSecondary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                else -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    for (i in tubeLockScreenLyricWindow(shown.lyricLines.size, activeLine)) {
+                        Text(
+                            text = shown.lyricLines[i].text,
+                            color = if (i == activeLine) MhTubeAccent else MhTextSecondary,
+                            fontSize = if (i == activeLine) 17.sp else 14.sp,
+                            fontWeight = if (i == activeLine) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 3.dp),
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -352,7 +427,7 @@ private fun TubeLockScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
         Text(
             text = "Swipe up to unlock",
             color = MhTextSecondary,

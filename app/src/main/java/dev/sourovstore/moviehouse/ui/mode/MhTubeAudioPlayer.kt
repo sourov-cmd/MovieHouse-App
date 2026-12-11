@@ -320,7 +320,10 @@ fun TubeAudioMiniPlayer(
     // the loaded song is the host's current one, so a tap during the next
     // song's load cannot skip past it. With the switch off nothing here
     // starts a service; PauseWhenAway then pauses on leaving the app.
-    LaunchedEffect(loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat) {
+    LaunchedEffect(
+        loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat,
+        lyricLines, lyricsLoading,
+    ) {
         val ls = loadedSong ?: return@LaunchedEffect
         val walk = tubeMusicSessionWalk(
             loadedIsCurrent = ls.videoId == song?.videoId,
@@ -337,6 +340,13 @@ fun TubeAudioMiniPlayer(
                 isMusic = true,
                 onNext = if (walk.next) ({ advance(auto = false) }) else null,
                 onPrevious = if (walk.previous) ({ goPrevious() }) else null,
+                // The lock screen's lyrics: the same caption-track lines
+                // the full player shows, handed over only while the
+                // loaded song is the host's current one — while the next
+                // song loads, its (cleared) lines must not stand under
+                // the song still being heard.
+                lyricLines = if (ls.videoId == song?.videoId) lyricLines else emptyList(),
+                lyricsLoading = ls.videoId == song?.videoId && lyricsLoading,
             ),
         )
         if (isPlaying) TubeBackgroundPlay.onPlaying(context)
