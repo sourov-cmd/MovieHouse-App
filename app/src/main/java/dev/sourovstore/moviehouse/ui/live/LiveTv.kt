@@ -191,6 +191,8 @@ fun LiveTvSection(
     val state = rememberLiveTv()
     val feed = state.feed
     var source by rememberSaveable { mutableIntStateOf(0) } // 0 Pro Server, 1 VIP Server
+    // Channels grid (the released look, the default) or the EPG guide.
+    var guide by rememberSaveable { mutableStateOf(false) }
     var category by rememberSaveable { mutableStateOf("") }
     // Channel search (owner, 2026-11-19): a name query searches EVERY
     // category of the current source; it clears neither on a tab switch
@@ -307,6 +309,49 @@ fun LiveTvSection(
                         )
                     }
                 }
+                // Channels grid or EPG guide — the grid stays the default,
+                // so the released flow is unchanged until Guide is tapped.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    listOf(false to "Channels", true to "Guide").forEach { (isGuide, label) ->
+                        val selected = guide == isGuide
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color(0xFF2A1416) else TvCard)
+                                .then(if (selected) Modifier.border(1.dp, TvAccent, RoundedCornerShape(12.dp)) else Modifier)
+                                .clickable { guide = isGuide }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                color = if (selected) Color.White else MhTextSecondary,
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                if (guide) {
+                    if (shown.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (q.isNotBlank()) "No channels match your search" else "No channels here right now",
+                                color = MhTextSecondary, fontSize = 13.5.sp,
+                            )
+                        }
+                    } else {
+                        LiveEpgGuide(shown, Modifier.weight(1f)) { ch ->
+                            onOpenChannel(
+                                TvPlayTarget(
+                                    ch, sourceLabel, src.channels,
+                                    src.cats.associate { it.id to it.name },
+                                ),
+                            )
+                        }
+                    }
+                } else {
                 // Category squares with counts — the sports hub's own pattern
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -382,6 +427,7 @@ fun LiveTvSection(
                             }
                         }
                     }
+                }
                 }
             }
         }

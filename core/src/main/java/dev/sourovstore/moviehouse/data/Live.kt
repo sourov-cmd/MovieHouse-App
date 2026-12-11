@@ -229,6 +229,13 @@ data class TvChannel(
      */
     val plus: Boolean = false,
     val servers: List<TvServer> = emptyList(),
+    /**
+     * Programme guide rows for this channel (see Epg.kt). Empty in today's
+     * gateway answer — the guide says "no programme information" rather
+     * than inventing names — and filled with no app change when a source
+     * starts sending them.
+     */
+    val epg: List<TvProgramme> = emptyList(),
 ) {
     val sid: String get() = (id as? JsonPrimitive)?.contentOrNull ?: ""
 }
