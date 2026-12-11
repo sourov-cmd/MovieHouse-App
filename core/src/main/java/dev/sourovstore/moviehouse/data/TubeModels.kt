@@ -57,6 +57,12 @@ data class TubeFeed(
      * not [TubeClient.homeFeed]. False on every other page.
      */
     val fallback: Boolean = false,
+    /**
+     * Community posts carried on the same browse page (the News
+     * destination mixes them into its sections). Empty on ordinary
+     * feeds; only a screen that shows posts reads them.
+     */
+    val posts: List<TubeCommunityPost> = emptyList(),
 )
 
 data class TubeSearchResult(
@@ -357,6 +363,8 @@ data class TubeExplorePage(
     val tabs: List<TubeExploreTab>,
     val items: List<TubeFeedItem>,
     val continuation: String?,
+    /** Community posts in the selected tab (News mixes them in); empty elsewhere. */
+    val posts: List<TubeCommunityPost> = emptyList(),
 )
 
 /** One choice of a community poll: its text, its share of the votes when YouTube gives one, and its own count text when it gives that instead. */

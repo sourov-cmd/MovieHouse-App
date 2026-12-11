@@ -744,6 +744,25 @@ class TubeClientParseTest {
     }
 
     @Test
+    fun `explore collects community posts from the selected tab only`() {
+        val page = TubeClient.parseExplore(obj(EXPLORE_NEWS_POSTS_JSON))
+        assertEquals(1, page?.items?.size)
+        // One post, once: the duplicate and the id-less post are dropped,
+        // and the unselected tab's post does not leak in.
+        assertEquals(1, page?.posts?.size)
+        assertEquals("Ugkxnews1", page?.posts?.get(0)?.id)
+        assertEquals("News Channel", page?.posts?.get(0)?.authorName)
+        assertEquals("UCnews1", page?.posts?.get(0)?.authorChannelId)
+        assertEquals("Breaking update", page?.posts?.get(0)?.text)
+        assertEquals("NEWS_POSTS_TOKEN", page?.continuation)
+        val more = TubeClient.parseBrowseContinuation(obj(EXPLORE_NEWS_POSTS_MORE_JSON))
+        assertEquals(1, more?.items?.size)
+        assertEquals(1, more?.posts?.size)
+        assertEquals("Ugkxnews2", more?.posts?.get(0)?.id)
+        assertEquals("NEWS_POSTS_TOKEN_2", more?.continuation)
+    }
+
+    @Test
     fun `music charts parse as a music home of song shelves`() {
         val home = TubeClient.parseMusicHome(obj(MUSIC_CHARTS_JSON))
         assertEquals(1, home?.shelves?.size)
@@ -861,6 +880,72 @@ class TubeClientParseTest {
             "title":"World",
             "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination","params":"EgV3b3JsZA%3D%3D"}}
           }}
+        ]}}}
+        """
+
+        const val EXPLORE_NEWS_POSTS_JSON = """
+        {"header":{"pageHeaderRenderer":{"pageTitle":{"simpleText":"News"}}},
+         "contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+          {"tabRenderer":{
+            "title":"Top stories","selected":true,
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination"}},
+            "content":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"contents":[
+                {"videoRenderer":{
+                  "videoId":"np1","title":{"runs":[{"text":"News video"}]},
+                  "ownerText":{"runs":[{"text":"News Channel"}]},
+                  "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/np1/hqdefault.jpg","width":168,"height":94}]},
+                  "lengthText":{"simpleText":"3:00"}
+                }},
+                {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+                  "postId":"Ugkxnews1",
+                  "authorText":{"runs":[{"text":"News Channel","navigationEndpoint":{"browseEndpoint":{"browseId":"UCnews1"}}}]},
+                  "contentText":{"runs":[{"text":"Breaking update"}]},
+                  "voteCount":{"simpleText":"900"},
+                  "publishedTimeText":{"simpleText":"1 hour ago"}
+                }}}},
+                {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+                  "postId":"Ugkxnews1",
+                  "authorText":{"simpleText":"News Channel"},
+                  "contentText":{"runs":[{"text":"Breaking update"}]}
+                }}}},
+                {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+                  "contentText":{"runs":[{"text":"No id"}]}
+                }}}}
+              ]}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEWS_POSTS_TOKEN"}}}}
+            ]}}
+          }},
+          {"tabRenderer":{
+            "title":"Sports",
+            "endpoint":{"browseEndpoint":{"browseId":"FEnews_destination"}},
+            "content":{"sectionListRenderer":{"contents":[
+              {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+                "postId":"Ugkxother",
+                "authorText":{"simpleText":"Sports Channel"},
+                "contentText":{"runs":[{"text":"Other tab post"}]}
+              }}}}
+            ]}}
+          }}
+        ]}}}
+        """
+
+        const val EXPLORE_NEWS_POSTS_MORE_JSON = """
+        {"continuationContents":{"sectionListContinuation":{"contents":[
+          {"itemSectionRenderer":{"contents":[
+            {"videoRenderer":{
+              "videoId":"np2","title":{"runs":[{"text":"More news"}]},
+              "ownerText":{"runs":[{"text":"News Channel"}]},
+              "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/np2/hqdefault.jpg","width":168,"height":94}]},
+              "lengthText":{"simpleText":"2:00"}
+            }},
+            {"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{
+              "postId":"Ugkxnews2",
+              "authorText":{"simpleText":"News Channel"},
+              "contentText":{"runs":[{"text":"Second update"}]}
+            }}}}
+          ]}},
+          {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEWS_POSTS_TOKEN_2"}}}}
         ]}}}
         """
 

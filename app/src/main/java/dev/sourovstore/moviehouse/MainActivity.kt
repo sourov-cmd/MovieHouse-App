@@ -1329,6 +1329,7 @@ class MainActivity : FragmentActivity() {
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
                         onOpenMusicArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenMusicAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
+                        onOpenPost = { id -> push(Screen.MhTubePost(id)) },
                     )
 
                     // MH TUBE NOTIFICATIONS (owner, 2026-12-10 — queue step 5,

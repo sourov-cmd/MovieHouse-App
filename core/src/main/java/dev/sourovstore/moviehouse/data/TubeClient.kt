@@ -1215,29 +1215,29 @@ object TubeClient {
                     ?.obj("appendContinuationItemsAction")?.arr("continuationItems")
                     ?: continue
                 val (parsed, token) = parseContents(items)
-                return TubeFeed(parsed, token)
+                return TubeFeed(parsed, token, posts = collectPosts(items))
             }
         }
         val cont = root.obj("continuationContents") ?: return null
         val grid = cont.obj("richGridContinuation")?.arr("contents")
         if (grid != null) {
             val (items, token) = parseContents(grid)
-            return TubeFeed(items, token)
+            return TubeFeed(items, token, posts = collectPosts(grid))
         }
         val section = cont.obj("itemSectionContinuation")?.arr("contents")
         if (section != null) {
             val (items, token) = parseContents(section)
-            return TubeFeed(items, token)
+            return TubeFeed(items, token, posts = collectPosts(section))
         }
         val list = cont.obj("sectionListContinuation")?.arr("contents")
         if (list != null) {
             val (items, token) = parseContents(list)
-            return TubeFeed(items, token)
+            return TubeFeed(items, token, posts = collectPosts(list))
         }
         val playlist = cont.obj("playlistVideoListContinuation")?.arr("contents")
         if (playlist != null) {
             val (items, token) = parseContents(playlist)
-            return TubeFeed(items, token)
+            return TubeFeed(items, token, posts = collectPosts(playlist))
         }
         return null
     }
@@ -1293,7 +1293,11 @@ object TubeClient {
             sections != null -> parseContents(sections)
             else -> emptyList<TubeFeedItem>() to null
         }
-        return TubeExplorePage(title, tabs, items, token)
+        // Community posts stand in the same sections (News); they are
+        // collected from the selected tab's content only, so an
+        // unselected tab's posts never leak into this page.
+        val posts = content?.let { collectPosts(it, title.orEmpty()) }.orEmpty()
+        return TubeExplorePage(title, tabs, items, token, posts)
     }
 
     /**
@@ -1313,6 +1317,24 @@ object TubeClient {
         fallbackAuthorName: String,
         fallbackAuthorAvatarUrl: String?,
     ): TubeCommunityPage {
+        val posts = collectPosts(root, fallbackAuthorName, fallbackAuthorAvatarUrl)
+        var token: String? = null
+        for (key in POST_LIST_ROOTS) {
+            if (token == null) token = findContinuationToken(root[key])
+        }
+        return TubeCommunityPage(posts, token)
+    }
+
+    /**
+     * Every community post under a node, de-duplicated by id — the
+     * channel posts page, an Explore tab (News), or one continuation
+     * page of either. A post without an id is skipped.
+     */
+    private fun collectPosts(
+        node: JsonElement,
+        fallbackAuthorName: String = "",
+        fallbackAuthorAvatarUrl: String? = null,
+    ): List<TubeCommunityPost> {
         val posts = mutableListOf<TubeCommunityPost>()
         fun collect(el: JsonElement?) {
             when (el) {
@@ -1331,12 +1353,8 @@ object TubeClient {
                 else -> Unit
             }
         }
-        collect(root)
-        var token: String? = null
-        for (key in POST_LIST_ROOTS) {
-            if (token == null) token = findContinuationToken(root[key])
-        }
-        return TubeCommunityPage(posts.distinctBy { it.id }, token)
+        collect(node)
+        return posts.distinctBy { it.id }
     }
 
     /** The first continuation token under a node, or null when it holds none. */

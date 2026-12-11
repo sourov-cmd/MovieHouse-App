@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeCommunityPost
 import dev.sourovstore.moviehouse.data.TubeExploreTab
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeMusicHome
@@ -83,11 +84,16 @@ import kotlinx.coroutines.launch
  * album card in a chart shelf is dropped by the parser, not shown as a
  * song. Leaving the screen stops the song.
  *
+ * The News destination's community posts stand under its video rows as
+ * the post cards the channel screen uses (2026-12-12): the parser
+ * collects them from the selected tab and from each continuation page,
+ * a card tap opens the single-post page. Their place among the videos
+ * is not kept — the feed rows and the posts arrive as two lists, so
+ * grouping them honestly beats pretending at an interleaved order.
+ *
  * Deliberately NOT here yet: a shelf's "see all" grid (the answer's
  * moreParams open a paginated grid of their own — that lands with the
- * watch refinements), and the News destination's community posts (the
- * post renderers are not parsed yet, like the channel screen's Community
- * tab — the rows are skipped, never shown as videos).
+ * watch refinements).
  */
 enum class TubeCategory(
     val label: String,
@@ -106,6 +112,7 @@ enum class TubeCategory(
 /** One video destination's loaded page, kept per destination in memory. */
 internal data class TubeExploreCache(
     val items: List<TubeFeedItem> = emptyList(),
+    val posts: List<TubeCommunityPost> = emptyList(),
     val continuation: String? = null,
     val tabs: List<TubeExploreTab> = emptyList(),
     val failed: Boolean = false,
@@ -135,8 +142,9 @@ internal object TubeCategoriesMemory {
         continuation: String?,
         tabs: List<TubeExploreTab>,
         failed: Boolean,
+        posts: List<TubeCommunityPost> = emptyList(),
     ) {
-        explorePages = explorePages + (category to TubeExploreCache(items, continuation, tabs, failed))
+        explorePages = explorePages + (category to TubeExploreCache(items, posts, continuation, tabs, failed))
     }
 
     fun putMusic(
@@ -159,6 +167,7 @@ fun TubeCategoriesScreen(
     onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
     onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
     onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
+    onOpenPost: (postId: String) -> Unit = {},
 ) {
     var selected by remember { mutableStateOf(TubeCategoriesMemory.selected) }
     val scope = rememberCoroutineScope()
@@ -166,6 +175,7 @@ fun TubeCategoriesScreen(
     // --- the selected destination's page, restored from memory ----------
     val exploreCache = TubeCategoriesMemory.explorePages[selected]
     var items by remember(selected) { mutableStateOf(exploreCache?.items ?: emptyList()) }
+    var posts by remember(selected) { mutableStateOf(exploreCache?.posts ?: emptyList()) }
     var continuation by remember(selected) { mutableStateOf(exploreCache?.continuation) }
     var tabs by remember(selected) { mutableStateOf(exploreCache?.tabs ?: emptyList()) }
     var loading by remember(selected) { mutableStateOf(false) }
@@ -195,18 +205,19 @@ fun TubeCategoriesScreen(
         val got = TubeClient.exploreDestination(browseId, params)
         if (got != null) {
             items = got.items
+            posts = got.posts
             continuation = got.continuation
             tabs = got.tabs
         } else {
             failed = true
         }
-        TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed)
+        TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed, posts)
         loading = false
     }
 
     suspend fun loadMoreExplore() {
         val token = continuation ?: return
-        if (paging || loading || items.isEmpty()) return
+        if (paging || loading || (items.isEmpty() && posts.isEmpty())) return
         paging = true
         val feed = TubeClient.channelMore(token)
         if (feed != null) {
@@ -214,8 +225,10 @@ fun TubeCategoriesScreen(
             // drop rows already on screen by their id.
             val have = items.map { it.key() }.toSet()
             items = items + feed.items.filterNot { it.key() in have }
+            val havePosts = posts.map { it.id }.toSet()
+            posts = posts + feed.posts.filterNot { it.id in havePosts }
             continuation = feed.continuation
-            TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed = false)
+            TubeCategoriesMemory.putExplore(selected, items, continuation, tabs, failed = false, posts = posts)
         }
         paging = false
     }
@@ -260,7 +273,7 @@ fun TubeCategoriesScreen(
         if (selected == TubeCategory.MUSIC) {
             if (musicShelves.isEmpty() && !musicFailed) loadMusic()
         } else {
-            if (items.isEmpty() && !failed) loadExplore(selected.browseId, selected.params)
+            if (items.isEmpty() && posts.isEmpty() && !failed) loadExplore(selected.browseId, selected.params)
         }
     }
 
@@ -275,11 +288,12 @@ fun TubeCategoriesScreen(
     }
     // One page ahead of the finger, on a video destination only — the
     // Music charts page with a Load more button instead.
-    LaunchedEffect(listState, items.size, selected) {
+    LaunchedEffect(listState, items.size, posts.size, selected) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         }.collect { last ->
-            if (selected != TubeCategory.MUSIC && items.isNotEmpty() && last >= items.size - 3) {
+            val rows = items.size + posts.size
+            if (selected != TubeCategory.MUSIC && rows > 0 && last >= rows - 3) {
                 loadMoreExplore()
             }
         }
@@ -352,7 +366,7 @@ fun TubeCategoriesScreen(
         }
 
         val isMusic = selected == TubeCategory.MUSIC
-        val isEmpty = if (isMusic) musicShelves.isEmpty() else items.isEmpty()
+        val isEmpty = if (isMusic) musicShelves.isEmpty() else items.isEmpty() && posts.isEmpty()
         val isLoading = if (isMusic) musicLoading else loading
         val isFailed = if (isMusic) musicFailed else failed
         Box(
@@ -480,6 +494,26 @@ fun TubeCategoriesScreen(
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
                                 onOpenPlaylist(item.playlist.playlistId, item.playlist.title)
                             }
+                        }
+                    }
+                    if (posts.isNotEmpty()) {
+                        item(key = "posts-heading") {
+                            Text(
+                                text = "Community posts",
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        items(posts, key = { "post:" + it.id }) { post ->
+                            TubePostCard(
+                                post = post,
+                                onOpenPost = { onOpenPost(post.id) },
+                                onOpenVideo = onOpenVideo,
+                                onOpenPlaylist = onOpenPlaylist,
+                                onOpenChannel = onOpenChannel,
+                            )
                         }
                     }
                     if (paging) {
