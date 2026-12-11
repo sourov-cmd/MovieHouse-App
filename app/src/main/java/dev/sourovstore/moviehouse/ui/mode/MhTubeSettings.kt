@@ -42,6 +42,7 @@ import dev.sourovstore.moviehouse.CrashTrap
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeEqStore
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
@@ -526,6 +527,20 @@ fun TubeSettingsScreen(
                             confirming = null
                         } else {
                             confirming = "reactions"
+                        }
+                    },
+                )
+                TubeSettingsClearRow(
+                    title = "Forget hidden Shorts and channels",
+                    countText = "${TubeHiddenStore.hiddenVideoIds.size} Shorts, " +
+                        "${TubeHiddenStore.hiddenChannels.size} channels",
+                    confirming = confirming == "hidden",
+                    onTap = {
+                        if (confirming == "hidden") {
+                            TubeHiddenStore.clear()
+                            confirming = null
+                        } else {
+                            confirming = "hidden"
                         }
                     },
                 )

@@ -66,6 +66,7 @@ import dev.sourovstore.moviehouse.data.ModeStore
 import dev.sourovstore.moviehouse.data.ProfileStore
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.data.TubeWidgetRules
@@ -489,6 +490,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's liked/disliked videos (night queue 1, watch page):
         // the local marks, so the Like/Dislike buttons show the saved state.
         TubeReactionStore.init(applicationContext)
+        // MH Tube's hidden Shorts/channels (Shorts More sheet): the
+        // local hides, so the reel filters them from the first page.
+        TubeHiddenStore.init(applicationContext)
         // MH Tube's watch history (queue step 5, Library screen): the
         // local history store, so the Library tab shows what was watched.
         TubeHistoryStore.init(applicationContext)

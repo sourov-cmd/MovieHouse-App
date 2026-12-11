@@ -5,7 +5,12 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ModeComment
 import androidx.compose.material.icons.filled.Share
 
@@ -32,6 +37,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +75,7 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubePlayback
@@ -73,6 +84,7 @@ import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.player.Pip
 import dev.sourovstore.moviehouse.ui.theme.MhBg
+import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import kotlinx.coroutines.launch
@@ -137,6 +149,15 @@ import kotlinx.coroutines.launch
  * ([TubeShortCommentsSheet]) — read-only, the short looping behind it;
  * no count stands on the rail, because the reel item does not carry one
  * and a watch-next call per short just to print it is not made.
+ * More (2026-12-12) ends the rail in Flow's arrangement — Like,
+ * Comments, Save, Share, More — and opens a sheet over the reel:
+ * Not interested and Don't show this channel are LOCAL hides
+ * ([TubeHiddenStore]; nothing is sent to YouTube, and the sheet says
+ * so), Copy link puts the plain shorts link on the clipboard, and
+ * View channel opens the channel screen where the answer names one.
+ * A hidden short leaves the reel at once and fetched pages are
+ * filtered before they join, so it does not come back; a short
+ * opened on purpose from Home or Search still stands.
  *
  * Opening a Short from elsewhere (2026-12-11): a Short tapped in the
  * Home feed or in Search opens this reel at that video
@@ -186,7 +207,9 @@ fun TubeShortsScreen(
         if (chainDone) return true
         val page = TubeClient.shortsSequence(chainToken) ?: return false
         val have = shorts.map { it.videoId }.toSet()
-        shorts = shorts + page.shorts.filter { it.videoId !in have }
+        shorts = shorts + page.shorts.filter {
+            it.videoId !in have && !TubeHiddenStore.isHidden(it)
+        }
         chainToken = page.continuation
         if (chainToken == null) chainDone = true
         save()
@@ -211,7 +234,7 @@ fun TubeShortsScreen(
         val fresh = feed.items
             .filterIsInstance<TubeFeedItem.Video>()
             .map { it.video }
-            .filter { it.isShort && it.videoId !in have }
+            .filter { it.isShort && it.videoId !in have && !TubeHiddenStore.isHidden(it) }
         shorts = shorts + fresh
         homeToken = feed.continuation
         save()
@@ -253,7 +276,7 @@ fun TubeShortsScreen(
     }
 
     suspend fun loadMore() {
-        if (paging || loading || shorts.isEmpty()) return
+        if (paging || loading) return
         if (chainDone && homeTried && homeToken == null) return
         paging = true
         val before = shorts.size
@@ -285,6 +308,25 @@ fun TubeShortsScreen(
         paging = false
     }
 
+    /**
+     * A More-sheet hide lands here: the short (and, for a channel
+     * hide, every held short already known to be that channel's)
+     * leaves the reel at once, so the next short slides into its
+     * place. A channel's other shorts mostly carry no channel id
+     * until their own player answer arrives — those are caught when
+     * they reach the screen (see the page). Hiding the last held
+     * short asks the chain/shelf for more rather than stranding the
+     * viewer on an empty reel while pages remain.
+     */
+    fun hideFromReel(videoId: String, channelId: String?) {
+        shorts = shorts.filter {
+            it.videoId != videoId &&
+                (channelId.isNullOrBlank() || it.channelId != channelId)
+        }
+        save()
+        if (shorts.size < 4) scope.launch { loadMore() }
+    }
+
     LaunchedEffect(Unit) { loadFirst() }
 
     Box(
@@ -306,7 +348,10 @@ fun TubeShortsScreen(
         when {
             loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
             failed -> TubeShortsError(onRetry = { scope.launch { failed = false; loadFirst() } })
-            shorts.isEmpty() -> TubeShortsEmpty()
+            shorts.isEmpty() -> TubeShortsEmpty(
+                hidden = TubeHiddenStore.hiddenVideoIds.isNotEmpty() ||
+                    TubeHiddenStore.hiddenChannels.isNotEmpty(),
+            )
             else -> {
                 // One trailing page once the chain has ended AND the
                 // home shelf behind it is exhausted, saying plainly
@@ -320,6 +365,11 @@ fun TubeShortsScreen(
                 )
                 LaunchedEffect(pager.currentPage, shorts.size) {
                     TubeShortsMemory.currentIndex = pager.currentPage
+                    if (shorts.getOrNull(pager.currentPage)?.videoId !=
+                        TubeShortsMemory.explicitOpenId
+                    ) {
+                        TubeShortsMemory.explicitOpenId = null
+                    }
                     if (pager.currentPage >= shorts.size - 4) loadMore()
                 }
                 // The next short's player call, one page ahead, so the
@@ -344,6 +394,7 @@ fun TubeShortsScreen(
                             video = shorts[index],
                             isCurrent = index == pager.currentPage,
                             onOpenChannel = onOpenChannel,
+                            onHide = ::hideFromReel,
                         )
                     } else {
                         TubeShortsEnd()
@@ -370,6 +421,7 @@ private fun TubeShortPage(
     video: TubeVideo,
     isCurrent: Boolean,
     onOpenChannel: (channelId: String, name: String) -> Unit,
+    onHide: (videoId: String, channelId: String?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -393,6 +445,7 @@ private fun TubeShortPage(
     // window hides the sheet without losing that it was open.
     var commentsOpen by remember(video.videoId) { mutableStateOf(false) }
     var saveOpen by remember(video.videoId) { mutableStateOf(false) }
+    var moreOpen by remember(video.videoId) { mutableStateOf(false) }
 
     suspend fun loadPlayback() {
         loading = true
@@ -412,6 +465,25 @@ private fun TubeShortPage(
 
     LaunchedEffect(video.videoId) {
         if (playback == null) loadPlayback()
+    }
+
+    // A channel hidden from the More sheet: this short's row usually
+    // carried no channel id, so the hide could not drop it from the
+    // reel ahead of time. The moment its player answer names a
+    // hidden channel and it is the short on screen, it leaves the
+    // reel the same way — the viewer never has to swipe past a
+    // channel they already said not to show. The one exception is a
+    // short opened on purpose from Home or Search: that tap is the
+    // viewer's later word, so it stands while it is the short they
+    // opened (TubeShortsMemory.explicitOpenId, forgotten once the
+    // finger moves off it).
+    LaunchedEffect(isCurrent, playback?.channelId) {
+        val channelId = playback?.channelId
+        if (isCurrent && video.videoId != TubeShortsMemory.explicitOpenId &&
+            TubeHiddenStore.isChannelHidden(channelId)
+        ) {
+            onHide(video.videoId, channelId)
+        }
     }
 
     // This short's own player: built for this video, released when the page
@@ -843,6 +915,28 @@ private fun TubeShortPage(
                         fontSize = 11.sp,
                     )
                 }
+                Spacer(Modifier.height(20.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable {
+                        // Only the short on screen opens its More sheet,
+                        // like Comments and Save above.
+                        if (isCurrent) moreOpen = true
+                    },
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "More",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                    )
+                }
             }
         }
     }
@@ -865,6 +959,176 @@ private fun TubeShortPage(
             onDismiss = { commentsOpen = false },
             onOpenChannel = onOpenChannel,
         )
+    }
+    if (moreOpen && isCurrent) {
+        TubeShortMoreSheet(
+            video = video,
+            channelId = playback?.channelId ?: video.channelId,
+            channelName = playback?.channelName?.takeIf { it.isNotBlank() }
+                ?: video.channelName.takeIf { it.isNotBlank() },
+            onDismiss = { moreOpen = false },
+            onNotInterested = {
+                moreOpen = false
+                TubeHiddenStore.hideVideo(video.videoId)
+                onHide(video.videoId, null)
+            },
+            onHideChannel = { channelId, channelName ->
+                moreOpen = false
+                TubeHiddenStore.hideChannel(channelId, channelName)
+                onHide(video.videoId, channelId)
+            },
+            onOpenChannel = onOpenChannel,
+        )
+    }
+}
+
+/**
+ * The rail's More sheet, over the looping short. Every row does what
+ * it says on this phone: the two hides are local ([TubeHiddenStore])
+ * and the sheet says plainly that nothing is sent to YouTube — MH
+ * Tube has no YouTube account to send it from, so there is no Report
+ * row pretending otherwise. Copy link stays open showing it copied,
+ * so the tap has a visible answer; the hides and View channel close
+ * the sheet as they act.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeShortMoreSheet(
+    video: TubeVideo,
+    channelId: String?,
+    channelName: String?,
+    onDismiss: () -> Unit,
+    onNotInterested: () -> Unit,
+    onHideChannel: (channelId: String, channelName: String) -> Unit,
+    onOpenChannel: (channelId: String, name: String) -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(video.videoId) { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MhCard,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            TubeShortMoreRow(
+                icon = { tint ->
+                    Icon(
+                        Icons.Filled.VisibilityOff,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+                title = "Not interested",
+                body = "Hide this Short from the reel on this phone.",
+                onTap = onNotInterested,
+            )
+            if (!channelId.isNullOrBlank()) {
+                TubeShortMoreRow(
+                    icon = { tint ->
+                        Icon(
+                            Icons.Filled.Block,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
+                    title = "Don't show this channel",
+                    body = if (channelName != null) {
+                        "Hide Shorts from $channelName in the reel."
+                    } else {
+                        "Hide this channel's Shorts in the reel."
+                    },
+                    onTap = { onHideChannel(channelId, channelName ?: "") },
+                )
+                TubeShortMoreRow(
+                    icon = { tint ->
+                        Icon(
+                            Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
+                    title = "View channel",
+                    body = channelName ?: "Open this Short's channel.",
+                    onTap = {
+                        onDismiss()
+                        onOpenChannel(channelId, channelName ?: "")
+                    },
+                )
+            }
+            TubeShortMoreRow(
+                icon = { tint ->
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                },
+                title = if (copied) "Link copied" else "Copy link",
+                body = "https://www.youtube.com/shorts/${video.videoId}",
+                onTap = {
+                    clipboard.setText(
+                        AnnotatedString(
+                            "https://www.youtube.com/shorts/${video.videoId}",
+                        ),
+                    )
+                    copied = true
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "These choices stay on this phone. MH Tube is not " +
+                    "signed in to a YouTube account, so nothing is sent " +
+                    "to YouTube. Hidden Shorts and channels can be " +
+                    "forgotten in MH Tube settings.",
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+/** One More-sheet row: mark, title, one plain line under it. */
+@Composable
+private fun TubeShortMoreRow(
+    icon: @Composable (Color) -> Unit,
+    title: String,
+    body: String,
+    onTap: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onTap() }
+            .padding(vertical = 12.dp),
+    ) {
+        icon(MhTextPrimary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MhTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = body,
+                color = MhTextSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -927,7 +1191,7 @@ private fun TubeShortsError(onRetry: () -> Unit) {
 
 /** The feed answered but brought no Shorts: plain words, no pretence. */
 @Composable
-private fun TubeShortsEmpty() {
+private fun TubeShortsEmpty(hidden: Boolean = false) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 32.dp),
@@ -940,9 +1204,16 @@ private fun TubeShortsEmpty() {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "YouTube answered, but no Shorts came back to show.",
+            text = if (hidden) {
+                "Everything YouTube sent is hidden on this phone. " +
+                    "Hidden Shorts and channels can be forgotten in " +
+                    "MH Tube settings."
+            } else {
+                "YouTube answered, but no Shorts came back to show."
+            },
             color = MhTextSecondary,
             fontSize = 14.sp,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -974,6 +1245,8 @@ internal object TubeShortsMemory {
     var failed: Boolean = false
         private set
     var currentIndex: Int = 0
+    /** The short opened on purpose from Home/Search, while it stands. */
+    var explicitOpenId: String? = null
 
     private val playbacks = mutableMapOf<String, TubePlayback>()
     private val commentsCache = mutableMapOf<String, TubeShortCommentsCache>()
@@ -998,6 +1271,7 @@ internal object TubeShortsMemory {
             currentIndex = 0
         }
         failed = false
+        explicitOpenId = video.videoId
     }
 
     fun playback(videoId: String): TubePlayback? = playbacks[videoId]

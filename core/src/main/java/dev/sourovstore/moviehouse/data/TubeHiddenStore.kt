@@ -1,0 +1,113 @@
+package dev.sourovstore.moviehouse.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * MH TUBE — HIDDEN SHORTS AND CHANNELS (owner, 2026-12-12 — Shorts
+ * rail More sheet)
+ * =============================================================================
+ * The More sheet's "Not interested" and "Don't show this channel" are
+ * LOCAL choices, in the same SharedPreferences + Compose-state style
+ * as [TubeLikeStore]: MH Tube signs into no YouTube account, so there
+ * is no YouTube-side signal to send and none is pretended at. What
+ * the choices really do is on this phone only — the reel drops the
+ * hidden short (and every short whose channel is hidden, once the
+ * player answer names that channel) and fetched pages are filtered
+ * before they join the reel, so a hidden short does not come back on
+ * the next swipe or the next visit.
+ *
+ * A short the viewer opens on purpose from Home or Search still
+ * stands: an explicit tap is the viewer's own word and outranks an
+ * old hide. The settings screen's clear row forgets every hide at
+ * once, so nothing here is a one-way door.
+ *
+ * Each list keeps its order (oldest first) in one joined string and
+ * is capped: past the cap the oldest hide falls off, rather than the
+ * store growing without bound on a phone that hides often.
+ */
+object TubeHiddenStore {
+    private lateinit var sp: SharedPreferences
+
+    /** Hidden video ids, oldest first, as Compose state. */
+    var hiddenVideoIds: List<String> by mutableStateOf(emptyList())
+        private set
+
+    /** Hidden channels, id to the name shown when it was hidden. */
+    var hiddenChannels: Map<String, String> by mutableStateOf(emptyMap())
+        private set
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        hiddenVideoIds = decodeList(sp.getString(K_VIDEOS, null))
+        hiddenChannels = decodeList(sp.getString(K_CHANNELS, null))
+            .mapNotNull { entry ->
+                val parts = entry.split(FIELD, limit = 2)
+                if (parts[0].isBlank()) null else parts[0] to (parts.getOrNull(1) ?: "")
+            }
+            .toMap()
+    }
+
+    fun isVideoHidden(videoId: String): Boolean = videoId in hiddenVideoIds
+
+    fun isChannelHidden(channelId: String?): Boolean =
+        !channelId.isNullOrBlank() && channelId in hiddenChannels
+
+    /** True when this row must not join the reel: hidden itself, or its channel is. */
+    fun isHidden(video: TubeVideo): Boolean =
+        isVideoHidden(video.videoId) || isChannelHidden(video.channelId)
+
+    /** Hides one short. Hiding it again changes nothing. */
+    fun hideVideo(videoId: String) {
+        if (videoId.isBlank() || isVideoHidden(videoId)) return
+        hiddenVideoIds = (hiddenVideoIds + videoId).takeLast(MAX)
+        persist()
+    }
+
+    /** Hides a whole channel from the reel, keeping its name for the count line. */
+    fun hideChannel(channelId: String, channelName: String) {
+        if (channelId.isBlank() || isChannelHidden(channelId)) return
+        val next = hiddenChannels + (channelId to channelName)
+        hiddenChannels = if (next.size <= MAX) next else next.entries
+            .drop(next.size - MAX)
+            .associate { it.key to it.value }
+        persist()
+    }
+
+    /** Forgets every hide (the settings screen's clear action). */
+    fun clear() {
+        if (hiddenVideoIds.isEmpty() && hiddenChannels.isEmpty()) return
+        hiddenVideoIds = emptyList()
+        hiddenChannels = emptyMap()
+        persist()
+    }
+
+    private fun persist() {
+        if (::sp.isInitialized) {
+            sp.edit()
+                .putString(K_VIDEOS, hiddenVideoIds.joinToString(SEP))
+                .putString(
+                    K_CHANNELS,
+                    hiddenChannels.entries.joinToString(SEP) { (id, name) ->
+                        id + FIELD + name.replace(SEP, " ").replace(FIELD, " ")
+                    },
+                )
+                .apply()
+        }
+    }
+
+    private fun decodeList(raw: String?): List<String> =
+        raw?.split(SEP)?.filter { it.isNotBlank() } ?: emptyList()
+
+    private const val PREF = "mh_tube_hidden"
+    private const val K_VIDEOS = "videos"
+    private const val K_CHANNELS = "channels"
+    /** A separator no video or channel id carries, between entries. */
+    private const val SEP = "\u0001"
+    /** Between a hidden channel's id and its kept name. */
+    private const val FIELD = "\u0002"
+    private const val MAX = 500
+}
