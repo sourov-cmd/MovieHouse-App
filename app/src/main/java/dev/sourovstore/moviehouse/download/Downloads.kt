@@ -272,7 +272,13 @@ object Downloads {
      */
     internal fun refererFree(url: String, headers: Map<String, String>): Map<String, String> {
         if (!refererHostile(url)) return headers
-        return headers.filterKeys { !it.equals("Referer", true) && !it.equals("Referrer", true) && !it.equals("Origin", true) }
+        // Web-door files (owner, 2026-12-13) need their own referer or the
+        // server stops the download at 0% (1080P measured, 480P fine):
+        // keep that one, strip every other referer as before.
+        return headers.filterKeys {
+            !(it.equals("Referer", true) || it.equals("Referrer", true) || it.equals("Origin", true)) ||
+                headers[it]?.contains("movieboxonline") == true
+        }
     }
 
     /**
