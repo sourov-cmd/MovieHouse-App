@@ -1006,8 +1006,8 @@ fun TubeWatchScreen(
             AnimatedVisibility(
                 visible = fullscreen && controlsVisible && !playError,
                 modifier = Modifier.matchParentSize(),
-                enter = fadeIn(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = fadeOut(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
+                enter = fadeIn(androidx.compose.animation.core.tween(200)),
+                exit = fadeOut(androidx.compose.animation.core.tween(200)),
             ) { Box(Modifier.fillMaxSize()) {
                 // The fullscreen controls, in the same arrangement as
                 // the small player's (Flow's shape, polish order
@@ -1262,8 +1262,8 @@ fun TubeWatchScreen(
             AnimatedVisibility(
                 visible = !fullscreen && controlsVisible && !playError,
                 modifier = Modifier.matchParentSize(),
-                enter = fadeIn(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = fadeOut(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
+                enter = fadeIn(androidx.compose.animation.core.tween(200)),
+                exit = fadeOut(androidx.compose.animation.core.tween(200)),
             ) { Box(Modifier.fillMaxSize()) {
                 // The small player's controls, in Flow's arrangement
                 // (gap 4): chevron-down / cast / sleep / gear across
