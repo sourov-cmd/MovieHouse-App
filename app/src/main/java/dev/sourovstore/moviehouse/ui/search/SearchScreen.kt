@@ -108,6 +108,7 @@ fun SearchScreen(
     var more by remember { mutableStateOf(SearchMemory.more) }
     var corrected by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf("") }
     var paging by remember { mutableStateOf(false) }
     /** Their suggestion words for what is typed so far, and whether they are on screen. */
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -272,7 +273,7 @@ fun SearchScreen(
         }
         fromTmdb.join(); fromOrigin.join(); fromLibrary.join()
         if (query.trim() == q) {
-            loading = false
+            loading = false; settled = q
             SearchMemory.put(q, tab, results, page, more)
         }
     }
@@ -596,7 +597,7 @@ fun SearchScreen(
             )
         }
 
-        if (!loading && query.isNotBlank() && results.isEmpty() && libResults.isEmpty()) {
+        if (!loading && settled == query.trim() && query.isNotBlank() && results.isEmpty() && libResults.isEmpty()) {
             Text(
                 "No results for \"$query\"",
                 color = MhTextSecondary,
