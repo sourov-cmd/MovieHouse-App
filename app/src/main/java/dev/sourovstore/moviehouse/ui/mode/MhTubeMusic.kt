@@ -320,8 +320,8 @@ fun TubeMusicScreen(
                 Row(
                     Modifier
                         .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(MhCard)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
