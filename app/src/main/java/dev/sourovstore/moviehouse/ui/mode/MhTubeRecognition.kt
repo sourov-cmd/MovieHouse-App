@@ -62,6 +62,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeRecognizedSong
 import dev.sourovstore.moviehouse.data.TubeRecognitionStore
+import dev.sourovstore.moviehouse.data.TubeShazamClient
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
@@ -97,7 +98,7 @@ import kotlin.coroutines.coroutineContext
  * knows one, else the first video a search for title + artist finds.
  */
 
-private enum class TubeRecognitionPhase { READY, LISTENING, TOO_QUIET, HEARD, NO_PERMISSION, MIC_FAILED }
+private enum class TubeRecognitionPhase { READY, LISTENING, MATCHING, FOUND, NO_MATCH, TOO_QUIET, NO_PERMISSION, MIC_FAILED }
 
 @Composable
 fun TubeRecognitionScreen(
@@ -114,6 +115,7 @@ fun TubeRecognitionScreen(
     var listenJob by remember { mutableStateOf<Job?>(null) }
     // The history row being opened (its search is running), and the row
     // whose search found nothing — both by song key.
+    var foundSong by remember { mutableStateOf<TubeRecognizedSong?>(null) }
     var openingKey by remember { mutableStateOf<String?>(null) }
     var openFailedKey by remember { mutableStateOf<String?>(null) }
 
@@ -130,7 +132,7 @@ fun TubeRecognitionScreen(
         level = 0f
         secondsLeft = CAPTURE_SECONDS
         listenJob = scope.launch {
-            val peak = try {
+            val capture = try {
                 captureMicrophone(
                     onLevel = { rms -> level = TubeAudioLevel.display(rms) },
                     onSecondsLeft = { secondsLeft = it },
@@ -141,13 +143,23 @@ fun TubeRecognitionScreen(
                 null
             }
             level = 0f
-            phase = when {
-                peak == null -> TubeRecognitionPhase.MIC_FAILED
-                TubeAudioLevel.tooQuiet(peak) -> TubeRecognitionPhase.TOO_QUIET
-                // Heard clearly — and here the honest line stands until a
-                // matcher is connected (see the file header). No song is
-                // invented and nothing is written to the history.
-                else -> TubeRecognitionPhase.HEARD
+            when {
+                capture == null -> phase = TubeRecognitionPhase.MIC_FAILED
+                TubeAudioLevel.tooQuiet(capture.peak) -> phase = TubeRecognitionPhase.TOO_QUIET
+                else -> {
+                    // Matching the way Flow does it (owner, 2026-12-12):
+                    // signature built on the phone, Shazam discovery
+                    // endpoint, no key. A no-match says so plainly.
+                    phase = TubeRecognitionPhase.MATCHING
+                    val song = TubeShazamClient.recognize(capture.samples)
+                    if (song != null) {
+                        TubeRecognitionStore.record(song)
+                        foundSong = song
+                        phase = TubeRecognitionPhase.FOUND
+                    } else {
+                        phase = TubeRecognitionPhase.NO_MATCH
+                    }
+                }
             }
         }
     }
@@ -270,7 +282,9 @@ fun TubeRecognitionScreen(
                             TubeRecognitionPhase.READY -> "Tap to listen"
                             TubeRecognitionPhase.LISTENING -> "Listening… $secondsLeft"
                             TubeRecognitionPhase.TOO_QUIET -> "Too quiet to recognize"
-                            TubeRecognitionPhase.HEARD -> "Heard it clearly"
+                            TubeRecognitionPhase.MATCHING -> "Matching…"
+                            TubeRecognitionPhase.FOUND -> foundSong?.title ?: "Found it"
+                            TubeRecognitionPhase.NO_MATCH -> "No match found"
                             TubeRecognitionPhase.NO_PERMISSION -> "Microphone permission needed"
                             TubeRecognitionPhase.MIC_FAILED -> "The microphone did not start"
                         },
@@ -290,9 +304,13 @@ fun TubeRecognitionScreen(
                             TubeRecognitionPhase.TOO_QUIET ->
                                 "Almost nothing reached the microphone. " +
                                     "Move closer to the music, turn it up, and try again."
-                            TubeRecognitionPhase.HEARD ->
-                                "Song matching is not connected yet in this build, " +
-                                    "so no song is named. The listening and the history below are ready for it."
+                            TubeRecognitionPhase.MATCHING ->
+                                "Checking what song this is…"
+                            TubeRecognitionPhase.FOUND ->
+                                listOfNotNull(foundSong?.artist, "Tap the song below to open it.")
+                                    .filter { it.isNotBlank() }.joinToString(" — ")
+                            TubeRecognitionPhase.NO_MATCH ->
+                                "That one could not be named. Keep the music playing and try again, closer and louder."
                             TubeRecognitionPhase.NO_PERMISSION ->
                                 "Recognizing music needs the microphone. " +
                                     "Tap the button and allow it, and the sound stays on this phone."
@@ -426,7 +444,7 @@ private fun TubeRecognizedRow(
 private suspend fun captureMicrophone(
     onLevel: (Float) -> Unit,
     onSecondsLeft: (Int) -> Unit,
-): Float = withContext(Dispatchers.IO) {
+): Capture = withContext(Dispatchers.IO) {
     val minBuffer = AudioRecord.getMinBufferSize(
         SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
     )
@@ -443,6 +461,7 @@ private suspend fun captureMicrophone(
         recorder.startRecording()
         check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "microphone not recording" }
         val chunk = ShortArray(CHUNK_SAMPLES)
+        val kept = ShortArray(SAMPLE_RATE * CAPTURE_SECONDS)
         var peak = 0f
         var read = 0
         val total = SAMPLE_RATE * CAPTURE_SECONDS
@@ -452,6 +471,7 @@ private suspend fun captureMicrophone(
             val n = recorder.read(chunk, 0, minOf(CHUNK_SAMPLES, total - read))
             if (n < 0) error("microphone read failed: $n")
             if (n == 0) continue
+            chunk.copyInto(kept, read, 0, n)
             read += n
             peak = maxOf(peak, TubeAudioLevel.peak(chunk, n))
             val rms = TubeAudioLevel.rms(chunk, n)
@@ -464,12 +484,14 @@ private suspend fun captureMicrophone(
                 }
             }
         }
-        peak
+        Capture(peak, kept.copyOf(read))
     } finally {
         runCatching { recorder.stop() }
         recorder.release()
     }
 }
+
+private class Capture(val peak: Float, val samples: ShortArray)
 
 private const val SAMPLE_RATE = 16_000
 private const val CAPTURE_SECONDS = 10
