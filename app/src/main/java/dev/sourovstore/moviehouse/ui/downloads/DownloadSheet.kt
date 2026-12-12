@@ -278,9 +278,9 @@ fun DownloadSheet(
         // A rung of another season is not this season's tab: their listing carries the whole
         // subject, so it is read for the season on screen (a film's rows are se 0).
         val here = catalogue.filter { plans.isEmpty() || it.se == seasonNow || it.se == 0 }
-        catalogueRungs(here).ifEmpty {
+        (catalogueRungs(here) + fromAnswers).distinct().sorted().ifEmpty {
             if (plans.isNotEmpty()) seasonRungs(plans, seasonNow).ifEmpty { downloadRungs(files) }
-            else (downloadRungs(files) + fromAnswers).distinct().sorted()
+            else downloadRungs(files)
         }
     }
     // A film with no subject-level list at all is still a film: its single row is named after the
