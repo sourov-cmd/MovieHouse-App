@@ -494,8 +494,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's liked/disliked videos (night queue 1, watch page):
         // the local marks, so the Like/Dislike buttons show the saved state.
         TubeReactionStore.init(applicationContext)
-        // MH Tube's hidden Shorts/channels (Shorts More sheet): the
-        // local hides, so the reel filters them from the first page.
+        // MH Tube's hidden videos/channels (Shorts More sheet, Home
+        // and Search rows): the local hides, so the reel, the feed
+        // and the results filter them from the first page.
         TubeHiddenStore.init(applicationContext)
         // MH Tube's watch history (queue step 5, Library screen): the
         // local history store, so the Library tab shows what was watched.

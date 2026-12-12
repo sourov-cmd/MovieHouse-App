@@ -12,9 +12,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The Shorts More sheet's local hides, checked directly — no YouTube
- * account is involved: the store only ever holds this device's own
- * choices, and the reel is what acts on them.
+ * The local hides (Shorts More sheet, Home and Search rows), checked
+ * directly — no YouTube account is involved: the store only ever
+ * holds this device's own choices, and the reel, the Home feed and
+ * the Search results are what act on them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -86,5 +87,55 @@ class TubeHiddenStoreTest {
         TubeHiddenStore.init(ApplicationProvider.getApplicationContext<Context>())
         assertTrue(TubeHiddenStore.hiddenVideoIds.isEmpty())
         assertTrue(TubeHiddenStore.hiddenChannels.isEmpty())
+    }
+
+    @Test
+    fun `undo forgets one hide and leaves the rest`() {
+        TubeHiddenStore.hideVideo("s1")
+        TubeHiddenStore.hideVideo("s2")
+        TubeHiddenStore.hideChannel("UCa", "Channel A")
+        TubeHiddenStore.hideChannel("UCb", "Channel B")
+        TubeHiddenStore.unhideVideo("s1")
+        TubeHiddenStore.unhideChannel("UCa")
+        // Unhiding what is not hidden changes nothing.
+        TubeHiddenStore.unhideVideo("nope")
+        TubeHiddenStore.unhideChannel("UCnope")
+        assertEquals(listOf("s2"), TubeHiddenStore.hiddenVideoIds)
+        assertEquals(mapOf("UCb" to "Channel B"), TubeHiddenStore.hiddenChannels)
+        TubeHiddenStore.init(ApplicationProvider.getApplicationContext<Context>())
+        assertEquals(listOf("s2"), TubeHiddenStore.hiddenVideoIds)
+        assertEquals(mapOf("UCb" to "Channel B"), TubeHiddenStore.hiddenChannels)
+    }
+
+    @Test
+    fun `home and search rows drop hidden videos and channels, playlists stand`() {
+        val rows = listOf(
+            TubeFeedItem.Video(video("v1", "UCa")),
+            TubeFeedItem.Video(video("v2", "UCb")),
+            TubeFeedItem.Video(video("v3", "UCc")),
+            TubeFeedItem.Video(video("v4", null)),
+            TubeFeedItem.Channel(
+                TubeChannel("UCb", "Channel B", null, null, null),
+            ),
+            TubeFeedItem.Channel(
+                TubeChannel("UCc", "Channel C", null, null, null),
+            ),
+            TubeFeedItem.Playlist(
+                TubePlaylist("PL1", "List", "Channel B", null, null),
+            ),
+        )
+        // Nothing hidden: the rows stand exactly as they came.
+        assertEquals(rows, TubeHiddenRows.filter(rows, emptySet(), emptySet()))
+        val shown = TubeHiddenRows.filter(rows, setOf("v1"), setOf("UCb"))
+        assertEquals(
+            listOf("v3", "v4", "UCc", "PL1"),
+            shown.map {
+                when (it) {
+                    is TubeFeedItem.Video -> it.video.videoId
+                    is TubeFeedItem.Channel -> it.channel.channelId
+                    is TubeFeedItem.Playlist -> it.playlist.playlistId
+                }
+            },
+        )
     }
 }

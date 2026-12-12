@@ -7,23 +7,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * MH TUBE — HIDDEN SHORTS AND CHANNELS (owner, 2026-12-12 — Shorts
- * rail More sheet)
+ * MH TUBE — HIDDEN VIDEOS AND CHANNELS (owner, 2026-12-12 — Shorts
+ * rail More sheet; Home and Search rows the same day)
  * =============================================================================
- * The More sheet's "Not interested" and "Don't show this channel" are
- * LOCAL choices, in the same SharedPreferences + Compose-state style
- * as [TubeLikeStore]: MH Tube signs into no YouTube account, so there
+ * "Not interested" and "Don't show this channel" are LOCAL choices,
+ * in the same SharedPreferences + Compose-state style as
+ * [TubeLikeStore]: MH Tube signs into no YouTube account, so there
  * is no YouTube-side signal to send and none is pretended at. What
  * the choices really do is on this phone only — the reel drops the
  * hidden short (and every short whose channel is hidden, once the
- * player answer names that channel) and fetched pages are filtered
- * before they join the reel, so a hidden short does not come back on
- * the next swipe or the next visit.
+ * player answer names that channel), fetched pages are filtered
+ * before they join the reel, and the Home feed and Search results
+ * drop the hidden video, every video from a hidden channel, and the
+ * hidden channel's own row ([TubeHiddenRows]). One store for all of
+ * it: hiding a video on Home also keeps it out of the reel, and a
+ * channel hidden in the reel stays out of Home and Search.
  *
- * A short the viewer opens on purpose from Home or Search still
- * stands: an explicit tap is the viewer's own word and outranks an
- * old hide. The settings screen's clear row forgets every hide at
- * once, so nothing here is a one-way door.
+ * Places the viewer went on purpose are exempt: a channel's own
+ * page, Subscriptions, Library and History still show what stands
+ * there — an explicit visit is the viewer's own word and outranks
+ * an old hide. The row's Undo and the settings screen's clear row
+ * forget hides again, so nothing here is a one-way door.
  *
  * Each list keeps its order (oldest first) in one joined string and
  * is capped: past the cap the oldest hide falls off, rather than the
@@ -60,20 +64,34 @@ object TubeHiddenStore {
     fun isHidden(video: TubeVideo): Boolean =
         isVideoHidden(video.videoId) || isChannelHidden(video.channelId)
 
-    /** Hides one short. Hiding it again changes nothing. */
+    /** Hides one video. Hiding it again changes nothing. */
     fun hideVideo(videoId: String) {
         if (videoId.isBlank() || isVideoHidden(videoId)) return
         hiddenVideoIds = (hiddenVideoIds + videoId).takeLast(MAX)
         persist()
     }
 
-    /** Hides a whole channel from the reel, keeping its name for the count line. */
+    /** Hides a whole channel, keeping its name for the count line. */
     fun hideChannel(channelId: String, channelName: String) {
         if (channelId.isBlank() || isChannelHidden(channelId)) return
         val next = hiddenChannels + (channelId to channelName)
         hiddenChannels = if (next.size <= MAX) next else next.entries
             .drop(next.size - MAX)
             .associate { it.key to it.value }
+        persist()
+    }
+
+    /** Forgets one video hide (the row's Undo). Unhiding what is not hidden changes nothing. */
+    fun unhideVideo(videoId: String) {
+        if (!isVideoHidden(videoId)) return
+        hiddenVideoIds = hiddenVideoIds - videoId
+        persist()
+    }
+
+    /** Forgets one channel hide (the row's Undo). */
+    fun unhideChannel(channelId: String) {
+        if (!isChannelHidden(channelId)) return
+        hiddenChannels = hiddenChannels - channelId
         persist()
     }
 
@@ -110,4 +128,36 @@ object TubeHiddenStore {
     /** Between a hidden channel's id and its kept name. */
     private const val FIELD = "\u0002"
     private const val MAX = 500
+}
+
+/**
+ * The Home/Search row filter over the viewer's hides — pure logic, no
+ * Android, so the rules are checked by plain unit tests. A video row
+ * goes when the video itself or its channel is hidden; a channel row
+ * goes when that channel is hidden. A playlist row always stands:
+ * its model carries the owner's name only, no channel id, and a name
+ * is not an identity — dropping playlists by name would hide the
+ * wrong channel's lists. A video whose channel is not named yet
+ * likewise stands until a row names it.
+ */
+object TubeHiddenRows {
+
+    fun filter(
+        items: List<TubeFeedItem>,
+        hiddenVideoIds: Set<String>,
+        hiddenChannelIds: Set<String>,
+    ): List<TubeFeedItem> {
+        if (hiddenVideoIds.isEmpty() && hiddenChannelIds.isEmpty()) return items
+        return items.filter { item ->
+            when (item) {
+                is TubeFeedItem.Video ->
+                    item.video.videoId !in hiddenVideoIds &&
+                        (item.video.channelId == null ||
+                            item.video.channelId !in hiddenChannelIds)
+                is TubeFeedItem.Channel ->
+                    item.channel.channelId !in hiddenChannelIds
+                is TubeFeedItem.Playlist -> true
+            }
+        }
+    }
 }

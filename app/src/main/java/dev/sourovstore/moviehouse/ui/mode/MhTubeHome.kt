@@ -53,6 +53,8 @@ import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubeFollowStore
+import dev.sourovstore.moviehouse.data.TubeHiddenRows
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeHomeChip
 import dev.sourovstore.moviehouse.data.TubeHomeChips
@@ -70,6 +72,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhRed
 import dev.sourovstore.moviehouse.ui.theme.MhSurface
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -92,7 +95,14 @@ import kotlinx.coroutines.launch
  * from the row's own renderer ([TubeVideo.channelAvatarUrl] — no extra
  * call per video; a row without one draws the channel's initial), and
  * the menu holds only real actions — Save to playlist, Share, and View
- * channel where the host can open one.
+ * channel where the host can open one. On Home and Search the menu
+ * also carries the local hides (2026-12-12, the Shorts More sheet's
+ * store): Not interested drops that video, Don't show this channel
+ * drops the channel's videos and its channel row, both on this phone
+ * only ([TubeHiddenStore] / [TubeHiddenRows]), with an Undo bar so a
+ * wrong tap is one tap back. Rows elsewhere (a channel page,
+ * Subscriptions, Library) pass no hide callback and never offer it —
+ * a place the viewer went on purpose is exempt.
  *
  * A failed first load says so plainly with a Retry button; a feed that comes
  * back with no rows says so too. Nothing here pretends at content.
@@ -167,6 +177,16 @@ fun TubeHomeFeed(
     var mixPaging by remember(activeMix?.id) { mutableStateOf(false) }
     var mixFailed by remember(activeMix?.id) { mutableStateOf(mixCache?.failed ?: false) }
     val scope = rememberCoroutineScope()
+    // The last row hide, for the Undo bar under the feed. It stands a
+    // few seconds, then goes on its own; the hide itself stays until
+    // Undo or the settings clear row.
+    var hiddenNotice by remember { mutableStateOf<TubeHiddenNotice?>(null) }
+    LaunchedEffect(hiddenNotice) {
+        if (hiddenNotice != null) {
+            delay(6_000)
+            hiddenNotice = null
+        }
+    }
 
     suspend fun loadFirst() {
         if (loading || items.isNotEmpty()) return
@@ -280,7 +300,7 @@ fun TubeHomeFeed(
     // The standing content filters from Settings (hide Shorts / live /
     // watched) sit over whichever rows are showing; an explicit Live or
     // Watched chip pick wins over its own filter (see TubeHomeChips).
-    val displayed = TubeHomeChips.applyContentFilters(
+    val beforeHidden = TubeHomeChips.applyContentFilters(
         items = when {
             activeTopic != null -> topicItems
             // A mix offers more from channels already returned to, so
@@ -294,6 +314,14 @@ fun TubeHomeFeed(
         hideShorts = TubeSettingsStore.hideShortsInFeed,
         hideLive = TubeSettingsStore.hideLiveInFeed,
         hideWatched = TubeSettingsStore.hideWatchedInFeed,
+    )
+    // The viewer's own hides sit over every Home view (chip, topic and
+    // mix alike). Both lists are Compose state, so hiding a row drops
+    // it at once and Undo brings it back without a reload.
+    val displayed = TubeHiddenRows.filter(
+        beforeHidden,
+        TubeHiddenStore.hiddenVideoIds.toSet(),
+        TubeHiddenStore.hiddenChannels.keys,
     )
 
     LaunchedEffect(Unit) { loadFirst() }
@@ -433,13 +461,13 @@ fun TubeHomeFeed(
                 activeTopic != null && topicFailed -> TubeFeedError(
                     onRetry = { scope.launch { loadTopic(activeTopic) } },
                 )
-                activeTopic != null && displayed.isEmpty() -> TubeTopicEmpty(activeTopic)
+                activeTopic != null && displayed.isEmpty() && beforeHidden.isEmpty() -> TubeTopicEmpty(activeTopic)
                 activeMix != null && mixLoading ->
                     CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
                 activeMix != null && mixFailed -> TubeFeedError(
                     onRetry = { scope.launch { loadMix(activeMix) } },
                 )
-                activeMix != null && displayed.isEmpty() -> TubeMixEmpty(
+                activeMix != null && displayed.isEmpty() && beforeHidden.isEmpty() -> TubeMixEmpty(
                     mix = activeMix,
                     canLoadMore = mixContinuation != null,
                     paging = mixPaging,
@@ -450,6 +478,25 @@ fun TubeHomeFeed(
                 failed && activeTopic == null && activeMix == null ->
                     TubeFeedError(onRetry = { scope.launch { loadFirst() } })
                 items.isEmpty() && activeTopic == null && activeMix == null -> TubeFeedEmpty()
+                displayed.isEmpty() && beforeHidden.isNotEmpty() -> TubeHiddenEmpty(
+                    canLoadMore = when {
+                        activeTopic != null -> topicContinuation != null
+                        activeMix != null -> mixContinuation != null
+                        else -> continuation != null
+                    },
+                    paging = paging || topicPaging || mixPaging,
+                    onLoadMore = {
+                        scope.launch {
+                            val wantedTopic = activeTopic
+                            val wantedMix = activeMix
+                            when {
+                                wantedTopic != null -> loadTopicMore(wantedTopic)
+                                wantedMix != null -> loadMixMore(wantedMix)
+                                else -> loadMore()
+                            }
+                        }
+                    },
+                )
                 displayed.isEmpty() -> TubeChipEmpty(
                     chip = chip,
                     canLoadMore = continuation != null,
@@ -462,8 +509,15 @@ fun TubeHomeFeed(
                 ) {
                     items(displayed, key = { it.key() }) { item ->
                         when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(item.video, onOpenChannel = onOpenChannel) { onOpenVideo(item.video) }
-                            is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
+                            is TubeFeedItem.Video -> TubeVideoRow(
+                                item.video,
+                                onOpenChannel = onOpenChannel,
+                                onHideNotice = { hiddenNotice = it },
+                            ) { onOpenVideo(item.video) }
+                            is TubeFeedItem.Channel -> TubeChannelRow(
+                                item.channel,
+                                onHideNotice = { hiddenNotice = it },
+                            ) { onOpenChannel(item.channel) }
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }
                     }
@@ -486,6 +540,9 @@ fun TubeHomeFeed(
                     item { Spacer(Modifier.height(8.dp)) }
                 }
             }
+        }
+        hiddenNotice?.let { notice ->
+            TubeHiddenNoticeBar(notice) { hiddenNotice = null }
         }
     }
 }
@@ -580,13 +637,18 @@ internal fun TubeFeedItem.key(): String = when (this) {
  * The menu holds only actions that really work from a row: Save to
  * playlist (the watch page's own sheet), Share (the plain watch link),
  * and View channel when the host passes [onOpenChannel] and the row
- * carries a channel id. A row whose renderer brought no avatar draws
- * the channel's initial — never a borrowed picture.
+ * carries a channel id. When the host passes [onHideNotice] (Home and
+ * Search only) the menu also carries the local hides — Not interested,
+ * and Don't show this channel when the row names its channel — and
+ * reports the hide back so the host can stand the Undo bar. A row
+ * whose renderer brought no avatar draws the channel's initial —
+ * never a borrowed picture.
  */
 @Composable
 internal fun TubeVideoRow(
     video: TubeVideo,
     onOpenChannel: ((TubeChannel) -> Unit)? = null,
+    onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
     onOpen: () -> Unit,
 ) {
     var menuOpen by remember(video.videoId) { mutableStateOf(false) }
@@ -741,6 +803,36 @@ internal fun TubeVideoRow(
                             context.startActivity(Intent.createChooser(share, "Share video"))
                         },
                     )
+                    if (onHideNotice != null) {
+                        DropdownMenuItem(
+                            text = { Text("Not interested", color = MhTextPrimary, fontSize = 14.sp) },
+                            onClick = {
+                                menuOpen = false
+                                TubeHiddenStore.hideVideo(video.videoId)
+                                onHideNotice(
+                                    TubeHiddenNotice(
+                                        text = "Video hidden on this phone",
+                                        videoId = video.videoId,
+                                    ),
+                                )
+                            },
+                        )
+                        if (channelId != null) {
+                            DropdownMenuItem(
+                                text = { Text("Don't show this channel", color = MhTextPrimary, fontSize = 14.sp) },
+                                onClick = {
+                                    menuOpen = false
+                                    TubeHiddenStore.hideChannel(channelId, video.channelName)
+                                    onHideNotice(
+                                        TubeHiddenNotice(
+                                            text = "Channel hidden on this phone",
+                                            channelId = channelId,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
                     if (onOpenChannel != null && channelId != null) {
                         DropdownMenuItem(
                             text = { Text("View channel", color = MhTextPrimary, fontSize = 14.sp) },
@@ -767,9 +859,14 @@ internal fun TubeVideoRow(
     }
 }
 
-/** A channel row: round avatar, name, subscribers — a tap opens the channel screen. Shared with the search page. */
+/** A channel row: round avatar, name, subscribers — a tap opens the channel screen. Shared with the search page. On Home and Search ([onHideNotice] passed) it also carries a three-dot menu with the local Don't show this channel hide. */
 @Composable
-internal fun TubeChannelRow(channel: TubeChannel, onOpen: () -> Unit = {}) {
+internal fun TubeChannelRow(
+    channel: TubeChannel,
+    onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
+    onOpen: () -> Unit = {},
+) {
+    var menuOpen by remember(channel.channelId) { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -807,6 +904,43 @@ internal fun TubeChannelRow(channel: TubeChannel, onOpen: () -> Unit = {}) {
             if (sub.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(sub, color = MhTextSecondary, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+        if (onHideNotice != null) {
+            Box {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "More options",
+                        tint = MhTextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    modifier = Modifier.background(MhSurface),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Don't show this channel", color = MhTextPrimary, fontSize = 14.sp) },
+                        onClick = {
+                            menuOpen = false
+                            TubeHiddenStore.hideChannel(channel.channelId, channel.name)
+                            onHideNotice(
+                                TubeHiddenNotice(
+                                    text = "Channel hidden on this phone",
+                                    channelId = channel.channelId,
+                                ),
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -922,6 +1056,104 @@ private fun TubeMixEmpty(
                 "Everything loaded so far is already in your history. Load more to keep looking."
             } else {
                 "Everything this mix found is already in your history."
+            },
+            color = MhTextSecondary,
+            fontSize = 14.sp,
+        )
+        if (canLoadMore) {
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onLoadMore,
+                enabled = !paging,
+                colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
+            ) {
+                Text(
+                    if (paging) "Loading" else "Load more",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One row hide, as the host's Undo bar needs it: what to say, and the
+ * one id Undo forgets again. Exactly one of [videoId] / [channelId]
+ * stands.
+ */
+internal data class TubeHiddenNotice(
+    val text: String,
+    val videoId: String? = null,
+    val channelId: String? = null,
+)
+
+/**
+ * The Undo bar after a row hide, shared by Home and Search. Undo
+ * forgets exactly that hide and the row returns where it stood (the
+ * lists filter on Compose state, nothing reloads); the bar's own
+ * close, or the host's few-seconds timer, just puts the bar away.
+ */
+@Composable
+internal fun TubeHiddenNoticeBar(notice: TubeHiddenNotice, onDismiss: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MhSurface)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = notice.text,
+            color = MhTextPrimary,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "Undo",
+            color = MhTubeAccent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable {
+                    notice.videoId?.let { TubeHiddenStore.unhideVideo(it) }
+                    notice.channelId?.let { TubeHiddenStore.unhideChannel(it) }
+                    onDismiss()
+                }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** Every row this view loaded is hidden on this phone: plain words, and a way to look deeper. */
+@Composable
+internal fun TubeHiddenEmpty(
+    canLoadMore: Boolean,
+    paging: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    ) {
+        Text(
+            text = "Everything here is hidden",
+            color = MhTextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (canLoadMore) {
+                "The rows loaded so far are hidden on this phone. " +
+                    "Load more to keep looking, or forget the hides in Settings."
+            } else {
+                "The rows loaded are hidden on this phone. " +
+                    "Forget the hides in Settings to see them again."
             },
             color = MhTextSecondary,
             fontSize = 14.sp,

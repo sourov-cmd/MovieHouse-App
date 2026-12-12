@@ -593,8 +593,8 @@ fun TubeSettingsScreen(
                     },
                 )
                 TubeSettingsClearRow(
-                    title = "Forget hidden Shorts and channels",
-                    countText = "${TubeHiddenStore.hiddenVideoIds.size} Shorts, " +
+                    title = "Forget hidden videos and channels",
+                    countText = "${TubeHiddenStore.hiddenVideoIds.size} videos, " +
                         "${TubeHiddenStore.hiddenChannels.size} channels",
                     confirming = confirming == "hidden",
                     onTap = {

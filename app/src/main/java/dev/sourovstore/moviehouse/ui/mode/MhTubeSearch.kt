@@ -67,6 +67,8 @@ import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeChannel
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeHiddenRows
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubePlaylist
 import dev.sourovstore.moviehouse.data.TubeRecentSearchStore
@@ -119,6 +121,13 @@ import kotlinx.coroutines.launch
  * the `params` token. A page that filters down to almost nothing is
  * not "no results": the screen fetches further pages on its own
  * (bounded, then a Load more button) while a continuation stands.
+ *
+ * The viewer's local hides (2026-12-12, the Shorts More sheet's
+ * store, shared with Home) filter the results the same way: a row's
+ * menu carries Not interested / Don't show this channel, the hidden
+ * rows leave at once, and an Undo bar stands under the results. A
+ * page hidden down to nothing says so plainly with a Load more,
+ * never "no results".
  */
 @Composable
 fun TubeSearchScreen(
@@ -148,7 +157,23 @@ fun TubeSearchScreen(
     // The rows the watch-state filter lets through; everything else
     // (paging, memory) works on the raw rows YouTube returned.
     val watchedIds = TubeHistoryStore.history.map { it.videoId }.toSet()
-    val displayed = TubeSearchWatchFilter.apply(items, filters.watchState, watchedIds)
+    val beforeHidden = TubeSearchWatchFilter.apply(items, filters.watchState, watchedIds)
+    // The viewer's own hides over the results, as on Home. Both lists
+    // are Compose state, so hiding a row drops it at once and Undo
+    // brings it back without searching again.
+    val displayed = TubeHiddenRows.filter(
+        beforeHidden,
+        TubeHiddenStore.hiddenVideoIds.toSet(),
+        TubeHiddenStore.hiddenChannels.keys,
+    )
+    // The last row hide, for the Undo bar under the results.
+    var hiddenNotice by remember { mutableStateOf<TubeHiddenNotice?>(null) }
+    LaunchedEffect(hiddenNotice) {
+        if (hiddenNotice != null) {
+            delay(6_000)
+            hiddenNotice = null
+        }
+    }
 
     suspend fun runSearch(q: String, with: TubeSearchFilters) {
         if (q.length < 2) return
@@ -239,7 +264,11 @@ fun TubeSearchScreen(
     // (history grew, rows shrank) refills the same way.
     LaunchedEffect(items, continuation, filters, panelOpen, loading, failed, displayed.size) {
         if (panelOpen || loading || failed || paging) return@LaunchedEffect
-        if (TubeSearchWatchFilter.needsMore(
+        // The same bounded filling when the viewer's hides, not the
+        // watch-state filter, thinned the page to nothing.
+        val hiddenThin = displayed.isEmpty() && beforeHidden.isNotEmpty() &&
+            continuation != null && autoPages < TubeSearchWatchFilter.MAX_AUTO_PAGES
+        if (hiddenThin || TubeSearchWatchFilter.needsMore(
                 filters.watchState, displayed.size, continuation != null, autoPages,
             )
         ) {
@@ -410,6 +439,14 @@ fun TubeSearchScreen(
                 )
                 failed -> TubeSearchError(onRetry = { scope.launch { runSearch(submitted, filters) } })
                 items.isEmpty() -> TubeSearchEmpty(submitted)
+                displayed.isEmpty() && beforeHidden.isNotEmpty() -> TubeHiddenEmpty(
+                    canLoadMore = continuation != null,
+                    paging = paging,
+                    onLoadMore = {
+                        autoPages = 0
+                        scope.launch { loadMore() }
+                    },
+                )
                 displayed.isEmpty() -> TubeSearchFilteredEmpty(
                     state = filters.watchState,
                     searchingFurther = paging || TubeSearchWatchFilter.needsMore(
@@ -427,8 +464,15 @@ fun TubeSearchScreen(
                 ) {
                     items(displayed, key = { it.key() }) { item ->
                         when (item) {
-                            is TubeFeedItem.Video -> TubeVideoRow(item.video, onOpenChannel = onOpenChannel) { onOpenVideo(item.video) }
-                            is TubeFeedItem.Channel -> TubeChannelRow(item.channel) { onOpenChannel(item.channel) }
+                            is TubeFeedItem.Video -> TubeVideoRow(
+                                item.video,
+                                onOpenChannel = onOpenChannel,
+                                onHideNotice = { hiddenNotice = it },
+                            ) { onOpenVideo(item.video) }
+                            is TubeFeedItem.Channel -> TubeChannelRow(
+                                item.channel,
+                                onHideNotice = { hiddenNotice = it },
+                            ) { onOpenChannel(item.channel) }
                             is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) { onOpenPlaylist(item.playlist) }
                         }
                     }
@@ -478,6 +522,9 @@ fun TubeSearchScreen(
                     item { Spacer(Modifier.height(8.dp)) }
                 }
             }
+        }
+        hiddenNotice?.let { notice ->
+            TubeHiddenNoticeBar(notice) { hiddenNotice = null }
         }
     }
 }
