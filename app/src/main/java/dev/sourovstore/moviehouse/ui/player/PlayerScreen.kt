@@ -124,6 +124,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 private typealias Fit = PictureFit
 private enum class Sheet { NONE, SERVERS, QUALITY, AUDIO, SPEED, SUBTITLES, SUBTITLE_GET, SUBTITLE_STYLE, EPISODES, MAIN, SLEEP, EQ }
