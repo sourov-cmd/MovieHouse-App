@@ -10,6 +10,12 @@ import java.util.Locale
 /** The viewer's own mark on a video: a like, a dislike, or neither. */
 enum class TubeReaction { LIKE, DISLIKE }
 
+/** One reaction as the Sync copy carries it: the video and its mark. */
+data class TubeReactionEntry(
+    val videoId: String,
+    val reaction: TubeReaction,
+)
+
 /**
  * MH TUBE — LIKED / DISLIKED VIDEOS (owner, 2026-12-10 — night queue 1,
  * watch page comments + like/dislike)
@@ -28,8 +34,10 @@ enum class TubeReaction { LIKE, DISLIKE }
  * [reactions] state, so the buttons recompose the moment a mark changes.
  * Liked Shorts keep their own store ([TubeLikeStore]) — a Short's like
  * feeds the Library rows, a video's mark is only the button's state, so
- * the two are not mixed. Not in the Sync copy yet: the copy's shape is
- * versioned, and reactions join it in the Sync piece that bumps it.
+ * the two are not mixed. Reactions joined the Sync copy at its version 2
+ * (2026-12-12): a mark this device does not hold arrives, a mark it does
+ * hold is never overwritten — the store keeps no marked-at time, so
+ * there is no honest "newer wins" to apply to a conflict.
  */
 object TubeReactionStore {
     private lateinit var sp: SharedPreferences
@@ -65,6 +73,27 @@ object TubeReactionStore {
         persist()
     }
 
+    /** The marks as Sync entries, in video-id order — a steady file. */
+    fun reactionEntries(): List<TubeReactionEntry> =
+        reactions.entries.sortedBy { it.key }
+            .map { TubeReactionEntry(it.key, it.value) }
+
+    /**
+     * Merges another device's marks in (the Sync copy, version 2): a mark
+     * for a video this device has not marked arrives; a mark this device
+     * already holds — like or dislike — stands, because no marked-at
+     * time is kept to judge a conflict by. Returns how many marks
+     * changed this device — the Sync screen's Done summary.
+     */
+    fun merge(incoming: List<TubeReactionEntry>): Int {
+        val merged = mergeReactions(reactions, incoming)
+        val changed = merged.count { (id, reaction) -> reactions[id] != reaction }
+        if (changed == 0) return 0
+        reactions = merged
+        persist()
+        return changed
+    }
+
     /** Clears every mark (the settings screen's clear action). */
     fun clear() {
         if (reactions.isEmpty()) return
@@ -87,6 +116,25 @@ object TubeReactionStore {
     private const val K_MARKS = "marks"
     /** A separator no video id carries, between the id and its mark. */
     private const val SEP = "\u0001"
+}
+
+/**
+ * The reaction merge itself, pure so the Sync codec's plan counts
+ * exactly what [TubeReactionStore.merge] would change: this device's
+ * mark wins a conflict, the first incoming mark for an unmarked video
+ * wins among duplicates, a blank id marks nothing.
+ */
+fun mergeReactions(
+    current: Map<String, TubeReaction>,
+    incoming: List<TubeReactionEntry>,
+): Map<String, TubeReaction> {
+    val merged = current.toMutableMap()
+    incoming.forEach { entry ->
+        if (entry.videoId.isNotBlank() && entry.videoId !in merged) {
+            merged[entry.videoId] = entry.reaction
+        }
+    }
+    return merged
 }
 
 /**

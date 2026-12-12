@@ -51,6 +51,9 @@ class TubeSyncCodecTest {
         items: List<TubeLocalPlaylistItem> = emptyList(),
         notes: List<TubeNote> = emptyList(),
         sessions: List<TubeWatchSession> = emptyList(),
+        reactions: List<TubeReactionEntry> = emptyList(),
+        likedSongs: List<TubeLikedSong> = emptyList(),
+        savedCollections: List<TubeSavedCollection> = emptyList(),
     ) = TubeSyncBackup(
         exportedAt = 1_700_000_000_000L,
         follows = follows,
@@ -60,7 +63,23 @@ class TubeSyncCodecTest {
         playlistItems = items,
         notes = notes,
         sessions = sessions,
+        reactions = reactions,
+        likedSongs = likedSongs,
+        savedCollections = savedCollections,
     )
+
+    private fun song(id: String, title: String = "Song $id", artist: String = "Artist") =
+        TubeSong(
+            videoId = id,
+            title = title,
+            artist = artist,
+            album = "Album $id",
+            thumbnailUrl = "https://thumb/$id",
+            durationText = "3:01",
+            artistBrowseId = "UCartist",
+            albumBrowseId = "MPREb_album",
+            isVideo = false,
+        )
 
     @Test
     fun `a backup round-trips through JSON unchanged`() {
@@ -90,6 +109,24 @@ class TubeSyncCodecTest {
             sessions = listOf(
                 TubeWatchSession("v1", "Video v1", "Channel", null, 60L, 5_000L, false),
             ),
+            reactions = listOf(
+                TubeReactionEntry("v1", TubeReaction.LIKE),
+                TubeReactionEntry("v2", TubeReaction.DISLIKE),
+            ),
+            likedSongs = listOf(
+                TubeLikedSong(song("s1"), 6_000L),
+                TubeLikedSong(song("s2").copy(isVideo = true), 7_000L),
+            ),
+            savedCollections = listOf(
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.ALBUM, "MPREb_1", "Album One",
+                    "Artist", "https://thumb/a1", 8_000L,
+                ),
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.PLAYLIST, "PL1", "List One",
+                    "Owner", null, 9_000L,
+                ),
+            ),
         )
         val decoded = TubeSyncCodec.decode(TubeSyncCodec.encode(original))
         assertEquals(original, decoded)
@@ -98,8 +135,9 @@ class TubeSyncCodecTest {
     @Test
     fun `text that is not a Tube sync copy decodes to null`() {
         assertNull(TubeSyncCodec.decode("not json at all"))
-        assertNull(TubeSyncCodec.decode("{\"app\":\"something-else\",\"version\":1}"))
-        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":2}"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"something-else\",\"version\":2}"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":3}"))
+        assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\",\"version\":0}"))
         assertNull(TubeSyncCodec.decode("{\"app\":\"mh-tube-sync\"}"))
         assertNull(TubeSyncCodec.decode(""))
     }
@@ -125,6 +163,32 @@ class TubeSyncCodecTest {
     }
 
     @Test
+    fun `a version 1 copy still reads, with the version 2 lists empty`() {
+        val text = "{\"app\":\"mh-tube-sync\",\"version\":1,\"exportedAt\":0," +
+            "\"follows\":[{\"id\":\"UC1\",\"name\":\"One\"}]}"
+        val decoded = TubeSyncCodec.decode(text)
+        assertNotNull(decoded)
+        assertEquals(listOf("UC1"), decoded!!.follows.map { it.channelId })
+        assertTrue(decoded.reactions.isEmpty())
+        assertTrue(decoded.likedSongs.isEmpty())
+        assertTrue(decoded.savedCollections.isEmpty())
+    }
+
+    @Test
+    fun `broken version 2 rows are dropped and the rest still reads`() {
+        val text = "{\"app\":\"mh-tube-sync\",\"version\":2,\"exportedAt\":0," +
+            "\"reactions\":[{\"id\":\"v1\",\"mark\":\"LIKE\"},{\"id\":\"v2\",\"mark\":\"MEH\"}], " +
+            "\"likedSongs\":[{\"id\":\"s1\",\"title\":\"One\",\"at\":100},{\"id\":\"s2\"}], " +
+            "\"savedCollections\":[{\"kind\":\"ALBUM\",\"id\":\"a1\",\"at\":100}," +
+            "{\"kind\":\"MIX\",\"id\":\"a2\",\"at\":100}]}"
+        val decoded = TubeSyncCodec.decode(text)
+        assertNotNull(decoded)
+        assertEquals(listOf("v1"), decoded!!.reactions.map { it.videoId })
+        assertEquals(listOf("s1"), decoded.likedSongs.map { it.song.videoId })
+        assertEquals(listOf("a1"), decoded.savedCollections.map { it.id })
+    }
+
+    @Test
     fun `the plan counts only what would actually change`() {
         val current = backup(
             follows = listOf(channel("UC1"), channel("UC2", "")),
@@ -139,6 +203,20 @@ class TubeSyncCodecTest {
             ),
             sessions = listOf(
                 TubeWatchSession("v1", "Video v1", "Channel", null, 60L, 5_000L, false),
+            ),
+            reactions = listOf(
+                TubeReactionEntry("v1", TubeReaction.LIKE),
+                TubeReactionEntry("v2", TubeReaction.DISLIKE),
+            ),
+            likedSongs = listOf(
+                TubeLikedSong(song("s1"), 1_000L),
+                TubeLikedSong(song("s2", artist = ""), 1_000L),
+            ),
+            savedCollections = listOf(
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.ALBUM, "MPREb_1", "Album One",
+                    "Artist", null, 1_000L,
+                ),
             ),
         )
         val incoming = backup(
@@ -176,6 +254,27 @@ class TubeSyncCodecTest {
                 TubeWatchSession("v1", "Video v1", "Channel", null, 30L, 6_000L, false),
                 TubeWatchSession("v2", "Video v2", "Channel", null, 10L, 5_000L, true),
             ),
+            reactions = listOf(
+                TubeReactionEntry("v1", TubeReaction.LIKE), // already here — nothing
+                TubeReactionEntry("v2", TubeReaction.LIKE), // conflict, ours stands — nothing
+                TubeReactionEntry("v3", TubeReaction.DISLIKE), // new — one
+                TubeReactionEntry("v3", TubeReaction.LIKE), // duplicate — still one
+            ),
+            likedSongs = listOf(
+                TubeLikedSong(song("s1"), 900L), // older, same fields — nothing
+                TubeLikedSong(song("s2"), 900L), // fills the blank artist — one
+                TubeLikedSong(song("s3"), 1_100L), // new — one
+            ),
+            savedCollections = listOf(
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.ALBUM, "MPREb_1", "Album One",
+                    "Artist", "https://thumb/a1", 900L,
+                ), // fills the blank poster — one
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.PLAYLIST, "MPREb_1", "List One",
+                    "Owner", null, 1_100L,
+                ), // same id, other kind — new, one
+            ),
         )
         val plan = TubeSyncCodec.plan(incoming, current)
         assertEquals(2, plan.follows)
@@ -185,7 +284,10 @@ class TubeSyncCodecTest {
         assertEquals(2, plan.playlistItems)
         assertEquals(2, plan.notes)
         assertEquals(2, plan.sessions)
-        assertEquals(13, plan.total)
+        assertEquals(1, plan.reactions)
+        assertEquals(2, plan.likedSongs)
+        assertEquals(2, plan.savedCollections)
+        assertEquals(18, plan.total)
         assertTrue(!plan.isEmpty)
     }
 

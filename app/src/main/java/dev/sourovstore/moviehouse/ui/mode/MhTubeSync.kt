@@ -189,6 +189,9 @@ fun TubeSyncScreen(onBack: () -> Unit) {
         TubeSyncCountRow("Videos saved in playlists", onDevice.playlistItems.size)
         TubeSyncCountRow("Notes", onDevice.notes.size)
         TubeSyncCountRow("Watch-time sessions", onDevice.sessions.size)
+        TubeSyncCountRow("Liked and disliked videos", onDevice.reactions.size)
+        TubeSyncCountRow("Liked songs", onDevice.likedSongs.size)
+        TubeSyncCountRow("Saved albums and playlists", onDevice.savedCollections.size)
         Text(
             text = "Settings, the equalizer pick and notifications stay on " +
                 "this device — they are not part of a sync copy.",
@@ -333,6 +336,11 @@ internal fun TubeSyncPlanRows(plan: TubeSyncPlan) {
     if (plan.playlistItems > 0) TubeSyncCountRow("Videos in playlists", plan.playlistItems)
     if (plan.notes > 0) TubeSyncCountRow("Notes", plan.notes)
     if (plan.sessions > 0) TubeSyncCountRow("Watch-time sessions", plan.sessions)
+    if (plan.reactions > 0) TubeSyncCountRow("Liked and disliked videos", plan.reactions)
+    if (plan.likedSongs > 0) TubeSyncCountRow("Liked songs", plan.likedSongs)
+    if (plan.savedCollections > 0) {
+        TubeSyncCountRow("Saved albums and playlists", plan.savedCollections)
+    }
 }
 
 /** A full-width action button, in the Tube's blue. */

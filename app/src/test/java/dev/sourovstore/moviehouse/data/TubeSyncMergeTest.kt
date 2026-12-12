@@ -28,11 +28,16 @@ class TubeSyncMergeTest {
         TubePlaylistStore.init(ctx)
         TubeNoteStore.init(ctx)
         TubeWatchStatsStore.init(ctx)
+        TubeReactionStore.init(ctx)
+        TubeMusicSaveStore.init(ctx)
         TubeFollowStore.clear()
         TubeLikeStore.clear()
         TubeHistoryStore.clear()
         TubeNoteStore.clear()
         TubeWatchStatsStore.clear()
+        TubeReactionStore.clear()
+        TubeMusicSaveStore.clearLiked()
+        TubeMusicSaveStore.clearCollections()
     }
 
     private fun channel(id: String, name: String = "Channel $id") = TubeChannel(
@@ -177,6 +182,113 @@ class TubeSyncMergeTest {
         )
         assertEquals(1, newer)
         assertEquals("newer text", TubeNoteStore.noteFor(TubeNoteKind.VIDEO, "vn_m1")?.text)
+    }
+
+    @Test
+    fun `reactions merge adds new marks and never overwrites a held mark`() {
+        TubeReactionStore.toggle("vr_m1", TubeReaction.LIKE)
+        TubeReactionStore.toggle("vr_m2", TubeReaction.DISLIKE)
+        val changed = TubeReactionStore.merge(
+            listOf(
+                TubeReactionEntry("vr_m1", TubeReaction.LIKE),
+                TubeReactionEntry("vr_m2", TubeReaction.LIKE),
+                TubeReactionEntry("vr_m3", TubeReaction.DISLIKE),
+                TubeReactionEntry("vr_m3", TubeReaction.LIKE),
+                TubeReactionEntry("", TubeReaction.LIKE),
+            ),
+        )
+        assertEquals(1, changed)
+        assertEquals(TubeReaction.LIKE, TubeReactionStore.reactionFor("vr_m1"))
+        // The conflict keeps this device's mark — no marked-at to judge by.
+        assertEquals(TubeReaction.DISLIKE, TubeReactionStore.reactionFor("vr_m2"))
+        assertEquals(TubeReaction.DISLIKE, TubeReactionStore.reactionFor("vr_m3"))
+        // A second merge of the same copy changes nothing.
+        assertEquals(
+            0,
+            TubeReactionStore.merge(
+                listOf(TubeReactionEntry("vr_m3", TubeReaction.DISLIKE)),
+            ),
+        )
+    }
+
+    private fun song(id: String, artist: String = "Artist") = TubeSong(
+        videoId = id,
+        title = "Song $id",
+        artist = artist,
+        album = "Album $id",
+        thumbnailUrl = "https://thumb/$id",
+        durationText = "3:01",
+        artistBrowseId = "UCartist",
+        albumBrowseId = "MPREb_album",
+    )
+
+    @Test
+    fun `liked songs merge keeps the newer stamp and fills blanks`() {
+        TubeMusicSaveStore.toggleLiked(song("sm_m1"))
+        TubeMusicSaveStore.toggleLiked(song("sm_m2", artist = ""))
+        val ours = TubeMusicSaveStore.likedSongsWithTime()
+            .associateBy { it.song.videoId }
+        val changed = TubeMusicSaveStore.mergeLiked(
+            listOf(
+                // Older copy of a song already here — nothing.
+                TubeLikedSong(song("sm_m1"), ours.getValue("sm_m1").likedAt - 10_000L),
+                // Fills the blank artist, newer stamp — one.
+                TubeLikedSong(song("sm_m2"), ours.getValue("sm_m2").likedAt + 10_000L),
+                // New song, newest of all — one.
+                TubeLikedSong(song("sm_m3"), ours.getValue("sm_m2").likedAt + 20_000L),
+            ),
+        )
+        assertEquals(2, changed)
+        assertEquals(
+            listOf("sm_m3", "sm_m2", "sm_m1"),
+            TubeMusicSaveStore.likedSongs.map { it.videoId },
+        )
+        assertEquals(
+            "Artist",
+            TubeMusicSaveStore.likedSongs.first { it.videoId == "sm_m2" }.artist,
+        )
+        // A second merge of the same copy changes nothing.
+        assertEquals(
+            0,
+            TubeMusicSaveStore.mergeLiked(
+                listOf(
+                    TubeLikedSong(
+                        song("sm_m3"),
+                        ours.getValue("sm_m2").likedAt + 20_000L,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `saved collections merge by kind and id and fill blanks`() {
+        TubeMusicSaveStore.toggleCollection(
+            TubeSavedCollectionKind.ALBUM, "MPREb_m1", "Album One", "", null,
+        )
+        val ours = TubeMusicSaveStore.collections.first()
+        val changed = TubeMusicSaveStore.mergeCollections(
+            listOf(
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.ALBUM, "MPREb_m1", "Album One",
+                    "Artist", "https://thumb/a1", ours.savedAt - 10_000L,
+                ),
+                // Same id as a playlist is a different collection.
+                TubeSavedCollection(
+                    TubeSavedCollectionKind.PLAYLIST, "MPREb_m1", "List One",
+                    "Owner", null, ours.savedAt + 10_000L,
+                ),
+            ),
+        )
+        assertEquals(2, changed)
+        val album = TubeMusicSaveStore.collections
+            .first { it.kind == TubeSavedCollectionKind.ALBUM }
+        assertEquals("Artist", album.subtitle)
+        assertEquals("https://thumb/a1", album.thumbnailUrl)
+        assertEquals(ours.savedAt, album.savedAt)
+        assertTrue(
+            TubeMusicSaveStore.isSaved(TubeSavedCollectionKind.PLAYLIST, "MPREb_m1"),
+        )
     }
 
     @Test

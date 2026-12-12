@@ -21,8 +21,10 @@ import kotlinx.serialization.json.put
  *
  * What this piece IS, in our own code: a versioned copy of everything MH
  * Tube keeps on this device — follows, liked Shorts, history, local
- * playlists, notes, watch-time sessions — as one JSON file
- * ("MH-TUBE-SYNC/1"), sent to another device through the system share
+ * playlists, notes, watch-time sessions, and since version 2 (2026-12-12)
+ * liked/disliked videos, liked songs and saved albums/playlists — as
+ * one JSON file ("MH-TUBE-SYNC/2"), sent to another device through the
+ * system share
  * sheet and merged in there from the file picker. No account, no server,
  * no password ever leaves the phone: the file holds only the viewer's own
  * Tube lists. The merge rules are the honest ones, stated here and shown
@@ -37,6 +39,14 @@ import kotlinx.serialization.json.put
  *   name; its videos union by video id.
  * - Notes: one note per target, the newer edit wins.
  * - Watch-time sessions: sessions this device has never seen are added.
+ * - Liked/disliked videos: a union by video; a mark this device already
+ *   holds stands (no marked-at time is kept to judge a conflict by).
+ * - Liked songs / saved collections: a union by id (an album and a
+ *   playlist with the same id are two collections); blank fields are
+ *   filled from the other device, this device's own values are never
+ *   overwritten, and the newer liked-at / saved-at time is kept, so
+ *   the newest-first order survives the move. Both lists keep their
+ *   store caps, oldest falling off.
  * - Settings, the equalizer pick and notifications are NOT in the file:
  *   settings and the equalizer belong to this phone, notifications are
  *   rebuilt by checking the followed channels. The receiving screen says
@@ -56,6 +66,10 @@ data class TubeSyncBackup(
     val playlistItems: List<TubeLocalPlaylistItem>,
     val notes: List<TubeNote>,
     val sessions: List<TubeWatchSession>,
+    // Version 2 additions; a version 1 copy simply lacks them.
+    val reactions: List<TubeReactionEntry> = emptyList(),
+    val likedSongs: List<TubeLikedSong> = emptyList(),
+    val savedCollections: List<TubeSavedCollection> = emptyList(),
 )
 
 /** What one backup would change on this device — the consent summary. */
@@ -67,14 +81,23 @@ data class TubeSyncPlan(
     val playlistItems: Int,
     val notes: Int,
     val sessions: Int,
+    val reactions: Int = 0,
+    val likedSongs: Int = 0,
+    val savedCollections: Int = 0,
 ) {
-    val total: Int get() = follows + likes + history + playlists + playlistItems + notes + sessions
+    val total: Int
+        get() = follows + likes + history + playlists + playlistItems + notes + sessions +
+            reactions + likedSongs + savedCollections
     val isEmpty: Boolean get() = total == 0
 }
 
 object TubeSyncCodec {
     const val APP = "mh-tube-sync"
-    const val VERSION = 1
+    const val VERSION = 2
+
+    /** The oldest copy this build still reads — version 1 has no
+     *  reactions, liked songs or saved collections in it. */
+    const val OLDEST_VERSION = 1
 
     /** This device's Tube data, as a backup — what the Send action shares. */
     fun snapshot(): TubeSyncBackup = TubeSyncBackup(
@@ -86,6 +109,9 @@ object TubeSyncCodec {
         playlistItems = TubePlaylistStore.allItems(),
         notes = TubeNoteStore.notes,
         sessions = TubeWatchStatsStore.sessions,
+        reactions = TubeReactionStore.reactionEntries(),
+        likedSongs = TubeMusicSaveStore.likedSongsWithTime(),
+        savedCollections = TubeMusicSaveStore.collections,
     )
 
     /** A backup as one JSON string — the file the share sheet sends. */
@@ -170,18 +196,58 @@ object TubeSyncCodec {
                 })
             }
         })
+        put("reactions", buildJsonArray {
+            backup.reactions.forEach { entry ->
+                add(buildJsonObject {
+                    put("id", entry.videoId)
+                    put("mark", entry.reaction.name)
+                })
+            }
+        })
+        put("likedSongs", buildJsonArray {
+            backup.likedSongs.forEach { entry ->
+                val song = entry.song
+                add(buildJsonObject {
+                    put("id", song.videoId)
+                    put("title", song.title)
+                    put("artist", song.artist)
+                    put("album", song.album ?: "")
+                    put("poster", song.thumbnailUrl ?: "")
+                    put("duration", song.durationText ?: "")
+                    put("artistId", song.artistBrowseId ?: "")
+                    put("albumId", song.albumBrowseId ?: "")
+                    put("video", song.isVideo)
+                    put("at", entry.likedAt)
+                })
+            }
+        })
+        put("savedCollections", buildJsonArray {
+            backup.savedCollections.forEach { entry ->
+                add(buildJsonObject {
+                    put("kind", entry.kind.name)
+                    put("id", entry.id)
+                    put("title", entry.title)
+                    put("subtitle", entry.subtitle)
+                    put("poster", entry.thumbnailUrl ?: "")
+                    put("at", entry.savedAt)
+                })
+            }
+        })
     }.toString()
 
     /**
      * Reads a backup back. Null when the text is not JSON, not a Tube
      * backup, or a version this build does not know — a broken row inside
-     * a good file is dropped, never fatal to the rest of it.
+     * a good file is dropped, never fatal to the rest of it. A version 1
+     * copy still reads: it simply carries no reactions, liked songs or
+     * saved collections.
      */
     fun decode(text: String): TubeSyncBackup? {
         val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
             ?: return null
         if (root.str("app") != APP) return null
-        if (root.long("version") != VERSION.toLong()) return null
+        val version = root.long("version") ?: return null
+        if (version < OLDEST_VERSION || version > VERSION) return null
         val listIds = root.arr("playlists").orEmpty()
             .mapNotNull { it.jsonObject.str("id") }.toSet()
         return TubeSyncBackup(
@@ -291,6 +357,47 @@ object TubeSyncCodec {
                     isSong = o.bool("song") ?: false,
                 )
             },
+            reactions = root.arr("reactions").orEmpty().mapNotNull { el ->
+                val o = el.jsonObject
+                val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val reaction = TubeReaction.entries.firstOrNull { it.name == o.str("mark") }
+                    ?: return@mapNotNull null
+                TubeReactionEntry(videoId = id, reaction = reaction)
+            },
+            likedSongs = root.arr("likedSongs").orEmpty().mapNotNull { el ->
+                val o = el.jsonObject
+                val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val at = o.long("at") ?: return@mapNotNull null
+                TubeLikedSong(
+                    song = TubeSong(
+                        videoId = id,
+                        title = o.str("title") ?: "",
+                        artist = o.str("artist") ?: "",
+                        album = o.str("album")?.takeIf { it.isNotBlank() },
+                        thumbnailUrl = o.str("poster")?.takeIf { it.isNotBlank() },
+                        durationText = o.str("duration")?.takeIf { it.isNotBlank() },
+                        artistBrowseId = o.str("artistId")?.takeIf { it.isNotBlank() },
+                        albumBrowseId = o.str("albumId")?.takeIf { it.isNotBlank() },
+                        isVideo = o.bool("video") ?: false,
+                    ),
+                    likedAt = at,
+                )
+            },
+            savedCollections = root.arr("savedCollections").orEmpty().mapNotNull { el ->
+                val o = el.jsonObject
+                val kind = TubeSavedCollectionKind.entries
+                    .firstOrNull { it.name == o.str("kind") } ?: return@mapNotNull null
+                val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val at = o.long("at") ?: return@mapNotNull null
+                TubeSavedCollection(
+                    kind = kind,
+                    id = id,
+                    title = o.str("title") ?: "",
+                    subtitle = o.str("subtitle") ?: "",
+                    thumbnailUrl = o.str("poster")?.takeIf { it.isNotBlank() },
+                    savedAt = at,
+                )
+            },
         )
     }
 
@@ -302,7 +409,12 @@ object TubeSyncCodec {
      * when it is new or newer; a playlist when its id is new; an item
      * when its (list, video) is new and its list is in the backup; a note
      * when it is new or newer; a session when its (video, started-at) is
-     * new.
+     * new. The version 2 collections count through the same pure merge
+     * functions the stores apply, so the plan and the Done summary
+     * cannot drift apart: a reaction counts when this device holds no
+     * mark for that video; a liked song or saved collection when the
+     * merge would add it, fill a blank field, or move its stamp — and
+     * only while it stands inside the store's cap.
      */
     fun plan(incoming: TubeSyncBackup, current: TubeSyncBackup): TubeSyncPlan {
         val curFollows = current.follows.associateBy { it.channelId }
@@ -345,6 +457,26 @@ object TubeSyncCodec {
             sessions = incoming.sessions.count {
                 it.videoId to it.startedAt !in curSessions
             },
+            reactions = mergeReactions(
+                current.reactions.associate { it.videoId to it.reaction },
+                incoming.reactions,
+            ).count { (id, reaction) ->
+                current.reactions.none { it.videoId == id && it.reaction == reaction }
+            },
+            likedSongs = mergeLikedSongs(current.likedSongs, incoming.likedSongs)
+                .count { merged ->
+                    current.likedSongs.firstOrNull {
+                        it.song.videoId == merged.song.videoId
+                    } != merged
+                },
+            savedCollections = mergeSavedCollections(
+                current.savedCollections,
+                incoming.savedCollections,
+            ).count { merged ->
+                current.savedCollections.firstOrNull {
+                    it.kind == merged.kind && it.id == merged.id
+                } != merged
+            },
         )
     }
 
@@ -361,6 +493,9 @@ object TubeSyncCodec {
         playlistItems = TubePlaylistStore.mergeItems(incoming.playlistItems),
         notes = TubeNoteStore.merge(incoming.notes),
         sessions = TubeWatchStatsStore.merge(incoming.sessions),
+        reactions = TubeReactionStore.merge(incoming.reactions),
+        likedSongs = TubeMusicSaveStore.mergeLiked(incoming.likedSongs),
+        savedCollections = TubeMusicSaveStore.mergeCollections(incoming.savedCollections),
     )
 
     private fun JsonObject.str(key: String): String? =
