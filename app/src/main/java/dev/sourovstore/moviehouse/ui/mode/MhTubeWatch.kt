@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ClosedCaption
@@ -48,7 +47,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -65,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -235,6 +234,15 @@ import kotlinx.coroutines.launch
  * is absent, and nothing pretends at it. The seek bars (small and
  * fullscreen) are Flow's thin line with a small thumb, not the
  * Material slider's thick pill.
+ * Fullscreen polish (2026-12-12, polish order after the small
+ * player): fullscreen wears the same arrangement as the small
+ * player in Flow's shape — chevron-down and the title across the
+ * top with cast/captions/sleep/gear, previous/play/next in the
+ * middle, time, speed and quality pills and the exit glyph above
+ * the thin seek line at the foot, edge scrims behind the rows,
+ * and the thin progress line standing when the controls are off.
+ * The old black band at the foot and the dark-circle back button
+ * are gone; every action the band carried still stands.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -817,6 +825,46 @@ fun TubeWatchScreen(
         return
     }
 
+    // Player-control picks shared by the small player and fullscreen
+    // (fullscreen polish, 2026-12-12): one copy, so the two sizes can
+    // never drift into different quality/speed/caption/sleep behaviour.
+    val nextVideo = displayedRelated.firstOrNull { it.videoId != videoId }
+    // Live now plays the manifest, whose renditions the player picks
+    // itself — no file quality to cycle.
+    val qualityStreams = if (playback?.isLiveNow == true) {
+        emptyList()
+    } else {
+        playback?.videoStreams.orEmpty()
+    }.filter { it.qualityLabel != null }
+        .sortedByDescending { it.height }
+        .distinctBy { it.qualityLabel }
+    fun cycleQuality() {
+        if (qualityStreams.isEmpty()) return
+        val idx = qualityStreams.indexOfFirst {
+            it.itag == chosenQuality?.itag
+        }
+        chosenQuality =
+            if (idx + 1 >= qualityStreams.size) null
+            else qualityStreams[idx + 1]
+    }
+    fun cycleSpeed() {
+        val speeds = TubeSettingsStore.SPEEDS
+        val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+        speed = next
+        TubeSettingsStore.setPlaybackSpeed(next)
+    }
+    fun cycleCaptions() {
+        val tracks = playback?.captions.orEmpty()
+        if (tracks.isEmpty()) return
+        val idx = tracks.indexOf(captionTrack)
+        captionTrack = if (idx + 1 >= tracks.size) null else tracks[idx + 1]
+    }
+    fun cycleSleep() {
+        val options = listOf(0, 15, 30, 45, 60)
+        sleepMinutes =
+            options[(options.indexOf(sleepMinutes) + 1) % options.size]
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -877,11 +925,7 @@ fun TubeWatchScreen(
                         .align(Alignment.BottomCenter)
                         .padding(
                             horizontal = 24.dp,
-                            vertical = when {
-                                fullscreen -> 64.dp
-                                controlsVisible -> 88.dp
-                                else -> 12.dp
-                            },
+                            vertical = if (controlsVisible) 88.dp else 12.dp,
                         )
                         .clip(RoundedCornerShape(6.dp))
                         .background(
@@ -922,10 +966,11 @@ fun TubeWatchScreen(
                         Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            } else if (!isPlaying && !loading && (fullscreen || !controlsVisible)) {
+            } else if (!isPlaying && !loading && !controlsVisible) {
                 // Paused with the controls hidden: the big play mark in
-                // the middle. With the small controls showing, the
-                // centre play/pause button below is that mark.
+                // the middle. With the controls showing (small or
+                // fullscreen), the centre play/pause button below is
+                // that mark.
                 Box(
                     Modifier
                         .align(Alignment.Center)
@@ -943,46 +988,250 @@ fun TubeWatchScreen(
                     )
                 }
             }
-            // Back, top-left over the fullscreen picture; it steps out
-            // of fullscreen first and hides with the controls. The
-            // small player's chevron-down (below) is its way back.
-            if (fullscreen && controlsVisible) Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { if (fullscreen) fullscreen = false else onBack() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (fullscreen && playError) {
+                // The error card stands in the middle; the chevron is
+                // still the visible way out of fullscreen.
+                Box(Modifier.align(Alignment.TopStart)) {
+                    TubeOverlayIconButton(
+                        icon = Icons.Rounded.KeyboardArrowDown,
+                        description = "Exit fullscreen",
+                        glyphSize = 32.dp,
+                        onClick = { fullscreen = false },
+                    )
+                }
             }
-            if (fullscreen && controlsVisible) {
-                // The fullscreen controls: play/pause, seek, speed,
-                // captions and the way out, over the picture's foot.
-                Row(
+            if (fullscreen && controlsVisible && !playError) {
+                // The fullscreen controls, in the same arrangement as
+                // the small player's (Flow's shape, polish order
+                // 2026-12-12): chevron-down + title / cast / captions /
+                // sleep / gear across the top, previous / play / next
+                // in the middle, time + speed + quality + exit above
+                // the thin seek line at the foot. Edge scrims stand
+                // behind the top and bottom rows so the bare glyphs
+                // read over a bright picture; the old black band and
+                // dark-circle back button are gone.
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 4.dp),
+                        .height(96.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.55f),
+                                ),
+                            ),
+                        ),
+                )
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp),
+                    TubeOverlayIconButton(
+                        icon = Icons.Rounded.KeyboardArrowDown,
+                        description = "Exit fullscreen",
+                        glyphSize = 32.dp,
+                        onClick = { fullscreen = false },
+                    )
+                    Text(
+                        text = playback?.title?.ifBlank { titleHint }
+                            ?: titleHint,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (playback != null) {
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.Cast,
+                            description = "Play on another device",
+                            onClick = {
+                                playOnPositionMs = player.currentPosition
+                                playOnOpen = true
+                            },
                         )
                     }
-                    Text(fmtTime(positionMs), color = Color.White, fontSize = 12.sp)
+                    if (playback?.captions.orEmpty().isNotEmpty()) {
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.ClosedCaption,
+                            description = "Subtitles",
+                            tint = if (captionTrack != null) {
+                                MhTubeAccent
+                            } else {
+                                Color.White
+                            },
+                            onClick = { cycleCaptions() },
+                        )
+                    }
+                    TubeOverlayIconButton(
+                        icon = Icons.Rounded.Bedtime,
+                        description = if (sleepMinutes > 0) {
+                            "Sleep timer $sleepMinutes minutes"
+                        } else {
+                            "Sleep timer off"
+                        },
+                        tint = if (sleepMinutes > 0) MhTubeAccent else Color.White,
+                        onClick = { cycleSleep() },
+                    )
+                    TubeOverlayIconButton(
+                        icon = Icons.Rounded.Settings,
+                        description = "Player settings",
+                        tint = if (playerSettingsOpen) MhTubeAccent else Color.White,
+                        onClick = { playerSettingsOpen = !playerSettingsOpen },
+                    )
+                }
+                Row(
+                    Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TubeOverlayIconButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        description = if (queuePrevious != null) {
+                            "Previous video"
+                        } else {
+                            "Restart"
+                        },
+                        glyphSize = 36.dp,
+                        onClick = {
+                            val previous = queuePrevious
+                            if (previous != null) {
+                                onOpenVideo(previous.videoId, previous.title)
+                            } else {
+                                player.seekTo(0)
+                            }
+                        },
+                    )
+                    Spacer(Modifier.width(48.dp))
+                    Box(
+                        Modifier
+                            .size(62.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .clickable {
+                                if (player.isPlaying) player.pause() else player.play()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) {
+                                Icons.Rounded.Pause
+                            } else {
+                                Icons.Rounded.PlayArrow
+                            },
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(48.dp))
+                    TubeOverlayIconButton(
+                        icon = Icons.Rounded.SkipNext,
+                        description = "Next video",
+                        glyphSize = 36.dp,
+                        tint = if (queueNext != null || queueHasMorePages ||
+                            nextVideo != null
+                        ) {
+                            Color.White
+                        } else {
+                            Color.White.copy(alpha = 0.35f)
+                        },
+                        onClick = { goNext(auto = false) },
+                    )
+                }
+                if (playerSettingsOpen) {
+                    TubePlayerSettingsPanel(
+                        qualityLabel = chosenQuality?.qualityLabel ?: "Auto",
+                        onQuality = { cycleQuality() },
+                        speedLabel = TubeSettingsStore.speedLabel(speed),
+                        onSpeed = { cycleSpeed() },
+                        captionLabel = if (
+                            playback?.captions.orEmpty().isNotEmpty()
+                        ) {
+                            captionTrack?.label ?: "Off"
+                        } else {
+                            null
+                        },
+                        onCaptions = { cycleCaptions() },
+                        sleepMinutes = sleepMinutes,
+                        onSleep = { cycleSleep() },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 48.dp, end = 8.dp),
+                    )
+                }
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (playback?.isLiveNow == true) {
+                                "${fmtTime(positionMs)} • LIVE"
+                            } else {
+                                "${fmtTime(positionMs)} / ${fmtTime(durationMs)}"
+                            },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .clickable { cycleSpeed() }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = TubeSettingsStore.speedLabel(speed),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .clickable { cycleQuality() }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = chosenQuality?.qualityLabel ?: "Auto",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TubeOverlayIconButton(
+                            icon = Icons.Rounded.FullscreenExit,
+                            description = "Exit fullscreen",
+                            onClick = { fullscreen = false },
+                        )
+                    }
                     var fsSeeking by remember { mutableStateOf(false) }
                     var fsSeekTo by remember { mutableLongStateOf(0L) }
                     TubeThinSeekSlider(
@@ -998,54 +1247,8 @@ fun TubeWatchScreen(
                             fsSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth().height(24.dp),
                     )
-                    Text(
-                        if (playback?.isLiveNow == true) "LIVE" else fmtTime(durationMs),
-                        color = Color.White,
-                        fontSize = 12.sp,
-                    )
-                    // Speed cycles through the offered speeds.
-                    Box(
-                        Modifier
-                            .clickable {
-                                val speeds = TubeSettingsStore.SPEEDS
-                                val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
-                                speed = next
-                                TubeSettingsStore.setPlaybackSpeed(next)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            TubeSettingsStore.speedLabel(speed),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    // Captions cycle Off -> each track the answer offers.
-                    val tracks = playback?.captions.orEmpty()
-                    if (tracks.isNotEmpty()) {
-                        IconButton(onClick = {
-                            val idx = tracks.indexOf(captionTrack)
-                            captionTrack = if (idx + 1 >= tracks.size) null else tracks[idx + 1]
-                        }) {
-                            Icon(
-                                imageVector = Icons.Rounded.ClosedCaption,
-                                contentDescription = "Subtitles",
-                                tint = if (captionTrack != null) MhTubeAccent else Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = { fullscreen = false }) {
-                        Icon(
-                            imageVector = Icons.Rounded.FullscreenExit,
-                            contentDescription = "Exit fullscreen",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
                 }
             }
             if (!fullscreen && controlsVisible && !playError) {
@@ -1055,30 +1258,6 @@ fun TubeWatchScreen(
                 // seek + time + quality + fullscreen along the foot.
                 // Like/Dislike/Save/Download and Comments already sit
                 // under the picture, as in Flow's pair.
-                val nextVideo = displayedRelated.firstOrNull { it.videoId != videoId }
-                // Live now plays the manifest, whose renditions the
-                // player picks itself — no file quality to cycle.
-                val qualityStreams = if (playback?.isLiveNow == true) {
-                    emptyList()
-                } else {
-                    playback?.videoStreams.orEmpty()
-                }.filter { it.qualityLabel != null }
-                    .sortedByDescending { it.height }
-                    .distinctBy { it.qualityLabel }
-                fun cycleQuality() {
-                    if (qualityStreams.isEmpty()) return
-                    val idx = qualityStreams.indexOfFirst {
-                        it.itag == chosenQuality?.itag
-                    }
-                    chosenQuality =
-                        if (idx + 1 >= qualityStreams.size) null
-                        else qualityStreams[idx + 1]
-                }
-                fun cycleSleep() {
-                    val options = listOf(0, 15, 30, 45, 60)
-                    sleepMinutes =
-                        options[(options.indexOf(sleepMinutes) + 1) % options.size]
-                }
                 Row(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -1180,54 +1359,25 @@ fun TubeWatchScreen(
                     )
                 }
                 if (playerSettingsOpen) {
-                    Column(
-                        Modifier
+                    TubePlayerSettingsPanel(
+                        qualityLabel = chosenQuality?.qualityLabel ?: "Auto",
+                        onQuality = { cycleQuality() },
+                        speedLabel = TubeSettingsStore.speedLabel(speed),
+                        onSpeed = { cycleSpeed() },
+                        captionLabel = if (
+                            playback?.captions.orEmpty().isNotEmpty()
+                        ) {
+                            captionTrack?.label ?: "Off"
+                        } else {
+                            null
+                        },
+                        onCaptions = { cycleCaptions() },
+                        sleepMinutes = sleepMinutes,
+                        onSleep = { cycleSleep() },
+                        modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 48.dp, end = 8.dp)
-                            .width(232.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.88f))
-                            .padding(vertical = 6.dp),
-                    ) {
-                        TubePlayerSettingRow(
-                            label = "Quality",
-                            value = chosenQuality?.qualityLabel ?: "Auto",
-                            onClick = { cycleQuality() },
-                        )
-                        TubePlayerSettingRow(
-                            label = "Speed",
-                            value = TubeSettingsStore.speedLabel(speed),
-                            onClick = {
-                                val speeds = TubeSettingsStore.SPEEDS
-                                val next =
-                                    speeds[(speeds.indexOf(speed) + 1) % speeds.size]
-                                speed = next
-                                TubeSettingsStore.setPlaybackSpeed(next)
-                            },
-                        )
-                        val tracks = playback?.captions.orEmpty()
-                        if (tracks.isNotEmpty()) {
-                            TubePlayerSettingRow(
-                                label = "Subtitles",
-                                value = captionTrack?.label ?: "Off",
-                                onClick = {
-                                    val idx = tracks.indexOf(captionTrack)
-                                    captionTrack =
-                                        if (idx + 1 >= tracks.size) null
-                                        else tracks[idx + 1]
-                                },
-                            )
-                        }
-                        TubePlayerSettingRow(
-                            label = "Sleep timer",
-                            value = if (sleepMinutes > 0) {
-                                "$sleepMinutes minutes"
-                            } else {
-                                "Off"
-                            },
-                            onClick = { cycleSleep() },
-                        )
-                    }
+                            .padding(top = 48.dp, end = 8.dp),
+                    )
                 }
                 Column(
                     Modifier
@@ -1298,7 +1448,7 @@ fun TubeWatchScreen(
                     )
                 }
             }
-            if (!fullscreen && !controlsVisible && !playError) {
+            if (!controlsVisible && !playError) {
                 // Controls off: only the thin progress line stands at
                 // the picture's foot, as in Flow's controls-off shot.
                 Box(
@@ -2028,6 +2178,60 @@ private fun TubeThinSeekSlider(
         },
         modifier = modifier,
     )
+}
+
+/**
+ * The gear panel over the picture (quality / speed / subtitles /
+ * sleep), shared by the small player and fullscreen so both sizes
+ * offer the same picks in the same shape. A null [captionLabel]
+ * means the answer offered no caption tracks, so no row stands.
+ */
+@Composable
+private fun TubePlayerSettingsPanel(
+    qualityLabel: String,
+    onQuality: () -> Unit,
+    speedLabel: String,
+    onSpeed: () -> Unit,
+    captionLabel: String?,
+    onCaptions: () -> Unit,
+    sleepMinutes: Int,
+    onSleep: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .width(232.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.88f))
+            .padding(vertical = 6.dp),
+    ) {
+        TubePlayerSettingRow(
+            label = "Quality",
+            value = qualityLabel,
+            onClick = onQuality,
+        )
+        TubePlayerSettingRow(
+            label = "Speed",
+            value = speedLabel,
+            onClick = onSpeed,
+        )
+        if (captionLabel != null) {
+            TubePlayerSettingRow(
+                label = "Subtitles",
+                value = captionLabel,
+                onClick = onCaptions,
+            )
+        }
+        TubePlayerSettingRow(
+            label = "Sleep timer",
+            value = if (sleepMinutes > 0) {
+                "$sleepMinutes minutes"
+            } else {
+                "Off"
+            },
+            onClick = onSleep,
+        )
+    }
 }
 
 /** One pick row in the gear panel: name left, current value right, tap cycles. */
