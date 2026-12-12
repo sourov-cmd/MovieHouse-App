@@ -834,16 +834,16 @@ private fun TubeShortPage(
                         Icons.Filled.ThumbUp,
                         contentDescription = null,
                         tint = if (liked) MhTubeAccent else Color.White,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (liked) "Liked" else "Like",
                         color = Color.White,
                         fontSize = 11.sp,
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
@@ -857,16 +857,16 @@ private fun TubeShortPage(
                         Icons.Filled.ModeComment,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "Comments",
                         color = Color.White,
                         fontSize = 11.sp,
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
@@ -882,16 +882,16 @@ private fun TubeShortPage(
                         Icons.Filled.Bookmark,
                         contentDescription = null,
                         tint = if (saved) MhTubeAccent else Color.White,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (saved) "Saved" else "Save",
                         color = Color.White,
                         fontSize = 11.sp,
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
@@ -907,15 +907,15 @@ private fun TubeShortPage(
                         )
                     },
                 ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.height(4.dp))
+                    Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "Share",
                         color = Color.White,
                         fontSize = 11.sp,
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable {
@@ -928,9 +928,9 @@ private fun TubeShortPage(
                         Icons.Filled.MoreVert,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "More",
                         color = Color.White,
