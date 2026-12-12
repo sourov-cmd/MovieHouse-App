@@ -60,6 +60,7 @@ object Downloads {
 
     private const val PREFS = "mh_downloads"
     private const val K_HEADERS = "headers"
+    private const val K_PROFILE_TAGS = "profile_tags"
 
     /*
      * A BROWSER USER-AGENT IS WHAT STOPPED EVERY FILM (owner, 2026-09-24)
@@ -114,6 +115,15 @@ object Downloads {
     /** URL prefix → headers that prefix needs. Persisted: a restart must still be able to fetch. */
     private val headerRegistry = LinkedHashMap<String, Map<String, String>>()
 
+    /*
+     * PROFILES (owner, 2026-12-10): which profile each download belongs to,
+     * by download id. A download with no tag is the MAIN profile's — every
+     * download taken before profiles existed, so nothing moves or hides for
+     * an existing user. The shelf shows the active profile's downloads;
+     * deleting a profile (or leaving Guest) removes its downloads and files.
+     */
+    private val profileTags = LinkedHashMap<String, String>()
+
     /** Bumped whenever anything about any download changes, so Compose re-reads the shelf. */
     var revision by mutableStateOf(0); private set
 
@@ -124,6 +134,7 @@ object Downloads {
         val ctx = context.applicationContext
         app = ctx
         loadRegistry(ctx)
+        loadProfileTags(ctx)
         val db = StandaloneDatabaseProvider(ctx)
         val dir = File(ctx.filesDir, "downloads")
         val cache = SimpleCache(dir, NoOpCacheEvictor(), db)
@@ -170,11 +181,10 @@ object Downloads {
                      * Resume button clears it (see [resumeWithFreshUrl]).
                      */
                     if (DownloadRefresher.givenUp(ctx, id)) {
-                        runCatching {
-                            DownloadService.sendSetStopReason(
-                                ctx, MhDownloadService::class.java, id, STOP_REASON_GAVE_UP, false,
-                            )
-                        }
+                        // Directly on the manager, never through a service start: this
+                        // runs from a background failure, exactly where Android refuses
+                        // service starts (see dispatchDownloadCommand).
+                        runCatching { managerRef?.setStopReason(id, STOP_REASON_GAVE_UP) }
                         // It has stopped trying, so the viewer is told once rather than finding a
                         // dead row in the shelf later.
                         if (notified.add("failed:$id")) {
@@ -262,7 +272,13 @@ object Downloads {
      */
     internal fun refererFree(url: String, headers: Map<String, String>): Map<String, String> {
         if (!refererHostile(url)) return headers
-        return headers.filterKeys { !it.equals("Referer", true) && !it.equals("Referrer", true) && !it.equals("Origin", true) }
+        // Web-door files (owner, 2026-12-13) need their own referer or the
+        // server stops the download at 0% (1080P measured, 480P fine):
+        // keep that one, strip every other referer as before.
+        return headers.filterKeys {
+            !(it.equals("Referer", true) || it.equals("Referrer", true) || it.equals("Origin", true)) ||
+                headers[it]?.contains("movieboxonline") == true
+        }
     }
 
     /**
@@ -364,20 +380,82 @@ object Downloads {
 
     // ---------- commands ----------
 
-    fun add(context: Context, request: DownloadRequest) {
-        DownloadService.sendAddDownload(context, MhDownloadService::class.java, request, /* foreground= */ false)
-        revision += 1
-    }
+    /*
+     * A SERVICE START IS WHAT ANDROID REFUSES FROM THE BACKGROUND (crash backlog,
+     * 2026-12-11: download-service ForegroundServiceStartNotAllowedException and
+     * BackgroundServiceStartNotAllowedException rows in the post-1.2.71 records)
+     * =============================================================================
+     * Every command used to go through `DownloadService.send*(..., foreground = false)`,
+     * which is a plain `startService`. That is fine from a tap, and a crash from
+     * anywhere else: the automatic revival after a failed download, a resume after
+     * the service had already stopped itself, any command issued while the viewer
+     * is in another app — Android 12+ answers those with
+     * BackgroundServiceStartNotAllowedException, and starting the service as a
+     * foreground service from there is refused the same way
+     * (ForegroundServiceStartNotAllowedException). Both are IllegalStateExceptions
+     * thrown synchronously at the call site, so they are catchable exactly here.
+     *
+     * The engine lives in this process, so a refused start loses nothing: the same
+     * command is applied straight to the manager, the download's state is persisted
+     * by the manager's own index, and the transfer runs while the process lives.
+     * The next time the app is opened, [resumeAll] starts the service from the
+     * foreground — where Android allows it — and the foreground protection returns.
+     * Commands that only stop work (pause, remove, gave-up) never start the
+     * service at all: there is nothing to protect, and starting a foreground
+     * service just to pause is how a service misses its startForeground deadline.
+     */
+    internal fun dispatchDownloadCommand(viaService: () -> Unit, direct: () -> Unit): Boolean =
+        try {
+            viaService()
+            true
+        } catch (e: IllegalStateException) {
+            // Foreground/BackgroundServiceStartNotAllowedException: apply it here.
+            direct()
+            false
+        }
 
-    fun pause(context: Context, id: String) {
-        DownloadService.sendSetStopReason(
-            context, MhDownloadService::class.java, id, STOP_REASON_PAUSED, false
+    fun add(context: Context, request: DownloadRequest) {
+        // The download belongs to the profile that asked for it.
+        val profileId = dev.sourovstore.moviehouse.data.ProfileStore.active?.id
+        if (profileId != null && profileId != dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) {
+            profileTags[request.id] = profileId
+            saveProfileTags()
+        }
+        dispatchDownloadCommand(
+            viaService = {
+                DownloadService.sendAddDownload(
+                    context, MhDownloadService::class.java, request, /* foreground= */ true,
+                )
+            },
+            direct = {
+                init(context)
+                manager.addDownload(request)
+            },
         )
         revision += 1
     }
 
+    fun pause(context: Context, id: String) {
+        // Stopping work never starts the service (see dispatchDownloadCommand).
+        runCatching {
+            init(context)
+            manager.setStopReason(id, STOP_REASON_PAUSED)
+        }
+        revision += 1
+    }
+
     fun resume(context: Context, id: String) {
-        DownloadService.sendSetStopReason(context, MhDownloadService::class.java, id, Download.STOP_REASON_NONE, false)
+        dispatchDownloadCommand(
+            viaService = {
+                DownloadService.sendSetStopReason(
+                    context, MhDownloadService::class.java, id, Download.STOP_REASON_NONE, true,
+                )
+            },
+            direct = {
+                init(context)
+                manager.setStopReason(id, Download.STOP_REASON_NONE)
+            },
+        )
         failed.remove(id)
         revision += 1
     }
@@ -410,22 +488,72 @@ object Downloads {
          *
          * The engine lives in this process, so the manager is nearly always here and the
          * removal goes through it directly — one call, off the UI thread's critical path,
-         * each failure caught on its own. The service route stays only for the rare case the
-         * manager is not here (the process restarted while the service survived).
+         * each failure caught on its own. There is no service route any more
+         * (2026-12-11): if this process has no manager yet, one is created here.
          */
         runCatching {
-            val m = managerRef
-            if (m != null) m.removeDownload(id)
-            else DownloadService.sendRemoveDownload(context, MhDownloadService::class.java, id, false)
+            // The manager is created here if this process does not have it yet —
+            // still no service start, so a delete can never meet a refused start.
+            init(context)
+            manager.removeDownload(id)
         }
         runCatching { OfflineSubs.remove(context, id) }
         failed.remove(id)
+        if (profileTags.remove(id) != null) saveProfileTags()
         revision += 1
+    }
+
+    /** The active profile's downloads, newest first — what the shelf shows. */
+    fun forActiveProfile(): List<Download> {
+        val activeId = dev.sourovstore.moviehouse.data.ProfileStore.active?.id
+            ?: dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID
+        return all().filter { d ->
+            (profileTags[d.request.id] ?: dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) == activeId
+        }
+    }
+
+    /**
+     * Removes every download of one profile, files included (profile
+     * deletion, or the Guest profile cleaning up on exit). MAIN's downloads
+     * are never touched by another profile's cleanup.
+     */
+    fun removeProfileDownloads(profileId: String) {
+        if (profileId == dev.sourovstore.moviehouse.data.ProfileStore.MAIN_ID) return
+        val ctx = app ?: return
+        val ids = profileTags.filterValues { it == profileId }.keys.toList()
+        ids.forEach { remove(ctx, it) }
+    }
+
+    private fun loadProfileTags(ctx: Context) {
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(K_PROFILE_TAGS, null) ?: return
+        runCatching {
+            val o = org.json.JSONObject(raw)
+            for (key in o.keys()) profileTags[key] = o.getString(key)
+        }
+    }
+
+    private fun saveProfileTags() {
+        val ctx = app ?: return
+        val o = org.json.JSONObject()
+        for ((id, profileId) in profileTags) o.put(id, profileId)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(K_PROFILE_TAGS, o.toString()).apply()
     }
 
     /** Called when the app opens: anything half done starts moving again by itself. */
     fun resumeAll(context: Context) {
-        runCatching { DownloadService.sendResumeDownloads(context, MhDownloadService::class.java, false) }
+        runCatching {
+            dispatchDownloadCommand(
+                viaService = {
+                    DownloadService.sendResumeDownloads(context, MhDownloadService::class.java, true)
+                },
+                direct = {
+                    init(context)
+                    manager.resumeDownloads()
+                },
+            )
+        }
     }
 
     const val STOP_REASON_PAUSED = 1
