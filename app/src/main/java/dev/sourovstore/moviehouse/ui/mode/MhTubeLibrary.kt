@@ -182,7 +182,7 @@ fun TubeLibraryScreen(
 
         // Liked Shorts, from the reel.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(title = "Liked Shorts")
         }
         if (liked.isEmpty()) {
@@ -202,7 +202,7 @@ fun TubeLibraryScreen(
         // Liked songs (Music save): newest first, a tap plays audio
         // only with the liked list as the queue.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(title = "Liked songs")
         }
         if (likedSongs.isEmpty()) {
@@ -230,7 +230,7 @@ fun TubeLibraryScreen(
 
         // Saved albums and playlists (Music save): a tap reopens the page.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(title = "Saved")
         }
         if (savedCollections.isEmpty()) {
@@ -258,7 +258,7 @@ fun TubeLibraryScreen(
         // The viewer's own local lists (queue step 5, playlist screen):
         // newest first, a tap opens the list's own detail screen.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(
                 title = "Your playlists",
                 actionLabel = "New playlist",
@@ -282,7 +282,7 @@ fun TubeLibraryScreen(
         // The viewer's own notes (queue step 5, notes screen): written on
         // the watch page or a channel page — a tap opens the Notes screen.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(
                 title = "Notes",
                 actionLabel = if (notes.isNotEmpty()) "Open" else null,
@@ -309,7 +309,7 @@ fun TubeLibraryScreen(
         // watch-time ledger — a tap opens the Recap screen. The line shows
         // this month so far; with no sessions yet it says so plainly.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(
                 title = "Recap",
                 actionLabel = "Open",
@@ -352,10 +352,10 @@ fun TubeLibraryScreen(
         // Downloads (night queue 1): the Tube's own shelf on the app's
         // download engine — progress, pause/resume/delete, offline play.
         item {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             TubeLibrarySectionHeader(title = "Downloads")
             TubeDownloadsSection(onOpenVideo = onOpenVideo)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
