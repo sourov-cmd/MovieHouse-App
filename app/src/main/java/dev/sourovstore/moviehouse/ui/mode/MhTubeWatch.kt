@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -226,6 +227,14 @@ import kotlinx.coroutines.launch
  * Next/autoplay skip hidden rows too — a hidden video never starts
  * on its own. The video playing and a playlist queue's rows are
  * exempt: the viewer opened them on purpose.
+ * Error state (pair 03c gap, 2026-12-12): when the play call fails
+ * but watch-next answered, the page under the picture still stands
+ * whole — title, actions, comments, playlist queue and Up next —
+ * with the error as a card at its head, as in Flow's pair; only
+ * what the play answer alone carries (channel, quality, download)
+ * is absent, and nothing pretends at it. The seek bars (small and
+ * fullscreen) are Flow's thin line with a small thumb, not the
+ * Material slider's thick pill.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -389,25 +398,29 @@ fun TubeWatchScreen(
             val nx = async { TubeClient.watchNext(videoId) }
             pb.await() to nx.await()
         }
+        // The watch-next side stands on its own answer, play call or
+        // not (pair 03c): a failed play call must not throw away the
+        // related videos, comments and counts that did arrive — the
+        // error card heads the page, the rest of the page stands.
+        related = next?.related.orEmpty()
+        relatedToken = next?.continuation
+        likeCountText = next?.likeCountText
+        commentCountText = next?.commentCountText
+        comments = emptyList()
+        commentsToken = next?.commentsContinuation
+        commentsFailed = false
+        commentsExpanded = false
+        liveChatSeed = next?.liveChatContinuation
+        liveChatIsReplay = next?.liveChatIsReplay == true
+        repliesByComment = emptyMap()
+        // The first comments page loads beside the page, not in front
+        // of it — the preview fills in when it answers.
+        if (commentsToken != null) scope.launch { loadCommentsPage() }
         if (got != null) {
             playback = got
-            related = next?.related.orEmpty()
-            relatedToken = next?.continuation
-            likeCountText = next?.likeCountText
-            commentCountText = next?.commentCountText
-            comments = emptyList()
-            commentsToken = next?.commentsContinuation
-            commentsFailed = false
-            commentsExpanded = false
-            liveChatSeed = next?.liveChatContinuation
-            liveChatIsReplay = next?.liveChatIsReplay == true
-            repliesByComment = emptyMap()
             captionTrack = null
             cueText = ""
             endedFired = false
-            // The first comments page loads beside the page, not in front
-            // of it — the preview fills in when it answers.
-            if (commentsToken != null) scope.launch { loadCommentsPage() }
             // The opening quality is the viewer's setting (TubeSettingsStore):
             // the first stream at the preferred height, or Auto (null) when
             // the viewer asked for Auto or the answer has no such stream —
@@ -431,8 +444,9 @@ fun TubeWatchScreen(
         } else {
             // No answer from YouTube — but a finished saved copy still
             // opens and plays (night queue 1). The page is built from
-            // what the download itself carries; related, comments and
-            // captions are network things and honestly absent.
+            // what the download itself carries; captions are a play
+            // answer thing and honestly absent (related/comments
+            // above stand when watch-next answered).
             val saved = TubeDownloads.completedFor(context, videoId)
             val meta = saved?.let { DownloadMeta.fromBytes(it.request.data) }
             if (saved != null && meta != null) {
@@ -449,8 +463,6 @@ fun TubeWatchScreen(
                 )
                 offlineCopy = true
                 chosenQuality = null
-                liveChatSeed = null
-                liveChatIsReplay = false
                 failed = false
             } else {
                 failed = true
@@ -973,7 +985,7 @@ fun TubeWatchScreen(
                     Text(fmtTime(positionMs), color = Color.White, fontSize = 12.sp)
                     var fsSeeking by remember { mutableStateOf(false) }
                     var fsSeekTo by remember { mutableLongStateOf(0L) }
-                    Slider(
+                    TubeThinSeekSlider(
                         // Clamped: a live window's position can stand
                         // past the length the player reports, and the
                         // slider must not be handed a value outside
@@ -986,11 +998,6 @@ fun TubeWatchScreen(
                             fsSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MhTubeAccent,
-                            activeTrackColor = MhTubeAccent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                        ),
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -1082,6 +1089,10 @@ fun TubeWatchScreen(
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.KeyboardArrowDown,
                         description = "Back",
+                        // The chevron glyph sits small inside its own
+                        // box (pair 03c: tiny beside Flow's), so it
+                        // is drawn larger than the other top glyphs.
+                        glyphSize = 32.dp,
                         onClick = onBack,
                     )
                     Spacer(Modifier.weight(1f))
@@ -1268,7 +1279,7 @@ fun TubeWatchScreen(
                     }
                     var smallSeeking by remember { mutableStateOf(false) }
                     var smallSeekTo by remember { mutableLongStateOf(0L) }
-                    Slider(
+                    TubeThinSeekSlider(
                         value = (if (smallSeeking) {
                             smallSeekTo.toFloat()
                         } else {
@@ -1283,11 +1294,6 @@ fun TubeWatchScreen(
                             smallSeeking = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MhTubeAccent,
-                            activeTrackColor = MhTubeAccent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                        ),
                         modifier = Modifier.fillMaxWidth().height(24.dp),
                     )
                 }
@@ -1328,10 +1334,43 @@ fun TubeWatchScreen(
         ) {
             when {
                 loading -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-                failed -> TubeWatchError(onRetry = { scope.launch { loadWatch() } })
                 else -> {
                     val pb = playback
                     LazyColumn(Modifier.fillMaxSize()) {
+                        if (failed) {
+                            // Pair 03c: the error heads the page, it
+                            // does not replace it — title and the
+                            // actions that need no play answer stand
+                            // here, comments/queue/Up next below.
+                            item {
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                    TubeWatchError(
+                                        onRetry = { scope.launch { loadWatch() } },
+                                    )
+                                    if (titleHint.isNotBlank()) {
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            text = titleHint,
+                                            color = MhTextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    TubeWatchFailedActions(
+                                        videoId = videoId,
+                                        likeCountText = likeCountText,
+                                        onSave = { saveOpen = true },
+                                        onNote = { noteOpen = true },
+                                        onPlayOn = {
+                                            playOnPositionMs = positionMs
+                                            playOnOpen = true
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
                         if (pb != null) {
                             item {
                                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -1583,17 +1622,21 @@ fun TubeWatchScreen(
                                     }
                                 }
                             }
-                            val chatSeed = liveChatSeed
-                            if (chatSeed != null) {
-                                item {
-                                    TubeLiveChatSection(
-                                        seed = chatSeed,
-                                        isReplay = liveChatIsReplay,
-                                        positionMs = positionMs,
-                                        onOpenChannel = onOpenChannel,
-                                    )
-                                }
+                        }
+                        val chatSeed = liveChatSeed
+                        if (chatSeed != null) {
+                            item {
+                                TubeLiveChatSection(
+                                    seed = chatSeed,
+                                    isReplay = liveChatIsReplay,
+                                    positionMs = positionMs,
+                                    onOpenChannel = onOpenChannel,
+                                )
                             }
+                        }
+                        if (commentsToken != null || comments.isNotEmpty() ||
+                            commentsFailed || commentCountText != null
+                        ) {
                             item {
                                 TubeCommentsSection(
                                     comments = comments,
@@ -1620,52 +1663,56 @@ fun TubeWatchScreen(
                                     onOpenChannel = onOpenChannel,
                                 )
                             }
-                            if (playlistQueue != null) {
-                                item {
-                                    Column(
-                                        Modifier.padding(
-                                            horizontal = 16.dp, vertical = 12.dp,
-                                        ),
-                                    ) {
-                                        Text(
-                                            text = "Playlist • ${playlistQueue.name}",
-                                            color = MhTextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "Video ${queueIndex + 1} of " +
-                                                "${playlistQueue.videos.size}",
-                                            color = MhTextSecondary,
-                                            fontSize = 12.sp,
-                                        )
-                                    }
-                                }
-                                itemsIndexed(
-                                    playlistQueue.videos.drop(queueIndex),
-                                    key = { _, it -> "queue-" + it.videoId },
-                                ) { offset, video ->
-                                    TubePlaylistVideoRow(
-                                        number = queueIndex + offset + 1,
-                                        video = video,
-                                        current = offset == 0,
-                                        onOpen = {
-                                            if (video.videoId != videoId) {
-                                                onOpenVideo(video.videoId, video.title)
-                                            }
-                                        },
+                        }
+                        if (playlistQueue != null) {
+                            item {
+                                Column(
+                                    Modifier.padding(
+                                        horizontal = 16.dp, vertical = 12.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = "Playlist • ${playlistQueue.name}",
+                                        color = MhTextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "Video ${queueIndex + 1} of " +
+                                            "${playlistQueue.videos.size}",
+                                        color = MhTextSecondary,
+                                        fontSize = 12.sp,
                                     )
                                 }
                             }
+                            itemsIndexed(
+                                playlistQueue.videos.drop(queueIndex),
+                                key = { _, it -> "queue-" + it.videoId },
+                            ) { offset, video ->
+                                TubePlaylistVideoRow(
+                                    number = queueIndex + offset + 1,
+                                    video = video,
+                                    current = offset == 0,
+                                    onOpen = {
+                                        if (video.videoId != videoId) {
+                                            onOpenVideo(video.videoId, video.title)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (pb != null || displayedRelated.isNotEmpty()) {
                             item {
                                 Text(
                                     text = "Up next",
                                     color = MhTextPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 12.dp,
+                                    ),
                                 )
                             }
                         }
@@ -1675,7 +1722,7 @@ fun TubeWatchScreen(
                                 onHideNotice = { hiddenNotice = it },
                             ) { openRelated(video) }
                         }
-                        if (pb != null && related.isNotEmpty() &&
+                        if ((pb != null || failed) && related.isNotEmpty() &&
                             displayedRelated.isEmpty()
                         ) {
                             item {
@@ -1737,16 +1784,16 @@ fun TubeWatchScreen(
         } // if (!fullscreen)
 
         // The Save sheet, over the page: the video as the play call knows
-        // it. It only opens once the answer has arrived, so pb is set.
+        // it — or, on the error page, as the row that opened it named it.
         val pbForSave = playback
-        if (saveOpen && pbForSave != null) {
+        if (saveOpen) {
             TubeSaveSheet(
                 video = TubeVideo(
                     videoId = videoId,
-                    title = pbForSave.title,
-                    channelName = pbForSave.channelName,
-                    channelId = pbForSave.channelId,
-                    thumbnailUrl = pbForSave.thumbnailUrl,
+                    title = pbForSave?.title?.ifBlank { titleHint } ?: titleHint,
+                    channelName = pbForSave?.channelName.orEmpty(),
+                    channelId = pbForSave?.channelId,
+                    thumbnailUrl = pbForSave?.thumbnailUrl,
                     durationText = null,
                     viewCountText = null,
                     publishedText = null,
@@ -1756,13 +1803,13 @@ fun TubeWatchScreen(
         }
 
         // The Note editor, over the page: the video as the play call knows
-        // it, with the position the player has reached. It only opens once
-        // the answer has arrived, so pb is set. Saving blank text deletes
+        // it, with the position the player has reached; on the error
+        // page the row's title stands in. Saving blank text deletes
         // the note — the store's rule, stated in the editor itself.
         val pbForNote = playback
-        if (noteOpen && pbForNote != null) {
+        if (noteOpen) {
             TubeNoteEditorDialog(
-                title = pbForNote.title.ifBlank { titleHint },
+                title = pbForNote?.title?.ifBlank { titleHint } ?: titleHint,
                 initialText = TubeNoteStore.noteFor(TubeNoteKind.VIDEO, videoId)?.text.orEmpty(),
                 currentPositionMs = positionMs,
                 onSave = { text ->
@@ -1771,11 +1818,12 @@ fun TubeWatchScreen(
                         videoId,
                         text,
                         TubeNoteSubject(
-                            title = pbForNote.title,
-                            channelName = pbForNote.channelName,
-                            channelId = pbForNote.channelId.orEmpty(),
-                            thumbnailUrl = pbForNote.thumbnailUrl.orEmpty(),
-                            durationSeconds = pbForNote.lengthSeconds,
+                            title = pbForNote?.title?.ifBlank { titleHint }
+                                ?: titleHint,
+                            channelName = pbForNote?.channelName.orEmpty(),
+                            channelId = pbForNote?.channelId.orEmpty(),
+                            thumbnailUrl = pbForNote?.thumbnailUrl.orEmpty(),
+                            durationSeconds = pbForNote?.lengthSeconds ?: 0,
                         ),
                     )
                     noteOpen = false
@@ -1785,13 +1833,13 @@ fun TubeWatchScreen(
         }
 
         // The Play on sheet, over the page: the video at the position
-        // captured when the button was tapped. It only opens once the
-        // answer has arrived, so pb is set.
+        // captured when the button was tapped; on the error page the
+        // row's title stands in.
         val pbForPlayOn = playback
-        if (playOnOpen && pbForPlayOn != null) {
+        if (playOnOpen) {
             TubePlayOnSheet(
                 videoId = videoId,
-                title = pbForPlayOn.title.ifBlank { titleHint },
+                title = pbForPlayOn?.title?.ifBlank { titleHint } ?: titleHint,
                 positionMs = playOnPositionMs,
                 onDismiss = { playOnOpen = false },
             )
@@ -1901,6 +1949,7 @@ private fun TubeOverlayIconButton(
     icon: ImageVector,
     description: String,
     tint: Color = Color.White,
+    glyphSize: androidx.compose.ui.unit.Dp = 24.dp,
     onClick: () -> Unit,
 ) {
     // Bare white glyph over the picture, as in Flow's small player —
@@ -1916,9 +1965,56 @@ private fun TubeOverlayIconButton(
             imageVector = icon,
             contentDescription = description,
             tint = tint,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(glyphSize),
         )
     }
+}
+
+/**
+ * Flow's seek line (pair 03c): a 3 dp track with a small round
+ * thumb, standing at the picture's foot — not the Material
+ * slider's thick pill. Same value/range contract as [Slider];
+ * the touch height is the caller's modifier.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TubeThinSeekSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SliderDefaults.colors(
+        thumbColor = MhTubeAccent,
+        activeTrackColor = MhTubeAccent,
+        inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = valueRange,
+        colors = colors,
+        thumb = {
+            Box(
+                Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(MhTubeAccent),
+            )
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                colors = colors,
+                drawStopIndicator = null,
+                thumbTrackGapSize = 0.dp,
+                trackHeight = 3.dp,
+            )
+        },
+        modifier = modifier,
+    )
 }
 
 /** One pick row in the gear panel: name left, current value right, tap cycles. */
@@ -2118,31 +2214,126 @@ private fun TubeRelatedRow(
     }
 }
 
-/** The play call answered nothing playable (or YouTube did not answer): plain words + Retry. */
+/**
+ * The play call answered nothing playable (or YouTube did not
+ * answer): an error card heading the page (pair 03c, Flow's shape),
+ * plain words + Retry — the page below it still stands.
+ */
 @Composable
 private fun TubeWatchError(onRetry: () -> Unit) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 32.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MhCard)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
             text = "Could not load this video",
             color = MhTextPrimary,
-            fontSize = 17.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = "Check your connection and try again.",
             color = MhTextSecondary,
             fontSize = 14.sp,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Button(
             onClick = onRetry,
             colors = ButtonDefaults.buttonColors(containerColor = MhTubeAccent),
         ) {
             Text("Retry", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/**
+ * The actions that stand on the error page: the viewer's own local
+ * like/dislike, Save, Note and Play on — none of them needs the
+ * play answer. EQ and Download do (a player session, streams), so
+ * they are honestly absent here, as is the channel row.
+ */
+@Composable
+private fun TubeWatchFailedActions(
+    videoId: String,
+    likeCountText: String?,
+    onSave: () -> Unit,
+    onNote: () -> Unit,
+    onPlayOn: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        val reaction = TubeReactionStore.reactions[videoId]
+        Button(
+            onClick = { TubeReactionStore.toggle(videoId, TubeReaction.LIKE) },
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Icon(
+                imageVector = if (reaction == TubeReaction.LIKE) {
+                    Icons.Filled.ThumbUp
+                } else {
+                    Icons.Outlined.ThumbUp
+                },
+                contentDescription = "Like",
+                tint = if (reaction == TubeReaction.LIKE) MhTubeAccent else MhTextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = tubeLikeCountText(likeCountText, reaction == TubeReaction.LIKE)
+                    ?: "Like",
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = { TubeReactionStore.toggle(videoId, TubeReaction.DISLIKE) },
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Icon(
+                imageVector = if (reaction == TubeReaction.DISLIKE) {
+                    Icons.Filled.ThumbDown
+                } else {
+                    Icons.Outlined.ThumbDown
+                },
+                contentDescription = "Dislike",
+                tint = if (reaction == TubeReaction.DISLIKE) {
+                    MhTubeAccent
+                } else {
+                    MhTextPrimary
+                },
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Dislike", color = MhTextPrimary, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onSave,
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Text("Save", color = MhTextPrimary, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onNote,
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Text("Note", color = MhTextPrimary, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onPlayOn,
+            colors = ButtonDefaults.buttonColors(containerColor = MhCard),
+        ) {
+            Text("Play on", color = MhTextPrimary, fontSize = 14.sp)
         }
     }
 }
