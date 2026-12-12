@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
+import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
+import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
@@ -70,6 +73,11 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  *   the short on the watch page — Home's Shorts rows do the same. The X
  *   unlikes it. In id order: the store keeps no liked-at time, so no
  *   recency order is pretended.
+ * - Liked songs + Saved ([TubeMusicSaveStore], Music save): the songs
+ *   liked in the full music player, newest first — a tap plays audio
+ *   only in this tab's own mini player, the liked list as the queue,
+ *   and unliking is the full player's Like again — and the albums /
+ *   playlists saved from their own pages, a tap reopening them.
  * - Your playlists ([TubePlaylistStore]): the viewer's own local lists,
  *   newest first — created on the watch page's Save action or from here
  *   ("New playlist"), a tap opens the list's own detail screen. There is
@@ -101,9 +109,14 @@ fun TubeLibraryScreen(
     onOpenLocalPlaylist: (playlistId: String, name: String) -> Unit = { _, _ -> },
     onOpenNotes: () -> Unit = {},
     onOpenRecap: () -> Unit = {},
+    onOpenMusicArtist: (browseId: String, name: String) -> Unit = { _, _ -> },
+    onOpenMusicAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
 ) {
     val history = TubeHistoryStore.history
     val liked = TubeLikeStore.likedVideos()
+    val likedSongs = TubeMusicSaveStore.likedSongs
+    val savedCollections = TubeMusicSaveStore.collections
     val playlists = TubePlaylistStore.playlists
     val notes = TubeNoteStore.notes
     // This month's recap, folded here so the row recomposes with the ledger.
@@ -111,6 +124,11 @@ fun TubeLibraryScreen(
         TubeWatchStatsStore.sessions, TubeRecapPeriod.MONTH,
     )
     var createOpen by remember { mutableStateOf(false) }
+    // The liked song now playing in this tab's mini player, if any.
+    var currentSong by remember { mutableStateOf<TubeSong?>(null) }
+    var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
+    var isPlaying by remember { mutableStateOf(false) }
+    val audioControl = remember { TubeAudioControl() }
 
     if (createOpen) {
         TubeCreatePlaylistDialog(onDismiss = { createOpen = false })
@@ -126,11 +144,16 @@ fun TubeLibraryScreen(
         TubeLibraryMemory.scrollOffset = listState.firstVisibleItemScrollOffset
     }
 
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MhBg),
+    ) {
     LazyColumn(
         state = listState,
         modifier = Modifier
-            .fillMaxSize()
-            .background(MhBg),
+            .weight(1f)
+            .fillMaxWidth(),
     ) {
         item { Spacer(Modifier.height(8.dp)) }
 
@@ -172,6 +195,62 @@ fun TubeLibraryScreen(
                     video = video,
                     onOpen = { onOpenVideo(video) },
                     onRemove = { TubeLikeStore.toggle(video.videoId) },
+                )
+            }
+        }
+
+        // Liked songs (Music save): newest first, a tap plays audio
+        // only with the liked list as the queue.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(title = "Liked songs")
+        }
+        if (likedSongs.isEmpty()) {
+            item {
+                TubeLibraryEmptyLine("No liked songs yet — tap Like in the music player to keep a song here.")
+            }
+        } else {
+            items(likedSongs, key = { "likedsong:" + it.videoId }) { song ->
+                TubeMusicSongRow(
+                    song = song,
+                    playing = currentSong?.videoId == song.videoId && isPlaying,
+                    onOpen = {
+                        if (currentSong?.videoId == song.videoId) {
+                            audioControl.togglePlay?.invoke()
+                        } else {
+                            queueSongs = likedSongs
+                            currentSong = song
+                        }
+                    },
+                    onOpenArtist = { id -> onOpenMusicArtist(id, song.artist) },
+                    onOpenAlbum = { id -> onOpenMusicAlbum(id, song.album ?: "") },
+                )
+            }
+        }
+
+        // Saved albums and playlists (Music save): a tap reopens the page.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TubeLibrarySectionHeader(title = "Saved")
+        }
+        if (savedCollections.isEmpty()) {
+            item {
+                TubeLibraryEmptyLine("Nothing saved yet — tap Save on an album or playlist page to keep it here.")
+            }
+        } else {
+            items(
+                savedCollections,
+                key = { "saved:" + it.kind.name + ":" + it.id },
+            ) { collection ->
+                TubeSavedCollectionRow(
+                    collection = collection,
+                    onOpen = {
+                        if (collection.kind == TubeSavedCollectionKind.ALBUM) {
+                            onOpenMusicAlbum(collection.id, collection.title)
+                        } else {
+                            onOpenPlaylist(collection.id, collection.title)
+                        }
+                    },
                 )
             }
         }
@@ -278,6 +357,18 @@ fun TubeLibraryScreen(
             TubeDownloadsSection(onOpenVideo = onOpenVideo)
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    // The mini player bar for a liked song, pinned under the list;
+    // leaving the tab stops it, like every music surface.
+    TubeAudioMiniPlayer(
+        song = currentSong,
+        onClose = { currentSong = null },
+        onPlayingChanged = { isPlaying = it },
+        control = audioControl,
+        queueSongs = queueSongs,
+        onSongChange = { currentSong = it },
+    )
     }
 }
 

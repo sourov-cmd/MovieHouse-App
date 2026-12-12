@@ -45,6 +45,7 @@ import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeReactionStore
@@ -514,6 +515,21 @@ fun TubeSettingsScreen(
                             confirming = null
                         } else {
                             confirming = "likes"
+                        }
+                    },
+                )
+                TubeSettingsClearRow(
+                    title = "Clear liked songs and saved collections",
+                    countText = "${TubeMusicSaveStore.likedSongs.size} songs, " +
+                        "${TubeMusicSaveStore.collections.size} saved",
+                    confirming = confirming == "music-saves",
+                    onTap = {
+                        if (confirming == "music-saves") {
+                            TubeMusicSaveStore.clearLiked()
+                            TubeMusicSaveStore.clearCollections()
+                            confirming = null
+                        } else {
+                            confirming = "music-saves"
                         }
                     },
                 )

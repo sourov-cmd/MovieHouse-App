@@ -71,6 +71,7 @@ import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeWidgetDestination
 import dev.sourovstore.moviehouse.data.TubeWidgetRules
 import dev.sourovstore.moviehouse.data.TubeLikeStore
+import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeNoteStore
 import dev.sourovstore.moviehouse.data.TubeOnboardingStore
 import dev.sourovstore.moviehouse.data.TubeNotificationStore
@@ -504,6 +505,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's own playlists (queue step 5, playlist screen): the
         // local list store, so the Library tab shows the viewer's lists.
         TubePlaylistStore.init(applicationContext)
+        // MH Tube's liked songs + saved albums/playlists (Music save):
+        // the local keeps, so Like/Save show their saved state.
+        TubeMusicSaveStore.init(applicationContext)
         // MH Tube's settings (queue step 5, settings screen): the mode's
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)

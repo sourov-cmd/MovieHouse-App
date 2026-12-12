@@ -51,6 +51,7 @@ import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
+import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -676,6 +677,16 @@ fun TubeMusicAlbumScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    // Save this album to this phone's
+                                    // collections (Music save): the
+                                    // Music/Library lists reopen it.
+                                    TubeSaveCollectionButton(
+                                        kind = TubeSavedCollectionKind.ALBUM,
+                                        id = albumPage.browseId,
+                                        title = albumPage.title,
+                                        subtitle = albumPage.artistName,
+                                        thumbnailUrl = albumPage.thumbnailUrl,
+                                    )
                                 }
                             }
                         }

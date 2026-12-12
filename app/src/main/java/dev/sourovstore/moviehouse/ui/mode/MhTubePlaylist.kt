@@ -52,6 +52,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFeedItem
 import dev.sourovstore.moviehouse.data.TubePlaylistPage
 import dev.sourovstore.moviehouse.data.TubePlaylistQueue
+import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -77,10 +78,11 @@ import kotlinx.coroutines.launch
  * plays, not just its first page.
  *
  * A playlist is NOT a local list: MH Tube signs into no YouTube account,
- * so there is no "create playlist" here yet — creating and saving
- * playlists lands with the Library screen, which keeps its own local
- * lists. The page is kept in [TubePlaylistMemory] so leaving the playlist
- * and coming back does not reload it or lose the scroll place.
+ * so there is no "create playlist" here — the viewer's own lists live
+ * in the Library tab. "Save playlist" (Music save) keeps this page's
+ * door in this phone's saved collections, reopened from the Music and
+ * Library tabs. The page is kept in [TubePlaylistMemory] so leaving
+ * the playlist and coming back does not reload it or lose the place.
  */
 @Composable
 fun TubePlaylistScreen(
@@ -258,6 +260,17 @@ fun TubePlaylistScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(byline, color = MhTextSecondary, fontSize = 13.sp, maxLines = 1)
                     }
+                    // Save this playlist to this phone's collections
+                    // (Music save): the cover falls back to the first
+                    // video's poster, like the header above.
+                    TubeSaveCollectionButton(
+                        kind = TubeSavedCollectionKind.PLAYLIST,
+                        id = playlistId,
+                        title = playlist.title,
+                        subtitle = playlist.channelName,
+                        thumbnailUrl = playlist.thumbnailUrl
+                            ?: videos.firstOrNull()?.thumbnailUrl,
+                    )
                     if (videos.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         TubePlayAllButton(onClick = {

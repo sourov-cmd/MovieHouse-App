@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeMusicHome
+import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
 import dev.sourovstore.moviehouse.data.TubeMusicSearchResult
+import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSong
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -98,6 +100,12 @@ import kotlinx.coroutines.launch
  * Under the header, the Moods & genres door ([TubeMusicMoodsScreen]) —
  * Flow's Music part reaches the same categories from its explore shelf;
  * here the door stands on the tab itself, always in reach.
+ *
+ * This phone's keeps stand above the shelves (Music save): Liked songs
+ * (the full player's Like, newest first, playing audio-only with the
+ * liked list as the queue) and Saved albums/playlists (saved from
+ * their own pages, a tap reopening them) — each section only while it
+ * holds something, so a fresh phone's tab is shelves alone.
  */
 internal object TubeMusicMemory {
     var home: TubeMusicHome? = null
@@ -116,6 +124,7 @@ fun TubeMusicScreen(
     onOpenAlbum: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenRecognition: () -> Unit = {},
     onOpenMoods: () -> Unit = {},
+    onOpenPlaylist: (playlistId: String, title: String) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
 
@@ -128,6 +137,10 @@ fun TubeMusicScreen(
     // set. The queue is the shelf it was tapped in.
     var currentSong by remember { mutableStateOf<TubeSong?>(null) }
     var queueSongs by remember { mutableStateOf<List<TubeSong>>(emptyList()) }
+    // This phone's keeps (Music save), read here so the sections
+    // recompose the moment a Like/Save changes them.
+    val likedSongs = TubeMusicSaveStore.likedSongs
+    val savedCollections = TubeMusicSaveStore.collections
     var isPlaying by remember { mutableStateOf(false) }
     val audioControl = remember { TubeAudioControl() }
     val focusManager = LocalFocusManager.current
@@ -455,6 +468,46 @@ fun TubeMusicScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         item { Spacer(Modifier.height(8.dp)) }
+                        // This phone's keeps, above YouTube's shelves.
+                        if (likedSongs.isNotEmpty()) {
+                            item { TubeMusicSectionTitle("Liked songs") }
+                            items(likedSongs, key = { "liked:" + it.videoId }) { song ->
+                                TubeMusicSongRow(
+                                    song = song,
+                                    playing = currentSong?.videoId == song.videoId && isPlaying,
+                                    onOpen = {
+                                        if (currentSong?.videoId == song.videoId) {
+                                            audioControl.togglePlay?.invoke()
+                                        } else {
+                                            queueSongs = likedSongs
+                                            currentSong = song
+                                        }
+                                    },
+                                    onOpenArtist = { id -> onOpenArtist(id, song.artist) },
+                                    onOpenAlbum = { id -> onOpenAlbum(id, song.album ?: "") },
+                                )
+                            }
+                        }
+                        if (savedCollections.isNotEmpty()) {
+                            item { TubeMusicSectionTitle("Saved") }
+                            items(
+                                savedCollections,
+                                key = { "saved:" + it.kind.name + ":" + it.id },
+                            ) { collection ->
+                                TubeSavedCollectionRow(
+                                    collection = collection,
+                                    onOpen = {
+                                        if (collection.kind ==
+                                            TubeSavedCollectionKind.ALBUM
+                                        ) {
+                                            onOpenAlbum(collection.id, collection.title)
+                                        } else {
+                                            onOpenPlaylist(collection.id, collection.title)
+                                        }
+                                    },
+                                )
+                            }
+                        }
                         shelves.forEach { shelf ->
                             item {
                                 Text(

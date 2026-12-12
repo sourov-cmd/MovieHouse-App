@@ -65,10 +65,13 @@ import dev.sourovstore.moviehouse.data.TubeLyricLine
 import dev.sourovstore.moviehouse.data.TubeLyrics
 import dev.sourovstore.moviehouse.data.TubeMusicQueue
 import dev.sourovstore.moviehouse.data.TubeMusicRadio
+import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
+import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeRepeatMode
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
 import dev.sourovstore.moviehouse.data.TubeWatchStatsStore
 import dev.sourovstore.moviehouse.data.TubeSong
+import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.ui.common.PauseWhenAway
 import dev.sourovstore.moviehouse.ui.theme.MhBg
 import dev.sourovstore.moviehouse.ui.theme.MhCard
@@ -133,6 +136,13 @@ class TubeAudioControl {
  * turns shuffle off: the radio's own order is the point. A radio that
  * cannot start, or a page that cannot load, says so in the full player
  * and never pretends the tapped list was a radio.
+ *
+ * Like + Save (Music save): the full player's Like keeps the song in
+ * the local liked songs ([TubeMusicSaveStore] — the Music and Library
+ * tabs list them); Save opens the watch page's own local-playlist
+ * sheet ([TubeSaveSheet]) with the song as the video it is under the
+ * skin. Both are this phone's keeps only — no YouTube account stands
+ * behind either, and neither pretends otherwise.
  */
 @Composable
 fun TubeAudioMiniPlayer(
@@ -152,6 +162,7 @@ fun TubeAudioMiniPlayer(
     // is never named while the previous song is what would be heard.
     var loadedSong by remember { mutableStateOf<TubeSong?>(null) }
     var fullOpen by remember { mutableStateOf(false) }
+    var saveOpen by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(TubeRepeatMode.OFF) }
     var shuffle by remember { mutableStateOf(false) }
     var shuffledSongs by remember { mutableStateOf<List<TubeSong>?>(null) }
@@ -615,6 +626,7 @@ fun TubeAudioMiniPlayer(
             radioCount = radioSongs.size,
             radioHasMore = radioHasMore,
             onToggleRadio = { toggleRadio(s) },
+            onSaveSong = { saveOpen = true },
             onDismiss = { fullOpen = false },
             onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
             onSeek = { player.seekTo(it) },
@@ -642,6 +654,25 @@ fun TubeAudioMiniPlayer(
                 val target = queue?.jumpTo(i)?.current
                 if (target != null && target.videoId != s.videoId) onSongChange(target)
             },
+        )
+    }
+
+    // Save to a local playlist: the watch page's sheet, the song as
+    // the video it is. It stands over the full player; closing it
+    // lands back on the player, still playing.
+    if (saveOpen) {
+        TubeSaveSheet(
+            video = TubeVideo(
+                videoId = s.videoId,
+                title = s.title,
+                channelName = s.artist,
+                channelId = s.artistBrowseId,
+                thumbnailUrl = s.thumbnailUrl,
+                durationText = s.durationText,
+                viewCountText = null,
+                publishedText = null,
+            ),
+            onDismiss = { saveOpen = false },
         )
     }
 }
@@ -674,6 +705,7 @@ private fun TubeFullPlayerDialog(
     radioCount: Int,
     radioHasMore: Boolean,
     onToggleRadio: () -> Unit,
+    onSaveSong: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -857,6 +889,35 @@ private fun TubeFullPlayerDialog(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                // Like + Save: this phone's keeps. Like toggles the
+                // local liked songs; Save opens the local-playlist
+                // sheet and reads Saved while the song sits in any list.
+                Row(Modifier.fillMaxWidth()) {
+                    val liked = TubeMusicSaveStore.isLiked(song.videoId)
+                    Text(
+                        text = if (liked) "Liked" else "Like",
+                        color = if (liked) MhTubeAccent else MhTextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { TubeMusicSaveStore.toggleLiked(song) }
+                            .padding(vertical = 8.dp),
+                    )
+                    val saved = TubePlaylistStore.playlists.any {
+                        TubePlaylistStore.contains(it.playlistId, song.videoId)
+                    }
+                    Text(
+                        text = if (saved) "Saved" else "Save",
+                        color = if (saved) MhTubeAccent else MhTextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSaveSong() }
+                            .padding(vertical = 8.dp),
+                    )
+                }
                 // Start radio / autoplay similar: one plain row saying
                 // exactly which state the radio is in.
                 Text(

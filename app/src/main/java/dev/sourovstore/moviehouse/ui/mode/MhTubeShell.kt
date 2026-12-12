@@ -376,6 +376,7 @@ fun MhTubeShellScreen(
                     onOpenAlbum = { id, title -> onOpenMusicAlbum(id, title) },
                     onOpenRecognition = onOpenRecognition,
                     onOpenMoods = onOpenMusicMoods,
+                    onOpenPlaylist = { id, title -> onOpenPlaylist(id, title) },
                 )
             } else if (tab == TubeTab.SUBSCRIPTIONS) {
                 // The Subscriptions tab renders its real feed (step 5,
@@ -399,6 +400,9 @@ fun MhTubeShellScreen(
                     onOpenLocalPlaylist = { id, name -> onOpenLocalPlaylist(id, name) },
                     onOpenNotes = onOpenNotes,
                     onOpenRecap = onOpenRecap,
+                    onOpenMusicArtist = { id, name -> onOpenMusicArtist(id, name) },
+                    onOpenMusicAlbum = { id, title -> onOpenMusicAlbum(id, title) },
+                    onOpenPlaylist = { id, title -> onOpenPlaylist(id, title) },
                 )
             } else {
                 TubeEmptyState(
