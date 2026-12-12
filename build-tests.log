@@ -1,0 +1,410 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :core:writeDebugAarMetadata
+> Task :core:processDebugNavigationResources
+> Task :app:checkDebugAarMetadata
+> Task :app:processDebugNavigationResources
+> Task :app:generateDebugResValues
+> Task :app:compileDebugNavigationResources
+> Task :core:generateDebugResValues FROM-CACHE
+> Task :core:generateDebugResources
+> Task :core:packageDebugResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :core:extractDeepLinksDebug
+> Task :core:compileDebugLibraryResources
+> Task :core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:generateDebugBuildConfig
+> Task :core:parseDebugLocalResources
+> Task :core:javaPreCompileDebug
+> Task :app:parseDebugLocalResources
+> Task :app:javaPreCompileDebug FROM-CACHE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :core:processDebugManifest
+> Task :core:generateDebugRFile
+> Task :app:mergeDebugShaders
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :app:mergeDebugAssets
+> Task :app:processDebugUnitTestManifest
+> Task :tv:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :tv:preBuild UP-TO-DATE
+> Task :tv:preDebugBuild UP-TO-DATE
+> Task :tv:generateDebugBuildConfig
+> Task :app:processDebugResources
+> Task :tv:checkDebugAarMetadata
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :tv:processDebugNavigationResources
+> Task :tv:compileDebugNavigationResources FROM-CACHE
+> Task :tv:generateDebugResValues FROM-CACHE
+> Task :tv:mapDebugSourceSetPaths
+> Task :tv:generateDebugResources
+> Task :tv:packageDebugResources
+> Task :tv:createDebugCompatibleScreenManifests
+> Task :tv:extractDeepLinksDebug
+> Task :tv:parseDebugLocalResources
+> Task :tv:processDebugMainManifest
+> Task :tv:processDebugManifest
+> Task :tv:javaPreCompileDebug FROM-CACHE
+> Task :tv:preDebugUnitTestBuild UP-TO-DATE
+> Task :tv:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :tv:processDebugManifestForPackage
+> Task :tv:mergeDebugShaders
+> Task :tv:compileDebugShaders NO-SOURCE
+> Task :tv:generateDebugAssets UP-TO-DATE
+> Task :tv:mergeDebugAssets
+> Task :tv:mergeDebugResources
+> Task :tv:processDebugUnitTestManifest
+> Task :tv:processDebugResources
+> Task :tv:packageDebugUnitTestForUnitTest
+> Task :tv:generateDebugUnitTestConfig
+
+> Task :core:compileDebugKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/account/Account.kt:177:23 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Api.kt:109:52 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Api.kt:367:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Api.kt:423:45 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Lib.kt:107:63 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/Lib.kt:115:65 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxAdult.kt:116:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:219:34 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:904:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:987:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:996:35 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:996:54 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1026:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:1216:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:2220:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxClient.kt:2260:36 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:788:81 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1487:54 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1526:31 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'JSONObject?'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1529:29 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'JSONObject?'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MovieBoxMobile.kt:1530:30 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'JSONObject?'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/MyList.kt:202:51 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:299:32 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:313:28 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:321:33 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/OpenSubs.kt:333:39 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/SourceRace.kt:307:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/core/src/main/java/dev/sourovstore/moviehouse/data/SubtitleCache.kt:161:32 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+
+> Task :core:compileDebugJavaWithJavac
+> Task :core:processDebugJavaRes
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:bundleLibRuntimeToJarDebug
+
+> Task :tv:compileDebugKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/TvUpdater.kt:65:89 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/TvUpdater.kt:88:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/TvUpdater.kt:93:43 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/player/PlayerScreen.kt:484:27 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/player/TvLivePlayback.kt:388:18 'fun setViewportSizeToPhysicalDisplaySize(p0: Context, p1: Boolean): DefaultTrackSelector.Parameters.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/player/TvPlayback.kt:125:18 'fun setViewportSizeToPhysicalDisplaySize(p0: Context, p1: Boolean): DefaultTrackSelector.Parameters.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeScreen.kt:425:86 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeStore.kt:94:44 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/HomeStore.kt:97:23 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/TvUpdateIllustration.kt:64:29 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/src/main/java/dev/sourovstore/moviehouse/tv/ui/TvUpdateIllustration.kt:65:27 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+
+> Task :tv:compileDebugJavaWithJavac
+> Task :tv:processDebugJavaRes
+> Task :tv:bundleDebugClassesToCompileJar
+> Task :tv:bundleDebugClassesToRuntimeJar
+> Task :tv:compileDebugUnitTestKotlin
+> Task :tv:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :tv:processDebugUnitTestJavaRes
+> Task :app:compileDebugKotlin
+
+> Task :tv:testDebugUnitTest FAILED
+
+LoginScreenshotTest > classMethod FAILED
+    java.lang.AssertionError: Failed to fetch maven artifact org.robolectric:android-all-instrumented:14-robolectric-10818077-i7
+        at org.robolectric.internal.dependency.MavenArtifactFetcher.fetchArtifact(MavenArtifactFetcher.java:129)
+        at org.robolectric.internal.dependency.MavenDependencyResolver.lambda$getLocalArtifactUrls$0(MavenDependencyResolver.java:87)
+        at org.robolectric.internal.dependency.MavenDependencyResolver.whileLocked(MavenDependencyResolver.java:107)
+        at org.robolectric.internal.dependency.MavenDependencyResolver.getLocalArtifactUrls(MavenDependencyResolver.java:82)
+        at org.robolectric.internal.dependency.MavenDependencyResolver.getLocalArtifactUrl(MavenDependencyResolver.java:123)
+        at org.robolectric.plugins.LegacyDependencyResolver.getLocalArtifactUrl(LegacyDependencyResolver.java:95)
+        at org.robolectric.plugins.DefaultSdkProvider$DefaultSdk.getJarPath(DefaultSdkProvider.java:141)
+        at org.robolectric.internal.AndroidSandbox$SdkSandboxClassLoader.<init>(AndroidSandbox.java:128)
+        at java.base/jdk.internal.reflect.DirectConstructorHandleAccessor.newInstance(DirectConstructorHandleAccessor.java:62)
+        at java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Constructor.java:502)
+        at java.base/java.lang.reflect.Constructor.newInstance(Constructor.java:486)
+        at org.robolectric.util.inject.Injector.inject(Injector.java:258)
+        at org.robolectric.util.inject.Injector.lambda$memoized$1(Injector.java:239)
+        at org.robolectric.util.inject.Injector$MemoizingProvider.get(Injector.java:506)
+        at org.robolectric.util.inject.Injector.getInstanceInternal(Injector.java:230)
+        at org.robolectric.util.inject.Injector.resolveDependencies(Injector.java:305)
+        at org.robolectric.util.inject.Injector.inject(Injector.java:256)
+        at org.robolectric.util.inject.Injector.lambda$memoized$1(Injector.java:239)
+        at org.robolectric.util.inject.Injector$MemoizingProvider.get(Injector.java:506)
+        at org.robolectric.util.inject.Injector.getInstanceInternal(Injector.java:230)
+        at org.robolectric.util.inject.Injector.getInstance(Injector.java:214)
+        at org.robolectric.util.inject.Injector.access$700(Injector.java:96)
+        at org.robolectric.util.inject.Injector$ScopeBuilderProvider.create(Injector.java:575)
+        at org.robolectric.util.inject.Injector$ScopeBuilderProvider.lambda$get$0(Injector.java:558)
+        at jdk.proxy3/jdk.proxy3.$Proxy22.build(Unknown Source)
+        at org.robolectric.internal.SandboxManager.getAndroidSandbox(SandboxManager.java:68)
+        at org.robolectric.RobolectricTestRunner.getSandbox(RobolectricTestRunner.java:263)
+        at org.robolectric.RobolectricTestRunner.getSandbox(RobolectricTestRunner.java:64)
+        at org.robolectric.internal.SandboxTestRunner.sandboxGroupingClassBlock(SandboxTestRunner.java:140)
+        at org.robolectric.internal.SandboxTestRunner.classBlock(SandboxTestRunner.java:119)
+        at org.junit.runners.ParentRunner.run(ParentRunner.java:412)
+        at org.robolectric.RobolectricTestRunner.run(RobolectricTestRunner.java:142)
+        at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.runTestClass(JUnitTestClassExecutor.java:122)
+        at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.execute(JUnitTestClassExecutor.java:68)
+        at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.execute(JUnitTestClassExecutor.java:43)
+        at org.gradle.api.internal.tasks.testing.junit.AbstractJUnitTestClassProcessor.processTestClass(AbstractJUnitTestClassProcessor.java:61)
+        at org.gradle.api.internal.tasks.testing.SuiteTestClassProcessor.processTestClass(SuiteTestClassProcessor.java:54)
+        at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+        at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+        at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:36)
+        at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:24)
+        at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+        at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:92)
+        at jdk.proxy1/jdk.proxy1.$Proxy4.processTestClass(Unknown Source)
+        at org.gradle.api.internal.tasks.testing.worker.TestWorker$2.run(TestWorker.java:177)
+        at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:126)
+        at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+        at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+        at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+        at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:122)
+        at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:72)
+        at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+        at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+
+        Caused by:
+        java.util.concurrent.ExecutionException: java.io.IOException: Server returned HTTP response code: 429 for URL: https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.pom
+            at com.google.common.util.concurrent.AbstractFuture.getDoneValue(AbstractFuture.java:292)
+            at com.google.common.util.concurrent.AbstractFutureState.blockingGet(AbstractFutureState.java:252)
+            at com.google.common.util.concurrent.Platform.get(Platform.java:54)
+            at com.google.common.util.concurrent.AbstractFuture.get(AbstractFuture.java:253)
+            at com.google.common.util.concurrent.AbstractFuture$TrustedFuture.get(AbstractFuture.java:96)
+            at org.robolectric.internal.dependency.MavenArtifactFetcher.fetchArtifact(MavenArtifactFetcher.java:121)
+            ... 52 more
+
+            Caused by:
+            java.io.IOException: Server returned HTTP response code: 429 for URL: https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/android-all-instrumented-14-robolectric-10818077-i7.pom
+                at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:2034)
+                at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1632)
+                at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:223)
+                at org.robolectric.internal.dependency.MavenArtifactFetcher$FetchToFileTask.call(MavenArtifactFetcher.java:251)
+                at com.google.common.util.concurrent.TrustedListenableFutureTask$TrustedFutureInterruptibleAsyncTask.runInterruptibly(TrustedListenableFutureTask.java:164)
+                at com.google.common.util.concurrent.TrustedListenableFutureTask$TrustedFutureInterruptibleAsyncTask.runInterruptibly(TrustedListenableFutureTask.java:147)
+                at com.google.common.util.concurrent.InterruptibleTask.run(InterruptibleTask.java:74)
+                at com.google.common.util.concurrent.TrustedListenableFutureTask.run(TrustedListenableFutureTask.java:80)
+                at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+                at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+                at java.base/java.lang.Thread.run(Thread.java:1583)
+
+25 tests completed, 1 failed
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/MainActivity.kt:116:48 The corresponding parameter in the supertype 'ComponentActivity' is named 'isInPictureInPictureMode'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/MainActivity.kt:116:64 The corresponding parameter in the supertype 'ComponentActivity' is named 'newConfig'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/admin/AdminApi.kt:105:58 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/admin/AdminSystem.kt:77:56 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/download/DownloadStarter.kt:124:41 'static fun forMediaItem(p0: Context, p1: MediaItem, p2: RenderersFactory?, p3: DataSource.Factory?): DownloadHelper' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/notify/PromoNotice.kt:378:31 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/notify/PromoNotice.kt:391:31 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:156:70 Unnecessary safe call on a non-null receiver of type 'Card'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:235:100 Unnecessary safe call on a non-null receiver of type 'HistoryEntry'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:869:15 No cast needed.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/detail/DetailScreen.kt:1061:31 Condition is always 'true'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/live/LiveActivity.kt:103:48 The corresponding parameter in the supertype 'ComponentActivity' is named 'isInPictureInPictureMode'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/live/LiveActivity.kt:103:64 The corresponding parameter in the supertype 'ComponentActivity' is named 'newConfig'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/BackgroundPlay.kt:232:43 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:744:40 Unnecessary safe call on a non-null receiver of type 'Window'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2481:105 'val Icons.Rounded.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2502:55 'val Icons.Rounded.VolumeOff: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.VolumeOff.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2502:84 'val Icons.Rounded.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.VolumeUp.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2556:56 Unnecessary safe call on a non-null receiver of type 'Card'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2592:66 'val Icons.Rounded.PlaylistPlay: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistPlay.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/PlayerScreen.kt:2685:54 'val Icons.Rounded.PlaylistPlay: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.PlaylistPlay.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/Stages.kt:364:48 'val Icons.Rounded.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ArrowBack.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/WatchActivity.kt:180:96 'field persistentId: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/WatchActivity.kt:675:48 The corresponding parameter in the supertype 'ComponentActivity' is named 'isInPictureInPictureMode'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/player/WatchActivity.kt:675:64 The corresponding parameter in the supertype 'ComponentActivity' is named 'newConfig'. This may cause problems when calling this function with named arguments.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/ui/search/SearchScreen.kt:434:30 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TopSearches'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/UpdateIllustration.kt:63:29 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/UpdateIllustration.kt:64:27 'fun KeyframesSpec.KeyframeEntity<Float>.with(easing: Easing): Unit' is deprecated. Use version that returns an instance of the entity so it can be re-used in other keyframe builders.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/Updater.kt:58:93 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/Updater.kt:144:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///home/runner/work/MovieHouse-App/MovieHouse-App/app/src/main/java/dev/sourovstore/moviehouse/update/Updater.kt:150:43 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ResponseBody'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1797100155874.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/MovieHouse-App/MovieHouse-App/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':tv:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to generate a Build Scan (Powered by Develocity).
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':tv:testDebugUnitTest'.
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:45)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:342)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:338)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:338)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:327)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+Caused by: org.gradle.api.internal.exceptions.MarkedVerificationException: There were failing tests. See the report at: file:///home/runner/work/MovieHouse-App/MovieHouse-App/tv/build/reports/tests/testDebugUnitTest/index.html
+	at org.gradle.api.tasks.testing.AbstractTestTask.handleTestFailures(AbstractTestTask.java:703)
+	at org.gradle.api.tasks.testing.AbstractTestTask.handleCollectedResults(AbstractTestTask.java:535)
+	at org.gradle.api.tasks.testing.AbstractTestTask.executeTests(AbstractTestTask.java:527)
+	at org.gradle.api.tasks.testing.Test.executeTests(Test.java:714)
+	at com.android.build.gradle.tasks.factory.AndroidUnitTest.executeTests(AndroidUnitTest.java:172)
+	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:252)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:237)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:220)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:203)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:170)
+	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:105)
+	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:44)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:59)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:56)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:56)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:44)
+	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:50)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:28)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:68)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:38)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:61)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:26)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:28)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeAndStoreInCache(BuildCacheStep.java:145)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$4(BuildCacheStep.java:101)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$5(BuildCacheStep.java:101)
+	at org.gradle.internal.Try$Success.map(Try.java:170)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithCache(BuildCacheStep.java:85)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$0(BuildCacheStep.java:74)
+	at org.gradle.internal.Either$Left.fold(Either.java:116)
+	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:73)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:48)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:64)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:35)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:62)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:40)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:76)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:45)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:136)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:66)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:38)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:75)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:41)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:297)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:47)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:34)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:64)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+	... 29 more
+
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.1.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 1m 57s
+74 actionable tasks: 67 executed, 7 from cache
