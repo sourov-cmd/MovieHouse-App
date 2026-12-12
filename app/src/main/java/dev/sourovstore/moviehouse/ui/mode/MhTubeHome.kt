@@ -100,7 +100,9 @@ import kotlinx.coroutines.launch
  * store): Not interested drops that video, Don't show this channel
  * drops the channel's videos and its channel row, both on this phone
  * only ([TubeHiddenStore] / [TubeHiddenRows]), with an Undo bar so a
- * wrong tap is one tap back. Rows elsewhere (a channel page,
+ * wrong tap is one tap back. The watch page's related rows and
+ * Categories offer the same hides through the shared
+ * [TubeHideMenuButton]; rows elsewhere (a channel page,
  * Subscriptions, Library) pass no hide callback and never offer it —
  * a place the viewer went on purpose is exempt.
  *
@@ -866,7 +868,6 @@ internal fun TubeChannelRow(
     onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
     onOpen: () -> Unit = {},
 ) {
-    var menuOpen by remember(channel.channelId) { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -907,41 +908,12 @@ internal fun TubeChannelRow(
             }
         }
         if (onHideNotice != null) {
-            Box {
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .clickable { menuOpen = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = "More options",
-                        tint = MhTextPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    modifier = Modifier.background(MhSurface),
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Don't show this channel", color = MhTextPrimary, fontSize = 14.sp) },
-                        onClick = {
-                            menuOpen = false
-                            TubeHiddenStore.hideChannel(channel.channelId, channel.name)
-                            onHideNotice(
-                                TubeHiddenNotice(
-                                    text = "Channel hidden on this phone",
-                                    channelId = channel.channelId,
-                                ),
-                            )
-                        },
-                    )
-                }
-            }
+            TubeHideMenuButton(
+                videoId = null,
+                channelId = channel.channelId,
+                channelName = channel.name,
+                onHideNotice = onHideNotice,
+            )
         }
     }
 }
@@ -1079,6 +1051,77 @@ private fun TubeMixEmpty(
 }
 
 /**
+ * The three-dot hide menu for a row whose menu holds only the local
+ * hides: a channel row, a watch page related row, a Categories grid
+ * card, a Categories chart song. Not interested stands when the row
+ * is a video ([videoId]); Don't show this channel when the row names
+ * its channel ([channelId]). The hide writes [TubeHiddenStore] at
+ * once and reports back through [onHideNotice], so the host can
+ * stand the Undo bar; the row leaves through Compose state.
+ */
+@Composable
+internal fun TubeHideMenuButton(
+    videoId: String?,
+    channelId: String?,
+    channelName: String,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+) {
+    var menuOpen by remember(videoId, channelId) { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable { menuOpen = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "More options",
+                tint = MhTextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.background(MhSurface),
+        ) {
+            if (videoId != null) {
+                DropdownMenuItem(
+                    text = { Text("Not interested", color = MhTextPrimary, fontSize = 14.sp) },
+                    onClick = {
+                        menuOpen = false
+                        TubeHiddenStore.hideVideo(videoId)
+                        onHideNotice(
+                            TubeHiddenNotice(
+                                text = "Video hidden on this phone",
+                                videoId = videoId,
+                            ),
+                        )
+                    },
+                )
+            }
+            if (!channelId.isNullOrBlank()) {
+                DropdownMenuItem(
+                    text = { Text("Don't show this channel", color = MhTextPrimary, fontSize = 14.sp) },
+                    onClick = {
+                        menuOpen = false
+                        TubeHiddenStore.hideChannel(channelId, channelName)
+                        onHideNotice(
+                            TubeHiddenNotice(
+                                text = "Channel hidden on this phone",
+                                channelId = channelId,
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
  * One row hide, as the host's Undo bar needs it: what to say, and the
  * one id Undo forgets again. Exactly one of [videoId] / [channelId]
  * stands.
@@ -1090,7 +1133,8 @@ internal data class TubeHiddenNotice(
 )
 
 /**
- * The Undo bar after a row hide, shared by Home and Search. Undo
+ * The Undo bar after a row hide, shared by Home, Search, the
+ * watch page and Categories. Undo
  * forgets exactly that hide and the row returns where it stood (the
  * lists filter on Compose state, nothing reloads); the bar's own
  * close, or the host's few-seconds timer, just puts the bar away.

@@ -8,7 +8,8 @@ import androidx.compose.runtime.setValue
 
 /**
  * MH TUBE — HIDDEN VIDEOS AND CHANNELS (owner, 2026-12-12 — Shorts
- * rail More sheet; Home and Search rows the same day)
+ * rail More sheet; Home and Search rows, then the watch page's
+ * related rows and Categories, the same day)
  * =============================================================================
  * "Not interested" and "Don't show this channel" are LOCAL choices,
  * in the same SharedPreferences + Compose-state style as
@@ -17,11 +18,13 @@ import androidx.compose.runtime.setValue
  * the choices really do is on this phone only — the reel drops the
  * hidden short (and every short whose channel is hidden, once the
  * player answer names that channel), fetched pages are filtered
- * before they join the reel, and the Home feed and Search results
- * drop the hidden video, every video from a hidden channel, and the
- * hidden channel's own row ([TubeHiddenRows]). One store for all of
- * it: hiding a video on Home also keeps it out of the reel, and a
- * channel hidden in the reel stays out of Home and Search.
+ * before they join the reel, and the Home feed, Search results, the
+ * watch page's related rows and Categories (its shelves, loose rows,
+ * shelf grid and Music charts) drop the hidden video, every video
+ * from a hidden channel, and the hidden channel's own row
+ * ([TubeHiddenRows]). One store for all of it: hiding a video on
+ * Home also keeps it out of the reel, and a channel hidden in the
+ * reel stays out of Home, Search, related rows and Categories.
  *
  * Places the viewer went on purpose are exempt: a channel's own
  * page, Subscriptions, Library and History still show what stands
@@ -161,16 +164,27 @@ object TubeHiddenStore {
 }
 
 /**
- * The Home/Search row filter over the viewer's hides — pure logic, no
- * Android, so the rules are checked by plain unit tests. A video row
- * goes when the video itself or its channel is hidden; a channel row
- * goes when that channel is hidden. A playlist row always stands:
- * its model carries the owner's name only, no channel id, and a name
- * is not an identity — dropping playlists by name would hide the
- * wrong channel's lists. A video whose channel is not named yet
- * likewise stands until a row names it.
+ * The row filter over the viewer's hides — pure logic, no Android, so
+ * the rules are checked by plain unit tests. A video row goes when
+ * the video itself or its channel is hidden; a channel row goes when
+ * that channel is hidden. A playlist row always stands: its model
+ * carries the owner's name only, no channel id, and a name is not an
+ * identity — dropping playlists by name would hide the wrong
+ * channel's lists. A video whose channel is not named yet likewise
+ * stands until a row names it. The same rule, in the shapes the
+ * other surfaces hold: plain videos (the watch page's related rows)
+ * and songs (the Categories Music charts, where the artist's browse
+ * id is the channel).
  */
 object TubeHiddenRows {
+
+    private fun shown(
+        videoId: String,
+        channelId: String?,
+        hiddenVideoIds: Set<String>,
+        hiddenChannelIds: Set<String>,
+    ): Boolean = videoId !in hiddenVideoIds &&
+        (channelId == null || channelId !in hiddenChannelIds)
 
     fun filter(
         items: List<TubeFeedItem>,
@@ -180,14 +194,36 @@ object TubeHiddenRows {
         if (hiddenVideoIds.isEmpty() && hiddenChannelIds.isEmpty()) return items
         return items.filter { item ->
             when (item) {
-                is TubeFeedItem.Video ->
-                    item.video.videoId !in hiddenVideoIds &&
-                        (item.video.channelId == null ||
-                            item.video.channelId !in hiddenChannelIds)
+                is TubeFeedItem.Video -> shown(
+                    item.video.videoId, item.video.channelId,
+                    hiddenVideoIds, hiddenChannelIds,
+                )
                 is TubeFeedItem.Channel ->
                     item.channel.channelId !in hiddenChannelIds
                 is TubeFeedItem.Playlist -> true
             }
+        }
+    }
+
+    fun filterVideos(
+        videos: List<TubeVideo>,
+        hiddenVideoIds: Set<String>,
+        hiddenChannelIds: Set<String>,
+    ): List<TubeVideo> {
+        if (hiddenVideoIds.isEmpty() && hiddenChannelIds.isEmpty()) return videos
+        return videos.filter {
+            shown(it.videoId, it.channelId, hiddenVideoIds, hiddenChannelIds)
+        }
+    }
+
+    fun filterSongs(
+        songs: List<TubeSong>,
+        hiddenVideoIds: Set<String>,
+        hiddenChannelIds: Set<String>,
+    ): List<TubeSong> {
+        if (hiddenVideoIds.isEmpty() && hiddenChannelIds.isEmpty()) return songs
+        return songs.filter {
+            shown(it.videoId, it.artistBrowseId, hiddenVideoIds, hiddenChannelIds)
         }
     }
 }

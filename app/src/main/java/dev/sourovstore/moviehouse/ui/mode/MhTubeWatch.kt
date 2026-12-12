@@ -96,6 +96,8 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeComment
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeHiddenRows
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeNoteKind
 import dev.sourovstore.moviehouse.data.TubeNoteStore
@@ -218,6 +220,12 @@ import kotlinx.coroutines.launch
  * list's true end, Next — and a finished video, when autoplay-next is
  * on — falls back to the first related video as before; tapping a
  * related video leaves the list's order and clears the queue.
+ * Related rows carry the local hides (2026-12-12, the Home/Search
+ * store): Not interested / Don't show this channel drop the row on
+ * this phone only, with the shared Undo bar under the list, and
+ * Next/autoplay skip hidden rows too — a hidden video never starts
+ * on its own. The video playing and a playlist queue's rows are
+ * exempt: the viewer opened them on purpose.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -291,6 +299,16 @@ fun TubeWatchScreen(
     var sleepMinutes by remember(videoId) { mutableStateOf(0) }
     // Autoplay-next fires once per video, never in a loop at the end.
     var endedFired by remember(videoId) { mutableStateOf(false) }
+    // The last related-row hide, for the Undo bar under the list. It
+    // stands a few seconds, then goes on its own; the hide itself
+    // stays until Undo or the settings clear row.
+    var hiddenNotice by remember(videoId) { mutableStateOf<TubeHiddenNotice?>(null) }
+    LaunchedEffect(hiddenNotice) {
+        if (hiddenNotice != null) {
+            delay(6_000)
+            hiddenNotice = null
+        }
+    }
 
     suspend fun loadCommentsPage() {
         if (commentsLoading) return
@@ -478,7 +496,16 @@ fun TubeWatchScreen(
     }
     val playbackRef = rememberUpdatedState(playback)
     val playedRef = rememberUpdatedState(playedSeconds)
-    val relatedRef = rememberUpdatedState(related)
+    // The related rows the viewer has not hidden on this phone. Both
+    // hide lists are Compose state, so hiding a row drops it at once
+    // and Undo brings it back without a reload; Next and autoplay
+    // read this same list, so a hidden video never starts on its own.
+    val displayedRelated = TubeHiddenRows.filterVideos(
+        related,
+        TubeHiddenStore.hiddenVideoIds.toSet(),
+        TubeHiddenStore.hiddenChannels.keys,
+    )
+    val relatedRef = rememberUpdatedState(displayedRelated)
     val openVideoRef = rememberUpdatedState(onOpenVideo)
 
     // The playlist queue (2026-12-11): set when this video was opened
@@ -1021,7 +1048,7 @@ fun TubeWatchScreen(
                 // seek + time + quality + fullscreen along the foot.
                 // Like/Dislike/Save/Download and Comments already sit
                 // under the picture, as in Flow's pair.
-                val nextVideo = related.firstOrNull { it.videoId != videoId }
+                val nextVideo = displayedRelated.firstOrNull { it.videoId != videoId }
                 // Live now plays the manifest, whose renditions the
                 // player picks itself — no file quality to cycle.
                 val qualityStreams = if (playback?.isLiveNow == true) {
@@ -1618,8 +1645,25 @@ fun TubeWatchScreen(
                                 )
                             }
                         }
-                        items(related, key = { it.videoId }) { video ->
-                            TubeRelatedRow(video) { openRelated(video) }
+                        items(displayedRelated, key = { it.videoId }) { video ->
+                            TubeRelatedRow(
+                                video,
+                                onHideNotice = { hiddenNotice = it },
+                            ) { openRelated(video) }
+                        }
+                        if (pb != null && related.isNotEmpty() &&
+                            displayedRelated.isEmpty()
+                        ) {
+                            item {
+                                Text(
+                                    text = "Everything here is hidden on this phone.",
+                                    color = MhTextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 8.dp,
+                                    ),
+                                )
+                            }
                         }
                         if (relatedToken != null) {
                             item {
@@ -1660,6 +1704,10 @@ fun TubeWatchScreen(
                     }
                 }
             }
+        }
+
+        hiddenNotice?.let { notice ->
+            TubeHiddenNoticeBar(notice) { hiddenNotice = null }
         }
 
         } // if (!fullscreen)
@@ -1967,9 +2015,13 @@ private fun TubeCaptionRow(
     }
 }
 
-/** One related video: small thumbnail, title, channel and views — tap opens it. */
+/** One related video: small thumbnail, title, channel and views — tap opens it. Its three-dot menu carries the local hides, like a Home row. */
 @Composable
-private fun TubeRelatedRow(video: TubeVideo, onOpen: () -> Unit) {
+private fun TubeRelatedRow(
+    video: TubeVideo,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+    onOpen: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -2032,6 +2084,12 @@ private fun TubeRelatedRow(video: TubeVideo, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        TubeHideMenuButton(
+            videoId = video.videoId,
+            channelId = video.channelId,
+            channelName = video.channelName,
+            onHideNotice = onHideNotice,
+        )
     }
 }
 

@@ -58,6 +58,8 @@ import dev.sourovstore.moviehouse.data.TubeExploreShelf
 import dev.sourovstore.moviehouse.data.TubeExploreTab
 import dev.sourovstore.moviehouse.data.TubeVideo
 import dev.sourovstore.moviehouse.data.TubeFeedItem
+import dev.sourovstore.moviehouse.data.TubeHiddenRows
+import dev.sourovstore.moviehouse.data.TubeHiddenStore
 import dev.sourovstore.moviehouse.data.TubeMusicHome
 import dev.sourovstore.moviehouse.data.TubeMusicShelf
 import dev.sourovstore.moviehouse.data.TubeSong
@@ -66,6 +68,7 @@ import dev.sourovstore.moviehouse.ui.theme.MhCard
 import dev.sourovstore.moviehouse.ui.theme.MhTextPrimary
 import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -109,6 +112,15 @@ import kotlinx.coroutines.launch
  * whose door is a playlist (browse id "VL...") opens the playlist screen
  * instead. Rows the answer served outside any shelf (and later pages)
  * stand after the shelves, never twice.
+ *
+ * Rows carry the local hides (2026-12-12, the Home/Search store):
+ * Not interested / Don't show this channel on video, channel, grid
+ * and chart-song rows, with the shared Undo bar under the list. The
+ * hides filter every view — shelves (a shelf hidden down to nothing
+ * does not stand), loose rows, the see-all grid, the Music charts
+ * (the queue is the shown songs) and News posts from a hidden
+ * channel. A destination hidden down to nothing says so plainly
+ * with a Load more, never "nothing in this category".
  */
 enum class TubeCategory(
     val label: String,
@@ -227,6 +239,18 @@ fun TubeCategoriesScreen(
     var gridPaging by remember(selected) { mutableStateOf(false) }
     var gridFailed by remember(selected) { mutableStateOf(false) }
     BackHandler(enabled = openShelf != null) { openShelf = null }
+
+    // The last row hide, for the Undo bar under the list. It stands a
+    // few seconds, then goes on its own; a new destination starts
+    // without it. The hide itself stays until Undo or the settings
+    // clear row.
+    var hiddenNotice by remember(selected) { mutableStateOf<TubeHiddenNotice?>(null) }
+    LaunchedEffect(hiddenNotice) {
+        if (hiddenNotice != null) {
+            delay(6_000)
+            hiddenNotice = null
+        }
+    }
 
     suspend fun loadExplore(browseId: String, params: String?) {
         if (loading) return
@@ -431,8 +455,49 @@ fun TubeCategoriesScreen(
             item { Spacer(Modifier.width(12.dp)) }
         }
 
+        // What stands after the viewer's own hides. Both hide lists
+        // are Compose state, so hiding a row drops it at once and
+        // Undo brings it back without a reload. A shelf hidden down
+        // to nothing does not stand; News posts from a hidden
+        // channel go with its videos.
+        val hiddenVideoIds = TubeHiddenStore.hiddenVideoIds.toSet()
+        val hiddenChannelIds = TubeHiddenStore.hiddenChannels.keys
+        val displayedShelves = shelves.map { shelf ->
+            shelf.copy(
+                items = TubeHiddenRows.filter(
+                    shelf.items, hiddenVideoIds, hiddenChannelIds,
+                ),
+            )
+        }.filter { it.items.isNotEmpty() }
+        val inShelves = shelves.flatMap { it.items }.map { it.key() }.toSet()
+        val displayedLoose = TubeHiddenRows.filter(
+            items.filterNot { it.key() in inShelves },
+            hiddenVideoIds, hiddenChannelIds,
+        )
+        val displayedPosts = posts.filterNot {
+            TubeHiddenStore.isChannelHidden(it.authorChannelId)
+        }
+        val displayedMusicShelves = musicShelves.map { shelf ->
+            shelf.copy(
+                songs = TubeHiddenRows.filterSongs(
+                    shelf.songs, hiddenVideoIds, hiddenChannelIds,
+                ),
+            )
+        }.filter { it.songs.isNotEmpty() }
+        val displayedGridItems = TubeHiddenRows.filter(
+            gridItems, hiddenVideoIds, hiddenChannelIds,
+        )
+
         val isMusic = selected == TubeCategory.MUSIC
+        // Raw empty (the answer brought nothing) and hidden empty
+        // (it brought rows, all hidden here) say different things.
         val isEmpty = if (isMusic) musicShelves.isEmpty() else items.isEmpty() && posts.isEmpty()
+        val isHiddenEmpty = !isEmpty && if (isMusic) {
+            displayedMusicShelves.isEmpty()
+        } else {
+            displayedShelves.isEmpty() && displayedLoose.isEmpty() &&
+                displayedPosts.isEmpty()
+        }
         val isLoading = if (isMusic) musicLoading else loading
         val isFailed = if (isMusic) musicFailed else failed
         Box(
@@ -443,7 +508,9 @@ fun TubeCategoriesScreen(
         ) {
             when {
                 openShelf != null -> TubeShelfGrid(
-                    items = gridItems,
+                    items = displayedGridItems,
+                    allHidden = gridItems.isNotEmpty() &&
+                        displayedGridItems.isEmpty(),
                     loading = gridLoading,
                     paging = gridPaging,
                     failed = gridFailed,
@@ -453,6 +520,7 @@ fun TubeCategoriesScreen(
                     onOpenVideo = onOpenVideo,
                     onOpenChannel = onOpenChannel,
                     onOpenPlaylist = onOpenPlaylist,
+                    onHideNotice = { hiddenNotice = it },
                 )
                 isLoading && isEmpty -> CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
                 isFailed && isEmpty -> TubeCategoriesError(
@@ -463,11 +531,27 @@ fun TubeCategoriesScreen(
                     },
                 )
                 isEmpty -> TubeCategoriesEmpty(selected)
+                // With sub-tabs standing (News) the list below keeps
+                // them and carries the hidden-empty words itself, so
+                // the viewer can still switch tab out of a hidden page.
+                isHiddenEmpty && tabs.size <= 1 -> TubeHiddenEmpty(
+                    canLoadMore = if (isMusic) {
+                        musicContinuation != null
+                    } else {
+                        continuation != null
+                    },
+                    paging = if (isMusic) musicPaging else paging,
+                    onLoadMore = {
+                        scope.launch {
+                            if (isMusic) loadMoreMusic() else loadMoreExplore()
+                        }
+                    },
+                )
                 isMusic -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    musicShelves.forEach { shelf ->
+                    displayedMusicShelves.forEach { shelf ->
                         item(key = "shelf:${shelf.title}:${shelf.songs.firstOrNull()?.videoId}") {
                             TubeMusicSectionHeaderWithSeeAll(
                                 title = shelf.title,
@@ -489,6 +573,7 @@ fun TubeCategoriesScreen(
                                 },
                                 onOpenArtist = { id -> onOpenMusicArtist(id, song.artist) },
                                 onOpenAlbum = { id -> onOpenMusicAlbum(id, song.album ?: "") },
+                                onHideNotice = { hiddenNotice = it },
                             )
                         }
                     }
@@ -556,9 +641,20 @@ fun TubeCategoriesScreen(
                             }
                         }
                     }
+                    if (isHiddenEmpty) {
+                        item(key = "hidden-empty") {
+                            TubeHiddenEmpty(
+                                canLoadMore = continuation != null,
+                                paging = paging,
+                                onLoadMore = {
+                                    scope.launch { loadMoreExplore() }
+                                },
+                            )
+                        }
+                    }
                     // The answer's shelves under their own titles, each
                     // with its See all where the answer published one.
-                    shelves.forEachIndexed { shelfIndex, shelf ->
+                    displayedShelves.forEachIndexed { shelfIndex, shelf ->
                         if (!shelf.title.isNullOrBlank() || shelf.moreParams != null ||
                             shelf.moreBrowseId?.startsWith("VL") == true
                         ) {
@@ -606,19 +702,22 @@ fun TubeCategoriesScreen(
                             }
                         }
                         items(shelf.items, key = { "shelf:$shelfIndex:" + it.key() }) { item ->
-                            TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist)
+                            TubeCategoryRow(
+                                item, onOpenVideo, onOpenChannel, onOpenPlaylist,
+                            ) { hiddenNotice = it }
                         }
                     }
                     // Rows served outside any shelf, and later pages:
                     // after the shelves, never a second copy of a shelf row.
-                    val inShelves = shelves.flatMap { it.items }.map { it.key() }.toSet()
                     items(
-                        items.filterNot { it.key() in inShelves },
+                        displayedLoose,
                         key = { it.key() },
                     ) { item ->
-                        TubeCategoryRow(item, onOpenVideo, onOpenChannel, onOpenPlaylist)
+                        TubeCategoryRow(
+                            item, onOpenVideo, onOpenChannel, onOpenPlaylist,
+                        ) { hiddenNotice = it }
                     }
-                    if (posts.isNotEmpty()) {
+                    if (displayedPosts.isNotEmpty()) {
                         item(key = "posts-heading") {
                             Text(
                                 text = "Community posts",
@@ -628,7 +727,7 @@ fun TubeCategoriesScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
-                        items(posts, key = { "post:" + it.id }) { post ->
+                        items(displayedPosts, key = { "post:" + it.id }) { post ->
                             TubePostCard(
                                 post = post,
                                 onOpenPost = { onOpenPost(post.id) },
@@ -657,6 +756,10 @@ fun TubeCategoriesScreen(
                     item { Spacer(Modifier.height(8.dp)) }
                 }
             }
+        }
+
+        hiddenNotice?.let { notice ->
+            TubeHiddenNoticeBar(notice) { hiddenNotice = null }
         }
 
         // The shared audio mini player, pinned under the list while a song
@@ -731,22 +834,27 @@ private fun TubeCategoriesEmpty(category: TubeCategory) {
     }
 }
 
-/** One destination row, wherever it stands — in a shelf or outside one. */
+/** One destination row, wherever it stands — in a shelf or outside one. Video and channel rows carry the local hide menu; a playlist row stands as it is (its model names no channel id to judge by). */
 @Composable
 private fun TubeCategoryRow(
     item: TubeFeedItem,
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
 ) {
     when (item) {
         is TubeFeedItem.Video -> TubeVideoRow(
             item.video,
             onOpenChannel = { onOpenChannel(it.channelId, it.name) },
+            onHideNotice = onHideNotice,
         ) {
             onOpenVideo(item.video.videoId, item.video.title)
         }
-        is TubeFeedItem.Channel -> TubeChannelRow(item.channel) {
+        is TubeFeedItem.Channel -> TubeChannelRow(
+            item.channel,
+            onHideNotice = onHideNotice,
+        ) {
             onOpenChannel(item.channel.channelId, item.channel.name)
         }
         is TubeFeedItem.Playlist -> TubePlaylistRow(item.playlist) {
@@ -764,6 +872,7 @@ private fun TubeCategoryRow(
 @Composable
 private fun TubeShelfGrid(
     items: List<TubeFeedItem>,
+    allHidden: Boolean,
     loading: Boolean,
     paging: Boolean,
     failed: Boolean,
@@ -773,11 +882,18 @@ private fun TubeShelfGrid(
     onOpenVideo: (videoId: String, title: String) -> Unit,
     onOpenChannel: (channelId: String, name: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
 ) {
     when {
-        loading && items.isEmpty() ->
+        loading && items.isEmpty() && !allHidden ->
             CircularProgressIndicator(color = MhTubeAccent, strokeWidth = 2.dp)
-        failed && items.isEmpty() -> TubeCategoriesError(onRetry = onRetry)
+        failed && items.isEmpty() && !allHidden ->
+            TubeCategoriesError(onRetry = onRetry)
+        allHidden -> TubeHiddenEmpty(
+            canLoadMore = hasMore,
+            paging = paging,
+            onLoadMore = onLoadMore,
+        )
         items.isEmpty() -> Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 32.dp),
@@ -821,11 +937,15 @@ private fun TubeShelfGrid(
                     },
                 ) { item ->
                     when (item) {
-                        is TubeFeedItem.Video -> TubeShelfGridCard(item.video) {
+                        is TubeFeedItem.Video -> TubeShelfGridCard(
+                            item.video,
+                            onHideNotice = onHideNotice,
+                        ) {
                             onOpenVideo(item.video.videoId, item.video.title)
                         }
                         else -> TubeCategoryRow(
                             item, onOpenVideo, onOpenChannel, onOpenPlaylist,
+                            onHideNotice,
                         )
                     }
                 }
@@ -851,9 +971,13 @@ private fun TubeShelfGrid(
     }
 }
 
-/** One video card of the see-all grid: poster, title, channel line. */
+/** One video card of the see-all grid: poster, title, channel line, and the local hide menu beside the title. */
 @Composable
-private fun TubeShelfGridCard(video: TubeVideo, onOpen: () -> Unit) {
+private fun TubeShelfGridCard(
+    video: TubeVideo,
+    onHideNotice: (TubeHiddenNotice) -> Unit,
+    onOpen: () -> Unit,
+) {
     Column(
         Modifier
             .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -889,14 +1013,23 @@ private fun TubeShelfGridCard(video: TubeVideo, onOpen: () -> Unit) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = video.title,
-            color = MhTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = video.title,
+                color = MhTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TubeHideMenuButton(
+                videoId = video.videoId,
+                channelId = video.channelId,
+                channelName = video.channelName,
+                onHideNotice = onHideNotice,
+            )
+        }
         val meta = listOfNotNull(
             video.channelName.takeIf { it.isNotBlank() },
             video.viewCountText?.takeIf { it.isNotBlank() },

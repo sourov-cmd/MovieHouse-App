@@ -592,6 +592,10 @@ fun TubeMusicScreen(
  * a name with no id, or no callback, is just text. [number] puts the track
  * number in front of the poster (the album page's track list); null hides it.
  * Shared with the artist and album pages — one row, not three copies.
+ * When the host passes [onHideNotice] (the Categories Music charts
+ * only) the row also carries the local hide menu; everywhere else —
+ * artist, album, Library, queue — no callback, no menu: a place the
+ * viewer went on purpose is exempt.
  */
 @Composable
 internal fun TubeMusicSongRow(
@@ -601,6 +605,7 @@ internal fun TubeMusicSongRow(
     number: Int? = null,
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
+    onHideNotice: ((TubeHiddenNotice) -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -687,6 +692,14 @@ internal fun TubeMusicSongRow(
                     )
                 }
             }
+        }
+        if (onHideNotice != null) {
+            TubeHideMenuButton(
+                videoId = song.videoId,
+                channelId = song.artistBrowseId,
+                channelName = song.artist,
+                onHideNotice = onHideNotice,
+            )
         }
     }
 }

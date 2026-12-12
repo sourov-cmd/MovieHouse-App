@@ -12,10 +12,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The local hides (Shorts More sheet, Home and Search rows), checked
- * directly — no YouTube account is involved: the store only ever
- * holds this device's own choices, and the reel, the Home feed and
- * the Search results are what act on them.
+ * The local hides (Shorts More sheet; Home, Search, watch related
+ * and Categories rows), checked directly — no YouTube account is
+ * involved: the store only ever holds this device's own choices,
+ * and the reel, the feed, the results, the related rows and the
+ * categories are what act on them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -136,6 +137,44 @@ class TubeHiddenStoreTest {
                     is TubeFeedItem.Playlist -> it.playlist.playlistId
                 }
             },
+        )
+    }
+
+    @Test
+    fun `related rows and chart songs drop hidden videos and channels`() {
+        val videos = listOf(
+            video("r1", "UCa"), video("r2", "UCb"),
+            video("r3", "UCc"), video("r4", null),
+        )
+        assertEquals(
+            videos,
+            TubeHiddenRows.filterVideos(videos, emptySet(), emptySet()),
+        )
+        assertEquals(
+            listOf("r3", "r4"),
+            TubeHiddenRows.filterVideos(videos, setOf("r1"), setOf("UCb"))
+                .map { it.videoId },
+        )
+
+        fun song(id: String, artistId: String?) = TubeSong(
+            videoId = id, title = "Song $id", artist = "Artist",
+            album = null, thumbnailUrl = null, durationText = null,
+            artistBrowseId = artistId,
+        )
+        val songs = listOf(
+            song("s1", "UCa"), song("s2", "UCb"),
+            song("s3", "UCc"), song("s4", null),
+        )
+        assertEquals(
+            songs,
+            TubeHiddenRows.filterSongs(songs, emptySet(), emptySet()),
+        )
+        // The artist's browse id is the channel: hiding it drops the
+        // song, a song with no artist id stands until a row names it.
+        assertEquals(
+            listOf("s3", "s4"),
+            TubeHiddenRows.filterSongs(songs, setOf("s1"), setOf("UCb"))
+                .map { it.videoId },
         )
     }
 }
