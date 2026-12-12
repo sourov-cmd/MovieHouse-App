@@ -600,7 +600,7 @@ private fun TubeHomeChipPill(label: String, picked: Boolean, onPick: () -> Unit)
                 shape = RoundedCornerShape(8.dp),
             )
             .clickable { onPick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
