@@ -1112,7 +1112,7 @@ object MovieBoxClient {
                 ))
             }
         }
-        out
+        out.distinctBy { it.language.lowercase() + "|" + it.url }
     }
 
     suspend fun captionsFor(source: PlaySource): List<SubtitleTrack> = withContext(Dispatchers.IO) {

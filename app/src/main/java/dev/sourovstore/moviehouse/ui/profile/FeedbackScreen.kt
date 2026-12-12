@@ -231,7 +231,7 @@ fun FeedbackScreen(
             Spacer(Modifier.height(14.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MhCard)
-                    .clickable(enabled = !imageBusy) { if (imageB64 == null) picker.launch("image/*") }
+                    .clickable(enabled = !imageBusy) { picker.launch("image/*") }
                     .padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -240,7 +240,7 @@ fun FeedbackScreen(
                 Text(
                     when {
                         imageBusy -> "Preparing the picture…"
-                        imageB64 != null -> "Screenshot attached"
+                        imageB64 != null -> "Screenshot attached — tap to change"
                         else -> "Add a screenshot"
                     },
                     color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f),
