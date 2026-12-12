@@ -784,6 +784,13 @@ private fun TubeShortsShelf(
  * reports the hide back so the host can stand the Undo bar. A row
  * whose renderer brought no avatar draws the channel's initial —
  * never a borrowed picture.
+ *
+ * Home polish round 3 (2026-12-12): the card's measures follow Flow's
+ * stacked card as measured from their Home screenshot and design
+ * tokens — 40 dp avatar at a 12 dp inset, title 16 sp on a 20 sp line,
+ * meta 12 sp on a 16 sp line (two lines allowed), 12 dp above and
+ * below the text row, no extra row padding of our own. Our own code;
+ * only the arrangement and measures are Flow's.
  */
 @Composable
 internal fun TubeVideoRow(
@@ -799,14 +806,13 @@ internal fun TubeVideoRow(
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable { onOpen() }
-            .padding(vertical = 6.dp),
+            .clickable { onOpen() },
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(MhCard),
         ) {
             if (!video.thumbnailUrl.isNullOrBlank()) {
@@ -834,16 +840,15 @@ internal fun TubeVideoRow(
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
         Row(
-            Modifier.padding(horizontal = 12.dp),
+            Modifier.padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Top,
         ) {
             // The channel avatar; a tap opens the channel where the host
             // can, and never opens the video underneath it.
             Box(
                 Modifier
-                    .size(36.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(MhCard)
                     .then(
@@ -876,22 +881,23 @@ internal fun TubeVideoRow(
                     Text(
                         text = video.channelName.trim().first().uppercase(),
                         color = MhTextPrimary,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = video.title,
                     color = MhTextPrimary,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = listOfNotNull(
                         video.channelName.takeIf { it.isNotBlank() },
@@ -900,7 +906,8 @@ internal fun TubeVideoRow(
                     ).joinToString(" • "),
                     color = MhTextSecondary,
                     fontSize = 12.sp,
-                    maxLines = 1,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
