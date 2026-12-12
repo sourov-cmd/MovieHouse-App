@@ -753,10 +753,11 @@ private fun TubeShortsShelf(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (!video.viewCountText.isNullOrBlank()) {
+                    val views = video.viewCountText
+                    if (!views.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = video.viewCountText,
+                            text = views,
                             color = MhTextSecondary,
                             fontSize = 11.sp,
                             maxLines = 1,
