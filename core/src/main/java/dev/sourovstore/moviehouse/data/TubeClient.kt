@@ -2021,6 +2021,53 @@ object TubeClient {
     }
 
     /**
+     * One shelf's see-all door, when the shelf publishes one: the More
+     * button in its header (`moreContentButton`, in whichever header
+     * renderer the shelf shape uses), a `bottomEndpoint` on the shelf
+     * itself, or the shelf title's own link — in that order, first
+     * browse endpoint wins. The door is labelled with the shelf's own
+     * title; a shelf with no title or no endpoint has no door, and a
+     * door back to this same page with no params is no door at all
+     * (it would open the page the viewer is already on). Row endpoints
+     * are never read here, so a song or album can never pose as a door.
+     */
+    private fun musicShelfSeeAll(o: JsonObject, artistBrowseId: String): TubeMusicBrowseDoor? {
+        val r = o.obj("musicCarouselShelfRenderer")
+            ?: o.obj("musicShelfRenderer")
+            ?: o.obj("musicCardShelfRenderer")
+            ?: o.obj("gridRenderer")
+            ?: return null
+        val title = musicShelfTitle(r).takeIf { it.isNotBlank() } ?: return null
+        val headers = r.obj("header")?.values
+            ?.mapNotNull { it as? JsonObject }.orEmpty()
+        val candidates = mutableListOf<JsonObject?>()
+        for (h in headers) {
+            candidates += h.obj("moreContentButton")?.obj("buttonRenderer")
+                ?.obj("navigationEndpoint")?.obj("browseEndpoint")
+            candidates += h.obj("moreContentButton")?.obj("navigationEndpoint")
+                ?.obj("browseEndpoint")
+            candidates += h.obj("bottomEndpoint")?.obj("browseEndpoint")
+        }
+        candidates += r.obj("moreContentButton")?.obj("buttonRenderer")
+            ?.obj("navigationEndpoint")?.obj("browseEndpoint")
+        candidates += r.obj("bottomEndpoint")?.obj("browseEndpoint")
+        for (h in headers) {
+            val runs = h.obj("title")?.arr("runs")?.mapNotNull { it as? JsonObject }
+                .orEmpty()
+            candidates += runs.firstNotNullOfOrNull {
+                it.obj("navigationEndpoint")?.obj("browseEndpoint")
+            }
+        }
+        val endpoint = candidates.firstOrNull {
+            !it?.str("browseId").isNullOrBlank()
+        } ?: return null
+        val browseId = endpoint.str("browseId")!!.trim()
+        val params = endpoint.str("params")?.takeIf { it.isNotBlank() }
+        if (browseId == artistBrowseId && params == null) return null
+        return TubeMusicBrowseDoor(title = title, browseId = browseId, params = params)
+    }
+
+    /**
      * An artist browse answer: the header (musicImmersiveHeaderRenderer,
      * at the root or in the section list — title, poster, subscriber line
      * best effort), then the shelves — every song row and every album card
@@ -2028,6 +2075,8 @@ object TubeClient {
      * A shelf the answer heads as similar-to ("Fans might also like")
      * stands as its own section instead of flattening into the top songs
      * or albums, with repeats of what the page already shows taken out.
+     * Every shelf's see-all door ([musicShelfSeeAll]) is kept too,
+     * de-duplicated by endpoint, similar shelves included.
      * Null when the answer carries no section list and no header at all.
      * The answer carries no artist id of its own, so the requested id is
      * the page's id.
@@ -2039,6 +2088,7 @@ object TubeClient {
         val songs = mutableListOf<TubeSong>()
         val albums = mutableListOf<TubeMusicAlbumCard>()
         val similar = mutableListOf<TubeMusicBrowseShelf>()
+        val seeAll = mutableListOf<TubeMusicBrowseDoor>()
         var token: String? = null
         if (sections != null) {
             for (el in sections) {
@@ -2055,6 +2105,7 @@ object TubeClient {
                         o.containsKey("musicShelfRenderer") ||
                         o.containsKey("musicCardShelfRenderer") ||
                         o.containsKey("gridRenderer") -> {
+                        musicShelfSeeAll(o, browseId)?.let { seeAll += it }
                         val sim = musicSimilarShelf(o)
                         if (sim != null) {
                             similar += sim
@@ -2076,7 +2127,9 @@ object TubeClient {
                 }
             }
         }
-        if (header == null && songs.isEmpty() && albums.isEmpty() && similar.isEmpty()) {
+        if (header == null && songs.isEmpty() && albums.isEmpty() &&
+            similar.isEmpty() && seeAll.isEmpty()
+        ) {
             return null
         }
         val h = header
@@ -2101,6 +2154,7 @@ object TubeClient {
                 albumIds = albums.map { it.browseId }.toSet(),
                 artistIds = setOf(browseId),
             ),
+            seeAll = seeAll.distinctBy { it.browseId + "|" + (it.params ?: "") },
         )
     }
 

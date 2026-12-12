@@ -609,6 +609,20 @@ class TubeClientParseTest {
         assertEquals(1, fans?.playlists?.size)
         assertEquals("PLsimilar1", fans?.playlists?.get(0)?.playlistId)
         assertEquals(0, fans?.albums?.size)
+        // The shelves' see-all doors stand in shelf order: Top songs and
+        // Albums from their header More buttons, Singles & EPs from its
+        // grid header. The Fans shelf's repeat of the Albums endpoint is
+        // de-duplicated, the Videos door back to this same page with no
+        // params is dropped, and the Singles card never joined the
+        // albums (a grid shelf does not flatten).
+        assertEquals(3, page?.seeAll?.size)
+        assertEquals("Top songs", page?.seeAll?.get(0)?.title)
+        assertEquals("UCartistA", page?.seeAll?.get(0)?.browseId)
+        assertEquals("SONGS_PARAMS", page?.seeAll?.get(0)?.params)
+        assertEquals("Albums", page?.seeAll?.get(1)?.title)
+        assertEquals("ALBUMS_PARAMS", page?.seeAll?.get(1)?.params)
+        assertEquals("Singles & EPs", page?.seeAll?.get(2)?.title)
+        assertEquals("SINGLES_PARAMS", page?.seeAll?.get(2)?.params)
     }
 
     @Test
@@ -1274,7 +1288,10 @@ class TubeClientParseTest {
         }},"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[
           {"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
             {"musicCarouselShelfRenderer":{
-              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Top songs"}]}}},
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{
+                "title":{"runs":[{"text":"Top songs"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA","params":"SONGS_PARAMS"}}}}}},
               "contents":[
                 {"musicResponsiveListItemRenderer":{
                   "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1301,7 +1318,10 @@ class TubeClientParseTest {
               ]
             }},
             {"musicCarouselShelfRenderer":{
-              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Albums"}]}}},
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{
+                "title":{"runs":[{"text":"Albums"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA","params":"ALBUMS_PARAMS"}}}}}},
               "contents":[
                 {"musicTwoRowItemRenderer":{
                   "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1313,7 +1333,10 @@ class TubeClientParseTest {
               ]
             }},
             {"musicCarouselShelfRenderer":{
-              "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Fans might also like"}]}}},
+              "header":{"musicCarouselShelfBasicHeaderRenderer":{
+                "title":{"runs":[{"text":"Fans might also like"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA","params":"ALBUMS_PARAMS"}}}}}},
               "contents":[
                 {"musicTwoRowItemRenderer":{
                   "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
@@ -1343,6 +1366,24 @@ class TubeClientParseTest {
                   "navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLsimilar1"}}
                 }}
               ]
+            }},
+            {"gridRenderer":{
+              "header":{"gridHeaderRenderer":{
+                "title":{"runs":[{"text":"Singles & EPs"}]},
+                "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"UCartistA","params":"SINGLES_PARAMS"}}}}}},
+              "items":[
+                {"musicTwoRowItemRenderer":{
+                  "title":{"runs":[{"text":"Single One"}]},
+                  "subtitle":{"runs":[{"text":"Single \u2022 2025"}]},
+                  "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_single1"}}
+                }}
+              ]
+            }},
+            {"gridRenderer":{
+              "header":{"gridHeaderRenderer":{"title":{"runs":[{"text":"Videos"}]}}},
+              "bottomEndpoint":{"browseEndpoint":{"browseId":"UCartistA"}},
+              "items":[]
             }},
             {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"ARTIST_TOKEN"}}}}
           ]}}}}

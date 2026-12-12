@@ -50,6 +50,7 @@ import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumCard
 import dev.sourovstore.moviehouse.data.TubeMusicAlbumPage
 import dev.sourovstore.moviehouse.data.TubeMusicArtistPage
+import dev.sourovstore.moviehouse.data.TubeMusicBrowseDoor
 import dev.sourovstore.moviehouse.data.TubeMusicBrowseShelf
 import dev.sourovstore.moviehouse.data.TubeSavedCollectionKind
 import dev.sourovstore.moviehouse.data.TubeSong
@@ -65,7 +66,9 @@ import kotlinx.coroutines.launch
  * =============================================================================
  * The rest of the feature map's Music part, on the step-4 client as
  * WEB_REMIX: an artist's page ([TubeMusicArtistScreen] — header, Top songs,
- * Albums) and an album's page ([TubeMusicAlbumScreen] — header, the songs
+ * Albums, and a See all door on every shelf whose answer published one,
+ * opening the generic Music browse page) and an album's page
+ * ([TubeMusicAlbumScreen] — header, the songs
  * in track order), each followed by the similar-to shelves its own answer
  * published ("Fans might also like" / "You might also like", under their
  * own titles; none is invented when the answer sent none). They open from
@@ -128,6 +131,7 @@ fun TubeMusicArtistScreen(
     onOpenArtist: (browseId: String, name: String) -> Unit,
     onOpenAlbum: (browseId: String, title: String) -> Unit,
     onOpenPlaylist: (playlistId: String, title: String) -> Unit,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit,
 ) {
     val restored = TubeMusicArtistMemory.browseId == browseId
     var page by remember(browseId) { mutableStateOf(if (restored) TubeMusicArtistMemory.page else null) }
@@ -279,14 +283,25 @@ fun TubeMusicArtistScreen(
                             }
                         }
                     }
+                    // The shelves' see-all doors: the Songs and Albums
+                    // doors sit beside their headings below; every other
+                    // door (Singles, Videos, a similar shelf's…) stands
+                    // as a row after the similar shelves. A door whose
+                    // section is not on screen stays a row, never lost.
+                    val seeAllDoors = page?.seeAll.orEmpty()
+                    val songsDoor = if (songs.isEmpty()) null else seeAllDoors.firstOrNull {
+                        it.title.contains("song", ignoreCase = true)
+                    }
+                    val albumsDoor = if (albums.isEmpty()) null else seeAllDoors.firstOrNull {
+                        it.title.contains("album", ignoreCase = true)
+                    }
+                    val restDoors = seeAllDoors.filter { it !== songsDoor && it !== albumsDoor }
                     if (songs.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "Top songs",
-                                color = MhTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            TubeMusicSectionHeaderWithSeeAll(
+                                title = "Top songs",
+                                door = songsDoor,
+                                onOpenSeeAll = onOpenSeeAll,
                             )
                         }
                         items(songs, key = { it.videoId }) { song ->
@@ -307,12 +322,10 @@ fun TubeMusicArtistScreen(
                     }
                     if (albums.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "Albums",
-                                color = MhTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            TubeMusicSectionHeaderWithSeeAll(
+                                title = "Albums",
+                                door = albumsDoor,
+                                onOpenSeeAll = onOpenSeeAll,
                             )
                         }
                         item {
@@ -347,7 +360,46 @@ fun TubeMusicArtistScreen(
                         onOpenAlbum = onOpenAlbum,
                         onOpenPlaylist = onOpenPlaylist,
                     )
-                    if (songs.isEmpty() && albums.isEmpty() && page?.similar.isNullOrEmpty()) {
+                    if (restDoors.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "More from this artist",
+                                color = MhTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        items(restDoors, key = { "seeall:" + it.browseId + ":" + (it.params ?: "") }) { door ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onOpenSeeAll(door.browseId, door.params, door.title)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = door.title,
+                                    color = MhTextPrimary,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "See all",
+                                    color = MhTubeAccent,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                    if (songs.isEmpty() && albums.isEmpty() &&
+                        page?.similar.isNullOrEmpty() && seeAllDoors.isEmpty()
+                    ) {
                         item {
                             Text(
                                 text = "No songs or albums found for this artist",
@@ -404,6 +456,44 @@ fun TubeMusicArtistScreen(
             queueSongs = queueSongs,
             onSongChange = { currentSong = it },
         )
+    }
+}
+
+/**
+ * A section heading with its shelf's See all door beside it, when the
+ * answer published one — the door opens the generic Music browse page
+ * under the shelf's own title. No door, just the heading.
+ */
+@Composable
+private fun TubeMusicSectionHeaderWithSeeAll(
+    title: String,
+    door: TubeMusicBrowseDoor?,
+    onOpenSeeAll: (browseId: String, params: String?, title: String) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            color = MhTextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        if (door != null) {
+            Text(
+                text = "See all",
+                color = MhTubeAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    onOpenSeeAll(door.browseId, door.params, door.title)
+                },
+            )
+        }
     }
 }
 

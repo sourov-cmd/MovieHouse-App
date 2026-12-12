@@ -314,10 +314,24 @@ data class TubeMusicAlbumCard(
 )
 
 /**
+ * One shelf's "see all" door on an artist page: the shelf's own title
+ * ("Songs", "Albums", "Singles & EPs", "Videos"…) and the browse
+ * endpoint behind its More button. Both parts come from the answer, so
+ * a token rotation cannot strand a door; the generic Music browse page
+ * opens it.
+ */
+data class TubeMusicBrowseDoor(
+    val title: String,
+    val browseId: String,
+    val params: String?,
+)
+
+/**
  * An artist's page: the header, the top songs, the albums, the token for
- * more, and the similar-to shelves the answer itself published ("Fans
+ * more, the similar-to shelves the answer itself published ("Fans
  * might also like" and kin, under their own titles — empty when it
- * published none; nothing is invented to fill them).
+ * published none; nothing is invented to fill them), and the see-all
+ * doors its shelves published (empty when none did).
  */
 data class TubeMusicArtistPage(
     val artist: TubeChannel,
@@ -325,6 +339,7 @@ data class TubeMusicArtistPage(
     val albums: List<TubeMusicAlbumCard>,
     val continuation: String?,
     val similar: List<TubeMusicBrowseShelf> = emptyList(),
+    val seeAll: List<TubeMusicBrowseDoor> = emptyList(),
 )
 
 /**

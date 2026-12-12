@@ -1288,8 +1288,9 @@ class MainActivity : FragmentActivity() {
                     // Albums + the answer's similar-to shelves as WEB_REMIX,
                     // opened from an artist name in a song row (Music tab,
                     // album page). An album, similar artist or playlist
-                    // pushes its page on top; Back returns to where the
-                    // artist was opened from.
+                    // pushes its page on top, and a shelf's See all door
+                    // pushes the generic Music browse page; Back returns
+                    // to where the artist was opened from.
                     is Screen.MhTubeMusicArtist -> TubeMusicArtistScreen(
                         browseId = cur.browseId,
                         nameHint = cur.name,
@@ -1298,6 +1299,9 @@ class MainActivity : FragmentActivity() {
                         onOpenArtist = { id, name -> push(Screen.MhTubeMusicArtist(id, name)) },
                         onOpenAlbum = { id, title -> push(Screen.MhTubeMusicAlbum(id, title)) },
                         onOpenPlaylist = { id, title -> push(Screen.MhTubePlaylist(id, title)) },
+                        onOpenSeeAll = { id, params, title ->
+                            push(Screen.MhTubeMusicBrowse(id, params ?: "", title))
+                        },
                     )
 
                     // MH TUBE MUSIC ALBUM (owner, 2026-12-10 — queue step 5,
@@ -1333,9 +1337,11 @@ class MainActivity : FragmentActivity() {
 
                     // MH TUBE MUSIC BROWSE (2026-12-12 — Music PART
                     // re-audit, see ui.mode.MhTubeMusicMoods): one mood's
-                    // shelves as WEB_REMIX. A song plays in the screen's
-                    // mini player; an album, artist or playlist row pushes
-                    // its page on top; Back returns to Moods & genres.
+                    // shelves as WEB_REMIX — and, since the artist see-all
+                    // piece, one artist shelf's whole list the same way.
+                    // A song plays in the screen's mini player; an album,
+                    // artist or playlist row pushes its page on top; Back
+                    // returns to the page that opened it.
                     is Screen.MhTubeMusicBrowse -> TubeMusicBrowseScreen(
                         browseId = cur.browseId,
                         params = cur.params,
