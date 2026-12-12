@@ -1076,7 +1076,7 @@ fun TubeWatchScreen(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 0.dp, vertical = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TubeOverlayIconButton(
@@ -1132,7 +1132,7 @@ fun TubeWatchScreen(
                             }
                         },
                     )
-                    Spacer(Modifier.width(20.dp))
+                    Spacer(Modifier.width(51.dp))
                     Box(
                         Modifier
                             .size(56.dp)
@@ -1151,10 +1151,10 @@ fun TubeWatchScreen(
                             },
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = Color.White,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(40.dp),
                         )
                     }
-                    Spacer(Modifier.width(20.dp))
+                    Spacer(Modifier.width(51.dp))
                     TubeOverlayIconButton(
                         icon = Icons.Rounded.SkipNext,
                         description = "Next video",
@@ -1221,36 +1221,10 @@ fun TubeWatchScreen(
                 Column(
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 12.dp),
+                        .fillMaxWidth(),
                 ) {
-                    var smallSeeking by remember { mutableStateOf(false) }
-                    var smallSeekTo by remember { mutableLongStateOf(0L) }
-                    Slider(
-                        value = (if (smallSeeking) {
-                            smallSeekTo.toFloat()
-                        } else {
-                            positionMs.toFloat()
-                        }).coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
-                        onValueChange = {
-                            smallSeeking = true
-                            smallSeekTo = it.toLong()
-                        },
-                        onValueChangeFinished = {
-                            player.seekTo(smallSeekTo)
-                            smallSeeking = false
-                        },
-                        valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MhTubeAccent,
-                            activeTrackColor = MhTubeAccent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().padding(start = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -1274,8 +1248,10 @@ fun TubeWatchScreen(
                         }
                         Box(
                             Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.55f))
                                 .clickable { cycleQuality() }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Text(
                                 text = chosenQuality?.qualityLabel ?: "Auto",
@@ -1290,6 +1266,54 @@ fun TubeWatchScreen(
                             onClick = { fullscreen = true },
                         )
                     }
+                    var smallSeeking by remember { mutableStateOf(false) }
+                    var smallSeekTo by remember { mutableLongStateOf(0L) }
+                    Slider(
+                        value = (if (smallSeeking) {
+                            smallSeekTo.toFloat()
+                        } else {
+                            positionMs.toFloat()
+                        }).coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
+                        onValueChange = {
+                            smallSeeking = true
+                            smallSeekTo = it.toLong()
+                        },
+                        onValueChangeFinished = {
+                            player.seekTo(smallSeekTo)
+                            smallSeeking = false
+                        },
+                        valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MhTubeAccent,
+                            activeTrackColor = MhTubeAccent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(24.dp),
+                    )
+                }
+            }
+            if (!fullscreen && !controlsVisible && !playError) {
+                // Controls off: only the thin progress line stands at
+                // the picture's foot, as in Flow's controls-off shot.
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.35f)),
+                ) {
+                    val fraction = if (durationMs > 0) {
+                        (positionMs.toFloat() / durationMs.toFloat())
+                            .coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .height(3.dp)
+                            .background(MhTubeAccent),
+                    )
                 }
             }
         }
@@ -1879,11 +1903,12 @@ private fun TubeOverlayIconButton(
     tint: Color = Color.White,
     onClick: () -> Unit,
 ) {
+    // Bare white glyph over the picture, as in Flow's small player —
+    // no dark circle behind it; the 48 dp box is the touch target.
     Box(
         Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.45f))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -1891,7 +1916,7 @@ private fun TubeOverlayIconButton(
             imageVector = icon,
             contentDescription = description,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(24.dp),
         )
     }
 }
