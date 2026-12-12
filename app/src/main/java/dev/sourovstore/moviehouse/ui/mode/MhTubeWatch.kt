@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -1000,7 +1003,12 @@ fun TubeWatchScreen(
                     )
                 }
             }
-            if (fullscreen && controlsVisible && !playError) {
+            AnimatedVisibility(
+                visible = fullscreen && controlsVisible && !playError,
+                modifier = Modifier.matchParentSize(),
+                enter = fadeIn(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = fadeOut(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
+            ) { Box(Modifier.fillMaxSize()) {
                 // The fullscreen controls, in the same arrangement as
                 // the small player's (Flow's shape, polish order
                 // 2026-12-12): chevron-down + title / cast / captions /
@@ -1250,8 +1258,13 @@ fun TubeWatchScreen(
                         modifier = Modifier.fillMaxWidth().height(24.dp),
                     )
                 }
-            }
-            if (!fullscreen && controlsVisible && !playError) {
+            } }
+            AnimatedVisibility(
+                visible = !fullscreen && controlsVisible && !playError,
+                modifier = Modifier.matchParentSize(),
+                enter = fadeIn(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = fadeOut(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()),
+            ) { Box(Modifier.fillMaxSize()) {
                 // The small player's controls, in Flow's arrangement
                 // (gap 4): chevron-down / cast / sleep / gear across
                 // the top, previous / play / next in the middle, and
@@ -1447,7 +1460,7 @@ fun TubeWatchScreen(
                         modifier = Modifier.fillMaxWidth().height(24.dp),
                     )
                 }
-            }
+            } }
             if (!controlsVisible && !playError) {
                 // Controls off: only the thin progress line stands at
                 // the picture's foot, as in Flow's controls-off shot.
