@@ -1021,7 +1021,7 @@ internal fun TubeChannelRow(
         Modifier
             .fillMaxWidth()
             .clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1044,7 +1044,8 @@ internal fun TubeChannelRow(
             Text(
                 text = channel.name,
                 color = MhTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1052,8 +1053,8 @@ internal fun TubeChannelRow(
             val sub = listOfNotNull(channel.subscriberText, channel.videoCountText)
                 .joinToString(" • ")
             if (sub.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(sub, color = MhTextSecondary, fontSize = 12.sp, maxLines = 1)
+                Spacer(Modifier.height(6.dp))
+                Text(sub, color = MhTextSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
             }
         }
         if (onHideNotice != null) {
@@ -1074,14 +1075,14 @@ internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
         Modifier
             .fillMaxWidth()
             .clickable { onOpen() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .width(120.dp)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(MhCard),
         ) {
             if (!playlist.thumbnailUrl.isNullOrBlank()) {
@@ -1112,17 +1113,19 @@ internal fun TubePlaylistRow(playlist: TubePlaylist, onOpen: () -> Unit = {}) {
             Text(
                 text = playlist.title,
                 color = MhTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (playlist.channelName.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     playlist.channelName,
                     color = MhTextSecondary,
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
