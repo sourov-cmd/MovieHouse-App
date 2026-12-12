@@ -349,7 +349,7 @@ private fun TubeSubStripItem(channel: TubeChannel, avatarUrl: String?, onOpen: (
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = channel.name.ifBlank { "Channel" },
             color = MhTextPrimary,
