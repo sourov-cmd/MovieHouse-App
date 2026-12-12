@@ -2290,14 +2290,7 @@ object MovieBoxClient {
             a.await() to b.await()
         }
         val app = MovieBoxMobile.mergeDoors(phone, tv)
-        // Every rung the season publishes is accounted for: nothing more to ask.
-        if (wantRungs.isNotEmpty() && wantRungs.all { want -> app.any { it.height == want } }) {
-            diag(
-                "dl", "app", subjectId, "", se, ep, app.size, started,
-                "rungs=" + rungLine(app) + " phone=" + phone.size + " tv=" + tv.size,
-            )
-            return@withContext app
-        }
+        // Web door always asked too (owner 2026-12-12): it carries rungs the catalogue tabs miss.
         /*
          * THE WEB DOOR IS NOT ASKED ANY MORE (owner, 2026-09-24)
          * -------------------------------------------------------------------------------------
