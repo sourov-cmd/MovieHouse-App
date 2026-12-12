@@ -882,6 +882,7 @@ internal fun DownloadSheetBody(
             Spacer(Modifier.weight(1f))
             DownloadCta(enabled = !started && selectedCount > 0, onClick = onDownload)
         }
+        Spacer(Modifier.height(28.dp))
     }
 }
 
