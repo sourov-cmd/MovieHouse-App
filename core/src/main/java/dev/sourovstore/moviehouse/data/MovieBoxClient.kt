@@ -913,9 +913,15 @@ object MovieBoxClient {
                 if (st.optString("url").isNotBlank()) rows.add(st)
             }
             // Same file, two names: keep the highest name per size.
+            // Default opens at 1080 or below (owner, 2026-12-12): 2K/4K files
+            // stutter on ordinary phones, so they sit after the 1080-and-below
+            // rungs for the viewer to choose, never as the opening copy.
             val bySize = rows.groupBy { it.optString("size") }
                 .values.map { group -> group.maxByOrNull { it.optString("resolutions").toIntOrNull() ?: 0 }!! }
-                .sortedByDescending { it.optString("resolutions").toIntOrNull() ?: 0 }
+                .sortedWith(compareBy(
+                    { if ((it.optString("resolutions").toIntOrNull() ?: 0) > 1080) 1 else 0 },
+                    { -(it.optString("resolutions").toIntOrNull() ?: 0) },
+                ))
             var n = startIndex
             for (st in bySize) {
                 val h = st.optString("resolutions")
