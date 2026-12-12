@@ -4,9 +4,6 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -308,6 +305,11 @@ fun TubeWatchScreen(
     // with its own controls; speed and the caption pick ride along.
     var fullscreen by remember(videoId) { mutableStateOf(false) }
     var controlsVisible by remember(videoId) { mutableStateOf(true) }
+    val controlsAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (controlsVisible) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(200),
+        label = "controlsFade",
+    )
     var speed by remember(videoId) { mutableStateOf(TubeSettingsStore.playbackSpeed) }
     var captionTrack by remember(videoId) { mutableStateOf<TubeCaptionTrack?>(null) }
     var cueText by remember(videoId) { mutableStateOf("") }
@@ -1003,12 +1005,7 @@ fun TubeWatchScreen(
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = fullscreen && controlsVisible && !playError,
-                modifier = Modifier.matchParentSize(),
-                enter = fadeIn(androidx.compose.animation.core.tween(200)),
-                exit = fadeOut(androidx.compose.animation.core.tween(200)),
-            ) { Box(Modifier.fillMaxSize()) {
+            if (fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().androidx.compose.ui.draw.alpha(controlsAlpha)) {
                 // The fullscreen controls, in the same arrangement as
                 // the small player's (Flow's shape, polish order
                 // 2026-12-12): chevron-down + title / cast / captions /
@@ -1259,12 +1256,7 @@ fun TubeWatchScreen(
                     )
                 }
             } }
-            AnimatedVisibility(
-                visible = !fullscreen && controlsVisible && !playError,
-                modifier = Modifier.matchParentSize(),
-                enter = fadeIn(androidx.compose.animation.core.tween(200)),
-                exit = fadeOut(androidx.compose.animation.core.tween(200)),
-            ) { Box(Modifier.fillMaxSize()) {
+            if (!fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().androidx.compose.ui.draw.alpha(controlsAlpha)) {
                 // The small player's controls, in Flow's arrangement
                 // (gap 4): chevron-down / cast / sleep / gear across
                 // the top, previous / play / next in the middle, and
