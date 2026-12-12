@@ -849,6 +849,7 @@ internal fun DownloadSheetBody(
                                 onToggle = { onToggle(e) },
                             )
                         }
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }

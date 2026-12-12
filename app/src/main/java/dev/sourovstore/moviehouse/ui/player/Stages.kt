@@ -182,6 +182,7 @@ fun InlineStage(
     val position = PlaybackHost.position
     val duration = PlaybackHost.duration
 
+    LaunchedEffect(Unit) { PlayerBrightness.applyTo(activity?.window, context) }
     LaunchedEffect(controls, playing) { if (controls && playing) { delay(3400); controls = false } }
     LaunchedEffect(gaugeSeq) { if (gauge != null) { delay(900); gauge = null } }
 

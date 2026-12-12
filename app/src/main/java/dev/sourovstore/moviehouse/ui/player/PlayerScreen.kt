@@ -4017,6 +4017,11 @@ private fun ColourWheel(current: String, onPick: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(150.dp).clip(CircleShape)
+                .androidx.compose.ui.input.nestedscroll.nestedScroll(remember {
+                    object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                        override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
+                    }
+                })
                 .background(
                     Brush.sweepGradient(
                         listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
