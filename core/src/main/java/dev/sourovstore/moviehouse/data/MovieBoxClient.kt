@@ -2194,6 +2194,62 @@ object MovieBoxClient {
      * rung and no size. Since 1.2.24 BOTH doors are asked every time, side by side, and a rung
      * either door names is offered (see the comment in the body for what that fixed).
      */
+    /**
+     * The web door's download rungs, asked the measured way (owner, 2026-12-12).
+     * Fills only rungs the app doors do not name (mergeDoors priority), so no
+     * row that already worked changes its file or its numbers. Sizes and
+     * lengths are the door's own stated numbers, never a guess.
+     */
+    private suspend fun webDownloadRungs(
+        r: Recipe, subjectId: String, se: Int, ep: Int,
+    ): List<MovieBoxMobile.DownloadFile> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<MovieBoxMobile.DownloadFile>()
+        if (r.base.isBlank()) return@withContext out
+        runCatching {
+            val ts = System.currentTimeMillis()
+            val tok = "$ts,${md5(ts.toString().reversed())}"
+            val qs = "subjectId=$subjectId&se=$se&ep=$ep"
+            val data = client.newCall(
+                Request.Builder().url(r.base + r.downloadPath + "?" + qs)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                    .header("Accept", "application/json")
+                    .header("Referer", "https://videodownloader.site/")
+                    .header("x-client-token", tok)
+                    .header("x-client-status", "0").build()
+            ).execute().use { res ->
+                JSONObject(res.body?.string().orEmpty()).optJSONObject("data")
+            } ?: return@runCatching
+            if (!data.optBoolean("hasResource")) return@runCatching
+            val arr = data.optJSONArray("downloads") ?: return@runCatching
+            val rows = mutableListOf<JSONObject>()
+            for (i in 0 until arr.length()) {
+                val st = arr.getJSONObject(i)
+                if (st.optString("url").isNotBlank()) rows.add(st)
+            }
+            // Same file under two quality names: keep the higher name only.
+            val bySize = rows.groupBy { it.optString("size") }
+                .values.map { g -> g.maxByOrNull { it.optInt("resolution") }!! }
+            for (st in bySize) {
+                out.add(MovieBoxMobile.DownloadFile(
+                    se = se, ep = ep,
+                    height = st.optInt("resolution").takeIf { it > 0 },
+                    bytes = st.optString("size").toLongOrNull() ?: 0L,
+                    url = st.optString("url"),
+                    codec = st.optString("codecName").ifBlank { "h264" },
+                    vip = st.optBoolean("vipLocked"),
+                    resourceId = st.optString("id"),
+                    durationSec = st.optInt("duration"),
+                    headers = mapOf(
+                        "Referer" to "https://movieboxonline.net/",
+                        "User-Agent" to "Mozilla/5.0 (Linux; Android 13)",
+                    ),
+                    kind = "mp4",
+                ))
+            }
+        }
+        out
+    }
+
     suspend fun episodeRungsOf(
         subjectId: String, se: Int, ep: Int,
         /** The rungs the season itself publishes, so a missing one can be looked for elsewhere. */
@@ -2253,7 +2309,7 @@ object MovieBoxClient {
          * wrong-sized row, and no number in this app comes from it. Their APP door is the one
          * source: same signature key, same client-info, same User-Agent their APK sends.
          */
-        val web = emptyList<MovieBoxMobile.DownloadFile>()
+        val web = runCatching { webDownloadRungs(r, subjectId, se, ep) }.getOrElse { emptyList() }
         val all = MovieBoxMobile.mergeDoors(app, web)
         diag(
             if (all.isEmpty()) "dl-none" else "dl", "app", subjectId, "", se, ep, all.size, started,
