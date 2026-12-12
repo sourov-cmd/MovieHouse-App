@@ -62,6 +62,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1005,7 +1006,7 @@ fun TubeWatchScreen(
                     )
                 }
             }
-            if (fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().androidx.compose.ui.draw.alpha(controlsAlpha)) {
+            if (fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().alpha(controlsAlpha)) {
                 // The fullscreen controls, in the same arrangement as
                 // the small player's (Flow's shape, polish order
                 // 2026-12-12): chevron-down + title / cast / captions /
@@ -1256,7 +1257,7 @@ fun TubeWatchScreen(
                     )
                 }
             } }
-            if (!fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().androidx.compose.ui.draw.alpha(controlsAlpha)) {
+            if (!fullscreen && controlsVisible && !playError) { Box(Modifier.fillMaxSize().alpha(controlsAlpha)) {
                 // The small player's controls, in Flow's arrangement
                 // (gap 4): chevron-down / cast / sleep / gear across
                 // the top, previous / play / next in the middle, and
