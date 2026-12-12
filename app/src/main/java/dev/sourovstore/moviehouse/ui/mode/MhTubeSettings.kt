@@ -401,7 +401,7 @@ fun TubeSettingsScreen(
                         "there is no separate light theme.",
                     color = MhTextSecondary,
                     fontSize = 14.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
 
@@ -481,7 +481,7 @@ fun TubeSettingsScreen(
                         "The MovieHouse player is unchanged.",
                     color = MhTextSecondary,
                     fontSize = 14.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
 
@@ -513,7 +513,7 @@ fun TubeSettingsScreen(
                         "and channel and playlist rows are never hidden.",
                     color = MhTextSecondary,
                     fontSize = 14.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
 
@@ -763,7 +763,7 @@ private fun TubeSettingsSwitchRow(
         Modifier
             .fillMaxWidth()
             .clickable { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -831,7 +831,7 @@ private fun TubeSettingsNavRow(
         Modifier
             .fillMaxWidth()
             .clickable { onTap() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
