@@ -160,7 +160,7 @@ object TubeMusicSaveStore {
 
     // A stamp strictly past every standing one, so two likes inside the
     // same millisecond still keep their order through a re-init.
-    private fun nextStamp(standing: Collection<Long>): Long =
+    private fun nextStamp(standing: kotlin.collections.Collection<Long>): Long =
         maxOf(System.currentTimeMillis(), (standing.maxOrNull() ?: 0L) + 1)
 
     private fun persist() {
