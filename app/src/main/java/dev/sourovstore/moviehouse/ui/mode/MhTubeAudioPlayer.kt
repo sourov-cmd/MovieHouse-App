@@ -1109,6 +1109,10 @@ private fun TubeFullPlayerDialog(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    // Motion artwork over the poster, while the
+                    // settings switch is on; the poster stays under
+                    // it and stands alone whenever there is no loop.
+                    TubeAnimatedArtwork(song, Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(

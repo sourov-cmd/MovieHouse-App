@@ -112,6 +112,25 @@ class TubeSettingsStoreTest {
     }
 
     @Test
+    fun `animated artwork is off and Wi-Fi only by default, its picks survive a re-init`() {
+        assertFalse(TubeSettingsStore.animatedArtwork)
+        assertEquals(TubeSettingsStore.ARTWORK_SOURCE_APPLE, TubeSettingsStore.artworkSource)
+        assertTrue(TubeSettingsStore.artworkWifiOnly)
+        assertEquals(TubeSettingsStore.ARTWORK_QUALITY_AUTO, TubeSettingsStore.artworkQuality)
+        TubeSettingsStore.setAnimatedArtwork(true)
+        TubeSettingsStore.setArtworkSource(TubeSettingsStore.ARTWORK_SOURCE_BOTH)
+        TubeSettingsStore.setArtworkWifiOnly(false)
+        TubeSettingsStore.setArtworkQuality(TubeSettingsStore.ARTWORK_QUALITY_HIGH)
+        TubeSettingsStore.setArtworkSource("Somewhere else")
+        TubeSettingsStore.setArtworkQuality("Enormous")
+        TubeSettingsStore.init(context)
+        assertTrue(TubeSettingsStore.animatedArtwork)
+        assertEquals(TubeSettingsStore.ARTWORK_SOURCE_BOTH, TubeSettingsStore.artworkSource)
+        assertFalse(TubeSettingsStore.artworkWifiOnly)
+        assertEquals(TubeSettingsStore.ARTWORK_QUALITY_HIGH, TubeSettingsStore.artworkQuality)
+    }
+
+    @Test
     fun `navigation and content picks survive a re-init, a bad label pick is refused`() {
         TubeSettingsStore.setNavLabels(TubeSettingsStore.NAV_LABELS_NEVER)
         TubeSettingsStore.setShowShortsTab(false)

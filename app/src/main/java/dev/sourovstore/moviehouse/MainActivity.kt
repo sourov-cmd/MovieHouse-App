@@ -64,6 +64,7 @@ import dev.sourovstore.moviehouse.data.Settings
 import dev.sourovstore.moviehouse.data.AppMode
 import dev.sourovstore.moviehouse.data.ModeStore
 import dev.sourovstore.moviehouse.data.ProfileStore
+import dev.sourovstore.moviehouse.data.TubeAnimatedArtwork
 import dev.sourovstore.moviehouse.data.TubeClient
 import dev.sourovstore.moviehouse.data.TubeFollowStore
 import dev.sourovstore.moviehouse.data.TubeHiddenStore
@@ -511,6 +512,9 @@ class MainActivity : FragmentActivity() {
         // MH Tube's settings (queue step 5, settings screen): the mode's
         // own preferences, so the screens read the saved values.
         TubeSettingsStore.init(applicationContext)
+        // MH Tube's animated artwork (Music re-audit): the kept
+        // album-loop / Canvas answers, so each album is asked once.
+        TubeAnimatedArtwork.init(applicationContext)
         // MH Tube's notifications (queue step 5, notifications screen): the
         // local new-uploads list, so the shell's bell shows its unread count.
         TubeNotificationStore.init(applicationContext)

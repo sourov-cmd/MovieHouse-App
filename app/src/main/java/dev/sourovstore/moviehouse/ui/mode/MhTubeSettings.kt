@@ -72,7 +72,8 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * screen that already exists (see TubeSettingsStore): the video quality
  * picks the watch page's opening stream, the Shorts loop drives the reel,
  * the music audio picks the mini player's stream, the crossfade pick
- * overlaps the next song over the ending one there, the history switch
+ * overlaps the next song over the ending one there, the animated
+ * artwork picks drive the full player's motion artwork, the history switch
  * gates the record calls, the notifications switch gates the noting of
  * new uploads, the Background play / Picture in picture / Lock screen
  * switches drive the watch page's media session, floating window and
@@ -311,6 +312,40 @@ fun TubeSettingsScreen(
                     selected = TubeSettingsStore.crossfade,
                     onPick = { TubeSettingsStore.setCrossfade(it) },
                 )
+                TubeSettingsSwitchRow(
+                    title = "Animated artwork",
+                    body = "The full music player shows the album's motion artwork " +
+                        "over the poster when it has one. Only the song's title, " +
+                        "artist, album and length are sent to look it up.",
+                    checked = TubeSettingsStore.animatedArtwork,
+                    onChange = { TubeSettingsStore.setAnimatedArtwork(it) },
+                )
+                if (TubeSettingsStore.animatedArtwork) {
+                    TubeSettingsChoiceRow(
+                        title = "Artwork source",
+                        body = "Apple Music's album loop, the song's Spotify Canvas, " +
+                            "or the album loop with the Canvas behind it.",
+                        options = TubeSettingsStore.ARTWORK_SOURCE_OPTIONS,
+                        selected = TubeSettingsStore.artworkSource,
+                        onPick = { TubeSettingsStore.setArtworkSource(it) },
+                    )
+                    if (TubeSettingsStore.artworkSource != TubeSettingsStore.ARTWORK_SOURCE_CANVAS) {
+                        TubeSettingsChoiceRow(
+                            title = "Artwork quality",
+                            body = "How sharp an album loop may get. Auto sizes it " +
+                                "to the player; a Canvas comes in one size.",
+                            options = TubeSettingsStore.ARTWORK_QUALITY_OPTIONS,
+                            selected = TubeSettingsStore.artworkQuality,
+                            onPick = { TubeSettingsStore.setArtworkQuality(it) },
+                        )
+                    }
+                    TubeSettingsSwitchRow(
+                        title = "Artwork on Wi-Fi only",
+                        body = "Keep motion artwork off mobile data, lookup and loop alike.",
+                        checked = TubeSettingsStore.artworkWifiOnly,
+                        onChange = { TubeSettingsStore.setArtworkWifiOnly(it) },
+                    )
+                }
                 TubeSettingsChoiceRow(
                     title = "Music audio",
                     body = "The audio the Music tab plays. Data saver takes the lightest stream.",

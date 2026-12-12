@@ -16,7 +16,9 @@ import androidx.compose.runtime.setValue
  * effect in the screens that already exist: the preferred video quality
  * picks the watch page's opening stream, the Shorts loop drives the reel's
  * repeat mode, the music audio choice picks the mini player's stream,
- * the crossfade pick overlaps the next song over the ending one there, and
+ * the crossfade pick overlaps the next song over the ending one there,
+ * the animated-artwork picks drive the full music player's motion
+ * artwork (off until asked, Wi-Fi only until told otherwise), and
  * the history switch gates the record calls in the watch page and the
  * audio player. Nothing here is a dead toggle.
  *
@@ -52,6 +54,10 @@ object TubeSettingsStore {
     private val _saveHistory = mutableStateOf(true)
     private val _musicAudio = mutableStateOf(AUDIO_BEST)
     private val _crossfade = mutableStateOf(CROSSFADE_OFF)
+    private val _animatedArtwork = mutableStateOf(false)
+    private val _artworkSource = mutableStateOf(ARTWORK_SOURCE_APPLE)
+    private val _artworkWifiOnly = mutableStateOf(true)
+    private val _artworkQuality = mutableStateOf(ARTWORK_QUALITY_AUTO)
     private val _notifyUploads = mutableStateOf(true)
     private val _autoplayNext = mutableStateOf(true)
     private val _playbackSpeed = mutableStateOf(1f)
@@ -84,6 +90,18 @@ object TubeSettingsStore {
 
     /** How long the next song fades in over the ending one; Off is the plain change. */
     val crossfade: String get() = _crossfade.value
+
+    /** The full music player shows motion artwork over the poster; off until asked. */
+    val animatedArtwork: Boolean get() = _animatedArtwork.value
+
+    /** Where the motion artwork comes from: Apple Music, Spotify Canvas, or both. */
+    val artworkSource: String get() = _artworkSource.value
+
+    /** Motion artwork is fetched and played on Wi-Fi only; on until told otherwise. */
+    val artworkWifiOnly: Boolean get() = _artworkWifiOnly.value
+
+    /** How sharp an Apple loop may get; Auto sizes it to the space it plays in. */
+    val artworkQuality: String get() = _artworkQuality.value
 
     /** New uploads from followed channels are noted into Notifications. */
     val notifyUploads: Boolean get() = _notifyUploads.value
@@ -144,6 +162,12 @@ object TubeSettingsStore {
         _musicAudio.value = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
         _crossfade.value = sp.getString(K_CROSSFADE, CROSSFADE_OFF)
             ?.takeIf { it in CROSSFADE_OPTIONS } ?: CROSSFADE_OFF
+        _animatedArtwork.value = sp.getBoolean(K_ANIMATED_ARTWORK, false)
+        _artworkSource.value = sp.getString(K_ARTWORK_SOURCE, ARTWORK_SOURCE_APPLE)
+            ?.takeIf { it in ARTWORK_SOURCE_OPTIONS } ?: ARTWORK_SOURCE_APPLE
+        _artworkWifiOnly.value = sp.getBoolean(K_ARTWORK_WIFI_ONLY, true)
+        _artworkQuality.value = sp.getString(K_ARTWORK_QUALITY, ARTWORK_QUALITY_AUTO)
+            ?.takeIf { it in ARTWORK_QUALITY_OPTIONS } ?: ARTWORK_QUALITY_AUTO
         _notifyUploads.value = sp.getBoolean(K_NOTIFY_UPLOADS, true)
         _autoplayNext.value = sp.getBoolean(K_AUTOPLAY_NEXT, true)
         _playbackSpeed.value = sp.getFloat(K_PLAYBACK_SPEED, 1f)
@@ -202,6 +226,28 @@ object TubeSettingsStore {
         CROSSFADE_5S -> 5_000L
         CROSSFADE_8S -> 8_000L
         else -> 0L
+    }
+
+    fun setAnimatedArtwork(on: Boolean) {
+        _animatedArtwork.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_ANIMATED_ARTWORK, on).apply()
+    }
+
+    fun setArtworkSource(option: String) {
+        if (option !in ARTWORK_SOURCE_OPTIONS) return
+        _artworkSource.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_ARTWORK_SOURCE, option).apply()
+    }
+
+    fun setArtworkWifiOnly(on: Boolean) {
+        _artworkWifiOnly.value = on
+        if (::sp.isInitialized) sp.edit().putBoolean(K_ARTWORK_WIFI_ONLY, on).apply()
+    }
+
+    fun setArtworkQuality(option: String) {
+        if (option !in ARTWORK_QUALITY_OPTIONS) return
+        _artworkQuality.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_ARTWORK_QUALITY, option).apply()
     }
 
     fun setNotifyUploads(on: Boolean) {
@@ -348,12 +394,31 @@ object TubeSettingsStore {
     val CROSSFADE_OPTIONS: List<String> =
         listOf(CROSSFADE_OFF, CROSSFADE_3S, CROSSFADE_5S, CROSSFADE_8S)
 
+    const val ARTWORK_SOURCE_APPLE = "Apple Music"
+    const val ARTWORK_SOURCE_CANVAS = "Spotify Canvas"
+    const val ARTWORK_SOURCE_BOTH = "Both"
+    val ARTWORK_SOURCE_OPTIONS: List<String> =
+        listOf(ARTWORK_SOURCE_APPLE, ARTWORK_SOURCE_CANVAS, ARTWORK_SOURCE_BOTH)
+
+    const val ARTWORK_QUALITY_AUTO = "Auto"
+    const val ARTWORK_QUALITY_LOW = "Low"
+    const val ARTWORK_QUALITY_MEDIUM = "Medium"
+    const val ARTWORK_QUALITY_HIGH = "High"
+    val ARTWORK_QUALITY_OPTIONS: List<String> = listOf(
+        ARTWORK_QUALITY_AUTO, ARTWORK_QUALITY_LOW,
+        ARTWORK_QUALITY_MEDIUM, ARTWORK_QUALITY_HIGH,
+    )
+
     private const val PREF = "mh_tube_settings"
     private const val K_QUALITY = "preferred_quality"
     private const val K_LOOP_SHORTS = "loop_shorts"
     private const val K_SAVE_HISTORY = "save_history"
     private const val K_MUSIC_AUDIO = "music_audio"
     private const val K_CROSSFADE = "crossfade"
+    private const val K_ANIMATED_ARTWORK = "animated_artwork"
+    private const val K_ARTWORK_SOURCE = "artwork_source"
+    private const val K_ARTWORK_WIFI_ONLY = "artwork_wifi_only"
+    private const val K_ARTWORK_QUALITY = "artwork_quality"
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
     private const val K_AUTOPLAY_NEXT = "autoplay_next"
     private const val K_PLAYBACK_SPEED = "playback_speed"
