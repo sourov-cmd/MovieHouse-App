@@ -71,7 +71,8 @@ import dev.sourovstore.moviehouse.ui.theme.MhTextSecondary
  * on the index leaves Settings. Every control does something real in a
  * screen that already exists (see TubeSettingsStore): the video quality
  * picks the watch page's opening stream, the Shorts loop drives the reel,
- * the music audio picks the mini player's stream, the history switch
+ * the music audio picks the mini player's stream, the crossfade pick
+ * overlaps the next song over the ending one there, the history switch
  * gates the record calls, the notifications switch gates the noting of
  * new uploads, the Background play / Picture in picture / Lock screen
  * switches drive the watch page's media session, floating window and
@@ -181,6 +182,7 @@ fun TubeSettingsScreen(
                     body = "Quality ${TubeSettingsStore.preferredQuality}, " +
                         "speed ${TubeSettingsStore.speedLabel(TubeSettingsStore.playbackSpeed)}, " +
                         "autoplay ${if (TubeSettingsStore.autoplayNext) "on" else "off"}, " +
+                        "crossfade ${TubeSettingsStore.crossfade.lowercase()}, " +
                         "background play, picture in picture, equalizer.",
                     onTap = { pageName = TubeSettingsPage.PLAYBACK.name },
                 )
@@ -299,6 +301,15 @@ fun TubeSettingsScreen(
                     body = "Play each Short again until you swipe on.",
                     checked = TubeSettingsStore.loopShorts,
                     onChange = { TubeSettingsStore.setLoopShorts(it) },
+                )
+                TubeSettingsChoiceRow(
+                    title = "Crossfade",
+                    body = "When a song ends by itself, the next song fades in over it " +
+                        "for this long. Off keeps the plain change between songs. " +
+                        "Tapping Next still changes at once.",
+                    options = TubeSettingsStore.CROSSFADE_OPTIONS,
+                    selected = TubeSettingsStore.crossfade,
+                    onPick = { TubeSettingsStore.setCrossfade(it) },
                 )
                 TubeSettingsChoiceRow(
                     title = "Music audio",

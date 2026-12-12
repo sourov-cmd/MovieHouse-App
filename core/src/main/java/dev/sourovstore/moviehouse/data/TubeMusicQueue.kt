@@ -1,5 +1,8 @@
 package dev.sourovstore.moviehouse.data
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
@@ -133,4 +136,66 @@ object TubeMusicRadio {
      */
     fun needsMore(queue: TubeMusicQueue?): Boolean =
         queue == null || queue.songs.size - queue.index <= 3
+}
+
+/**
+ * MH TUBE — MUSIC CROSSFADE (Music re-audit piece)
+ * =============================================================================
+ * Pure logic, no Android: when the viewer picks a crossfade length in
+ * the Tube's settings, the next song is fetched and prepared ahead of
+ * the current song's end, then the two overlap — the ending song's
+ * volume falls while the next one's rises, on an equal-power curve so
+ * the middle of the fade does not dip. The player owns the two
+ * ExoPlayers and the clock; this only decides how long the fade may
+ * be, when the next song is owed, and what the two volumes are.
+ *
+ * A fade never swallows a song: it is capped at a quarter of the
+ * ending song, and a fade that would come out under a second does not
+ * happen at all (the plain change between songs stands instead).
+ */
+object TubeCrossfade {
+
+    /** How far ahead of the fade the next song's fetch starts. */
+    const val PRELOAD_LEAD_MS = 20_000L
+
+    /** The shortest overlap worth calling a crossfade. */
+    const val MIN_FADE_MS = 1_000L
+
+    /**
+     * The fade [durationMs] of song can carry for a [fadeMs] pick:
+     * the pick itself, capped at a quarter of the song, or 0 when
+     * crossfade is off, the length is unknown, or what is left would
+     * be under [MIN_FADE_MS].
+     */
+    fun effectiveFadeMs(durationMs: Long, fadeMs: Long): Long {
+        if (fadeMs <= 0 || durationMs <= 0) return 0
+        val capped = minOf(fadeMs, durationMs / 4)
+        return if (capped >= MIN_FADE_MS) capped else 0
+    }
+
+    /** The next song is owed once the ending one is this close to its fade. */
+    fun shouldPreload(remainingMs: Long, fadeMs: Long): Boolean =
+        fadeMs > 0 && remainingMs in 1..(fadeMs + PRELOAD_LEAD_MS)
+
+    /** The overlap itself starts inside the fade window, never before it. */
+    fun shouldStart(remainingMs: Long, fadeMs: Long): Boolean =
+        fadeMs > 0 && remainingMs in 1..fadeMs
+
+    /** How far through the fade [remainingMs] stands, 0 at its start, 1 at the end. */
+    fun progress(remainingMs: Long, fadeMs: Long): Float {
+        if (fadeMs <= 0) return 1f
+        return (1f - remainingMs.toFloat() / fadeMs).coerceIn(0f, 1f)
+    }
+
+    /**
+     * The two volumes at [progress]: the ending song first, the next
+     * one second. Equal-power (cosine/sine), so the pair keeps its
+     * loudness through the middle instead of dipping where a plain
+     * linear pair crosses.
+     */
+    fun gains(progress: Float): Pair<Float, Float> {
+        val p = progress.coerceIn(0f, 1f)
+        val angle = p * PI / 2
+        return cos(angle).toFloat() to sin(angle).toFloat()
+    }
 }

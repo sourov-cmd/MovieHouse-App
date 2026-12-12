@@ -59,6 +59,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
 import dev.sourovstore.moviehouse.data.TubeClient
+import dev.sourovstore.moviehouse.data.TubeCrossfade
 import dev.sourovstore.moviehouse.data.TubeEq
 import dev.sourovstore.moviehouse.data.TubeHistoryStore
 import dev.sourovstore.moviehouse.data.TubeLyricLine
@@ -66,6 +67,7 @@ import dev.sourovstore.moviehouse.data.TubeLyrics
 import dev.sourovstore.moviehouse.data.TubeMusicQueue
 import dev.sourovstore.moviehouse.data.TubeMusicRadio
 import dev.sourovstore.moviehouse.data.TubeMusicSaveStore
+import dev.sourovstore.moviehouse.data.TubePlayback
 import dev.sourovstore.moviehouse.data.TubePlaylistStore
 import dev.sourovstore.moviehouse.data.TubeRepeatMode
 import dev.sourovstore.moviehouse.data.TubeSettingsStore
@@ -87,6 +89,27 @@ import kotlinx.coroutines.launch
  */
 class TubeAudioControl {
     internal var togglePlay: (() -> Unit)? = null
+}
+
+/**
+ * Crossfade's working state for one mini player: the next song
+ * prepared on the standby player, the answer it was prepared from
+ * (its lyrics are owed at the handover), whether the overlap is
+ * running, the pair whose preparation already failed once (never
+ * retried in a loop — the plain change stands for it), the audio
+ * pick the prepared stream was chosen under, and the song a handover
+ * just adopted, so its song effect does not fetch it again. A plain
+ * holder, not Compose state: the monitor loop and both players'
+ * listeners act on it between compositions.
+ */
+private class TubeCrossfadeRun {
+    var target: TubeSong? = null
+    var playback: TubePlayback? = null
+    var fading: Boolean = false
+    var failedPair: String? = null
+    var audioOption: String? = null
+    var adoptedId: String? = null
+    var adoptedPlayback: TubePlayback? = null
 }
 
 /**
@@ -137,6 +160,26 @@ class TubeAudioControl {
  * cannot start, or a page that cannot load, says so in the full player
  * and never pretends the tapped list was a radio.
  *
+ * Crossfade (Music re-audit): with a crossfade length picked in the
+ * Tube's settings (Off by default, so the plain change between songs
+ * stands until the viewer asks), the next song in the queue — shuffle,
+ * repeat-all and radio order included, repeat-one excluded, since that
+ * song replays itself — is fetched and prepared on a second, silent
+ * player ahead of the ending song's last seconds, then the two overlap
+ * on [TubeCrossfade]'s equal-power curve and the prepared player
+ * becomes the player: the bar, the full player, the background session
+ * and the equalizer all move to it, and the song the host shows changes
+ * at the handover, already a fade-length in. A manual Next, Previous,
+ * queue jump or seek is still immediate (Next mid-fade finishes the
+ * move at once); pausing — bar, full player, notification or leaving
+ * the app with background play off — pauses both songs, and resuming
+ * resumes both. A next song that cannot be prepared, is too short to
+ * fade into, or is not ready in time simply gets the plain change at
+ * the end, exactly as with crossfade off; nothing pretends a fade
+ * happened. The radio's still-unfetched next page cannot fade either —
+ * it is fetched at the queue's end as before, though the radio
+ * prefetch in the last three songs usually has it standing in time.
+ *
  * Like + Save (Music save): the full player's Like keeps the song in
  * the local liked songs ([TubeMusicSaveStore] — the Music and Library
  * tabs list them); Save opens the watch page's own local-playlist
@@ -175,6 +218,11 @@ fun TubeAudioMiniPlayer(
     var radioContinuation by remember { mutableStateOf<String?>(null) }
     var radioLoading by remember { mutableStateOf(false) }
     var radioFailed by remember { mutableStateOf(false) }
+    // Crossfade's working state, in a plain holder rather than Compose
+    // state: the monitor loop, both players' listeners and the controls
+    // all read and write it between compositions, and none of them may
+    // act on a stale copy. Nothing on screen draws from it directly.
+    val fadeRun = remember { TubeCrossfadeRun() }
     val scope = rememberCoroutineScope()
 
     // The queue the current song sits in: the host's list, or itself
@@ -204,9 +252,17 @@ fun TubeAudioMiniPlayer(
         }
     }
 
-    // This bar's own audio player: no surface, sound only. Built once for
-    // the bar and released when the bar goes, so leaving the page stops it.
-    val player = remember { ExoPlayer.Builder(context).build() }
+    // This bar's own audio players: no surface, sound only. Two stand
+    // ready so a crossfade can overlap the ending song with the next
+    // one; [player] is the one the bar, the session and the controls
+    // speak to, the other is the silent standby a fade prepares on.
+    // Both are built once for the bar and released when the bar goes,
+    // so leaving the page stops the sound.
+    val playerA = remember { ExoPlayer.Builder(context).build() }
+    val playerB = remember { ExoPlayer.Builder(context).build() }
+    var activePlayer by remember { mutableStateOf(playerA) }
+    val player = activePlayer
+    val standbyPlayer = if (player === playerA) playerB else playerA
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
 
@@ -248,6 +304,65 @@ fun TubeAudioMiniPlayer(
     val radioSongsRef = rememberUpdatedState(radioSongs)
     val radioContinuationRef = rememberUpdatedState(radioContinuation)
     val radioLoadingRef = rememberUpdatedState(radioLoading)
+    val playerRef = rememberUpdatedState(player)
+    val standbyRef = rememberUpdatedState(standbyPlayer)
+    val loadedSongRef = rememberUpdatedState(loadedSong)
+
+    // Drop a prepared or fading next song: the standby stops, both
+    // volumes come back to full, and the ending song carries on alone
+    // to its plain change. Every interruption of a fade — a seek, a
+    // Previous, a queue jump, a row tap, the pick turned off, the next
+    // song changing under it — goes through here.
+    fun discardCrossfade() {
+        standbyRef.value.stop()
+        standbyRef.value.volume = 1f
+        playerRef.value.volume = 1f
+        fadeRun.target = null
+        fadeRun.playback = null
+        fadeRun.fading = false
+    }
+
+    // The fade is over (or the ending song ended under it, or Next was
+    // tapped mid-fade): the prepared player becomes the player, the
+    // host is told the song it now holds, and the song effect adopts
+    // the already-playing song instead of fetching it again. Guarded
+    // by the holder, so the monitor loop and a player's ended-callback
+    // racing here move the queue exactly once.
+    fun completeCrossfade() {
+        val target = fadeRun.target ?: return
+        if (!fadeRun.fading) return
+        val outgoing = playerRef.value
+        val incoming = standbyRef.value
+        fadeRun.fading = false
+        fadeRun.target = null
+        fadeRun.adoptedId = target.videoId
+        fadeRun.adoptedPlayback = fadeRun.playback
+        fadeRun.playback = null
+        outgoing.stop()
+        outgoing.volume = 1f
+        incoming.volume = 1f
+        if (TubeSettingsStore.saveHistory) {
+            TubeHistoryStore.record(target.videoId, target.title, target.artist, target.thumbnailUrl)
+        }
+        loadedSong = target
+        songLoading = false
+        songError = false
+        activePlayer = incoming
+        onSongChangeRef.value(target)
+    }
+
+    // Play/pause for every control on screen: mid-fade both songs
+    // pause and resume together, so the overlap never runs on alone.
+    fun togglePlayPause() {
+        val active = playerRef.value
+        if (active.isPlaying) {
+            active.pause()
+            if (fadeRun.fading) standbyRef.value.pause()
+        } else {
+            active.play()
+            if (fadeRun.fading) standbyRef.value.play()
+        }
+    }
 
     fun stopRadio() {
         radioOn = false
@@ -319,6 +434,12 @@ fun TubeAudioMiniPlayer(
     }
 
     fun advance(auto: Boolean) {
+        // Mid-fade, Next (or the ending song ending) finishes the move
+        // into the song already fading in, never past it.
+        if (fadeRun.fading) {
+            completeCrossfade()
+            return
+        }
         val q = queueRef.value ?: return
         val next = q.next(repeatRef.value, auto)
         if (next == null) {
@@ -359,6 +480,7 @@ fun TubeAudioMiniPlayer(
         }
     }
     fun goPrevious() {
+        if (fadeRun.fading) discardCrossfade()
         val q = queueRef.value ?: return
         val prev = q.previous()
         // Past the first seconds, Previous restarts this song first —
@@ -379,9 +501,12 @@ fun TubeAudioMiniPlayer(
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                // The song ended by itself: the queue decides what is
-                // next (or that playback stops at the end of the list).
-                if (state == Player.STATE_ENDED) advance(auto = true)
+                // The song ended by itself: mid-fade that finishes the
+                // handover; otherwise the queue decides what is next
+                // (or that playback stops at the end of the list).
+                if (state == Player.STATE_ENDED) {
+                    if (fadeRun.fading) completeCrossfade() else advance(auto = true)
+                }
                 if (state == Player.STATE_READY) {
                     songError = false
                     // The equalizer (queue step 5, equalizer screen): the
@@ -392,21 +517,58 @@ fun TubeAudioMiniPlayer(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                songError = true
                 buffering = false
+                // The ending song failed under a fade: the song fading
+                // in takes over at once instead of an error standing
+                // over sound the viewer can already hear.
+                if (fadeRun.fading) completeCrossfade() else songError = true
             }
         }
         player.addListener(listener)
-        control?.togglePlay = { if (player.isPlaying) player.pause() else player.play() }
+        control?.togglePlay = { togglePlayPause() }
         onDispose {
+            // Only the listener goes: this player may merely be handing
+            // over to the standby at a crossfade, and both players are
+            // released by the bar's own dispose below.
             player.removeListener(listener)
             control?.togglePlay = null
-            // The bar is gone, so its session goes with it (identity-checked
-            // inside: another page's registration is never taken down).
-            TubeBackgroundPlay.unregister(context, player)
+        }
+    }
+
+    // The standby's listener: the equalizer rides its session the
+    // moment it is real (so a fade-in is shaped like every song), a
+    // prepared song that fails is dropped for the plain change, and
+    // a fading-in song that ends under the fade (a very short song
+    // whose length lied) finishes the handover instead of leaving
+    // the bar on a finished player.
+    DisposableEffect(standbyPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) TubeEq.attach(standbyPlayer)
+                if (state == Player.STATE_ENDED && fadeRun.fading) completeCrossfade()
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                val target = fadeRun.target ?: return
+                fadeRun.failedPair = "${songRef.value?.videoId}->${target.videoId}"
+                discardCrossfade()
+            }
+        }
+        standbyPlayer.addListener(listener)
+        onDispose { standbyPlayer.removeListener(listener) }
+    }
+
+    // The bar itself is gone: both players, their sessions and their
+    // equalizer effects go with it (unregister is identity-checked
+    // inside: another page's registration is never taken down).
+    DisposableEffect(Unit) {
+        onDispose {
+            TubeBackgroundPlay.unregister(context, playerA)
+            TubeBackgroundPlay.unregister(context, playerB)
             flushSession()
-            TubeEq.detach(player)
-            player.release()
+            TubeEq.detach(playerA)
+            TubeEq.detach(playerB)
+            playerA.release()
+            playerB.release()
         }
     }
 
@@ -429,6 +591,35 @@ fun TubeAudioMiniPlayer(
     LaunchedEffect(song) {
         flushSession()
         val s = song ?: return@LaunchedEffect
+        // A crossfade handover: this song is already playing on the
+        // player that just became active, a fade-length in, and its
+        // history was recorded at the handover. Adopt it — only its
+        // lyrics are still owed, from the answer it was prepared with.
+        if (fadeRun.adoptedId == s.videoId) {
+            val adoptedPb = fadeRun.adoptedPlayback
+            fadeRun.adoptedId = null
+            fadeRun.adoptedPlayback = null
+            songLoading = false
+            songError = false
+            loadedSong = s
+            lyricLines = emptyList()
+            lyricsLoading = true
+            if (player.playbackState == Player.STATE_ENDED) {
+                // The fading-in song ended under the fade itself:
+                // move on from it instead of standing on a finished
+                // player. The queue already stands at this song.
+                lyricsLoading = false
+                advance(auto = true)
+                return@LaunchedEffect
+            }
+            lyricLines = if (adoptedPb != null) TubeClient.lyrics(adoptedPb) else emptyList()
+            lyricsLoading = false
+            return@LaunchedEffect
+        }
+        // Any other song change — a row tap, Next, Previous, a queue
+        // jump — drops a prepared or fading next song first: it was
+        // prepared for the song before this one, not for this one.
+        discardCrossfade()
         songLoading = true
         songError = false
         lyricLines = emptyList()
@@ -442,6 +633,7 @@ fun TubeAudioMiniPlayer(
             }
             val source = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
                 .createMediaSource(MediaItem.fromUri(audioUrl))
+            player.volume = 1f
             player.setMediaSource(source)
             player.prepare()
             player.playWhenReady = true
@@ -458,6 +650,138 @@ fun TubeAudioMiniPlayer(
         lyricsLoading = false
     }
 
+    // Crossfade's monitor: one loop per song, polling the clock the
+    // bar already keeps. It prepares the queue's next song on the
+    // standby player ahead of the fade window, starts the overlap
+    // inside it, and rides the two volumes down and up until the
+    // handover. Everything mutable is read through refs or the
+    // holder, so shuffle, repeat, radio pages and the settings pick
+    // changing mid-song are honoured on the next tick, and a fade
+    // whose next song stops being next is dropped, never forced.
+    LaunchedEffect(song?.videoId) {
+        val from = song ?: return@LaunchedEffect
+        while (true) {
+            val fadePickMs = TubeSettingsStore.crossfadeMs()
+            if (fadePickMs <= 0) {
+                if (fadeRun.target != null) discardCrossfade()
+                delay(500)
+                continue
+            }
+            val active = playerRef.value
+            val standby = standbyRef.value
+            // Only fade out of the song actually loaded and heard —
+            // while the next tapped song still loads, the previous
+            // song's clock must not prepare anything.
+            if (loadedSongRef.value?.videoId != from.videoId) {
+                delay(250)
+                continue
+            }
+            val songDurationMs = active.duration
+            val effectiveMs = TubeCrossfade.effectiveFadeMs(songDurationMs, fadePickMs)
+            if (effectiveMs <= 0) {
+                delay(500)
+                continue
+            }
+            val q = queueRef.value
+            val nextQ = q?.next(repeatRef.value, auto = true)
+            // Repeat-one's next is this song itself: it replays, never
+            // fades. No next at all (the list's end, or a radio page
+            // still unfetched) is the plain change, as before.
+            val target = nextQ?.current?.takeIf { nextQ.index != q?.index }
+            if (target == null) {
+                if (fadeRun.target != null) discardCrossfade()
+                delay(500)
+                continue
+            }
+            if (fadeRun.target != null && fadeRun.target!!.videoId != target.videoId) {
+                discardCrossfade()
+            }
+            if (fadeRun.target != null && !fadeRun.fading &&
+                fadeRun.audioOption != TubeSettingsStore.musicAudio
+            ) {
+                // The audio pick changed after preparing: the prepared
+                // stream is no longer the one the viewer asked for.
+                discardCrossfade()
+            }
+            val remainingMs = songDurationMs - active.currentPosition
+            if (fadeRun.target == null &&
+                TubeCrossfade.shouldPreload(remainingMs, effectiveMs) &&
+                fadeRun.failedPair != "${from.videoId}->${target.videoId}"
+            ) {
+                val pb = TubeClient.player(target.videoId)
+                if (songRef.value?.videoId != from.videoId) return@LaunchedEffect
+                val audioUrl = pb?.let { TubeSettingsStore.preferredAudio(it) }?.url
+                // The queue may have moved while the fetch ran; a song
+                // that is no longer next is not prepared.
+                val qNow = queueRef.value
+                val nextNow = qNow?.next(repeatRef.value, auto = true)
+                val targetNow = nextNow?.current?.takeIf { nextNow.index != qNow?.index }
+                if (pb == null || audioUrl == null) {
+                    fadeRun.failedPair = "${from.videoId}->${target.videoId}"
+                    delay(500)
+                    continue
+                }
+                if (targetNow?.videoId != target.videoId) continue
+                standby.volume = 0f
+                standby.setMediaSource(
+                    ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+                        .createMediaSource(MediaItem.fromUri(audioUrl)),
+                )
+                standby.prepare()
+                standby.playWhenReady = false
+                fadeRun.target = target
+                fadeRun.playback = pb
+                fadeRun.audioOption = TubeSettingsStore.musicAudio
+                continue
+            }
+            if (!fadeRun.fading && fadeRun.target?.videoId == target.videoId &&
+                standby.playbackState == Player.STATE_READY &&
+                standby.duration in 1..effectiveMs
+            ) {
+                // Too short to fade into: it would end inside its own
+                // fade-in. The plain change at the end stands.
+                fadeRun.failedPair = "${from.videoId}->${target.videoId}"
+                discardCrossfade()
+                delay(500)
+                continue
+            }
+            if (!fadeRun.fading && fadeRun.target?.videoId == target.videoId &&
+                TubeCrossfade.shouldStart(remainingMs, effectiveMs) &&
+                active.isPlaying &&
+                standby.playbackState == Player.STATE_READY &&
+                standby.duration > effectiveMs
+            ) {
+                fadeRun.fading = true
+                standby.volume = 0f
+                standby.play()
+            }
+            if (fadeRun.fading) {
+                // A pause from the notification or lock screen reaches
+                // only the registered (ending) player; the fading-in
+                // song follows it within a tick, and resumes with it.
+                if (!active.isPlaying && standby.isPlaying) standby.pause()
+                if (active.isPlaying && !standby.isPlaying &&
+                    standby.playbackState != Player.STATE_ENDED
+                ) {
+                    standby.play()
+                }
+                val progress = TubeCrossfade.progress(remainingMs, effectiveMs)
+                val (outGain, inGain) = TubeCrossfade.gains(progress)
+                active.volume = outGain
+                standby.volume = inGain
+                if (remainingMs <= 0 || progress >= 1f) {
+                    completeCrossfade()
+                    return@LaunchedEffect
+                }
+                delay(50)
+            } else {
+                // Past the end with no fade running (the plain change
+                // is already owed) there is nothing to poll quickly.
+                delay(if (remainingMs <= 0) 500 else 100)
+            }
+        }
+    }
+
     // Background play (2026-12-11): the loaded song registers for the
     // media session, with the queue's next/previous while they have
     // somewhere to go — next only with a next song (or repeat-all to wrap
@@ -467,7 +791,7 @@ fun TubeAudioMiniPlayer(
     // song's load cannot skip past it. With the switch off nothing here
     // starts a service; PauseWhenAway then pauses on leaving the app.
     LaunchedEffect(
-        loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat, radioHasMore,
+        player, loadedSong, isPlaying, song?.videoId, queue?.index, queue?.songs?.size, repeat, radioHasMore,
         lyricLines, lyricsLoading,
     ) {
         val ls = loadedSong ?: return@LaunchedEffect
@@ -499,6 +823,14 @@ fun TubeAudioMiniPlayer(
     }
     PauseWhenAway(
         player,
+        keepPlaying = { TubeSettingsStore.backgroundPlay },
+    )
+    // The standby too: mid-fade it is audible, so leaving the app with
+    // background play off must pause the fading-in song with the
+    // ending one, and coming back resumes both. Idle, it never plays,
+    // so its observer never resumes anything.
+    PauseWhenAway(
+        standbyPlayer,
         keepPlaying = { TubeSettingsStore.backgroundPlay },
     )
 
@@ -570,7 +902,7 @@ fun TubeAudioMiniPlayer(
                 )
             }
             IconButton(
-                onClick = { if (player.isPlaying) player.pause() else player.play() },
+                onClick = { togglePlayPause() },
                 enabled = !songLoading && !songError,
             ) {
                 Icon(
@@ -591,8 +923,10 @@ fun TubeAudioMiniPlayer(
                         }
                     }
                     IconButton(onClick = {
+                        discardCrossfade()
                         player.stop()
                         TubeBackgroundPlay.unregister(context, player)
+                        TubeBackgroundPlay.unregister(context, standbyPlayer)
                         fullOpen = false
                         stopRadio()
                         onClose()
@@ -628,8 +962,11 @@ fun TubeAudioMiniPlayer(
             onToggleRadio = { toggleRadio(s) },
             onSaveSong = { saveOpen = true },
             onDismiss = { fullOpen = false },
-            onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
-            onSeek = { player.seekTo(it) },
+            onTogglePlay = { togglePlayPause() },
+            onSeek = {
+                if (fadeRun.fading) discardCrossfade()
+                player.seekTo(it)
+            },
             onPrevious = { goPrevious() },
             onNext = { advance(auto = false) },
             onCycleRepeat = {
@@ -651,6 +988,7 @@ fun TubeAudioMiniPlayer(
                 }
             },
             onJumpTo = { i ->
+                if (fadeRun.fading) discardCrossfade()
                 val target = queue?.jumpTo(i)?.current
                 if (target != null && target.videoId != s.videoId) onSongChange(target)
             },

@@ -101,6 +101,17 @@ class TubeSettingsStoreTest {
     }
 
     @Test
+    fun `crossfade is off by default, its pick survives a re-init, a bad pick is refused`() {
+        assertEquals(TubeSettingsStore.CROSSFADE_OFF, TubeSettingsStore.crossfade)
+        assertEquals(0L, TubeSettingsStore.crossfadeMs())
+        TubeSettingsStore.setCrossfade(TubeSettingsStore.CROSSFADE_5S)
+        TubeSettingsStore.setCrossfade("A while")
+        TubeSettingsStore.init(context)
+        assertEquals(TubeSettingsStore.CROSSFADE_5S, TubeSettingsStore.crossfade)
+        assertEquals(5_000L, TubeSettingsStore.crossfadeMs())
+    }
+
+    @Test
     fun `navigation and content picks survive a re-init, a bad label pick is refused`() {
         TubeSettingsStore.setNavLabels(TubeSettingsStore.NAV_LABELS_NEVER)
         TubeSettingsStore.setShowShortsTab(false)

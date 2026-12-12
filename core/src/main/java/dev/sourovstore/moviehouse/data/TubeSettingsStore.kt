@@ -15,7 +15,8 @@ import androidx.compose.runtime.setValue
  * there is no YouTube-side setting to change. Every setting here takes
  * effect in the screens that already exist: the preferred video quality
  * picks the watch page's opening stream, the Shorts loop drives the reel's
- * repeat mode, the music audio choice picks the mini player's stream, and
+ * repeat mode, the music audio choice picks the mini player's stream,
+ * the crossfade pick overlaps the next song over the ending one there, and
  * the history switch gates the record calls in the watch page and the
  * audio player. Nothing here is a dead toggle.
  *
@@ -50,6 +51,7 @@ object TubeSettingsStore {
     private val _loopShorts = mutableStateOf(true)
     private val _saveHistory = mutableStateOf(true)
     private val _musicAudio = mutableStateOf(AUDIO_BEST)
+    private val _crossfade = mutableStateOf(CROSSFADE_OFF)
     private val _notifyUploads = mutableStateOf(true)
     private val _autoplayNext = mutableStateOf(true)
     private val _playbackSpeed = mutableStateOf(1f)
@@ -79,6 +81,9 @@ object TubeSettingsStore {
 
     /** The audio stream the Music tab's mini player opens ("Best" / "Data saver"). */
     val musicAudio: String get() = _musicAudio.value
+
+    /** How long the next song fades in over the ending one; Off is the plain change. */
+    val crossfade: String get() = _crossfade.value
 
     /** New uploads from followed channels are noted into Notifications. */
     val notifyUploads: Boolean get() = _notifyUploads.value
@@ -137,6 +142,8 @@ object TubeSettingsStore {
         _loopShorts.value = sp.getBoolean(K_LOOP_SHORTS, true)
         _saveHistory.value = sp.getBoolean(K_SAVE_HISTORY, true)
         _musicAudio.value = sp.getString(K_MUSIC_AUDIO, AUDIO_BEST) ?: AUDIO_BEST
+        _crossfade.value = sp.getString(K_CROSSFADE, CROSSFADE_OFF)
+            ?.takeIf { it in CROSSFADE_OPTIONS } ?: CROSSFADE_OFF
         _notifyUploads.value = sp.getBoolean(K_NOTIFY_UPLOADS, true)
         _autoplayNext.value = sp.getBoolean(K_AUTOPLAY_NEXT, true)
         _playbackSpeed.value = sp.getFloat(K_PLAYBACK_SPEED, 1f)
@@ -181,6 +188,20 @@ object TubeSettingsStore {
         if (option !in AUDIO_OPTIONS) return
         _musicAudio.value = option
         if (::sp.isInitialized) sp.edit().putString(K_MUSIC_AUDIO, option).apply()
+    }
+
+    fun setCrossfade(option: String) {
+        if (option !in CROSSFADE_OPTIONS) return
+        _crossfade.value = option
+        if (::sp.isInitialized) sp.edit().putString(K_CROSSFADE, option).apply()
+    }
+
+    /** The crossfade pick in milliseconds; 0 when it is off. */
+    fun crossfadeMs(): Long = when (crossfade) {
+        CROSSFADE_3S -> 3_000L
+        CROSSFADE_5S -> 5_000L
+        CROSSFADE_8S -> 8_000L
+        else -> 0L
     }
 
     fun setNotifyUploads(on: Boolean) {
@@ -320,11 +341,19 @@ object TubeSettingsStore {
     const val AUDIO_DATA_SAVER = "Data saver"
     val AUDIO_OPTIONS: List<String> = listOf(AUDIO_BEST, AUDIO_DATA_SAVER)
 
+    const val CROSSFADE_OFF = "Off"
+    const val CROSSFADE_3S = "3 seconds"
+    const val CROSSFADE_5S = "5 seconds"
+    const val CROSSFADE_8S = "8 seconds"
+    val CROSSFADE_OPTIONS: List<String> =
+        listOf(CROSSFADE_OFF, CROSSFADE_3S, CROSSFADE_5S, CROSSFADE_8S)
+
     private const val PREF = "mh_tube_settings"
     private const val K_QUALITY = "preferred_quality"
     private const val K_LOOP_SHORTS = "loop_shorts"
     private const val K_SAVE_HISTORY = "save_history"
     private const val K_MUSIC_AUDIO = "music_audio"
+    private const val K_CROSSFADE = "crossfade"
     private const val K_NOTIFY_UPLOADS = "notify_uploads"
     private const val K_AUTOPLAY_NEXT = "autoplay_next"
     private const val K_PLAYBACK_SPEED = "playback_speed"
